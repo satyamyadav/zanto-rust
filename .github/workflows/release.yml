@@ -81,8 +81,9 @@ jobs:
           cache-dependency-path: crates/zanto-desktop/pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           targets: ${{ matrix.rust-targets }}
 
       - name: Rust cache
@@ -99,6 +100,8 @@ jobs:
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without this the app would open an empty data folder of its own.
+          ZANTO_RELEASE: "1"
         with:
           projectPath: crates/zanto-desktop
           args: ${{ matrix.args }}

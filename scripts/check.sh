@@ -15,7 +15,9 @@ rust() {
     cargo test --workspace --locked
 }
 screens() {
-  cd crates/zanto-desktop && pnpm install --frozen-lockfile && pnpm check && CI=1 pnpm test:ui
+  cd crates/zanto-desktop && pnpm install --frozen-lockfile && pnpm check &&
+    # No second try: a test that fails now and then isn't green.
+    CI=1 pnpm test:ui --retries=0
 }
 rules() { scripts/check-rules.sh; }
 
@@ -28,7 +30,7 @@ esac
 logs=$(mktemp -d)
 failed=0
 for part in rust screens rules; do
-  "$0" "$part" >"$logs/$part" 2>&1 &
+  scripts/check.sh "$part" >"$logs/$part" 2>&1 &
   eval "$part=$!"
 done
 for part in rust screens rules; do

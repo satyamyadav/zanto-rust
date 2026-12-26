@@ -45,7 +45,8 @@ impl Harness {
     fn cmd(&self) -> Command {
         let mut cmd = Command::cargo_bin("zanto").unwrap();
         cmd.current_dir(self.workspace.path())
-            .env("ZANTO_DB", self.db_path());
+            .env("ZANTO_DB", self.db_path())
+            .env("ZANTO_HOME", self.workspace.path());
         cmd
     }
 

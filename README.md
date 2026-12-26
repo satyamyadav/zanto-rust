@@ -71,22 +71,23 @@ These prompts appear because the builds aren't notarized (macOS) or signed
 
 ## Build from source
 
-Requires Rust (stable), Node.js 20+, and [pnpm](https://pnpm.io). Linux also needs
+Requires Rust (stable), Node.js 24+, and [pnpm](https://pnpm.io). Linux also needs
 the WebKitGTK/GTK dev packages (see `.github/workflows/release.yml`).
 
 ```bash
 # Desktop app (dev)
-cd crates/zanto-desktop
-pnpm install
-pnpm run tauri dev          # or `pnpm run tauri build` for installers
+(cd crates/zanto-desktop && pnpm install)
+scripts/dev.sh              # or `scripts/dev.sh build` for an app
+# These builds keep their data apart from an installed zanto. For an app that uses
+# the normal data folder: ZANTO_RELEASE=1 pnpm run tauri build
 
 # CLI
 cargo run -p zanto-cli                  # interactive
 cargo run -p zanto-cli -- "question"    # one-shot
 cargo run -p zanto-cli -- sessions list
 
-# Tests
-cargo test
+# All checks
+scripts/check.sh
 ```
 
 ## Architecture

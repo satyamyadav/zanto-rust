@@ -8,17 +8,19 @@ failed=0
 forbid() {
   local reason=$1 pattern=$2
   shift 2
-  git grep -nIE --untracked "$pattern" -- "$@"
-  case $? in
+  # -a: also inside binary files.
+  git grep -naE --untracked "$pattern" -- "$@" | cut -c1-200 | LC_ALL=C tr -cd '[:print:]\n'
+  case ${PIPESTATUS[0]} in
     0) echo "^ $reason" && failed=1 ;;
     1) ;;
     *) echo "search failed: $reason" && failed=1 ;;
   esac
 }
+# shortcut: text inside compressed PDF and XLSX files isn't seen; read those before adding them.
 forbid "personal folder or e-mail address in test data" \
   '/Users/|/home/|[[:alnum:]._%+-]+@[[:alnum:]-]+\.[[:alpha:]]{2,}' testdata
 forbid "third-party action not pinned to a commit" \
-  'uses: +[^./][^@]*@([^0-9a-f]|[0-9a-f]{0,39}([^0-9a-f]|$))' .github/workflows
+  'uses: +(docker:|[^./ ][^@ ]*( |$)|[^./ ][^@ ]*@([^0-9a-f]|[0-9a-f]{0,39}([^0-9a-f]|$)))' .github/workflows
 
 scripts/make-testdata.py --check || failed=1
 
@@ -28,8 +30,14 @@ versions=$(
   sed -n 's/^ *"version": "\(.*\)",/\1/p' crates/zanto-desktop/package.json crates/zanto-desktop/src-tauri/tauri.conf.json
   [ "${GITHUB_REF_TYPE:-}" = tag ] && echo "${GITHUB_REF_NAME#v}"
 )
-if [ "$(sort -u <<<"$versions" | wc -l)" -ne 1 ]; then
-  echo "Versions differ: $(sort <<<"$versions" | uniq -c | xargs)"
+expected=5
+[ "${GITHUB_REF_TYPE:-}" = tag ] && expected=6
+if [ "$(sort -u <<<"$versions" | wc -l)" -ne 1 ] || [ "$(wc -l <<<"$versions")" -ne $expected ]; then
+  echo "Versions differ, or one of $expected wasn't found: $(sort <<<"$versions" | uniq -c | xargs)"
   failed=1
 fi
+grep -q 'ZANTO_RELEASE: "1"' .github/workflows/release.yml || {
+  echo "release.yml must build with ZANTO_RELEASE, or users would see an empty app"
+  failed=1
+}
 exit $failed

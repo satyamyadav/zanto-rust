@@ -28,23 +28,26 @@ pub fn data_dir() -> Option<PathBuf> {
     test_home().or_else(|| os_data_dir("zanto"))
 }
 
-/// Set unless this is a released build on the user's real data.
+/// Set unless this is a released build on the user's real data. Only
+/// `release.yml` builds with `ZANTO_RELEASE`.
 fn test_home() -> Option<PathBuf> {
     pick_test_home(
         std::env::var_os("ZANTO_HOME"),
         option_env!("ZANTO_HOME"),
-        cfg!(debug_assertions),
+        option_env!("ZANTO_RELEASE").is_some(),
     )
 }
 
-/// Run-time value, then the one built in, then a folder of its own for debug
-/// builds, so that no build in progress ever opens the user's real data.
-fn pick_test_home(run: Option<OsString>, built: Option<&str>, debug: bool) -> Option<PathBuf> {
-    run.or(built.map(OsString::from))
+/// Run-time value, then the one built in, then a folder of its own for every
+/// build that isn't a release, so that no build in progress ever opens the
+/// user's real data.
+fn pick_test_home(run: Option<OsString>, built: Option<&str>, release: bool) -> Option<PathBuf> {
+    run.filter(|v| !v.is_empty())
+        .or(built.map(OsString::from))
         .filter(|v| !v.is_empty())
         // A relative value must not end up in the real folder.
         .map(|v| std::path::absolute(&v).unwrap_or_else(|_| PathBuf::from(v)))
-        .or_else(|| debug.then(|| os_data_dir("zanto-dev")).flatten())
+        .or_else(|| os_data_dir("zanto-dev").filter(|_| !release))
 }
 
 fn os_data_dir(name: &str) -> Option<PathBuf> {
@@ -52,9 +55,9 @@ fn os_data_dir(name: &str) -> Option<PathBuf> {
 }
 
 /// Absolute path to the project settings file, honoring the configured base
-/// (or CWD-relative when unset).
+/// (or CWD-relative when unset, in a release).
 pub fn project_config_path() -> PathBuf {
-    match PROJECT_CONFIG_BASE.get() {
+    match PROJECT_CONFIG_BASE.get().cloned().or_else(test_home) {
         Some(base) => base.join(PROJECT_CONFIG),
         None => PathBuf::from(PROJECT_CONFIG),
     }
@@ -747,34 +750,28 @@ mod tests {
     use genai::adapter::AdapterKind;
 
     #[test]
-    fn project_config_path_defaults_to_cwd_relative() {
-        // CLI invariant: with no base override set, the project config resolves
-        // to the plain CWD-relative path (unchanged from before the desktop fix).
-        // NB: this asserts the DEFAULT (unset) branch; the tests run without any
-        // set_project_config_base call, so the OnceLock stays empty here.
-        assert_eq!(project_config_path(), PathBuf::from(PROJECT_CONFIG));
-        assert_eq!(project_config_dir(), PathBuf::from(".zanto"));
-    }
-
-    #[test]
     fn builds_in_progress_never_use_the_real_data() {
-        let pick =
-            |run: Option<&str>, built, debug| pick_test_home(run.map(OsString::from), built, debug);
-        assert_eq!(pick(Some("/a"), Some("/b"), true), Some("/a".into()));
-        assert_eq!(pick(None, Some("/b"), false), Some("/b".into()));
-        // Debug builds without the variable have a folder of their own.
+        let pick = |run: Option<&str>, built, release| {
+            pick_test_home(run.map(OsString::from), built, release)
+        };
+        assert_eq!(pick(Some("/a"), Some("/b"), false), Some("/a".into()));
+        assert_eq!(pick(None, Some("/b"), true), Some("/b".into()));
+        // Empty means "not set": the built-in folder stays.
+        assert_eq!(pick(Some(""), Some("/b"), true), Some("/b".into()));
+        // Without the variable, a build in progress has a folder of its own.
         if let Some(dir) = os_data_dir("zanto-dev") {
-            assert_eq!(pick(None, None, true), Some(dir.clone()));
-            assert_eq!(pick(Some(""), None, true), Some(dir));
+            assert_eq!(pick(None, None, false), Some(dir.clone()));
+            assert_eq!(pick(Some(""), None, false), Some(dir));
         }
         // Relative values stay relative to here, never to the real folder.
-        assert!(pick(Some("x"), None, false).unwrap().is_absolute());
-        // Only a release build without the variable opens the real data.
-        assert_eq!(pick(None, None, false), None);
-        // Tests are debug builds: every place follows `data_dir`.
+        assert!(pick(Some("x"), None, true).unwrap().is_absolute());
+        // Only a release without the variable opens the real data.
+        assert_eq!(pick(None, None, true), None);
+        // Tests are no release: every place follows `data_dir`.
         let dir = data_dir().unwrap();
         assert_ne!(Some(&dir), os_data_dir("zanto").as_ref());
         assert!(Settings::user_path().starts_with(&dir));
+        assert!(project_config_path().starts_with(&dir));
         assert!(crate::session::db_path().unwrap().starts_with(&dir));
         assert!(
             crate::context::skill_dir(crate::context::SkillScope::Global, None)

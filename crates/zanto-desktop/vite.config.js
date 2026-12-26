@@ -29,7 +29,7 @@ export default defineConfig(async ({ mode }) => {
     clearScreen: false,
     // 2. tauri expects a fixed port, fail if that port is not available
     server: {
-      port: mock ? Number(process.env.ZANTO_TEST_PORT || 1430) : 1420,
+      port: mock ? Number(process.env.ZANTO_TEST_PORT || 1430) : Number(process.env.ZANTO_DEV_PORT || 1420),
       strictPort: true,
       host: host || false,
       hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
