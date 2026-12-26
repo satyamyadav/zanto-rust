@@ -9,7 +9,7 @@
 
 use crate::app::{App, AppManifest, ComponentDecl, StartAction};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use zanto_core::chat::{AppResult, GenaiTool, Target};
@@ -356,9 +356,23 @@ impl FinanceApp {
     fn compute_transactions(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         let category = args.get("category").and_then(|v| v.as_str());
         let month = args.get("month").and_then(|v| v.as_str());
-        let rows: Vec<Value> = self
-            .load_all(data)?
+        let txns = self.load_all(data)?;
+        // `statement`: only what this imported file contains.
+        let of_statement: Option<HashSet<(bool, i64)>> = match args.get("statement").and_then(|v| v.as_i64()) {
+            None => None,
+            Some(id) => Some(sql(data, |c| {
+                c.prepare(
+                    "SELECT t.transfer_id IS NOT NULL, COALESCE(t.transfer_id, t.id)
+                     FROM fin_statement_rows r JOIN fin_transactions t ON t.id = r.transaction_id
+                     WHERE r.statement_id = ?1 AND t.workspace = ?2",
+                )?
+                .query_map(params![id, data.workspace()], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+            })?),
+        };
+        let rows: Vec<Value> = txns
             .iter()
+            .filter(|t| of_statement.as_ref().is_none_or(|ids| ids.contains(&(t.kind == TxnKind::Transfer, t.id))))
             .filter(|t| category.is_none_or(|c| t.category == c))
             .filter(|t| month.is_none_or(|m| t.date.contains(m)))
             .map(|t| {
@@ -523,7 +537,8 @@ impl FinanceApp {
             "safe_to_spend": major(safe_to_spend),
             "trend_months": trend_months,
             "monthly": monthly,
-            "subscriptions": detect_recurring(&all, dec),
+            "subscriptions": detect_recurring(&all, &now, dec),
+            "latest_date": all.iter().map(|t| &t.date).max(), // null when empty
             "quality": view.quality,
         }))
     }
@@ -703,7 +718,7 @@ impl FinanceApp {
     /// Recurring/subscription detection over all transactions of one currency.
     fn compute_recurring(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
         let (view, txns) = self.load_view(data, args)?;
-        Ok(json!({ "currency": view.currency, "items": detect_recurring(&txns, view.dec), "quality": view.quality }))
+        Ok(json!({ "currency": view.currency, "items": detect_recurring(&txns, &today(), view.dec), "quality": view.quality }))
     }
 
     /// Rest-of-this-month cash-flow forecast (run-rate + 3-month averages).

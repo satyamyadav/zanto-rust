@@ -28,7 +28,15 @@
   // A transaction (numeric id) can be edited/categorized; a transfer cannot.
   const isTxn = (r: Row): r is Row & { id: number } => typeof r.id === "number";
 
-  let { initialFilter = "all" }: { initialFilter?: "all" | "uncategorized" } = $props();
+  let {
+    initialFilter = "all",
+    statement = null,
+    onShowAll,
+  }: {
+    initialFilter?: "all" | "uncategorized";
+    statement?: { id: number; file: string } | null; // only what this import contains
+    onShowAll?: () => void;
+  } = $props();
 
   let rows = $state<Row[]>([]);
   let categories = $state<string[]>([]);
@@ -49,7 +57,7 @@
     error = null;
     try {
       const [tx, cats, acc] = await Promise.all([
-        ipc.queryApp("finance", "list_transactions"),
+        ipc.queryApp("finance", "list_transactions", statement ? { statement: statement.id } : {}),
         ipc.queryApp("finance", "categories"),
         ipc.queryApp("finance", "accounts"),
       ]);
@@ -216,6 +224,13 @@
       </Button>
     </div>
   </div>
+
+  {#if statement}
+    <div class="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+      <span class="min-w-0 flex-1 break-words">{rows.length} from {statement.file}</span>
+      <Button size="sm" variant="outline" onclick={() => onShowAll?.()}>Show all</Button>
+    </div>
+  {/if}
 
   <!-- Bulk bar -->
   {#if editing && selected.size}

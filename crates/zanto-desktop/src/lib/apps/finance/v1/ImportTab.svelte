@@ -9,6 +9,9 @@
   import ReviewList from "./ReviewList.svelte";
   import { inputClass, qualityNotes, STATUS, type Choices, type Match, type Quality, type ReadResult, type Statement, type StatementInfo } from "./statements";
 
+  // Shows what a statement added to the ledger.
+  let { onView }: { onView?: (statement: { id: number; file: string }) => void } = $props();
+
   type Account = { id: number; name: string; currency: string };
   type Item = {
     path: string;
@@ -215,6 +218,7 @@
               {#if r.already_there}{r.already_there} of them were there already and count once.{/if}
               {#if r.to_review}{r.to_review === 1 ? "1 pair needs" : `${r.to_review} pairs need`} your review.{/if}
             </div>
+            <Button size="sm" onclick={() => onView?.({ id: r.statement_id!, file: name(item.path) ?? "" })}>View transactions</Button>
           {:else}
             {#if r.status === "unverified"}
               <div class="text-sm">There is no balance to compare with, so check these rows yourself.</div>
@@ -254,6 +258,8 @@
             </div>
             {#if s.status === "held"}
               <Button variant="outline" size="sm" onclick={() => (reviewing = s.id)}>Review</Button>
+            {:else}
+              <Button variant="outline" size="sm" aria-label={`View transactions of ${s.file}`} onclick={() => onView?.(s)}>View transactions</Button>
             {/if}
           </div>
         {/each}

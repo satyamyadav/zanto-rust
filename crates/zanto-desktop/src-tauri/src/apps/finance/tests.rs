@@ -68,15 +68,16 @@ fn trends_builds_per_category_expense_series() {
 #[test]
 fn detect_recurring_finds_monthly_charge() {
     let charge = |merchant: &str, date: &str| Txn { merchant: merchant.into(), ..txn(TxnKind::Expense, 999, date) };
-    let items = detect_recurring(
-        &[
-            charge("Netflix", "2026-04-03"),
-            charge("Netflix", "2026-05-03"),
-            charge("netflix", "2026-06-03"),
-            charge("Coffee", "2026-06-01"),
-        ],
-        2,
-    );
+    let charges = [
+        charge("Netflix", "2026-04-03"),
+        charge("Netflix", "2026-05-03"),
+        charge("netflix", "2026-06-03"),
+        charge("Coffee", "2026-06-01"),
+    ];
+    // Still listed when one charge is missing, gone after two.
+    assert_eq!(detect_recurring(&charges, "2026-08-12", 2).len(), 1);
+    assert!(detect_recurring(&charges, "2026-08-13", 2).is_empty());
+    let items = detect_recurring(&charges, "2026-06-10", 2);
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["merchant"], "Netflix");
     assert_eq!(items[0]["amount"], 9.99);
@@ -655,7 +656,8 @@ fn overview_subscriptions_populated_from_recurring() {
     let (app, ds, _dir) = app_and_store();
     save_account(&app, &ds, json!({ "name": "Checking", "type": "checking", "opening_balance": 0 }));
     // ≥3 charges across ≥3 consecutive months with a ~monthly (25–35d) gap → recurring.
-    for date in ["2026-03-03", "2026-04-03", "2026-05-03"] {
+    for month in last_n_months(&today_month(), 3) {
+        let date = format!("{month}-01");
         app.action(&ds, "add_transaction", json!({ "amount": 9.99, "merchant": "Netflix", "account": "Checking", "date": date })).unwrap();
     }
     let ov = app.query(&ds, "overview", json!({})).unwrap();
@@ -931,6 +933,33 @@ fn shape(v: &Value) -> Value {
         Value::Number(_) => json!("number"),
         Value::String(_) => json!("string"),
     }
+}
+
+#[test]
+fn a_statement_shows_exactly_its_own_transactions() {
+    let (app, ds, _dir) = app_and_store();
+    let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
+    let own = |id: &Value| {
+        let rows = app.query(&ds, "list_transactions", json!({ "statement": id })).unwrap()["rows"].clone();
+        let mut names: Vec<String> = rows.as_array().unwrap().iter().map(|r| format!("{} {}", r["type"], r["merchant"])).collect();
+        names.sort();
+        names
+    };
+    app.action(&ds, "add_transaction", json!({ "amount": 3, "merchant": "Typed", "account": "Bank" })).unwrap();
+    let november = import(&ds, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let held = import(&ds, bank, BROKEN, json!({}))["statement_id"].clone();
+    assert_eq!(own(&november).len(), 2);
+    assert_eq!(own(&held).len(), 0);
+    assert_eq!(own(&json!(999)).len(), 0);
+
+    // A row that became part of a transfer is still shown.
+    let card = save_account(&app, &ds, json!({ "name": "Card", "type": "credit" }));
+    import(&ds, card, "Date,Description,Amount\n2026-11-13,Card payment,-10.00\n", json!({ "unsigned_is": "out" }));
+    let open = app.query(&ds, "reviews", json!({})).unwrap()["matches"].clone();
+    let transfer = open.as_array().unwrap().iter().find(|m| m["kind"] == json!("transfer")).unwrap()["id"].clone();
+    app.action(&ds, "confirm_matches", json!({ "ids": [transfer] })).unwrap();
+    assert_eq!(own(&november).len(), 2);
+    assert!(own(&november).iter().any(|n| n.contains("transfer")));
 }
 
 /// `contract/fixtures/finance_queries.json` holds the real shapes; the UI test

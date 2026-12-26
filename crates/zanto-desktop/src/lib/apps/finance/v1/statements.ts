@@ -78,7 +78,7 @@ export function qualityNotes(q: Quality | undefined): string[] {
   return [
     ...some(q.matches_waiting, "1 pair needs review; both entries count until then.", "# pairs need review; both entries of each count until then."),
     ...some(q.held_statements, "1 statement is held back.", "# statements are held back."),
-    ...some(q.unverified_statements, "1 statement has no matching balance.", "# statements have no matching balance."),
+    ...some(q.unverified_statements, "1 statement isn't confirmed by a balance.", "# statements aren't confirmed by a balance."),
     ...q.gaps.map((g) => `${g.account}: a statement may be missing between ${g.from} and ${g.to}.`),
   ];
 }

@@ -148,6 +148,7 @@ function overview() {
     currencies: [currency],
     trend_months: trendMonths,
     month: MONTH,
+    latest_date: txns.map((t) => t.date).sort().at(-1) ?? null,
     income, spent, net: income - spent,
     safe_to_spend,
     net_worth: accounts.reduce((s, a) => s + accountBalance(a.name), 0),
@@ -300,13 +301,16 @@ export async function importStatement(a: any): Promise<any> {
 }
 
 // ── dispatch ────────────────────────────────────────────────────────────────
+const inStatement = (t: MockTxn, id?: number) =>
+  id === undefined || statements.some((s) => s.id === id && s.account === t.account && s.rows.some((r) => r.description === t.merchant && r.date === t.date));
+
 export async function financeQuery(query: string, _args: any): Promise<any> {
   switch (query) {
     case "overview": return overview();
     case "profile": return { setup: true, currency, monthly_income: 3200, categories: CATEGORIES };
     case "categories": return CATEGORIES;
     case "list_transactions":
-      return { rows: txns.map((t) => ({ ...t, currency })).sort((a, b) => b.date.localeCompare(a.date)) };
+      return { rows: txns.filter((t) => inStatement(t, _args?.statement)).map((t) => ({ ...t, currency })).sort((a, b) => b.date.localeCompare(a.date)) };
     case "accounts": {
       const total = accounts.reduce((s, a) => s + accountBalance(a.name) * (a.currency === currency ? 1 : (rate ?? NaN)), 0);
       const rates = rate ? [{ from: "INR", rate, date: "2026-06-28" }] : [];
@@ -436,4 +440,9 @@ async function act(action: string, args: any): Promise<any> {
     case "save_goals": { goals = args.goals ?? []; return { goals }; }
     default: return {};
   }
+}
+
+/** For tests: change a date without the app noticing. */
+export function moveTransaction(id: number, date: string): void {
+  txns.find((t) => t.id === id)!.date = date;
 }

@@ -37,6 +37,7 @@
     currency?: string;
     currencies?: string[];
     month?: string;
+    latest_date?: string | null;
     income?: number;
     spent?: number;
     net?: number;
@@ -54,7 +55,7 @@
     quality?: Quality;
   };
 
-  let { onReviewUncategorized, onReviewImports }: { onReviewUncategorized?: () => void; onReviewImports?: () => void } =
+  let { onReviewUncategorized, onReviewImports, onViewTransactions }: { onReviewUncategorized?: () => void; onReviewImports?: () => void; onViewTransactions?: () => void } =
     $props();
 
   let overview = $state<Overview | null>(null);
@@ -82,6 +83,10 @@
   const drillMonthData = $derived(
     (overview?.monthly ?? []).find((m) => m.month === drillMonth) ?? null,
   );
+
+  /** "2026-06…" as "June 2026". */
+  const monthName = (date: string) =>
+    new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1).toLocaleDateString("en", { month: "long", year: "numeric" });
 
   // Donut geometry: build conic-gradient stops for this month's category spend.
   const donutPalette = [
@@ -210,6 +215,18 @@
         </div>
       </div>
     </div>
+
+    <!-- Without this, importing an older statement looks as if nothing happened. -->
+    {#if overview.latest_date && overview.month && overview.latest_date.slice(0, 7) < overview.month}
+      <div class="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+        <span class="min-w-0 flex-1">
+          No transactions in {monthName(overview.month)} yet. Your latest are from {monthName(overview.latest_date)}.
+        </span>
+        <Button variant="outline" size="sm" class="h-7 shrink-0 px-2 text-xs" onclick={() => onViewTransactions?.()}>
+          View transactions
+        </Button>
+      </div>
+    {/if}
 
     <!-- What may still change these totals. -->
     {#if qualityNotes(overview.quality).length}

@@ -144,6 +144,8 @@ const RECUR_MIN_OCCURRENCES: usize = 3;
 const RECUR_MIN_MONTHS: usize = 3;
 const RECUR_MIN_GAP_DAYS: i64 = 25;
 const RECUR_MAX_GAP_DAYS: i64 = 35;
+/// Two charges missed: it has ended. One may only be missing from the latest import.
+const RECUR_ENDED_DAYS: i64 = 2 * RECUR_MAX_GAP_DAYS;
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -164,7 +166,8 @@ pub(super) fn date_ordinal(date: &str) -> Option<i64> {
 
 /// Detect recurring expenses: same merchant + ~amount, ≥3 occurrences across ≥3
 /// distinct months with a ~monthly median gap. Sorted by monthly_total desc.
-pub(super) fn detect_recurring(txns: &[Txn], dec: u32) -> Vec<Value> {
+pub(super) fn detect_recurring(txns: &[Txn], today: &str, dec: u32) -> Vec<Value> {
+    let today = date_ordinal(today).unwrap_or(0);
     // (merchant_lower, amount rounded to whole unit) → its charges
     let mut groups: HashMap<(String, i64), Vec<(i64, &Txn)>> = HashMap::new();
     for t in txns {
@@ -183,6 +186,9 @@ pub(super) fn detect_recurring(txns: &[Txn], dec: u32) -> Vec<Value> {
             continue;
         }
         charges.sort_by_key(|(ord, _)| *ord);
+        if today - charges[charges.len() - 1].0 > RECUR_ENDED_DAYS {
+            continue;
+        }
         let mut gaps: Vec<i64> = charges.windows(2).map(|w| w[1].0 - w[0].0).collect();
         gaps.sort_unstable();
         if !(RECUR_MIN_GAP_DAYS..=RECUR_MAX_GAP_DAYS).contains(&gaps[gaps.len() / 2]) {

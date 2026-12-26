@@ -132,3 +132,30 @@ test("the AI can open a tab, and what it changed shows up", async ({ page }) => 
   await say("open import");
   await expect(page.getByRole("tab", { name: "Import" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("an import leads to its transactions", async ({ page }) => {
+  await choose(page, "june.pdf");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByLabel("june.pdf", { exact: true }).getByRole("button", { name: "View transactions" }).click();
+  await expect(page.getByText("2 from june.pdf")).toBeVisible();
+  await expect(page.getByText("UBER TRIP HELP.UBER.COM")).toBeVisible();
+  await expect(page.getByText("NETFLIX.COM")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(page.getByText("NETFLIX.COM")).toBeVisible();
+
+  // Also later, from the list of imports.
+  await page.getByRole("tab", { name: "Import" }).click();
+  await page.getByRole("button", { name: "View transactions of june.pdf" }).click();
+  await expect(page.getByText("2 from june.pdf")).toBeVisible();
+});
+
+test("a month without transactions says where the latest are", async ({ page }) => {
+  await page.evaluate(async () => {
+    const mock = await import(/* @vite-ignore */ "/src/lib/mock/finance.ts" as string);
+    for (const t of (await mock.financeQuery("list_transactions", {})).rows) await mock.moveTransaction(t.id, "2026-04-05");
+  });
+  await page.getByRole("tab", { name: "Dashboard" }).click();
+  await expect(page.getByText("No transactions in June 2026 yet. Your latest are from April 2026.")).toBeVisible();
+  await page.getByRole("button", { name: "View transactions" }).click();
+  await expect(page.getByText("NETFLIX.COM")).toBeVisible();
+});

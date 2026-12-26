@@ -16,6 +16,9 @@
   // Filter the Transactions tab opens with (set by the dashboard's nudge).
   let txFilter = $state<"all" | "uncategorized">("all");
 
+  // Set by "View transactions" of an import: the Transactions tab shows only that file.
+  let statement = $state<{ id: number; file: string } | null>(null);
+
   // Bumped to reload the open tab.
   let version = $state(0);
 
@@ -27,6 +30,7 @@
 
   function reviewUncategorized() {
     txFilter = "uncategorized";
+    statement = null;
     tab = "transactions";
   }
 
@@ -59,7 +63,7 @@
         role="tab"
         aria-selected={tab === t.id}
         class={tabClass(tab === t.id)}
-        onclick={() => (tab = t.id)}
+        onclick={() => { tab = t.id; statement = null; }}
       >
         <t.Icon class="size-4" />
         {t.label}
@@ -71,15 +75,15 @@
 
   {#key version}
     {#if tab === "dashboard"}
-      <DashboardTab onReviewUncategorized={reviewUncategorized} onReviewImports={() => (tab = "import")} />
+      <DashboardTab onReviewUncategorized={reviewUncategorized} onReviewImports={() => (tab = "import")} onViewTransactions={() => (tab = "transactions")} />
     {:else if tab === "transactions"}
-      {#key txFilter}
-        <TransactionsTab initialFilter={txFilter} />
+      {#key `${txFilter} ${statement?.id}`}
+        <TransactionsTab initialFilter={txFilter} {statement} onShowAll={() => (statement = null)} />
       {/key}
     {:else if tab === "accounts"}
       <AccountsTab />
     {:else if tab === "import"}
-      <ImportTab />
+      <ImportTab onView={({ id, file }) => { statement = { id, file }; txFilter = "all"; tab = "transactions"; }} />
     {/if}
   {/key}
 </div>
