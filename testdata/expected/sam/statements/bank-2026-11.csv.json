@@ -1,0 +1,31 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-01", "description": "DIRECT DEBIT MOCKINGTON HOMES RENT", "cents": -145000, "currency": "USD"},
+  {"date": "2026-11-01", "description": "POS GLUGALOT FUEL #0011 TESTVILLE", "cents": -3237, "currency": "USD"},
+  {"date": "2026-11-02", "description": "POS NOODLEFROG BISTRO #0039 TESTVILLE", "cents": -632, "currency": "USD"},
+  {"date": "2026-11-03", "description": "POS ZORBLAT MARKET #0035 TESTVILLE", "cents": -4973, "currency": "USD"},
+  {"date": "2026-11-07", "description": "POS ZORBLAT MARKET #0040 TESTVILLE", "cents": -4532, "currency": "USD"},
+  {"date": "2026-11-08", "description": "POS SPROCKLE HARDWARE #0014 TESTVILLE", "cents": -8534, "currency": "USD"},
+  {"date": "2026-11-12", "description": "DIRECT DEBIT VOLTWICK ENERGY", "cents": -7896, "currency": "USD"},
+  {"date": "2026-11-13", "description": "POS ZORBLAT MARKET #0028 TESTVILLE", "cents": -5562, "currency": "USD"},
+  {"date": "2026-11-14", "description": "POS TRUNDLEBUS TICKETS #0006 TESTVILLE", "cents": -3634, "currency": "USD"},
+  {"date": "2026-11-17", "description": "POS TRUNDLEBUS TICKETS #0023 TESTVILLE", "cents": -690, "currency": "USD"},
+  {"date": "2026-11-17", "description": "POS GLUGALOT FUEL #0012 TESTVILLE", "cents": -764, "currency": "USD"},
+  {"date": "2026-11-18", "description": "POS GLUGALOT FUEL #0024 TESTVILLE", "cents": -3721, "currency": "USD"},
+  {"date": "2026-11-20", "description": "CARD PAYMENT", "cents": -57181, "currency": "USD"},
+  {"date": "2026-11-22", "description": "POS PRETENDLY FRESH #0009 TESTVILLE", "cents": -7568, "currency": "USD"},
+  {"date": "2026-11-22", "description": "POS TRUNDLEBUS TICKETS #0029 TESTVILLE", "cents": -2918, "currency": "USD"},
+  {"date": "2026-11-24", "description": "POS ZORBLAT MARKET #0032 TESTVILLE", "cents": -8332, "currency": "USD"},
+  {"date": "2026-11-25", "description": "ZIBBLE WORKS PAYROLL", "cents": 335000, "currency": "USD"},
+  {"date": "2026-11-26", "description": "TRANSFER TO SAVINGS", "cents": -40000, "currency": "USD"},
+  {"date": "2026-11-26", "description": "POS PICKLEMOOSE DINER #0007 TESTVILLE", "cents": -667, "currency": "USD"},
+  {"date": "2026-11-28", "description": "POS PRETENDLY FRESH #0026 TESTVILLE", "cents": -4224, "currency": "USD"},
+  {"date": "2026-11-30", "description": "POS ZORBLAT MARKET #0035 TESTVILLE", "cents": -1464, "currency": "USD"},
+  {"date": "2026-11-30", "description": "POS GLUGALOT FUEL #0015 TESTVILLE", "cents": -1586, "currency": "USD"}
+ ]
+}

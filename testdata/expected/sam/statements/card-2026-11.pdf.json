@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": -57181,
+ "closing_cents": -54387,
+ "rows": [
+  {"date": "2026-11-04", "description": "ZORBLAT MARKET TESTVILLE", "cents": -6247, "currency": "USD"},
+  {"date": "2026-11-08", "description": "PLONKVID *7301", "cents": -1549, "currency": "USD"},
+  {"date": "2026-11-08", "description": "WAFFLEGNOME BAKERY TESTVILLE", "cents": -3400, "currency": "USD"},
+  {"date": "2026-11-09", "description": "NOODLEFROG BISTRO TESTVILLE", "cents": -1771, "currency": "USD"},
+  {"date": "2026-11-12", "description": "QX7 MERCH SVC TESTVILLE", "cents": -2590, "currency": "USD"},
+  {"date": "2026-11-13", "description": "WAFFLEGNOME BAKERY TESTVILLE", "cents": -2801, "currency": "USD"},
+  {"date": "2026-11-13", "description": "SPROCKLE HARDWARE TESTVILLE", "cents": -5270, "currency": "USD"},
+  {"date": "2026-11-14", "description": "FIZZWOCK CAFE TESTVILLE", "cents": -2431, "currency": "USD"},
+  {"date": "2026-11-15", "description": "PICKLEMOOSE DINER TESTVILLE", "cents": -4122, "currency": "USD"},
+  {"date": "2026-11-17", "description": "WUMBLESONG MUSIC", "cents": -999, "currency": "USD"},
+  {"date": "2026-11-21", "description": "PAYMENT RECEIVED THANK YOU", "cents": 57181, "currency": "USD"},
+  {"date": "2026-11-21", "description": "ZORBLAT MARKET TESTVILLE", "cents": -3495, "currency": "USD"},
+  {"date": "2026-11-21", "description": "WAFFLEGNOME BAKERY TESTVILLE", "cents": -3507, "currency": "USD"},
+  {"date": "2026-11-25", "description": "WAFFLEGNOME BAKERY TESTVILLE", "cents": -1775, "currency": "USD"},
+  {"date": "2026-11-26", "description": "NOODLEFROG BISTRO TESTVILLE", "cents": -1728, "currency": "USD"},
+  {"date": "2026-11-26", "description": "CASH WITHDRAWAL ATM TESTVILLE", "cents": -2676, "currency": "USD"},
+  {"date": "2026-11-27", "description": "TRUNDLEBUS TICKETS TESTVILLE", "cents": -1901, "currency": "USD"},
+  {"date": "2026-11-28", "description": "TRUNDLEBUS TICKETS TESTVILLE", "cents": -2522, "currency": "USD"},
+  {"date": "2026-11-29", "description": "BUMBLEPAGE BOOKS TESTVILLE", "cents": -5603, "currency": "USD"}
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": 880867,
+ "closing_cents": 889824,
+ "rows": [
+  {"date": "2026-10-01", "description": "DIRECT DEBIT MOCKINGTON HOMES RENT", "cents": -145000, "currency": "USD"},
+  {"date": "2026-10-01", "description": "POS FIZZWOCK CAFE #0003 TESTVILLE", "cents": -481, "currency": "USD"},
+  {"date": "2026-10-04", "description": "POS SOCKWOMBLE CLOTHING #0039 TESTVILLE", "cents": -2725, "currency": "USD"},
+  {"date": "2026-10-05", "description": "POS GLUGALOT FUEL #0039 TESTVILLE", "cents": -3685, "currency": "USD"},
+  {"date": "2026-10-08", "description": "POS NOODLEFROG BISTRO #0023 TESTVILLE", "cents": -3145, "currency": "USD"},
+  {"date": "2026-10-10", "description": "POS ZORBLAT MARKET #0001 TESTVILLE", "cents": -7179, "currency": "USD"},
+  {"date": "2026-10-10", "description": "POS PICKLEMOOSE DINER #0002 TESTVILLE", "cents": -2419, "currency": "USD"},
+  {"date": "2026-10-11", "description": "POS NOODLEFROG BISTRO #0032 TESTVILLE", "cents": -2260, "currency": "USD"},
+  {"date": "2026-10-12", "description": "DIRECT DEBIT VOLTWICK ENERGY", "cents": -9191, "currency": "USD"},
+  {"date": "2026-10-13", "description": "POS QX7 MERCH SVC #0027 TESTVILLE", "cents": -5852, "currency": "USD"},
+  {"date": "2026-10-15", "description": "DIRECT DEBIT UMBRELLAPHANT INSURANCE", "cents": -18600, "currency": "USD"},
+  {"date": "2026-10-18", "description": "POS NOODLEFROG BISTRO #0021 TESTVILLE", "cents": -1719, "currency": "USD"},
+  {"date": "2026-10-18", "description": "POS QX7 MERCH SVC #0015 TESTVILLE", "cents": -4306, "currency": "USD"},
+  {"date": "2026-10-20", "description": "CARD PAYMENT", "cents": -69068, "currency": "USD"},
+  {"date": "2026-10-25", "description": "ZIBBLE WORKS PAYROLL", "cents": 335000, "currency": "USD"},
+  {"date": "2026-10-26", "description": "TRANSFER TO SAVINGS", "cents": -40000, "currency": "USD"},
+  {"date": "2026-10-26", "description": "POS FIZZWOCK CAFE #0029 TESTVILLE", "cents": -1123, "currency": "USD"},
+  {"date": "2026-10-28", "description": "POS PRETENDLY FRESH #0017 TESTVILLE", "cents": -6077, "currency": "USD"},
+  {"date": "2026-10-30", "description": "POS NOODLEFROG BISTRO #0039 TESTVILLE", "cents": -3213, "currency": "USD"}
+ ]
+}

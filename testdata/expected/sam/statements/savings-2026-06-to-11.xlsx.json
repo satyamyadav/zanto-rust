@@ -1,0 +1,22 @@
+{
+ "account_type": "savings",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-06-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-06-30", "description": "INTEREST", "cents": 2335, "currency": "USD"},
+  {"date": "2026-07-03", "description": "TRANSFER TO EVERYDAY ACCOUNT", "cents": -90000, "currency": "USD"},
+  {"date": "2026-07-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-07-31", "description": "INTEREST", "cents": 2216, "currency": "USD"},
+  {"date": "2026-08-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-08-31", "description": "INTEREST", "cents": 2321, "currency": "USD"},
+  {"date": "2026-09-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-09-30", "description": "INTEREST", "cents": 2427, "currency": "USD"},
+  {"date": "2026-10-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-10-31", "description": "INTEREST", "cents": 2533, "currency": "USD"},
+  {"date": "2026-11-26", "description": "TRANSFER FROM EVERYDAY ACCOUNT", "cents": 40000, "currency": "USD"},
+  {"date": "2026-11-30", "description": "INTEREST", "cents": 2640, "currency": "USD"}
+ ]
+}
