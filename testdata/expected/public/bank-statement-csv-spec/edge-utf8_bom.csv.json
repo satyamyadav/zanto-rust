@@ -1,0 +1,10 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-03-10", "description": "Vendor payment", "cents": -42000, "currency": "USD"}
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "account_type": "checking",
+ "account_currency": "BRL",
+ "outcome": "ask:columns",
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "reference": 2,
+   "amount": 3,
+   "balance": 4
+  }
+ },
+ "then": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "PAGTO BOLETO ENERGIA", "cents": -4820, "currency": "BRL"},
+  {"date": "2026-09-01", "description": "PAGTO BOLETO ENERGIA", "cents": -55158, "currency": "BRL"},
+  {"date": "2026-09-01", "description": "PIX ENVIADO JOÃO PEREIRA", "cents": -32424, "currency": "BRL"},
+  {"date": "2026-09-02", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 246427, "currency": "BRL"},
+  {"date": "2026-09-02", "description": "RENDIMENTO APLICAÇÃO", "cents": 22522, "currency": "BRL"},
+  {"date": "2026-09-03", "description": "COMPRA CARTAO DEB MERCADO BOM PRECO", "cents": -46493, "currency": "BRL"},
+  {"date": "2026-09-03", "description": "COMPRA CARTAO DEB MERCADO BOM PRECO", "cents": -84120, "currency": "BRL"},
+  {"date": "2026-09-03", "description": "TARIFA PACOTE SERVICOS", "cents": -50255, "currency": "BRL"},
+  {"date": "2026-09-05", "description": "RENDIMENTO APLICAÇÃO", "cents": 118687, "currency": "BRL"},
+  {"date": "2026-09-05", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 268150, "currency": "BRL"},
+  {"date": "2026-09-05", "description": "TARIFA PACOTE SERVICOS", "cents": -108662, "currency": "BRL"},
+  {"date": "2026-09-08", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 119246, "currency": "BRL"},
+  {"date": "2026-09-08", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 142883, "currency": "BRL"},
+  {"date": "2026-09-08", "description": "TARIFA PACOTE SERVICOS", "cents": -102175, "currency": "BRL"},
+  {"date": "2026-09-10", "description": "PIX ENVIADO JOÃO PEREIRA", "cents": -68818, "currency": "BRL"},
+  {"date": "2026-09-11", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 56718, "currency": "BRL"},
+  {"date": "2026-09-12", "description": "TARIFA PACOTE SERVICOS", "cents": -16624, "currency": "BRL"},
+  {"date": "2026-09-13", "description": "PIX ENVIADO JOÃO PEREIRA", "cents": -90687, "currency": "BRL"},
+  {"date": "2026-09-15", "description": "COMPRA CARTAO DEB MERCADO BOM PRECO", "cents": -76127, "currency": "BRL"},
+  {"date": "2026-09-15", "description": "TARIFA PACOTE SERVICOS", "cents": -50107, "currency": "BRL"},
+  {"date": "2026-09-15", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 12051, "currency": "BRL"},
+  {"date": "2026-09-17", "description": "PIX ENVIADO JOÃO PEREIRA", "cents": -83638, "currency": "BRL"},
+  {"date": "2026-09-18", "description": "COMPRA CARTAO DEB MERCADO BOM PRECO", "cents": -87601, "currency": "BRL"},
+  {"date": "2026-09-20", "description": "TED RECEBIDA CLIENTE LTDA", "cents": 264726, "currency": "BRL"},
+  {"date": "2026-09-20", "description": "TARIFA PACOTE SERVICOS", "cents": -13363, "currency": "BRL"},
+  {"date": "2026-09-20", "description": "TED RECEBIDA CLIENTE LTDA", "cents": 223751, "currency": "BRL"},
+  {"date": "2026-09-22", "description": "RENDIMENTO APLICAÇÃO", "cents": 21201, "currency": "BRL"},
+  {"date": "2026-09-22", "description": "TED RECEBIDA CLIENTE LTDA", "cents": 91309, "currency": "BRL"},
+  {"date": "2026-09-22", "description": "PAGTO BOLETO ENERGIA", "cents": -75642, "currency": "BRL"},
+  {"date": "2026-09-23", "description": "COMPRA CARTAO DEB MERCADO BOM PRECO", "cents": -29638, "currency": "BRL"},
+  {"date": "2026-09-23", "description": "TED RECEBIDA CLIENTE LTDA", "cents": 32958, "currency": "BRL"},
+  {"date": "2026-09-26", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 259203, "currency": "BRL"},
+  {"date": "2026-09-26", "description": "PIX ENVIADO JOÃO PEREIRA", "cents": -80123, "currency": "BRL"},
+  {"date": "2026-09-26", "description": "PIX RECEBIDO - MARIA SOUZA", "cents": 272454, "currency": "BRL"}
+ ]
+}

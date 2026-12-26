@@ -1,0 +1,20 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": 390677,
+ "closing_cents": 487865,
+ "rows": [
+  {"date": "2026-02-26", "description": "AMAZON MKTPLACE PMTS", "cents": -6499, "currency": "USD"},
+  {"date": "2026-02-27", "description": "CITY ELECTRIC UTILITY", "cents": -9135, "currency": "USD"},
+  {"date": "2026-03-02", "description": "ACME CORP PAYROLL DIRECT DEP", "cents": 250000, "currency": "USD"},
+  {"date": "2026-03-05", "description": "ONLINE TRANSFER TO LANDLORD RENT", "cents": -120000, "currency": "USD"},
+  {"date": "2026-03-07", "description": "ZELLE FROM JORDAN LEE", "cents": 6000, "currency": "USD"},
+  {"date": "2026-03-10", "description": "WHOLE FOODS MARKET #1021", "cents": -5775, "currency": "USD"},
+  {"date": "2026-03-12", "description": "NETFLIX.COM", "cents": -1549, "currency": "USD"},
+  {"date": "2026-03-15", "description": "IRONWORKS GYM MEMBERSHIP", "cents": -3900, "currency": "USD"},
+  {"date": "2026-03-18", "description": "SPOTIFY USA", "cents": -1099, "currency": "USD"},
+  {"date": "2026-03-22", "description": "UBER TRIP", "cents": -3175, "currency": "USD"},
+  {"date": "2026-03-27", "description": "CITY ELECTRIC UTILITY", "cents": -7680, "currency": "USD"}
+ ]
+}

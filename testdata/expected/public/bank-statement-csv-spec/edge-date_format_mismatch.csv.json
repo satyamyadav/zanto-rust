@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask:date_order",
+ "answer": {
+  "day_first": true
+ },
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-03-01", "description": "Supplier payment", "cents": -42510, "currency": "USD"},
+  {"date": "2025-03-02", "description": "Client receipt", "cents": 98000, "currency": "USD"}
+ ]
+}

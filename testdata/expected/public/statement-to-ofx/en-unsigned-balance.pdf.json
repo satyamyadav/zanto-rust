@@ -1,0 +1,21 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": 50000,
+ "closing_cents": -16554,
+ "rows": [
+  {"date": "2026-03-01", "description": "Salary", "cents": 39624, "currency": "USD"},
+  {"date": "2026-03-03", "description": "Card purchase - Pharmacy", "cents": -16128, "currency": "USD"},
+  {"date": "2026-03-05", "description": "Salary", "cents": 12337, "currency": "USD"},
+  {"date": "2026-03-08", "description": "Card purchase - Pharmacy", "cents": -13338, "currency": "USD"},
+  {"date": "2026-03-10", "description": "Card purchase - Bookshop", "cents": -16866, "currency": "USD"},
+  {"date": "2026-03-12", "description": "Salary", "cents": 16646, "currency": "USD"},
+  {"date": "2026-03-14", "description": "Refund - Online store", "cents": 30910, "currency": "USD"},
+  {"date": "2026-03-17", "description": "Salary", "cents": 12245, "currency": "USD"},
+  {"date": "2026-03-19", "description": "Card purchase - Bookshop", "cents": -34095, "currency": "USD"},
+  {"date": "2026-03-21", "description": "Card purchase - Bookshop", "cents": -38988, "currency": "USD"},
+  {"date": "2026-03-23", "description": "Card purchase - Bookshop", "cents": -34902, "currency": "USD"},
+  {"date": "2026-03-26", "description": "Card purchase - Bookshop", "cents": -23999, "currency": "USD"}
+ ]
+}

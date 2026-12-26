@@ -1,0 +1,31 @@
+{
+ "account_type": "checking",
+ "account_currency": "BRL",
+ "outcome": "ask:columns",
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2,
+   "balance": 3
+  },
+  "day_first": true
+ },
+ "then": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-05-01", "description": "PIX 1 PADARIA SÃO JOSÉ", "cents": -12345, "currency": "BRL"},
+  {"date": "2026-05-02", "description": "PIX 2 PADARIA SÃO JOSÉ", "cents": -24690, "currency": "BRL"},
+  {"date": "2026-05-03", "description": "PIX 3 PADARIA SÃO JOSÉ", "cents": -37035, "currency": "BRL"},
+  {"date": "2026-05-04", "description": "PIX 4 PADARIA SÃO JOSÉ", "cents": 49380, "currency": "BRL"},
+  {"date": "2026-05-05", "description": "PIX 5 PADARIA SÃO JOSÉ", "cents": -61725, "currency": "BRL"},
+  {"date": "2026-05-06", "description": "PIX 6 PADARIA SÃO JOSÉ", "cents": -74070, "currency": "BRL"},
+  {"date": "2026-05-07", "description": "PIX 7 PADARIA SÃO JOSÉ", "cents": -86415, "currency": "BRL"},
+  {"date": "2026-05-08", "description": "PIX 8 PADARIA SÃO JOSÉ", "cents": 98760, "currency": "BRL"},
+  {"date": "2026-05-09", "description": "PIX 9 PADARIA SÃO JOSÉ", "cents": -111105, "currency": "BRL"},
+  {"date": "2026-05-10", "description": "PIX 10 PADARIA SÃO JOSÉ", "cents": -123450, "currency": "BRL"},
+  {"date": "2026-05-11", "description": "PIX 11 PADARIA SÃO JOSÉ", "cents": -135795, "currency": "BRL"},
+  {"date": "2026-05-12", "description": "PIX 12 PADARIA SÃO JOSÉ", "cents": 148140, "currency": "BRL"}
+ ]
+}

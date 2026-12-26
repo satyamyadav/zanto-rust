@@ -3,9 +3,11 @@
  "account_currency": "EUR",
  "outcome": "ask:columns",
  "answer": {
-  "date": "Buchungstag",
-  "description": "Verwendungszweck",
-  "amount": "Betrag"
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2
+  }
  },
  "then": "not_checked",
  "opening_cents": null,

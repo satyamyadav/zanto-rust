@@ -1,0 +1,27 @@
+{
+ "account_type": "checking",
+ "account_currency": "BRL",
+ "outcome": "ask:columns",
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2
+  }
+ },
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-10-02", "description": "DEPOSITO EM DINHEIRO", "cents": 61503, "currency": "BRL"},
+  {"date": "2026-10-05", "description": "COMPRA ELO POSTO CENTRAL", "cents": -76156, "currency": "BRL"},
+  {"date": "2026-10-08", "description": "SAQUE 24H", "cents": -59579, "currency": "BRL"},
+  {"date": "2026-10-12", "description": "SAQUE 24H", "cents": -15920, "currency": "BRL"},
+  {"date": "2026-10-15", "description": "SAQUE 24H", "cents": -85495, "currency": "BRL"},
+  {"date": "2026-10-17", "description": "TRANSF RECEBIDA", "cents": 49931, "currency": "BRL"},
+  {"date": "2026-10-21", "description": "PAGAMENTO CONVENIO AGUA", "cents": -20146, "currency": "BRL"},
+  {"date": "2026-10-23", "description": "TRANSF RECEBIDA", "cents": 54638, "currency": "BRL"},
+  {"date": "2026-10-26", "description": "TRANSF RECEBIDA", "cents": 67292, "currency": "BRL"},
+  {"date": "2026-10-30", "description": "COMPRA ELO POSTO CENTRAL", "cents": -14474, "currency": "BRL"}
+ ]
+}

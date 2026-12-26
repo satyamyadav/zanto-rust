@@ -1,0 +1,17 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": -31822,
+ "closing_cents": -59605,
+ "rows": [
+  {"date": "2026-01-04", "description": "WHOLE FOODS MARKET #1021", "cents": -9640, "currency": "USD"},
+  {"date": "2026-01-08", "description": "AUTOPAY PAYMENT - THANK YOU", "cents": 31822, "currency": "USD"},
+  {"date": "2026-01-11", "description": "SPOTIFY USA", "cents": -1099, "currency": "USD"},
+  {"date": "2026-01-13", "description": "DELTA AIR LINES ATLANTA", "cents": -28460, "currency": "USD"},
+  {"date": "2026-01-17", "description": "BISTRO LUNA", "cents": -5875, "currency": "USD"},
+  {"date": "2026-01-20", "description": "AMAZON MKTPLACE REFUND", "cents": 2499, "currency": "USD"},
+  {"date": "2026-01-24", "description": "SHELL OIL 5521", "cents": -4130, "currency": "USD"},
+  {"date": "2026-01-29", "description": "IKEA PORTLAND", "cents": -12900, "currency": "USD"}
+ ]
+}

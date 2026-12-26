@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": 290015,
+ "closing_cents": 375043,
+ "rows": [
+  {"date": "2026-02-02", "description": "ACME CORP PAYROLL DIRECT DEP", "cents": 250000, "currency": "USD"},
+  {"date": "2026-02-05", "description": "ONLINE TRANSFER TO LANDLORD RENT", "cents": -120000, "currency": "USD"},
+  {"date": "2026-02-09", "description": "WHOLE FOODS MARKET #1021", "cents": -13140, "currency": "USD"},
+  {"date": "2026-02-12", "description": "NETFLIX.COM", "cents": -1549, "currency": "USD"},
+  {"date": "2026-02-14", "description": "BISTRO LUNA VALENTINES", "cents": -9650, "currency": "USD"},
+  {"date": "2026-02-15", "description": "IRONWORKS GYM MEMBERSHIP", "cents": -3900, "currency": "USD"},
+  {"date": "2026-02-18", "description": "SPOTIFY USA", "cents": -1099, "currency": "USD"},
+  {"date": "2026-02-26", "description": "AMAZON MKTPLACE PMTS", "cents": -6499, "currency": "USD"},
+  {"date": "2026-02-27", "description": "CITY ELECTRIC UTILITY", "cents": -9135, "currency": "USD"}
+ ]
+}

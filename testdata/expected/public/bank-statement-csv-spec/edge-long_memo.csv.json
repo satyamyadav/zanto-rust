@@ -1,0 +1,10 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-04-18", "description": "Detailed reimbursement", "cents": -9850, "currency": "USD"}
+ ]
+}

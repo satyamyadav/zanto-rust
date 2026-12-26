@@ -857,15 +857,57 @@ fn the_private_checker_prints_no_text_or_amounts() {
         "Date,Description,Amount\n13/12/2026,Tea,abc\n",
         "secret,words\n",
     ] {
-        let out = describe("Netflix.csv", text.as_bytes(), None, false, "USD");
+        let out = describe(
+            "Netflix.csv",
+            text.as_bytes(),
+            None,
+            false,
+            "USD",
+            &Value::Null,
+        );
         for private in [
             "Netflix", "Coffee", "Tea", "abc", "secret", "4.50", "140", "2026",
         ] {
             assert!(!out.contains(private), "{private:?} in {out}");
         }
     }
-    assert!(describe("a.csv", BROKEN.as_bytes(), None, false, "USD")
-        .starts_with("result: held\nbreaks at: row 2\n"));
+    assert!(
+        describe("a.csv", BROKEN.as_bytes(), None, false, "USD", &Value::Null)
+            .starts_with("result: held\nbreaks at: row 2\n")
+    );
+}
+
+#[test]
+fn the_private_checker_compares_with_expected_rows() {
+    let text = "Date,Description,Amount,Balance\n2026-11-03,Tea,-4.50,95.50\n2026-11-04,Pay,10.00,105.50\n";
+    let row = |date: &str, text: &str, cents: i64| json!({ "date": date, "description": text, "cents": cents, "currency": "USD" });
+    let good = json!({
+        "account_type": "checking", "account_currency": "USD", "outcome": "checked",
+        "opening_cents": null, "closing_cents": null,
+        "rows": [row("2026-11-03", "Tea", -450), row("2026-11-04", "Pay", 1000)],
+    });
+    let run = |text: &str, expected: &Value, choices: &Value| {
+        compare("a.csv", text.as_bytes(), expected, choices)
+    };
+    assert_eq!(run(text, &good, &Value::Null), "same");
+
+    let mut other = good.clone();
+    other["outcome"] = json!("held");
+    other["closing_cents"] = json!(10550);
+    other["rows"] = json!([row("2026-11-02", "Tea", 450)]);
+    assert_eq!(
+        run(text, &other, &Value::Null),
+        "outcome: found checked\nclosing balance\nrow 1: date, cents\nrow 2: not expected"
+    );
+
+    // A question first, then the rows after the answer.
+    let foreign = text.replace("Date,Description,Amount,Balance", "Tag,Zweck,Betrag,Saldo");
+    let mut asked = good.clone();
+    asked["outcome"] = json!("ask:columns");
+    asked["then"] = json!("checked");
+    let answer = json!({ "columns": { "date": 0, "description": 1, "amount": 2, "balance": 3 } });
+    assert_eq!(run(&foreign, &asked, &Value::Null), "same");
+    assert_eq!(run(&foreign, &asked, &answer), "same");
 }
 
 #[test]

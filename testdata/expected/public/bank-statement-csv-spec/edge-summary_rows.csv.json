@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask:total_row",
+ "answer": "leave them out",
+ "then": "refused:no_rows",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+
+ ]
+}

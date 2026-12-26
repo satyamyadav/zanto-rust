@@ -57,24 +57,27 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Do not edit these files by hand. `scripts/make-testdata.py` writes them, and
-`scripts/make-testdata.py --check` tells you if they are out of date.
+Except for the public files, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+`scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
 - `sam/statements/`: files as a bank would give them. The two `bank` files with September overlap.
 - `edge/`: one small file for each difficult case. They have nothing to do with the ledger.
+- `public/`: invented statements by other people, see `public/SOURCES.md`. Expected files made by hand.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
-Amounts are whole cents. Negative means money out. A card's balance is negative when money is owed.
+Amounts are whole cents (in yen: whole yen). Negative means money out, and on a card money owed.
 `transfer` is the id of the other side. `opening_cents` in the ledger is before the first payment.
-
 In `expected/`, rows are oldest first. `opening_cents` and `closing_cents` are null if the file has
-no line for them, even if it has a balance in each row. `outcome` is one of:
+no English line for them, even if it has a balance in each row. `outcome` is one of:
 
 - `checked`: the balances add up. `held`: they don't. `not_checked`: the file has no balances.
+- `refused:<why>`: zanto can't read it. No rows.
 - `ask:<what>`: zanto must ask. `answer` is the right answer and `then` the outcome after it.
   The rows are those after the answer. Rows in another currency don't belong in the account.
 
+Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
+Add `--choices <json>` to give the answer too. That works if `answer` is an object, not a text.
 For speed tests: `scripts/make-testdata.py --large <folder>` writes 20,000 payments.
 """
 
@@ -366,7 +369,7 @@ def sam_statements(ledger):
                 (date.fromisoformat(d), t, c, b) for d, t, c, b in full])
         elif name == "card-2026-10.csv":
             # Purchases are positive here, but other banks do the opposite, and no balance settles it.
-            outcome, ask = "ask:direction", {"answer": "positive is money out", "then": "not_checked"}
+            outcome, ask = "ask:direction", {"answer": {"unsigned_is": "out"}, "then": "not_checked"}
             data = make_csv([("Date", "Description", "Amount")] + [(d, t, money(-c)) for d, t, c in rows]).encode()
         else:
             printed = (opening, closing)
@@ -440,7 +443,7 @@ def edge_files():
 
     edge("german-headers.csv", make_csv([("Buchungstag", "Verwendungszweck", "Betrag")] + [
         (f"{d[8:]}.{d[5:7]}.{d[:4]}", t, money(c, ".", ",")) for d, t, c in rows], ";"), rows, "ask:columns",
-        currency="EUR", answer={"date": "Buchungstag", "description": "Verwendungszweck", "amount": "Betrag"},
+        currency="EUR", answer={"columns": {"date": 0, "description": 1, "amount": 2}},
         then="not_checked")
 
     edge("description-and-details.csv", make_csv([("Date", "Details", "Description", "Amount", "Balance")] + [
@@ -454,7 +457,7 @@ def edge_files():
         mark = ">" if i else ""
         page += [(50, 100 + 16 * i, d), (150, 100 + 16 * i, t),
                  (400 if i else 362, 100 + 16 * i, mark + amount), (500 if i else 461, 100 + 16 * i, mark + balance)]
-    edge("password.pdf", make_pdf([page], PASSWORD), rows, "ask:password", answer=PASSWORD, then="checked")
+    edge("password.pdf", make_pdf([page], PASSWORD), rows, "ask:password", answer={"password": PASSWORD}, then="checked")
     return files
 
 
@@ -561,7 +564,7 @@ def check_folder(folder):
 def files_in(folder):
     """The files this script owns."""
     top = [p for p in (folder / "README.md", folder / ".gitattributes") if p.exists()]
-    below = [p for part in ("sam", "edge", "expected") for p in (folder / part).rglob("*") if p.is_file()]
+    below = [p for part in ("sam", "edge", "expected/sam", "expected/edge") for p in (folder / part).rglob("*") if p.is_file()]
     return {p.relative_to(folder).as_posix(): p for p in top + below if p.name != ".DS_Store"}
 
 

@@ -1,0 +1,11 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-03-15", "description": "EU supplier", "cents": -125045, "currency": "EUR"},
+  {"date": "2025-03-18", "description": "Client remittance", "cents": 298515, "currency": "EUR"}
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "opening_cents": 24851044,
+ "closing_cents": 59737429,
+ "rows": [
+  {"date": "2026-03-02", "description": "RTGS/CR/CLIENT MILESTONE 02 AURELIA RETAIL GROUP UTR H20260302001", "cents": 18000000, "currency": "INR"},
+  {"date": "2026-03-03", "description": "NEFT/DR/STUDIO RENT MARCH ORBIT COMMERCIAL SPACES UTR N20260303088", "cents": -6800000, "currency": "INR"},
+  {"date": "2026-03-07", "description": "UPI/DR/ADOBE CREATIVE CLOUD VPA adobebilling@okbiz UTR 620712000114", "cents": -599900, "currency": "INR"},
+  {"date": "2026-03-11", "description": "ACH/DR/TEAM PAYROLL RUN PINEFRAME STAFF SALARY REF PAYRUN 2026-03", "cents": -12150000, "currency": "INR"},
+  {"date": "2026-03-15", "description": "IMPS/DR/PRINTWORKS SUPPLIES MOBILE 99XXXXXX60 RRN 621512001909", "cents": -842315, "currency": "INR"},
+  {"date": "2026-03-18", "description": "NEFT/CR/WEBSITE RETAINER VISTA HOTELS INDIA UTR N20260318110", "cents": 9500000, "currency": "INR"},
+  {"date": "2026-03-22", "description": "POS/DR/COWORKING DAY PASS CARD XX7725 AUTH 541120", "cents": -260000, "currency": "INR"},
+  {"date": "2026-03-28", "description": "UPI/DR/CLIENT DINNER EXPENSE VPA bellevue@okaxis UTR 622812004470", "cents": -200000, "currency": "INR"},
+  {"date": "2026-04-01", "description": "RTGS/CR/CLIENT PHASE 02 AURELIA RETAIL GROUP UTR H20260401011", "cents": 21000000, "currency": "INR"},
+  {"date": "2026-04-03", "description": "NEFT/DR/STUDIO RENT APRIL ORBIT COMMERCIAL SPACES UTR N20260403082", "cents": -6800000, "currency": "INR"},
+  {"date": "2026-04-05", "description": "UPI/DR/SAAS BILLING STACK VPA toolsuite@okbiz UTR 630512009114", "cents": -1248000, "currency": "INR"},
+  {"date": "2026-04-08", "description": "ACH/DR/CONTRACTOR PAYOUT DESIGN OPERATIONS TEAM REF APR-PAYOUT-08", "cents": -8400000, "currency": "INR"},
+  {"date": "2026-04-12", "description": "NEFT/CR/APP SUPPORT RETAINER VISTA HOTELS INDIA UTR N20260412151", "cents": 9500000, "currency": "INR"},
+  {"date": "2026-04-16", "description": "POS/DR/HARDWARE PROCUREMENT CARD XX7725 AUTH 611228", "cents": -1892044, "currency": "INR"},
+  {"date": "2026-04-19", "description": "ATM/DR/PETTY CASH WITHDRAWAL BANJARA HILLS ATM 03 TXN 7725190419", "cents": -500000, "currency": "INR"},
+  {"date": "2026-04-24", "description": "RTGS/CR/CONSULTING INVOICE HELIOS COMMERCE LTD UTR H20260424022", "cents": 13000000, "currency": "INR"},
+  {"date": "2026-04-29", "description": "NEFT/DR/ADVANCE TAX PAYMENT CBDT E-TAX PORTAL UTR N20260429191", "cents": -9650000, "currency": "INR"},
+  {"date": "2026-05-02", "description": "RTGS/CR/CLIENT ADVANCE MAY NOVA LIVING SPACES UTR H20260502005", "cents": 17500000, "currency": "INR"},
+  {"date": "2026-05-05", "description": "ACH/DR/TEAM PAYROLL RUN PINEFRAME STAFF SALARY REF PAYRUN 2026-05", "cents": -12150000, "currency": "INR"},
+  {"date": "2026-05-09", "description": "POS/DR/COWORKING ANNUAL PASS CARD XX7725 AUTH 621901", "cents": -1422000, "currency": "INR"},
+  {"date": "2026-05-14", "description": "NEFT/CR/WEBSITE RETAINER MAY VISTA HOTELS INDIA UTR N20260514109", "cents": 9500000, "currency": "INR"},
+  {"date": "2026-05-20", "description": "IMPS/DR/PRINT VENDOR SETTLEMENT MOBILE 99XXXXXX60 RRN 632012011904", "cents": -784356, "currency": "INR"},
+  {"date": "2026-05-25", "description": "NEFT/CR/TRAVEL REIMBURSEMENT CLIENT EVENT SETTLEMENT UTR N20260525146", "cents": 1210000, "currency": "INR"},
+  {"date": "2026-05-30", "description": "UPI/DR/CLIENT ENTERTAINMENT VPA bistro@okaxis UTR 633012014440", "cents": -625000, "currency": "INR"}
+ ]
+}

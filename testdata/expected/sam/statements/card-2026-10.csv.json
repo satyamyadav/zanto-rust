@@ -2,7 +2,9 @@
  "account_type": "credit",
  "account_currency": "USD",
  "outcome": "ask:direction",
- "answer": "positive is money out",
+ "answer": {
+  "unsigned_is": "out"
+ },
  "then": "not_checked",
  "opening_cents": null,
  "closing_cents": null,

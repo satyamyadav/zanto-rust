@@ -1,0 +1,11 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-04-03", "description": "Duplicate expense", "cents": -12000, "currency": "USD"},
+  {"date": "2025-04-03", "description": "Duplicate expense", "cents": -12000, "currency": "USD"}
+ ]
+}

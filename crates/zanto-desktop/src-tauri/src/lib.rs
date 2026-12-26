@@ -5,7 +5,7 @@ mod interaction;
 pub mod ipc;
 
 /// For `examples/statement_check.rs`.
-pub use apps::finance::describe as describe_statement;
+pub use apps::finance::{compare as compare_statement, describe as describe_statement};
 
 use crate::app::AppRegistry;
 use crate::interaction::TauriInteractor;

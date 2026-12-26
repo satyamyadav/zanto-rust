@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask:currency",
+ "answer": "leave out rows that are not in USD",
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-02-14", "description": "USD card purchase", "cents": -21055, "currency": "USD"},
+  {"date": "2025-02-15", "description": "CAD rent", "cents": -180000, "currency": "CAD"}
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-01-05", "description": "CONVENIENCE STORE", "cents": -864, "currency": "JPY"},
+  {"date": "2026-01-10", "description": "ELECTRIC POWER CO", "cents": -7420, "currency": "JPY"},
+  {"date": "2026-01-25", "description": "SALARY KAWASAKI WORKS", "cents": 285000, "currency": "JPY"},
+  {"date": "2026-01-27", "description": "RENT TRANSFER", "cents": -98000, "currency": "JPY"}
+ ]
+}

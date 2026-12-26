@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask:direction",
+ "answer": "the sign is right, not the debit_credit column",
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-05-05", "description": "Card payment", "cents": -24566, "currency": "USD"},
+  {"date": "2025-05-06", "description": "Client deposit", "cents": 142033, "currency": "USD"}
+ ]
+}

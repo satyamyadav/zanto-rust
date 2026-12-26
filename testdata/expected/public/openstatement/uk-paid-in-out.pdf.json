@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "opening_cents": 100000,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-01-02", "description": "TESCO STORES 2231", "cents": -4218, "currency": "GBP"},
+  {"date": "2026-01-04", "description": "FASTER PAYMENT FROM S PATEL REF FLAT SHARE", "cents": 25000, "currency": "GBP"},
+  {"date": "2026-01-06", "description": "TFL TRAVEL CH", "cents": -740, "currency": "GBP"},
+  {"date": "2026-01-10", "description": "SALARY NORTHERN WIDGETS LTD", "cents": 214055, "currency": "GBP"},
+  {"date": "2026-01-11", "description": "DIRECT DEBIT COUNCIL TAX", "cents": -15600, "currency": "GBP"},
+  {"date": "2026-01-18", "description": "DELIVEROO", "cents": -2390, "currency": "GBP"},
+  {"date": "2026-01-25", "description": "BT GROUP BROADBAND", "cents": -3500, "currency": "GBP"}
+ ]
+}

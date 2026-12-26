@@ -1,0 +1,23 @@
+{
+ "account_type": "checking",
+ "account_currency": "SGD",
+ "outcome": "ask:columns",
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2,
+   "balance": 3
+  }
+ },
+ "then": "checked",
+ "opening_cents": 500000,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-01-03", "description": "GRAB RIDE", "cents": -1420, "currency": "SGD"},
+  {"date": "2026-01-06", "description": "NTUC FAIRPRICE", "cents": -6305, "currency": "SGD"},
+  {"date": "2026-01-09", "description": "PAYNOW FROM WEI MING", "cents": 12000, "currency": "SGD"},
+  {"date": "2026-01-15", "description": "SINGTEL MOBILE BILL", "cents": -4500, "currency": "SGD"},
+  {"date": "2026-01-25", "description": "SALARY ORCHID PTE LTD", "cents": 480000, "currency": "SGD"}
+ ]
+}

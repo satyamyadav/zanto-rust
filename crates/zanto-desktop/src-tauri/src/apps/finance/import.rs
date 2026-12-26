@@ -698,23 +698,102 @@ pub(super) fn use_opening(data: &DataStore, args: &Value) -> Result<Value, Strin
 }
 
 /// For the private checker: how well a file is read, without any of its text, amounts
-/// or names.
+/// or names. `choices` holds answers in the form of `Choices`, or is null.
 pub fn describe(
     name: &str,
     bytes: &[u8],
     password: Option<&str>,
     is_card: bool,
     currency: &str,
+    choices: &Value,
 ) -> String {
+    examine(name, bytes, password, is_card, currency, choices).0
+}
+
+/// For the private checker: "same", or what differs from `expected`, which has the form
+/// of the files in `testdata/expected`. Never any text or amounts.
+/// With `choices` the outcome after the answer is expected.
+pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> String {
+    let currency = expected["account_currency"].as_str().unwrap_or("USD");
+    let is_card = expected["account_type"] == "credit";
+    let password = choices["password"].as_str();
+    let found = examine(name, bytes, password, is_card, currency, choices).1;
+
+    let mut out = Vec::new();
+    let after = expected.get("then").filter(|_| !choices.is_null());
+    if found["outcome"] != *after.unwrap_or(&expected["outcome"]) {
+        out.push(format!(
+            "outcome: found {}",
+            found["outcome"].as_str().unwrap_or_default()
+        ));
+    }
+    // Without rows there was a question or a refusal, and the outcome says it all.
+    if let Some(rows) = found["rows"].as_array() {
+        for key in ["opening_cents", "closing_cents"] {
+            if found[key] != expected[key] {
+                out.push(key.replace("_cents", " balance"));
+            }
+        }
+        let wanted = expected["rows"].as_array().map_or(&[][..], Vec::as_slice);
+        for i in 0..rows.len().max(wanted.len()) {
+            let fields = match (rows.get(i), wanted.get(i)) {
+                (Some(row), Some(wanted)) => ["date", "description", "cents", "currency"]
+                    .into_iter()
+                    .filter(|f| row[f] != wanted[f])
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                (None, _) => "missing".to_string(),
+                (_, None) => "not expected".to_string(),
+            };
+            if !fields.is_empty() {
+                out.push(format!("row {}: {fields}", i + 1));
+            }
+        }
+    }
+    if out.is_empty() {
+        "same".to_string()
+    } else {
+        out.join("\n")
+    }
+}
+
+/// How a file is read: a report without any of its text, and all of it in the form of
+/// the files in `testdata/expected`.
+fn examine(
+    name: &str,
+    bytes: &[u8],
+    password: Option<&str>,
+    is_card: bool,
+    currency: &str,
+    choices: &Value,
+) -> (String, Value) {
+    let refused = |code: &str, more: &str| {
+        let outcome = match code {
+            "password_needed" => "ask:password".to_string(),
+            "no_text" => "refused:scan".to_string(),
+            _ => format!("refused:{code}"),
+        };
+        (
+            format!("result: refused\nreason: {code}{more}"),
+            json!({ "outcome": outcome }),
+        )
+    };
+    let choices = match choices {
+        Value::Null => Choices::default(),
+        v => match serde_json::from_value(v.clone()) {
+            Ok(choices) => choices,
+            Err(_) => return refused("bad_choice", ""),
+        },
+    };
     let table = match read_table(name, bytes, password) {
         Ok(table) => table,
-        Err(e) => return format!("result: refused\nreason: {}", e.code()),
+        Err(e) => return refused(e.code(), ""),
     };
     let pages = table.lines.iter().map(|l| l.page).max().unwrap_or(0);
     let head = format!("pages: {pages}\nlines: {}", table.lines.len());
-    let s = match read(&table, &Choices::default(), is_card, decimals(currency)) {
+    let s = match read(&table, &choices, is_card, decimals(currency)) {
         Ok(s) => s,
-        Err(p) => return format!("result: refused\nreason: {}\n{head}", p.code),
+        Err(p) => return refused(p.code, &format!("\n{head}")),
     };
     let fields: Vec<String> = s
         .used
@@ -728,9 +807,21 @@ pub fn describe(
         fields.join(", ")
     );
     if !s.asks.is_empty() {
-        return format!(
-            "result: needs answers\nreason: {}\n{head}",
-            s.asks.join(", ")
+        let names: Vec<&str> = s
+            .asks
+            .iter()
+            .map(|ask| match *ask {
+                "day_first" => "date_order",
+                "unsigned_is" => "direction",
+                other => other,
+            })
+            .collect();
+        return (
+            format!(
+                "result: needs answers\nreason: {}\n{head}",
+                s.asks.join(", ")
+            ),
+            json!({ "outcome": format!("ask:{}", names.join(",")) }),
         );
     }
     let c = check_rows(s.opening, s.closing, &s.rows);
@@ -740,11 +831,27 @@ pub fn describe(
         _ => String::new(),
     };
     let printed = s.rows.iter().filter(|r| r.balance.is_some()).count();
-    format!(
+    let text = format!(
         "result: {}{at}\nrows: {} ({printed} with a balance)\nopening balance: {}\nclosing balance: {}\n{head}",
         c.status,
         s.rows.len(),
         if s.opening.is_some() { "found" } else { "not found" },
         if s.closing.is_some() { "found" } else { "not found" },
-    )
+    );
+    let outcome = match c.status {
+        "verified" => "checked",
+        "unverified" => "not_checked",
+        other => other,
+    };
+    let rows: Vec<Value> = s
+        .rows
+        .iter()
+        .map(|r| {
+            json!({ "date": r.date, "description": r.description,
+                    "cents": net(r.amount, r.direction), "currency": currency })
+        })
+        .collect();
+    let found = json!({ "outcome": outcome, "rows": rows,
+                        "opening_cents": s.opening, "closing_cents": s.closing });
+    (text, found)
 }

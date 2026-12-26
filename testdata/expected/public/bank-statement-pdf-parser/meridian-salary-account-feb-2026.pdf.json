@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "opening_cents": 3184210,
+ "closing_cents": 10541210,
+ "rows": [
+  {"date": "2026-02-01", "description": "UPI/DR/URBAN GROCERS POWAI VPA urbangrocers@okaxis UTR 610112100111", "cents": -112640, "currency": "INR"},
+  {"date": "2026-02-03", "description": "NEFT CR PAYROLL FEB 2026 SKYLINE HEALTH SYSTEMS UTR N441210090021", "cents": 9200000, "currency": "INR"},
+  {"date": "2026-02-04", "description": "UPI/DR/HOUSE OF DOSA VPA houseofdosa@okicici UTR 610412101876", "cents": -28400, "currency": "INR"},
+  {"date": "2026-02-05", "description": "ACH/DR/CARD BILL AUTOPAY MERIDIAN VISA SIGNATURE REF AUTOPAY 100221", "cents": -2143220, "currency": "INR"},
+  {"date": "2026-02-10", "description": "POS/DR/BOOKHUB ONLINE CARD XX1067 AUTH 920144", "cents": -184500, "currency": "INR"},
+  {"date": "2026-02-11", "description": "IMPS/DR/POWERGRID BILLPAY CUSTOMER ID 00384211 RRN 611112103760", "cents": -310200, "currency": "INR"},
+  {"date": "2026-02-16", "description": "UPI/DR/METRO CARD RELOAD VPA metrorail@oksbi UTR 611612109001", "cents": -50000, "currency": "INR"},
+  {"date": "2026-02-21", "description": "NEFT/CR/TRAVEL REIMBURSEMENT SKYLINE HEALTH SYSTEMS UTR N441210190112", "cents": 478000, "currency": "INR"},
+  {"date": "2026-02-24", "description": "ATM/DR/CASH WITHDRAWAL HIRANANDANI ATM 04 TXN 1067240241", "cents": -1000000, "currency": "INR"},
+  {"date": "2026-02-27", "description": "UPI/DR/RENT SPLIT TRANSFER VPA roomshare@okhdfc UTR 612712110451", "cents": -2142800, "currency": "INR"},
+  {"date": "2026-03-02", "description": "NEFT CR PAYROLL MAR 2026 SKYLINE HEALTH SYSTEMS UTR N441310090044", "cents": 9200000, "currency": "INR"},
+  {"date": "2026-03-03", "description": "UPI/DR/APARTMENT RENT VPA lessor@okhdfc UTR 620312000221", "cents": -2850000, "currency": "INR"},
+  {"date": "2026-03-05", "description": "POS/DR/FINE FOODS MARKET CARD XX1067 AUTH 921108", "cents": -184200, "currency": "INR"},
+  {"date": "2026-03-07", "description": "UPI/DR/CLOUD KITCHEN DINNER VPA cloudkitchen@okicici UTR 620712001305", "cents": -61240, "currency": "INR"},
+  {"date": "2026-03-09", "description": "IMPS/DR/ELECTRICITY BILLPAY CUSTOMER ID 8842012 RRN 620912001882", "cents": -297800, "currency": "INR"},
+  {"date": "2026-03-12", "description": "POS/DR/BOOKLOFT STORE CARD XX1067 AUTH 931442", "cents": -123000, "currency": "INR"},
+  {"date": "2026-03-15", "description": "NEFT/CR/TRAINING REIMBURSEMENT SKYLINE HEALTH SYSTEMS UTR N441315190554", "cents": 365000, "currency": "INR"},
+  {"date": "2026-03-19", "description": "UPI/DR/ESSENCE WELLNESS VPA essence@oksbi UTR 621912004108", "cents": -98000, "currency": "INR"},
+  {"date": "2026-03-24", "description": "ATM/DR/CASH WITHDRAWAL POWAI GALLERIA ATM 02 TXN 1067240324", "cents": -800000, "currency": "INR"},
+  {"date": "2026-03-29", "description": "SIP/DR/FLEXI CAP FUND FOLIO 3108842 AUTO DEBIT REF 99121", "cents": -1500000, "currency": "INR"}
+ ]
+}

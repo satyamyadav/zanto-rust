@@ -25,8 +25,8 @@ mod schema;
 mod statement;
 mod undo;
 use aggregate::*;
-pub use import::describe;
 pub(crate) use import::{account_named, import_statement, preview_statement, StatementFile};
+pub use import::{compare, describe};
 use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
 
 /// Dashboard widget layout — the one remaining JSON store. Widgets are pure UI

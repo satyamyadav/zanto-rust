@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": 185025,
+ "closing_cents": 290352,
+ "rows": [
+  {"date": "2026-01-02", "description": "ACME CORP PAYROLL DIRECT DEP", "cents": 250000, "currency": "USD"},
+  {"date": "2026-01-03", "description": "STARBUCKS STORE 1184", "cents": -575, "currency": "USD"},
+  {"date": "2026-01-05", "description": "ONLINE TRANSFER TO LANDLORD RENT", "cents": -120000, "currency": "USD"},
+  {"date": "2026-01-07", "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA", "cents": -6499, "currency": "USD"},
+  {"date": "2026-01-09", "description": "UBER TRIP", "cents": -1840, "currency": "USD"},
+  {"date": "2026-01-12", "description": "NETFLIX.COM", "cents": -1549, "currency": "USD"},
+  {"date": "2026-01-15", "description": "ZELLE FROM JORDAN LEE", "cents": 4000, "currency": "USD"},
+  {"date": "2026-01-20", "description": "CITY ELECTRIC UTILITY", "cents": -8210, "currency": "USD"},
+  {"date": "2026-01-28", "description": "ATM WITHDRAWAL 5TH AVE", "cents": -10000, "currency": "USD"}
+ ]
+}

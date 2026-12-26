@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask:total_row",
+ "answer": "leave it out",
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2025-02-08", "description": "POS purchase", "cents": -8422, "currency": "USD"}
+ ]
+}
