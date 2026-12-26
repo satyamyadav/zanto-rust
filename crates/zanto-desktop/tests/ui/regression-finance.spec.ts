@@ -84,3 +84,20 @@ test("#11/#13: canvas vertical scroll + finance tablist horizontal scroll", asyn
   );
   expect(["auto", "scroll"]).toContain(tabsOverflowX);
 });
+
+// Saving any account used to overwrite every opening balance with the current balance (or 0).
+test("adding an account leaves other opening balances unchanged", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Finance" }).click();
+  await page.getByRole("tab", { name: "Accounts" }).click();
+
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Savings");
+  await page.getByLabel("Opening balance").fill("50");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Savings", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit account" }).first().click();
+  await expect(page.getByLabel("Opening balance")).toHaveValue("1200");
+});

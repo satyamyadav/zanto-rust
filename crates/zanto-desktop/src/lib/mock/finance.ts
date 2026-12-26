@@ -183,7 +183,7 @@ export async function financeQuery(query: string, _args: any): Promise<any> {
     case "list_transactions":
       return { rows: [...txns].sort((a, b) => b.date.localeCompare(a.date)) };
     case "accounts":
-      return { accounts: accounts.map((a) => ({ ...a, balance: accountBalance(a.name) })) };
+      return { accounts: accounts.map((a) => ({ ...a })) }; // no `balance`, like the real backend
     case "budgets": return { budgets };
     case "goals": return { goals: overview().goal_status };
     default: return {};

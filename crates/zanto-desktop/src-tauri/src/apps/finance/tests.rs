@@ -537,3 +537,20 @@ fn transfer_rows_carry_namespaced_id() {
 fn today_month() -> String {
     today()[..7].to_string()
 }
+
+#[test]
+fn saving_accounts_without_opening_balance_keeps_the_stored_one() {
+    let (app, ds, _dir) = app_and_store();
+    app.action(&ds, "save_accounts", json!({ "accounts": [{ "name": "Checking", "type": "checking", "opening_balance": 1000 }] })).unwrap();
+    app.action(&ds, "save_accounts", json!({ "accounts": [{ "name": "Checking", "type": "checking" }, { "name": "Card", "type": "credit" }] })).unwrap();
+    app.dispatch_tool(&ds, "add_account", json!({ "name": "Checking", "type": "savings" })).unwrap().unwrap();
+
+    let q = app.query(&ds, "accounts", json!({})).unwrap();
+    let opening = |n: &str| q["accounts"].as_array().unwrap().iter().find(|a| a["name"] == n).unwrap()["opening_balance"].as_f64();
+    assert_eq!(opening("Checking"), Some(1000.0));
+    assert_eq!(opening("Card"), Some(0.0));
+
+    // An explicit 0 still overwrites.
+    app.action(&ds, "save_accounts", json!({ "accounts": [{ "name": "Checking", "type": "savings", "opening_balance": 0 }] })).unwrap();
+    assert_eq!(app.query(&ds, "accounts", json!({})).unwrap()["accounts"][0]["opening_balance"], 0.0);
+}

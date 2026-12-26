@@ -1130,7 +1130,6 @@ impl FinanceApp {
             .ok_or("name is required")?
             .to_string();
         let typ = args.get("type").and_then(|v| v.as_str()).unwrap_or("cash");
-        let opening = coerce_amount(args.get("opening_balance"));
         let current = self.get_accounts(data)?;
         let mut accounts: Vec<Value> = current
             .get("accounts")
@@ -1140,7 +1139,9 @@ impl FinanceApp {
             .into_iter()
             .filter(|a| a.get("name").and_then(|n| n.as_str()) != Some(name.as_str()))
             .collect();
-        accounts.push(json!({ "name": name, "type": typ, "opening_balance": opening }));
+        accounts.push(json!({
+            "name": name, "type": typ, "opening_balance": args.get("opening_balance")
+        }));
         self.do_save_accounts(data, json!({ "accounts": accounts }))
     }
 
@@ -1282,7 +1283,7 @@ impl FinanceApp {
     }
 
     /// Persist the account list (replace-set). Keeps entries with a non-empty name;
-    /// type defaults to "cash", opening_balance coerced to a number (default 0).
+    /// type defaults to "cash". A missing opening_balance keeps the stored one (0 if new).
     fn do_save_accounts(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
         let accounts: Vec<Value> = match args.get("accounts").and_then(|v| v.as_array()) {
@@ -1298,7 +1299,10 @@ impl FinanceApp {
                         .and_then(|v| v.as_str())
                         .unwrap_or("cash")
                         .to_string();
-                    let opening = coerce_amount(a.get("opening_balance"));
+                    let opening = a
+                        .get("opening_balance")
+                        .filter(|v| !v.is_null())
+                        .map(|v| coerce_amount(Some(v)));
                     Some(json!({ "name": name, "type": typ, "opening_balance": opening }))
                 })
                 .collect(),
@@ -1317,12 +1321,12 @@ impl FinanceApp {
             for a in &accounts {
                 let name = a["name"].as_str().unwrap_or("");
                 let typ = normalize_account_type(a["type"].as_str().unwrap_or("cash"));
-                let opening = a["opening_balance"].as_f64().unwrap_or(0.0);
+                let opening = a["opening_balance"].as_f64();
                 c.execute(
                     "INSERT INTO fin_accounts (workspace, name, type, opening_balance)
-                     VALUES (?1, ?2, ?3, ?4)
+                     VALUES (?1, ?2, ?3, COALESCE(?4, 0))
                      ON CONFLICT(workspace, name) DO UPDATE SET
-                       type = excluded.type, opening_balance = excluded.opening_balance",
+                       type = excluded.type, opening_balance = COALESCE(?4, opening_balance)",
                     params![ws, name, typ, opening],
                 )?;
             }
@@ -1354,7 +1358,9 @@ impl FinanceApp {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        Ok(json!({ "accounts": accounts, "saved_at": unix_now_pub() }))
+        let mut saved = self.get_accounts(data)?;
+        saved["saved_at"] = json!(unix_now_pub());
+        Ok(saved)
     }
 
     /// Record a transfer between two of the user's accounts. Stored in

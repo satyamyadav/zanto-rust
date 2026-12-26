@@ -9,7 +9,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
 
-  type Account = { name: string; type: string; balance: number };
+  type Account = { name: string; type: string; opening_balance: number; balance: number };
 
   let accounts = $state<Account[]>([]);
   let currency = $state<string | undefined>(undefined);
@@ -27,7 +27,14 @@
         ipc.queryApp("finance", "accounts"),
         ipc.queryApp("finance", "overview"),
       ]);
-      accounts = (res?.accounts ?? []) as Account[];
+      // `accounts` has only opening balances; current balances come from `overview`.
+      const balances = new Map<string, number>(
+        (ov?.accounts ?? []).map((a: Account) => [a.name, a.balance]),
+      );
+      accounts = ((res?.accounts ?? []) as Account[]).map((a) => ({
+        ...a,
+        balance: balances.get(a.name) ?? a.opening_balance,
+      }));
       currency = ov?.currency;
     } catch (e) {
       error = `${e}`;
@@ -63,7 +70,7 @@
     sheetTitle = "Edit account";
     fName = a.name;
     fType = a.type;
-    fOpening = String(a.balance);
+    fOpening = String(a.opening_balance);
     sheetOpen = true;
   }
 
@@ -77,7 +84,7 @@
       const list = accounts.map((a) => ({
         name: a.name,
         type: a.type,
-        opening_balance: a.balance,
+        opening_balance: a.opening_balance,
       }));
       const entry = {
         name: fName.trim(),
