@@ -4,12 +4,59 @@
     "accounts": {
       "accounts": [
         {
-          "balance": -310.0,
+          "balance": -51.0,
           "currency": "USD",
           "id": 1,
           "name": "Bank",
-          "opening_balance": 100.0,
+          "opening_balance": 200.0,
           "type": "checking"
+        },
+        {
+          "balance": 1.0,
+          "currency": "USD",
+          "id": 2,
+          "name": "Cash",
+          "opening_balance": 0.0,
+          "type": "cash"
+        },
+        {
+          "balance": 5.0,
+          "currency": "INR",
+          "id": 3,
+          "name": "Mumbai",
+          "opening_balance": 0.0,
+          "type": "credit"
+        }
+      ],
+      "combined": {
+        "currency": "USD",
+        "rates": [
+          {
+            "date": "2026-12-26",
+            "from": "INR",
+            "rate": 0.012
+          }
+        ],
+        "total": -49.94
+      },
+      "main_currency": "USD",
+      "quality": {
+        "gaps": [
+          {
+            "account": "Bank",
+            "from": "2026-09-30",
+            "to": "2026-11-13"
+          }
+        ],
+        "held_statements": 1,
+        "matches_waiting": 1,
+        "unverified_statements": 0
+      },
+      "rates": [
+        {
+          "date": "2026-12-26",
+          "from": "INR",
+          "rate": 0.012
         }
       ]
     },
@@ -53,23 +100,41 @@
         }
       ],
       "currencies": [
-        "USD"
+        "USD",
+        "INR"
       ],
       "currency": "USD",
       "income": 0.0,
       "month": "2026-12",
       "net": -140.0,
+      "quality": {
+        "gaps": [
+          {
+            "account": "Bank",
+            "from": "2026-09-30",
+            "to": "2026-11-13"
+          }
+        ],
+        "held_statements": 1,
+        "matches_waiting": 1,
+        "unverified_statements": 0
+      },
       "total": 140.0
     },
     "overview": {
       "accounts": [
         {
-          "balance": -310.0,
+          "balance": -51.0,
           "name": "Bank",
           "type": "checking"
+        },
+        {
+          "balance": 1.0,
+          "name": "Cash",
+          "type": "cash"
         }
       ],
-      "balance": -410.0,
+      "balance": -340.0,
       "budget_status": [
         {
           "category": "dining",
@@ -117,7 +182,8 @@
         }
       ],
       "currencies": [
-        "USD"
+        "USD",
+        "INR"
       ],
       "currency": "USD",
       "empty": false,
@@ -140,15 +206,15 @@
           "kind": "debt",
           "linked": true,
           "name": "Card",
+          "owed": 51.0,
           "progress": 0.0,
           "target": 10.0,
-          "target_date": "2027-01-01",
-          "owed": 310.0
+          "target_date": "2027-01-01"
         }
       ],
       "income": 0.0,
-      "mom_delta": 50.0,
-      "mom_pct": 0.5555555555555556,
+      "mom_delta": 30.0,
+      "mom_pct": 0.2727272727272727,
       "month": "2026-12",
       "month_total": 140.0,
       "monthly": [
@@ -165,10 +231,10 @@
           "spend": 0.0
         },
         {
-          "income": 0.0,
+          "income": 50.0,
           "month": "Sep",
           "savings": 0.0,
-          "spend": 90.0
+          "spend": 100.0
         },
         {
           "income": 0.0,
@@ -177,10 +243,10 @@
           "spend": 90.0
         },
         {
-          "income": 0.0,
+          "income": 50.0,
           "month": "Nov",
           "savings": 0.0,
-          "spend": 90.0
+          "spend": 110.0
         },
         {
           "income": 0.0,
@@ -191,7 +257,7 @@
       ],
       "net": -140.0,
       "net_cash_flow": -140.0,
-      "net_worth": -310.0,
+      "net_worth": -50.0,
       "over_budget": [
         {
           "by": 40.0,
@@ -208,15 +274,27 @@
           "spent": 90.0
         }
       ],
-      "projected_net_worth": -310.0,
+      "projected_net_worth": -16.67,
+      "quality": {
+        "gaps": [
+          {
+            "account": "Bank",
+            "from": "2026-09-30",
+            "to": "2026-11-13"
+          }
+        ],
+        "held_statements": 1,
+        "matches_waiting": 1,
+        "unverified_statements": 0
+      },
       "safe_to_spend": 0.0,
       "series": {
         "data": [
           0.0,
           0.0,
+          100.0,
           90.0,
-          90.0,
-          90.0,
+          110.0,
           140.0
         ],
         "labels": [
@@ -264,7 +342,7 @@
           ]
         }
       ],
-      "transaction_count": 5,
+      "transaction_count": 11,
       "trend_months": [
         "Jul",
         "Aug",
@@ -273,7 +351,7 @@
         "Nov",
         "Dec"
       ],
-      "uncategorized_count": 0
+      "uncategorized_count": 3
     },
     "import_asks": {
       "account": "Bank",
@@ -317,6 +395,7 @@
     },
     "import_held": {
       "account": "Bank",
+      "already_there": 0,
       "asks": [
         "day_first"
       ],
@@ -387,7 +466,8 @@
       ],
       "start": "2026-12-13",
       "statement_id": 1,
-      "status": "held"
+      "status": "held",
+      "to_review": 0
     },
     "import_refused": {
       "problem": {
@@ -465,6 +545,49 @@
           "status": "held"
         }
       ]
+    },
+    "reviews": {
+      "matches": [
+        {
+          "first": {
+            "account": "Bank",
+            "amount": 10.0,
+            "currency": "USD",
+            "date": "2026-11-13",
+            "description": "Netflix",
+            "direction": "out",
+            "file": null,
+            "id": 8,
+            "statement_id": null
+          },
+          "id": 1,
+          "kind": "same",
+          "reason": "near",
+          "second": {
+            "account": "Bank",
+            "amount": 10.0,
+            "currency": "USD",
+            "date": "2026-11-13",
+            "description": "Netflix",
+            "direction": "out",
+            "file": "made-up.csv",
+            "id": 12,
+            "statement_id": 2
+          }
+        }
+      ],
+      "quality": {
+        "gaps": [
+          {
+            "account": "Bank",
+            "from": "2026-09-30",
+            "to": "2026-11-13"
+          }
+        ],
+        "held_statements": 1,
+        "matches_waiting": 1,
+        "unverified_statements": 0
+      }
     }
   }
 }

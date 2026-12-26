@@ -4,6 +4,7 @@
   import { formatCurrency } from "../format";
   import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
+  import { inputClass, qualityNotes, type Quality } from "./statements";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -19,6 +20,12 @@
   };
 
   let accounts = $state<Account[]>([]);
+  type Rate = { from: string; rate: number; date: string };
+  let mainCurrency = $state("");
+  let rates = $state<Rate[]>([]);
+  // Everything in the main currency; null until every rate is typed.
+  let combined = $state<{ currency: string; total: number; rates: Rate[] } | null>(null);
+  let quality = $state<Quality>();
   let error = $state<string | null>(null);
   let loading = $state(false);
   let editing = $state(false);
@@ -30,11 +37,28 @@
     return [...totals];
   });
 
+  function show(r: any) {
+    accounts = r?.accounts ?? [];
+    mainCurrency = r?.main_currency ?? "";
+    rates = r?.rates ?? [];
+    combined = r?.combined ?? null;
+    quality = r?.quality;
+  }
+
+  async function saveRate(from: string, rate: number) {
+    error = null;
+    try {
+      show(await ipc.runAppAction("finance", "save_rate", { from, rate: Number.isNaN(rate) ? null : rate }));
+    } catch (e) {
+      error = `${e}`;
+    }
+  }
+
   async function load() {
     loading = true;
     error = null;
     try {
-      accounts = (await ipc.queryApp("finance", "accounts"))?.accounts ?? [];
+      show(await ipc.queryApp("finance", "accounts"));
     } catch (e) {
       error = `${e}`;
     } finally {
@@ -102,6 +126,35 @@
           {formatCurrency(total, currency)}
         </div>
       {/each}
+      {#if netWorth.length > 1 && mainCurrency}
+        <div class="mt-3 space-y-2 text-sm">
+          {#each netWorth.filter(([c]) => c !== mainCurrency) as [currency] (currency)}
+            {@const known = rates.find((r) => r.from === currency)}
+            <label class="flex flex-wrap items-center gap-2">
+              1 {currency} =
+              <input
+                class={`${inputClass} !w-24`}
+                type="number"
+                min="0"
+                step="any"
+                value={known?.rate ?? null}
+                onchange={(e) => saveRate(currency, e.currentTarget.valueAsNumber)}
+                aria-label={`Rate of ${currency}`}
+              />
+              {mainCurrency}
+              {#if known}<span class="text-xs text-muted-foreground">typed {known.date}</span>{/if}
+            </label>
+          {/each}
+          {#if combined}
+            <div class="font-medium">All together: about {formatCurrency(combined.total, combined.currency)}</div>
+          {:else}
+            <div class="text-xs text-muted-foreground">Type {netWorth.length > 2 ? "every rate" : "the rate"} to see one total.</div>
+          {/if}
+        </div>
+      {/if}
+      {#each qualityNotes(quality) as note (note)}
+        <div class="mt-1 text-xs text-muted-foreground">{note}</div>
+      {/each}
     </div>
     <div class="flex items-center gap-2">
       <Button
@@ -118,7 +171,7 @@
   </div>
 
   {#if error}
-    <div class="text-sm text-destructive">Couldn't load accounts: {error}.</div>
+    <div class="text-sm text-destructive">Something went wrong: {error}.</div>
   {/if}
 
   {#if loading}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCurrency } from "./format";
+  import { formatCurrency, isMoneyIn } from "./format";
 
   let { data }: { data: { rows: any[] } } = $props();
   const rows = $derived(data?.rows ?? []);
@@ -26,10 +26,10 @@
           <td
             class={[
               "px-3 py-1.5 text-right font-mono tabular-nums",
-              r.type === "income" ? "text-success" : "text-destructive",
+              isMoneyIn(r.type) ? "text-success" : "text-destructive",
             ].join(" ")}
           >
-            {r.type === "income" ? "+" : "−"}{formatCurrency(r.amount, r.currency)}
+            {isMoneyIn(r.type) ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, r.currency)}
           </td>
         </tr>
       {/each}

@@ -1,3 +1,6 @@
+/** Transaction types that bring money into an account. */
+export const isMoneyIn = (type: string) => ["income", "refund", "payment"].includes(type);
+
 /** Format a number as currency using the profile's ISO code; falls back to a
  * plain 2dp number if the code is unknown/empty. */
 export function formatCurrency(amount: number | undefined, currency?: string): string {

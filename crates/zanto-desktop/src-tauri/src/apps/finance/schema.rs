@@ -110,6 +110,31 @@ CREATE TABLE IF NOT EXISTS fin_layouts (
     UNIQUE(account_id, fingerprint)
 );
 
+-- Two entries that may be one ('same', older first), or a transfer (out, in). A confirmed
+-- one is not kept: the entries are merged, or share a transfer_id.
+CREATE TABLE IF NOT EXISTS fin_matches (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK(kind IN ('same','transfer')),
+    status    TEXT NOT NULL CHECK(status IN ('suggested','rejected')),
+    first_id  INTEGER NOT NULL REFERENCES fin_transactions(id) ON DELETE CASCADE,
+    second_id INTEGER NOT NULL REFERENCES fin_transactions(id) ON DELETE CASCADE,
+    reason    TEXT NOT NULL,
+    UNIQUE(kind, first_id, second_id)
+);
+CREATE INDEX IF NOT EXISTS idx_fin_match_first  ON fin_matches(first_id);
+CREATE INDEX IF NOT EXISTS idx_fin_match_second ON fin_matches(second_id);
+
+-- Typed by the user: 1 unit of from_currency is rate_e8 / 100,000,000 of to_currency.
+CREATE TABLE IF NOT EXISTS fin_rates (
+    workspace     TEXT NOT NULL,
+    from_currency TEXT NOT NULL,
+    to_currency   TEXT NOT NULL,
+    rate_e8       INTEGER NOT NULL CHECK(rate_e8 > 0),
+    rate_date     TEXT NOT NULL,
+    PRIMARY KEY(workspace, from_currency, to_currency)
+);
+
 CREATE TABLE IF NOT EXISTS fin_budgets (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace    TEXT NOT NULL,

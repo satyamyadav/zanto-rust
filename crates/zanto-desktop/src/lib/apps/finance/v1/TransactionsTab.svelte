@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ipc } from "$lib/ipc";
-  import { formatCurrency } from "../format";
+  import { formatCurrency, isMoneyIn } from "../format";
   import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -19,8 +19,9 @@
     category: string;
     amount: number;
     currency: string;
-    type: "income" | "expense" | "transfer";
+    type: "income" | "expense" | "transfer" | "refund" | "payment";
     account: string;
+    to_account?: string; // transfers only
     source: string;
   };
 
@@ -290,18 +291,18 @@
                   <span class="text-muted-foreground">{r.category}</span>
                 {/if}
               </td>
-              <td class="px-3 py-1.5 text-muted-foreground">{r.account}</td>
+              <td class="px-3 py-1.5 text-muted-foreground">{r.to_account ? `${r.account} → ${r.to_account}` : r.account}</td>
               <td
                 class={[
                   "px-3 py-1.5 text-right font-mono tabular-nums",
-                  r.type === "income"
+                  isMoneyIn(r.type)
                     ? "text-success"
                     : r.type === "transfer"
                       ? "text-muted-foreground"
                       : "text-destructive",
                 ].join(" ")}
               >
-                {r.type === "income" ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, r.currency)}
+                {isMoneyIn(r.type) ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, r.currency)}
               </td>
               {#if editing}
                 <td class="px-3 py-1.5 text-right">

@@ -119,6 +119,11 @@ test("accounts: currencies are totalled apart, renaming leaves no copy, errors s
 
   // Once on the account's card, once as its own net worth line.
   await expect(page.getByText("₹50.00")).toHaveCount(2);
+  // One total only with a rate the user typed.
+  await expect(page.getByText(/All together/)).toHaveCount(0);
+  await page.getByLabel("Rate of INR").fill("0.04");
+  await page.getByLabel("Rate of INR").blur();
+  await expect(page.getByText(/All together: about AED/)).toBeVisible();
 
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Edit account" }).first().click();

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { financeQuery, importStatement, readStatement } from "../../src/lib/mock/finance";
+import { financeAction, financeQuery, importStatement, readStatement } from "../../src/lib/mock/finance";
 
 // The Rust test `responses_match_the_fixture_the_mock_is_checked_against` proves the
 // fixture has the real backend's shapes. The mock may leave fields out, but may not
@@ -37,4 +37,8 @@ test("mock statements match the real backend", async () => {
   same(held, "import_held");
   same(await financeQuery("statements", {}), "statements");
   same(await financeQuery("statement", { id: held.statement_id }), "statement");
+  await importStatement(args("/overlap.csv"));
+  same(await financeQuery("reviews", {}), "reviews");
+  await financeAction("save_rate", { from: "INR", rate: 0.04 });
+  same(await financeQuery("accounts", {}), "accounts");
 });

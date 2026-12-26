@@ -23,7 +23,7 @@ fn txn(kind: TxnKind, amount: i64, date: &str) -> Txn {
         merchant: String::new(),
         note: String::new(),
         account: "Checking".into(),
-        to_account: String::new(),
+        to: None,
         source: "manual".into(),
     }
 }
@@ -127,7 +127,7 @@ fn account_balances_with_transfer() {
     let accounts = [account("Checking", 100000), account("Card", 0)];
     let txns = [
         Txn { account: "Card".into(), ..txn(TxnKind::Expense, 5000, "2026-06-01") },
-        Txn { to_account: "Card".into(), ..txn(TxnKind::Transfer, 20000, "2026-06-01") },
+        Txn { to: Some(Arrival { account: "Card".into(), amount: 20000, currency: "USD".into(), date: "2026-06-01".into() }), ..txn(TxnKind::Transfer, 20000, "2026-06-01") },
         txn(TxnKind::Income, 50000, "2026-06-01"),
     ];
     let b = compute_balances(&accounts, &txns);
@@ -154,19 +154,19 @@ fn budget_status_flags_overspend_and_pace() {
 
 // ---- typed-storage integration tests ----
 
-fn app_and_store() -> (Arc<dyn App>, DataStore, TempDir) {
+pub(super) fn app_and_store() -> (Arc<dyn App>, DataStore, TempDir) {
     let dir = TempDir::new().unwrap();
     let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
     (FinanceApp::new(), ds, dir)
 }
 
-fn save_account(app: &Arc<dyn App>, ds: &DataStore, args: Value) -> i64 {
+pub(super) fn save_account(app: &Arc<dyn App>, ds: &DataStore, args: Value) -> i64 {
     let name = args["name"].clone();
     let out = app.action(ds, "save_account", args).unwrap();
     find(&out["accounts"], "name", name)["id"].as_i64().unwrap()
 }
 
-fn find(list: &Value, key: &str, value: impl Into<Value>) -> Value {
+pub(super) fn find(list: &Value, key: &str, value: impl Into<Value>) -> Value {
     let value = value.into();
     list.as_array().unwrap().iter().find(|v| v[key] == value).unwrap_or_else(|| panic!("no {key} {value}")).clone()
 }
@@ -340,7 +340,7 @@ fn budgets_and_goals_round_trip_shapes() {
 }
 
 /// Import made-up CSV text into the account `account_id`.
-fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value) -> Value {
+pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value) -> Value {
     let file = StatementFile::read("made-up.csv", text.as_bytes(), None);
     let args = json!({ "account_id": account_id, "choices": choices });
     // The preview must promise exactly what the import does.
@@ -350,6 +350,8 @@ fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value) -> Value 
     if let Some(o) = done.as_object_mut() {
         o.remove("statement_id");
         o.remove("asks_opening");
+        o.remove("already_there");
+        o.remove("to_review");
     }
     assert_eq!(preview, done);
     full
@@ -360,7 +362,7 @@ const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/2026,Coffee
 /// The coffee on line 3 was misread as 4.00.
 const BROKEN: &str = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n13/12/2026,Coffee,4.50,,135.50\n14/12/2026,Coffee,4.00,,131.00\n";
 
-fn balance(app: &Arc<dyn App>, ds: &DataStore, name: &str) -> f64 {
+pub(super) fn balance(app: &Arc<dyn App>, ds: &DataStore, name: &str) -> f64 {
     let accounts = app.query(ds, "accounts", json!({})).unwrap();
     find(&accounts["accounts"], "name", name)["balance"].as_f64().unwrap()
 }
@@ -955,6 +957,14 @@ fn responses_match_the_fixture_the_mock_is_checked_against() {
 
     held["asks"] = asks["asks"].clone(); // empty when held, so its shape would go unchecked
 
+    // Two unconnected statements, a typed copy of a row, a rate and a refund.
+    app.action(&ds, "add_transaction", json!({ "amount": 10, "merchant": "Netflix", "account": "Bank", "date": "2026-11-13" })).unwrap();
+    import(&ds, bank, NOVEMBER, json!({}));
+    import(&ds, bank, &NOVEMBER.replace("100.00", "200.00").replace(",90.00", ",190.00").replace("140.00", "240.00").replace("/11/", "/09/"), json!({}));
+    save_account(&app, &ds, json!({ "name": "Mumbai", "type": "credit", "currency": "INR" }));
+    app.action(&ds, "add_transaction", json!({ "type": "income", "amount": 5, "account": "Mumbai" })).unwrap();
+    app.action(&ds, "save_rate", json!({ "from": "INR", "rate": 0.012 })).unwrap();
+
     let mut overview = app.query(&ds, "overview", json!({})).unwrap();
     if overview["pace_warnings"] == json!([]) {
         overview["pace_warnings"] = json!([{ "category": "", "limit": 0, "spent": 0, "projected": 0 }]);
@@ -964,6 +974,7 @@ fn responses_match_the_fixture_the_mock_is_checked_against() {
         "list_transactions": app.query(&ds, "list_transactions", json!({})).unwrap(),
         "monthly_summary": app.query(&ds, "monthly_summary", json!({})).unwrap(),
         "overview": overview,
+        "reviews": app.query(&ds, "reviews", json!({})).unwrap(),
         "statements": app.query(&ds, "statements", json!({})).unwrap(),
         "statement": app.query(&ds, "statement", json!({ "id": held["statement_id"] })).unwrap(),
         "import_held": held,

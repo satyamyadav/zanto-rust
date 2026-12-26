@@ -1,7 +1,7 @@
 # Finance: trusted statement import and matching (release 1)
 
 - **Date:** 2026-12-26
-- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. Phase 1 is done. Phase 2 is written and waiting for review; phases 3-4 not started.
+- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. Phases 1 and 2 are done. Phase 3 is written and waiting for review; phase 4 not started.
 
 ## Summary
 
@@ -223,6 +223,22 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 11. **Matcher** (`matching.rs`) — R7 and R8 as pure functions over rows, called inside the import transaction. Look up candidates by account and amount through an index, not by comparing every pair.
 12. **Review list** (`mod.rs`, `ImportTab.svelte`) — "Needs review" in the Import tab, so the app stays at four tabs. Shows both rows and the reason; confirm, reject, or confirm all likely matches for one statement pair.
 13. **Totals with quality** (`aggregate.rs`, `DashboardTab.svelte`) — R9 information, currency switch, typed rates, missing-statement warning.
+
+**Differences from the plan**
+- Statements that share no day are never compared, so a daily coffee at a month's end raises no question.
+- A reference only counts if it contains a digit from 1 to 9. A conflict also needs a reference that each file uses once, and dates up to 3 days apart.
+- `fin_matches` stores only `suggested` and `rejected`. A confirmed "same" removes the second entry; a confirmed transfer is the shared `transfer_id`.
+- Money in on a card is a `refund`, which lowers spending. If its text contains "payment", "pymt" or "autopay", it is a `payment` and counts as neither, also when the bank's side was never imported.
+- Rates are typed to the main currency, in the Accounts tab. Two other currencies are compared through it.
+- `add_transfer` takes `to_amount` between currencies.
+- Typing or changing a transaction, and saving a rate, also look for matches.
+- A `quality` object goes with every total: matches waiting, held and unverified (or accepted) statements, and gaps between statements.
+
+**Known limits**
+- **A match can't be undone before phase 4**, also one the app made by itself. Release after phase 4, or add undo first.
+- Confirming keeps the older entry's date, text and amount.
+- An imported transaction that was deleted comes back with an overlapping statement.
+- Payments on a card are recognised by English words only, until they are linked.
 
 ### Phase 4: AI and undo
 

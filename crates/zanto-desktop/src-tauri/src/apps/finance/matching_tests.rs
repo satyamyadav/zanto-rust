@@ -1,0 +1,269 @@
+//! Matching through the real app: import made-up statements, look at the ledger.
+
+use super::super::tests::{app_and_store, balance, find, import, save_account};
+use super::*;
+use crate::app::App;
+
+type Finance = (Arc<dyn App>, DataStore, tempfile::TempDir);
+
+/// What the ledger says, in an order that doesn't depend on the imports.
+fn ledger(f: &Finance) -> Vec<String> {
+    let rows = f.0.query(&f.1, "list_transactions", json!({})).unwrap();
+    let mut out: Vec<String> = rows["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| format!("{} {} {} {}", r["date"], r["type"], r["amount"], r["merchant"]))
+        .collect();
+    out.sort();
+    out
+}
+
+fn reviews(f: &Finance) -> Vec<Value> {
+    f.0.query(&f.1, "reviews", json!({})).unwrap()["matches"].as_array().unwrap().clone()
+}
+
+fn act(f: &Finance, action: &str, args: Value) -> Value {
+    f.0.action(&f.1, action, args).unwrap()
+}
+
+fn overview(f: &Finance, currency: &str) -> Value {
+    f.0.query(&f.1, "overview", json!({ "currency": currency })).unwrap()
+}
+
+/// A statement with a running balance over `rows` of (day in December, text, minor units).
+fn with_balance(opening: i64, rows: &[(u32, &str, i64)]) -> String {
+    let mut out = format!("Opening balance,{:.2}\nDate,Description,Debit,Credit,Balance\n", opening as f64 / 100.0);
+    let mut balance = opening;
+    for (day, text, amount) in rows {
+        balance += amount;
+        let amount_text = format!("{:.2}", amount.abs() as f64 / 100.0);
+        let (debit, credit) = if *amount < 0 { (amount_text, String::new()) } else { (String::new(), amount_text) };
+        out += &format!("2026-12-{day:02},{text},{debit},{credit},{:.2}\n", balance as f64 / 100.0);
+    }
+    out
+}
+
+const LONG: &[(u32, &str, i64)] = &[
+    (1, "Pay", 50000),
+    (3, "Coffee", -450),
+    (3, "Coffee", -450), // two equal purchases on one day
+    (9, "Rent", -20000),
+    (14, "Coffee", -450),
+    (15, "Coffee", -450),
+    (20, "Shop", -999),
+];
+
+#[test]
+fn overlapping_statements_give_the_same_ledger_in_either_order() {
+    let long = with_balance(10000, LONG);
+    let first: i64 = LONG[..3].iter().map(|r| r.2).sum();
+    let short = with_balance(10000 + first, &LONG[3..6]);
+    let mut seen = Vec::new();
+    for files in [[&long, &short], [&short, &long]] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        import(&f.1, bank, files[0], json!({}));
+        let r = import(&f.1, bank, files[1], json!({}));
+        assert_eq!((&r["already_there"], &r["to_review"]), (&json!(3), &json!(0)));
+        assert_eq!(balance(&f.0, &f.1, "Bank"), (10000 + LONG.iter().map(|r| r.2).sum::<i64>()) as f64 / 100.0);
+        seen.push(ledger(&f));
+    }
+    assert_eq!(seen[0].len(), LONG.len());
+    assert_eq!(seen[0], seen[1]);
+}
+
+#[test]
+fn without_balances_only_equal_whole_days_link_by_themselves() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    import(&f.1, bank, &file("2026-12-01,Pay,900.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-20,Bus,-2.00\n"), json!({}));
+    // The 13th has two teas in both files. The 20th may be cut short in the first file.
+    let r = import(
+        &f.1,
+        bank,
+        &file("2026-12-10,Gas,-30.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-20,Bus,-2.00\n2026-12-24,Gift,-9.00\n"),
+        json!({}),
+    );
+    assert_eq!((&r["status"], &r["already_there"], &r["to_review"]), (&json!("unverified"), &json!(2), &json!(1)));
+    assert_eq!(ledger(&f).len(), 7); // the bus counts twice until the user decides
+    let open = reviews(&f);
+    assert_eq!((&open[0]["kind"], &open[0]["reason"]), (&json!("same"), &json!("near")));
+    act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+    assert_eq!((ledger(&f).len(), reviews(&f).len()), (6, 0));
+    assert!(f.0.action(&f.1, "confirm_matches", json!({ "ids": [open[0]["id"]] })).is_err());
+
+    // Three teas against two: not equal, so nothing links by itself.
+    let r = import(&f.1, bank, &file("2026-12-12,Cab,-8.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-14,Cab,-8.00\n"), json!({}));
+    assert_eq!((&r["already_there"], &r["to_review"]), (&json!(0), &json!(2)));
+}
+
+#[test]
+fn consecutive_statements_ask_nothing() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    import(&f.1, bank, &with_balance(10000, &LONG[..5]), json!({}));
+    let opening = 10000 + LONG[..5].iter().map(|r| r.2).sum::<i64>();
+    let r = import(&f.1, bank, &with_balance(opening, &LONG[5..]), json!({}));
+    assert_eq!((&r["already_there"], &r["to_review"]), (&json!(0), &json!(0))); // coffee on the 14th and 15th
+}
+
+#[test]
+fn a_typed_entry_is_only_suggested_and_a_no_is_remembered() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    act(&f, "add_transaction", json!({ "amount": 200, "merchant": "Landlord", "category": "rent", "account": "Bank", "date": "2026-12-08" }));
+    let r = import(&f.1, bank, &with_balance(10000, LONG), json!({}));
+    assert_eq!((&r["already_there"], &r["to_review"]), (&json!(0), &json!(1)));
+    let open = &reviews(&f)[0];
+    assert_eq!((&open["first"]["file"], &open["second"]["file"]), (&Value::Null, &json!("made-up.csv")));
+
+    // The typed entry is older, so it stays, with its category.
+    act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
+    let rows = f.0.query(&f.1, "list_transactions", json!({ "category": "rent" })).unwrap();
+    assert_eq!((rows["rows"].as_array().unwrap().len(), &rows["rows"][0]["merchant"]), (1, &json!("Landlord")));
+
+    // The other way round: typed after the import.
+    let gift = act(&f, "add_transaction", json!({ "amount": 9.99, "merchant": "Gift", "account": "Bank", "date": "2026-12-21" }));
+    let open = reviews(&f);
+    assert_eq!(open.len(), 1);
+    act(&f, "reject_matches", json!({ "ids": [open[0]["id"]] }));
+    act(&f, "update_transaction", json!({ "id": gift["id"], "date": "2026-12-20" }));
+    assert_eq!(reviews(&f).len(), 0);
+    // A changed amount withdraws an open question.
+    let shop = act(&f, "add_transaction", json!({ "amount": 9.99, "account": "Bank", "date": "2026-12-20" }));
+    assert_eq!(reviews(&f).len(), 1);
+    act(&f, "update_transaction", json!({ "id": shop["id"], "amount": 3 }));
+    assert_eq!(reviews(&f).len(), 0);
+}
+
+#[test]
+fn one_reference_with_two_amounts_is_a_conflict() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |amount: &str| format!("Date,Description,Reference,Amount\n2026-12-13,Hotel,FT881,-{amount}\n2026-12-14,Bus,POS,-1.00\n2026-12-15,Bus,POS,-{amount}\n");
+    import(&f.1, bank, &file("80.00"), json!({}));
+    let r = import(&f.1, bank, &file("95.00"), json!({}));
+    let open = reviews(&f);
+    assert_eq!((&r["to_review"], &open[0]["reason"]), (&json!(1), &json!("conflict"))); // "POS" identifies nothing
+}
+
+/// This month, so that the overview counts it.
+fn today_day(day: u32) -> String {
+    format!("{}-{day:02}", &today()[..7])
+}
+
+#[test]
+fn card_payments_and_refunds() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank", "currency": "AED" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit", "currency": "AED" }));
+    let d = today_day;
+    import(&f.1, bank, &format!("Date,Description,Amount\n{},Pay,1000.00\n{},To card,-300.00\n", d(1), d(2)), json!({}));
+    import(&f.1, card, &format!("Date,Description,Amount\n{},Shoes,120.00\n{},Payment received,-300.00\n{},Shoes returned,-20.00\n", d(1), d(3), d(4)),
+        json!({ "unsigned_is": "out" }));
+
+    let before = overview(&f, "AED");
+    assert_eq!((&before["income"], &before["spent"]), (&json!(1000.0), &json!(400.0))); // 300 + 120 − 20
+    assert_eq!(before["quality"]["matches_waiting"], json!(1));
+    let open = reviews(&f);
+    assert_eq!((&open[0]["kind"], &open[0]["first"]["account"], &open[0]["second"]["account"]), (&json!("transfer"), &json!("Bank"), &json!("Card")));
+
+    act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+    let after = overview(&f, "AED");
+    assert_eq!((&after["income"], &after["spent"], &after["net_worth"]), (&json!(1000.0), &json!(100.0), &before["net_worth"]));
+    assert_eq!((balance(&f.0, &f.1, "Bank"), balance(&f.0, &f.1, "Card")), (700.0, 200.0));
+    assert_eq!(f.0.query(&f.1, "monthly_summary", json!({ "currency": "AED" })).unwrap()["total"], json!(100.0));
+}
+
+#[test]
+fn every_transfer_candidate_is_listed_and_one_reference_decides() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let savings = save_account(&f.0, &f.1, json!({ "name": "Savings", "type": "savings" }));
+    let file = |rows: &str| format!("Date,Description,Reference,Amount\n{rows}");
+    import(&f.1, bank, &file("2026-12-13,Out,FT1,-50.00\n2026-12-14,Out,,-70.00\n"), json!({}));
+    let r = import(&f.1, savings, &file("2026-12-13,In,FT1,50.00\n2026-12-14,In,,70.00\n2026-12-15,In,,70.00\n"), json!({ "unsigned_is": "in" }));
+    assert_eq!(r["to_review"], json!(2));
+    assert!(ledger(&f).iter().any(|r| r.contains("transfer")));
+    let open = reviews(&f);
+    act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+    assert_eq!(reviews(&f).len(), 0); // the other candidate can't be true any more
+}
+
+#[test]
+fn a_typed_transfer_survives_importing_both_sides() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let savings = save_account(&f.0, &f.1, json!({ "name": "Savings", "type": "savings" }));
+    act(&f, "add_transfer", json!({ "amount": 50, "from_account": "Bank", "to_account": "Savings", "date": "2026-12-13" }));
+    let file = |amount: &str| format!("Date,Description,Reference,Amount\n2026-12-13,Move,FT1,{amount}\n");
+    import(&f.1, bank, &file("-50.00"), json!({}));
+    import(&f.1, savings, &file("50.00"), json!({ "unsigned_is": "in" })); // links to the bank's row by reference
+    for _ in 0..2 {
+        let open = reviews(&f);
+        act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+    }
+    assert_eq!((ledger(&f).len(), reviews(&f).len()), (1, 0));
+    assert_eq!((balance(&f.0, &f.1, "Bank"), balance(&f.0, &f.1, "Savings")), (-50.0, 50.0));
+}
+
+#[test]
+fn currencies_meet_only_through_a_typed_rate() {
+    let f = app_and_store();
+    let aed = save_account(&f.0, &f.1, json!({ "name": "Dubai", "currency": "AED" }));
+    let inr = save_account(&f.0, &f.1, json!({ "name": "Mumbai", "currency": "INR" }));
+    import(&f.1, aed, "Date,Description,Amount\n2026-12-13,Send,-100.00\n", json!({}));
+    import(&f.1, inr, "Date,Description,Amount\n2026-12-14,Receive,2300.00\n", json!({ "unsigned_is": "in" }));
+    let accounts = f.0.query(&f.1, "accounts", json!({})).unwrap();
+    assert_eq!((reviews(&f).len(), &accounts["combined"]), (0, &Value::Null));
+
+    let accounts = act(&f, "save_rate", json!({ "from": "INR", "rate": 0.0425 }));
+    // −100 + 2300 × 0.0425 = −2.25
+    assert_eq!((&accounts["combined"]["total"], &accounts["combined"]["currency"]), (&json!(-2.25), &json!("AED")));
+    assert_eq!(accounts["combined"]["rates"][0]["date"], json!(today()));
+    let open = reviews(&f);
+    assert_eq!(open.len(), 1);
+    act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+    for (currency, worth) in [("AED", -100.0), ("INR", 2300.0)] {
+        let o = overview(&f, currency);
+        assert_eq!((&o["net_worth"], &o["balance"]), (&json!(worth), &json!(0.0)), "{currency}");
+    }
+
+    act(&f, "add_transfer", json!({ "amount": 10, "from_account": "Dubai", "to_account": "Mumbai", "to_amount": 230 }));
+    assert_eq!((balance(&f.0, &f.1, "Dubai"), balance(&f.0, &f.1, "Mumbai")), (-110.0, 2530.0));
+    for bad in [json!(0), json!(-1), json!("x")] {
+        assert!(f.0.action(&f.1, "save_rate", json!({ "from": "INR", "rate": bad })).is_err());
+    }
+    assert_eq!(act(&f, "save_rate", json!({ "from": "INR", "rate": null }))["combined"], Value::Null);
+}
+
+#[test]
+fn a_missing_statement_is_noticed() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    import(&f.1, bank, &with_balance(10000, &LONG[..3]), json!({}));
+    let middle = 10000 + LONG[..3].iter().map(|r| r.2).sum::<i64>();
+    let late = middle + LONG[3].2;
+    import(&f.1, bank, &with_balance(late, &LONG[4..]), json!({}));
+    let gaps = |f: &Finance| overview(f, "USD")["quality"]["gaps"].clone();
+    assert_eq!(gaps(&f), json!([{ "account": "Bank", "from": "2026-12-03", "to": "2026-12-14" }]));
+    import(&f.1, bank, &with_balance(middle, &LONG[3..4]), json!({}));
+    assert_eq!(gaps(&f), json!([]));
+    let rows = f.0.query(&f.1, "accounts", json!({})).unwrap();
+    assert_eq!(find(&rows["accounts"], "name", "Bank")["balance"], json!(balance(&f.0, &f.1, "Bank")));
+}
+
+#[test]
+fn the_largest_statement_matches_quickly() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let rows: Vec<(u32, &str, i64)> = (0..5000).map(|i| (1 + i / 180, "Coffee", -450)).collect();
+    import(&f.1, bank, &with_balance(9_000_000, &rows), json!({}));
+    let started = std::time::Instant::now();
+    let again = with_balance(9_000_000, &rows).replace("Coffee", "coffee");
+    assert_eq!(import(&f.1, bank, &again, json!({}))["already_there"], json!(5000));
+    eprintln!("5000 matching rows: {:?}", started.elapsed());
+    assert_eq!(ledger(&f).len(), 5000);
+}

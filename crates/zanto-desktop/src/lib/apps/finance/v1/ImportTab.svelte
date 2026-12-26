@@ -6,7 +6,8 @@
   import Upload from "@lucide/svelte/icons/upload";
   import StatementChoices from "./StatementChoices.svelte";
   import HeldStatement from "./HeldStatement.svelte";
-  import { inputClass, STATUS, type Choices, type ReadResult, type Statement, type StatementInfo } from "./statements";
+  import ReviewList from "./ReviewList.svelte";
+  import { inputClass, qualityNotes, STATUS, type Choices, type Match, type Quality, type ReadResult, type Statement, type StatementInfo } from "./statements";
 
   type Account = { id: number; name: string; currency: string };
   type Item = {
@@ -22,6 +23,8 @@
 
   let accounts = $state<Account[]>([]);
   let statements = $state<StatementInfo[]>([]);
+  let matches = $state<Match[]>([]);
+  let quality = $state<Quality>();
   let items = $state<Item[]>([]);
   let account = $state<number | null>(null);
   let reviewing = $state<number | null>(null);
@@ -38,6 +41,7 @@
     try {
       accounts = (await ipc.queryApp("finance", "accounts"))?.accounts ?? [];
       statements = (await ipc.queryApp("finance", "statements"))?.statements ?? [];
+      ({ matches, quality } = await ipc.queryApp("finance", "reviews"));
       account ??= accounts[0]?.id ?? null;
     } catch (e) {
       error = `${e}`;
@@ -139,6 +143,10 @@
       {/if}
     </div>
 
+    {#if matches.length}
+      <ReviewList {matches} waiting={quality?.matches_waiting ?? matches.length} onChange={load} />
+    {/if}
+
     {#each openings as o (o.id)}
       <div class="space-y-2 rounded-md border border-border p-3 text-sm">
         <div>
@@ -191,7 +199,7 @@
           {/key}
         {:else if r?.status}
           <div class="text-sm text-muted-foreground">
-            {r.row_count} transactions, {r.start} to {r.end}. In {formatCurrency(r.money_in, r.currency)}, out {formatCurrency(r.money_out, r.currency)}.
+            {r.row_count} transaction{r.row_count === 1 ? "" : "s"}, {r.start} to {r.end}. In {formatCurrency(r.money_in, r.currency)}, out {formatCurrency(r.money_out, r.currency)}.
             {#if r.closing !== null}Balance at the end: {formatCurrency(r.closing, r.currency)}.{/if}
           </div>
           {#if r.status === "held"}
@@ -202,7 +210,11 @@
               <Button size="sm" onclick={() => (reviewing = r.statement_id!)}>Review</Button>
             {/if}
           {:else if item.done}
-            <div class="text-sm">Added to {r.account}.</div>
+            <div class="text-sm">
+              Added to {r.account}.
+              {#if r.already_there}{r.already_there} of them were there already and count once.{/if}
+              {#if r.to_review}{r.to_review === 1 ? "1 pair needs" : `${r.to_review} pairs need`} your review.{/if}
+            </div>
           {:else}
             {#if r.status === "unverified"}
               <div class="text-sm">There is no balance to compare with, so check these rows yourself.</div>
@@ -246,6 +258,9 @@
           </div>
         {/each}
       </div>
+      {#each qualityNotes(quality && { ...quality, matches_waiting: 0, held_statements: 0, unverified_statements: 0 }) as note (note)}
+        <p class="text-sm">{note}</p>
+      {/each}
       <p class="text-xs text-muted-foreground">
         The balance check can't notice a wrong date or description, or two errors that cancel out.
       </p>

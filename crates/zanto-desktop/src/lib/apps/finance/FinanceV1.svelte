@@ -57,7 +57,7 @@
   </div>
 
   {#if tab === "dashboard"}
-    <DashboardTab onReviewUncategorized={reviewUncategorized} />
+    <DashboardTab onReviewUncategorized={reviewUncategorized} onReviewImports={() => (tab = "import")} />
   {:else if tab === "transactions"}
     {#key txFilter}
       <TransactionsTab initialFilter={txFilter} />

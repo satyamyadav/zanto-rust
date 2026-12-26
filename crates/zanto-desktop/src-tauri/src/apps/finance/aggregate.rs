@@ -13,6 +13,10 @@ pub(super) enum TxnKind {
     Expense,
     /// A move between the user's own accounts — neutral to income/expense.
     Transfer,
+    /// Money back on a credit card: lowers spending, is not income.
+    Refund,
+    /// A bill payment on a credit card whose other side isn't linked: neutral.
+    Payment,
 }
 
 impl TxnKind {
@@ -21,11 +25,41 @@ impl TxnKind {
             TxnKind::Income => "income",
             TxnKind::Expense => "expense",
             TxnKind::Transfer => "transfer",
+            TxnKind::Refund => "refund",
+            TxnKind::Payment => "payment",
+        }
+    }
+
+    /// What a stored transaction is. On a card, money in is a refund or a payment.
+    pub(super) fn of(is_in: bool, account_type: &str, merchant: &str) -> Self {
+        if !is_in {
+            return TxnKind::Expense;
+        }
+        if account_type != "credit" {
+            return TxnKind::Income;
+        }
+        // shortcut: known by English words until the payment is linked to the bank's side; add
+        // words or a manual choice if another language needs it.
+        let text = merchant.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+        if has(&["payment", "pymt", "autopay", "auto pay"]) && !has(&["refund", "reversal", "returned"]) {
+            TxnKind::Payment
+        } else {
+            TxnKind::Refund
         }
     }
 }
 
-/// A stored transaction, or a transfer (`account` → `to_account`) as one item.
+/// Where a transfer arrived.
+#[derive(Debug, Clone)]
+pub(super) struct Arrival {
+    pub(super) account: String,
+    pub(super) amount: i64,
+    pub(super) currency: String,
+    pub(super) date: String,
+}
+
+/// A stored transaction, or a transfer (`account` → `to`) as one item.
 #[derive(Debug, Clone)]
 pub(super) struct Txn {
     pub(super) id: i64,
@@ -37,13 +71,26 @@ pub(super) struct Txn {
     pub(super) merchant: String,
     pub(super) note: String,
     pub(super) account: String,
-    pub(super) to_account: String,
+    pub(super) to: Option<Arrival>, // transfers only
     pub(super) source: String,
 }
 
 impl Txn {
     pub(super) fn month(&self) -> &str {
         &self.date[..7]
+    }
+
+    /// How much this adds to the total of `kind`. Refunds lower spending.
+    pub(super) fn counts(&self, kind: TxnKind) -> i64 {
+        match (kind, self.kind) {
+            (a, b) if a == b => self.amount,
+            (TxnKind::Expense, TxnKind::Refund) => -self.amount,
+            _ => 0,
+        }
+    }
+
+    fn is_spending(&self) -> bool {
+        matches!(self.kind, TxnKind::Expense | TxnKind::Refund)
     }
 
     /// The record shape the UI and the AI read.
@@ -54,8 +101,12 @@ impl Txn {
             "category": self.category, "note": self.note, "source": self.source,
             "account": self.account,
         });
-        if self.kind == TxnKind::Transfer {
-            v["to_account"] = json!(self.to_account);
+        if let Some(to) = &self.to {
+            v["to_account"] = json!(to.account);
+            if to.currency != self.currency {
+                v["to_amount"] = json!(to_major(to.amount, decimals(&to.currency)));
+                v["to_currency"] = json!(to.currency);
+            }
         } else {
             v["merchant"] = json!(self.merchant);
         }
@@ -106,7 +157,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// Parse a `YYYY-MM-DD` date into a day ordinal, or None if malformed.
-fn date_ordinal(date: &str) -> Option<i64> {
+pub(super) fn date_ordinal(date: &str) -> Option<i64> {
     let mut parts = date.split('-').map(|p| p.parse::<i64>().ok());
     Some(days_from_civil(parts.next()??, parts.next()??, parts.next()??))
 }
@@ -159,16 +210,16 @@ fn divide(minor: i64, by: f64) -> i64 {
 /// Expense totals keyed by (month, category).
 pub(super) fn spend_by_month_category(txns: &[Txn]) -> HashMap<(&str, &str), i64> {
     let mut out = HashMap::new();
-    for t in txns.iter().filter(|t| t.kind == TxnKind::Expense) {
-        *out.entry((t.month(), t.category.as_str())).or_insert(0) += t.amount;
+    for t in txns.iter().filter(|t| t.is_spending()) {
+        *out.entry((t.month(), t.category.as_str())).or_insert(0) += t.counts(TxnKind::Expense);
     }
     out
 }
 
 pub(super) fn spend_by_category(txns: &[Txn]) -> HashMap<&str, i64> {
     let mut out = HashMap::new();
-    for t in txns.iter().filter(|t| t.kind == TxnKind::Expense) {
-        *out.entry(t.category.as_str()).or_insert(0) += t.amount;
+    for t in txns.iter().filter(|t| t.is_spending()) {
+        *out.entry(t.category.as_str()).or_insert(0) += t.counts(TxnKind::Expense);
     }
     out
 }
@@ -176,8 +227,8 @@ pub(super) fn spend_by_category(txns: &[Txn]) -> HashMap<&str, i64> {
 /// Total of one kind per month.
 pub(super) fn total_by_month(txns: &[Txn], kind: TxnKind) -> HashMap<&str, i64> {
     let mut out = HashMap::new();
-    for t in txns.iter().filter(|t| t.kind == kind) {
-        *out.entry(t.month()).or_insert(0) += t.amount;
+    for t in txns {
+        *out.entry(t.month()).or_insert(0) += t.counts(kind);
     }
     out
 }
@@ -308,15 +359,60 @@ pub(super) fn compute_balances<'a>(accounts: &'a [Account], txns: &[Txn]) -> Has
     };
     for t in txns {
         match t.kind {
-            TxnKind::Income => add(&t.account, t.amount, &t.date),
+            TxnKind::Income | TxnKind::Refund | TxnKind::Payment => add(&t.account, t.amount, &t.date),
             TxnKind::Expense => add(&t.account, -t.amount, &t.date),
             TxnKind::Transfer => {
                 add(&t.account, -t.amount, &t.date);
-                add(&t.to_account, t.amount, &t.date);
+                if let Some(to) = &t.to {
+                    add(&to.account, to.amount, &to.date);
+                }
             }
         }
     }
     balances
+}
+
+/// An exchange rate the user typed: 1 `from` = `rate_e8` / 10^8 `to`.
+pub(super) struct Rate {
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) rate_e8: i64,
+    pub(super) date: String,
+}
+
+pub(super) struct Rates(pub(super) Vec<Rate>);
+
+impl Rates {
+    /// How many `to` one `from` is, also through a third currency both have a rate to. Only
+    /// for comparing.
+    pub(super) fn get(&self, from: &str, to: &str) -> Option<f64> {
+        let one = |a: &str, b: &str| {
+            let direct = self.0.iter().find(|r| r.from == a && r.to == b).map(|r| r.rate_e8 as f64 / 1e8);
+            let inverse = || self.0.iter().find(|r| r.from == b && r.to == a).map(|r| 1e8 / r.rate_e8 as f64);
+            direct.or_else(inverse)
+        };
+        one(from, to).or_else(|| self.0.iter().find_map(|r| Some(one(from, &r.to)? * one(&r.to, to)?)))
+    }
+
+    /// Everything in one currency, or null if there is only one or a rate is missing.
+    pub(super) fn combine(&self, totals: &[(String, i64)], main: &str) -> Value {
+        if totals.iter().all(|(c, _)| c == main) {
+            return Value::Null;
+        }
+        let (mut sum, mut used) = (0i128, Vec::new());
+        for (currency, minor) in totals {
+            if currency == main {
+                sum += *minor as i128;
+                continue;
+            }
+            let Some(r) = self.0.iter().find(|r| r.from == *currency && r.to == main) else { return Value::Null };
+            let top = *minor as i128 * r.rate_e8 as i128 * 10i128.pow(decimals(main));
+            let bottom = 10i128.pow(8 + decimals(currency));
+            sum += (top + top.signum() * bottom / 2) / bottom;
+            used.push(json!({ "from": r.from, "rate": r.rate_e8 as f64 / 1e8, "date": r.date }));
+        }
+        json!({ "currency": main, "total": to_major(sum as i64, decimals(main)), "rates": used })
+    }
 }
 
 /// Budget vs actual for the current month. `f` is the fraction of the month

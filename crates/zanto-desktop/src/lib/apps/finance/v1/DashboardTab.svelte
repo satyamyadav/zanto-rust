@@ -5,6 +5,7 @@
   import { formatCurrency } from "../format";
   import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
+  import { qualityNotes, type Quality } from "./statements";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import MessageCircle from "@lucide/svelte/icons/message-circle";
@@ -50,9 +51,11 @@
     goal_status?: GoalStatus[];
     series?: { labels: string[]; data: number[] };
     subscriptions?: Subscription[];
+    quality?: Quality;
   };
 
-  let { onReviewUncategorized }: { onReviewUncategorized?: () => void } = $props();
+  let { onReviewUncategorized, onReviewImports }: { onReviewUncategorized?: () => void; onReviewImports?: () => void } =
+    $props();
 
   let overview = $state<Overview | null>(null);
   let error = $state<string | null>(null);
@@ -161,7 +164,7 @@
 
 </script>
 
-<div class="space-y-5">
+<div class="@container space-y-5">
   {#if error}
     <div class="text-sm text-destructive">Couldn't load your dashboard: {error}.</div>
   {:else if !overview}
@@ -176,7 +179,7 @@
   {:else}
     <!-- Header: month + safe to spend -->
     <div class="rounded-xl border border-border bg-card p-4">
-      <div class="flex items-start justify-between gap-3">
+      <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div class="text-xs uppercase tracking-wide text-muted-foreground">{overview.month}</div>
           <div class="mt-1 text-sm text-muted-foreground">Safe to spend</div>
@@ -208,6 +211,20 @@
       </div>
     </div>
 
+    <!-- What may still change these totals. -->
+    {#if qualityNotes(overview.quality).length}
+      <div class="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+        <AlertCircle class="mt-0.5 size-4 shrink-0" />
+        <div class="min-w-0 flex-1">
+          These totals may change.
+          {#each qualityNotes(overview.quality) as note (note)}<div>{note}</div>{/each}
+        </div>
+        <Button variant="outline" size="sm" class="h-7 shrink-0 bg-background/60 px-2 text-xs" onclick={() => onReviewImports?.()}>
+          Open imports
+        </Button>
+      </div>
+    {/if}
+
     <!-- Uncategorized nudge: review manually, or let the AI auto-categorize. -->
     {#if (overview.uncategorized_count ?? 0) > 0}
       <div class="flex w-full items-center gap-2 rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
@@ -237,7 +254,7 @@
          Spending is a neutral fact — NOT red (spending isn't a failure, and spend
          going down is good; over-budget is signalled by the budget bars instead). -->
     {@const netPositive = (overview.net ?? 0) >= 0}
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
       <!-- Spent (neutral) -->
       <div class="rounded-lg border border-border bg-card p-3">
         <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -308,7 +325,7 @@
     <div class="grid gap-3 lg:grid-cols-5">
       <!-- Stacked monthly bar chart (3 of 5 cols) -->
       {#if monthly.length}
-        {@const stackMax = Math.max(1, ...monthly.map((m) => m.income + m.spend + m.savings))}
+        {@const stackMax = Math.max(1, ...monthly.map((m) => m.income + Math.max(0, m.spend) + m.savings))}
         <div class="rounded-lg border border-border bg-card p-4 lg:col-span-3">
           <div class="mb-1 text-sm font-medium">Cashflow — last 6 months</div>
           <div class="mb-3 flex items-center gap-3 text-[11px] text-muted-foreground">
@@ -318,7 +335,9 @@
           </div>
           <div class="flex h-40 items-end gap-2">
             {#each monthly as m (m.month)}
-              {@const tot = m.income + m.spend + m.savings}
+              <!-- Refunds can make a month's spending negative; a bar can't be. -->
+              {@const spend = Math.max(0, m.spend)}
+              {@const tot = m.income + spend + m.savings}
               {@const barH = (tot / stackMax) * 100}
               <button
                 type="button"
@@ -333,7 +352,7 @@
                   style={`height: ${barH}%`}
                 >
                   <div class="w-full bg-blue-500" style={`height: ${(m.savings / tot) * 100}%`}></div>
-                  <div class="w-full bg-rose-400" style={`height: ${(m.spend / tot) * 100}%`}></div>
+                  <div class="w-full bg-rose-400" style={`height: ${(spend / tot) * 100}%`}></div>
                   <div class="w-full bg-emerald-500" style={`height: ${(m.income / tot) * 100}%`}></div>
                 </div>
                 <div class="text-[10px] text-muted-foreground group-hover:text-foreground">{m.month}</div>
@@ -408,7 +427,7 @@
               <div class="h-2 overflow-hidden rounded-full bg-muted">
                 <div
                   class="h-full rounded-full bg-success"
-                  style={`width: ${Math.min(1, pct) * 100}%`}
+                  style={`width: ${Math.min(1, Math.max(0, pct)) * 100}%`}
                 ></div>
               </div>
             </div>

@@ -118,7 +118,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         return Ok(out);
     }
 
-    let (id, question) = sql(data, |c| {
+    let (id, filed) = sql(data, |c| {
         let tx = c.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
@@ -137,15 +137,15 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
                 params![account_id, s.fingerprint, json!(s.used).to_string()],
             )?;
         }
-        let question = match result.status {
-            "held" => false,
+        let filed = match result.status {
+            "held" => Filed::default(),
             _ => to_ledger(&tx, &ws, id, &result)?,
         };
         tx.commit()?;
-        Ok((id, question))
+        Ok((id, filed))
     })?;
     out["statement_id"] = json!(id);
-    out["asks_opening"] = json!(question);
+    filed.add_to(&mut out);
     Ok(out)
 }
 
@@ -460,7 +460,7 @@ pub(super) fn finish(data: &DataStore, args: &Value) -> Result<Value, String> {
     ensure(data)?;
     let id = id_arg(args)?;
     let ws = data.workspace().to_string();
-    let question = with(data, |c| {
+    let filed = with(data, |c| {
         let h = held(c, &ws, id)?;
         let rows = load_rows(c, id).map_err(|e| e.to_string())?;
         if rows.iter().any(|r| !r.ignored && r.direction.is_none()) {
@@ -485,7 +485,7 @@ pub(super) fn finish(data: &DataStore, args: &Value) -> Result<Value, String> {
         run().map_err(|e| e.to_string())
     })?;
     let mut out = get_statement(data, &json!({ "id": id }))?;
-    out["asks_opening"] = json!(question);
+    filed.add_to(&mut out);
     Ok(out)
 }
 
@@ -501,9 +501,24 @@ pub(super) fn discard(data: &DataStore, args: &Value) -> Result<Value, String> {
     list_statements(data)
 }
 
-/// Write a statement's rows to the ledger. Returns true if the user has to decide
-/// about the account's opening balance.
-fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Result<bool> {
+/// What happened when a statement entered the ledger.
+#[derive(Default)]
+struct Filed {
+    /// The user has to decide about the account's opening balance.
+    asks_opening: bool,
+    linked: matching::Linked,
+}
+
+impl Filed {
+    fn add_to(&self, out: &mut Value) {
+        out["asks_opening"] = json!(self.asks_opening);
+        out["already_there"] = json!(self.linked.matched);
+        out["to_review"] = json!(self.linked.waiting);
+    }
+}
+
+/// Write a statement's rows to the ledger, and match them with what is there.
+fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Result<Filed> {
     let (_, h) = load_heads(c, ws, Some(id))?.pop().ok_or(rusqlite::Error::QueryReturnedNoRows)?;
     let (categories, rules) = (category_names(c, ws)?, category_rules(c, ws)?);
     for r in load_rows(c, id)?.into_iter().filter(|r| !r.ignored) {
@@ -517,7 +532,7 @@ fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Res
             merchant: r.description,
             note: String::new(),
             account: h.account.clone(),
-            to_account: String::new(),
+            to: None,
             source: "import".to_string(),
         };
         let transaction_id = insert_txn(c, ws, h.account_id, &t, None)?;
@@ -530,7 +545,14 @@ fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Res
         params![id, result.opening, result.end],
     )?;
 
-    let Some(opening) = result.opening else { return Ok(false) };
+    let asks_opening = file_opening(c, id, &h, result.opening)?;
+    Ok(Filed { asks_opening, linked: matching::link_statement(c, ws, id)? })
+}
+
+/// The earliest statement sets the account's opening balance. Returns true if the user
+/// has to agree first.
+fn file_opening(c: &Connection, id: i64, h: &Head, opening: Option<i64>) -> rusqlite::Result<bool> {
+    let Some(opening) = opening else { return Ok(false) };
     let (typed, since): (i64, Option<String>) = c.query_row(
         "SELECT opening_minor, opening_date FROM fin_accounts WHERE id = ?1",
         [h.account_id],

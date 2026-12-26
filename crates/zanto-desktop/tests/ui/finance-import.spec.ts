@@ -86,3 +86,18 @@ test("a balance that doesn't add up is only accepted after a second question", a
   await page.getByRole("button", { name: "Add anyway" }).click();
   await expect(page.getByText(/Accepted without a matching balance/)).toBeVisible();
 });
+
+test("a possible duplicate counts twice until the user decides", async ({ page }) => {
+  await choose(page, "overlap.csv");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByLabel("overlap.csv")).toContainText("1 pair needs your review");
+  await page.getByRole("tab", { name: "Dashboard" }).click();
+  await expect(page.getByText("1 pair needs review; both entries count until then.")).toBeVisible();
+  await page.getByRole("button", { name: "Open imports" }).click();
+
+  const pair = page.getByRole("group", { name: "The same transaction twice?" });
+  await expect(pair).toContainText("overlap.csv");
+  await pair.getByRole("button", { name: "Same, count once" }).click();
+  await expect(page.getByLabel("Needs review")).toHaveCount(0);
+  expect(await count(page, "WHOLE FOODS #123")).toBe(0);
+});

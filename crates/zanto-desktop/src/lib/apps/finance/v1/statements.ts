@@ -39,7 +39,49 @@ export type ReadResult = {
   rows: { date: string; description: string; amount: number; direction: Direction | null }[];
   statement_id?: number;
   asks_opening?: boolean;
+  already_there?: number;
+  to_review?: number;
 };
+
+export type MatchSide = {
+  id: number;
+  date: string;
+  description: string;
+  amount: number;
+  direction: Direction;
+  account: string;
+  currency: string;
+  statement_id: number | null; // null: typed by the user
+  file: string | null;
+};
+
+export type Match = {
+  id: number;
+  kind: "same" | "transfer";
+  reason: "near" | "conflict" | "transfer";
+  first: MatchSide;
+  second: MatchSide;
+};
+
+/** How far totals can be trusted. */
+export type Quality = {
+  matches_waiting: number;
+  held_statements: number;
+  unverified_statements: number;
+  gaps: { account: string; from: string; to: string }[];
+};
+
+/** Why the totals may still change, as short sentences. */
+export function qualityNotes(q: Quality | undefined): string[] {
+  if (!q) return [];
+  const some = (n: number, one: string, many: string) => (n ? [n === 1 ? one : many.replace("#", `${n}`)] : []);
+  return [
+    ...some(q.matches_waiting, "1 pair needs review; both entries count until then.", "# pairs need review; both entries of each count until then."),
+    ...some(q.held_statements, "1 statement is held back.", "# statements are held back."),
+    ...some(q.unverified_statements, "1 statement has no matching balance.", "# statements have no matching balance."),
+    ...q.gaps.map((g) => `${g.account}: a statement may be missing between ${g.from} and ${g.to}.`),
+  ];
+}
 
 export type StatementRow = {
   id: number;

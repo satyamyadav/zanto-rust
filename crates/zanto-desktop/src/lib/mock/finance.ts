@@ -166,6 +166,7 @@ function overview() {
     }),
     // This month's spend by category (for the donut).
     category_breakdown: top_categories.map((c) => ({ category: c.category, total: c.total })),
+    quality: quality(),
     // Insights (folded in): a 6-month spend series + detected subscriptions.
     series: { labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], data: [0, 0, 0, 0, 0, spent] },
     subscriptions: [
@@ -177,7 +178,8 @@ function overview() {
 
 // ── statements ───────────────────────────────────────────────────────────────
 // The file name picks the case: "locked" needs a password ("secret"), "unclear" asks
-// for the date order, "scan" is refused, "broken" is held. Anything else is fine.
+// for the date order, "scan" is refused, "broken" is held, "overlap" has a purchase that
+// is in the ledger already. Anything else is fine.
 
 type MockRow = {
   id: number; page: number; line: number; added: boolean; ignored: boolean; changed: boolean;
@@ -189,6 +191,25 @@ type MockStatement = {
   start: string; end: string; opening: number; closing: number | null; rows: MockRow[];
 };
 const statements: MockStatement[] = [];
+type MockMatch = { id: number; kind: "same" | "transfer"; reason: string; first: number; second: number };
+let matches: MockMatch[] = [];
+let rate: number | null = null; // of INR, the only other currency the tests use
+
+const quality = () => ({
+  matches_waiting: matches.length,
+  held_statements: statements.filter((s) => s.status === "held").length,
+  unverified_statements: statements.filter((s) => s.status === "accepted").length,
+  gaps: [],
+});
+
+function matchSide(id: number) {
+  const t = txns.find((t) => t.id === id)!;
+  const s = statements.find((s) => s.account === t.account && s.rows.some((r) => r.description === t.merchant && r.date === t.date));
+  return {
+    id, date: t.date, description: t.merchant, amount: t.amount, direction: t.type === "income" ? "in" : "out",
+    account: t.account, currency, statement_id: s?.id ?? null, file: s?.file ?? null,
+  };
+}
 let nextRowId = 1;
 
 function statementRow(r: any): MockRow {
@@ -224,10 +245,13 @@ function toLedger(s: MockStatement) {
 function draft(a: any): MockStatement {
   const account = accounts.find((x) => x.id === a.accountId)!;
   const broken = a.path.includes("broken");
+  const overlap = a.path.includes("overlap");
   return {
     id: 0, path: a.path, file: a.path.split("/").pop(), account: account.name, currency: account.currency,
-    status: "", start: "2026-06-21", end: "2026-06-23", opening: 500, closing: broken ? null : 3680.5,
-    rows: [
+    status: "", start: "2026-06-21", end: "2026-06-23", opening: 500, closing: broken ? null : overlap ? 422.2 : 3680.5,
+    rows: overlap ? [
+      statementRow({ date: "2026-06-21", description: "WHOLE FOODS #123", amount: 77.8, direction: "out", balance: 422.2 }),
+    ] : [
       statementRow({ date: "2026-06-21", description: "SALARY ACME CORP", amount: 3200, direction: "in", balance: 3700 }),
       statementRow({ date: "2026-06-22", description: "UBER TRIP HELP.UBER.COM", amount: broken ? 9.5 : 19.5, direction: "out", balance: 3680.5 }),
     ],
@@ -269,7 +293,9 @@ export async function importStatement(a: any): Promise<any> {
   const s = { ...draft(a), id: statements.length + 1, status: result.status };
   statements.push(s);
   if (s.status !== "held") toLedger(s);
-  return { ...result, statement_id: s.id, asks_opening: false };
+  const twin = a.path.includes("overlap") && txns.find((t) => t.amount === 77.8);
+  if (twin) matches.push({ id: nextId, kind: "same", reason: "near", first: twin.id, second: nextId - 1 });
+  return { ...result, statement_id: s.id, asks_opening: false, already_there: 0, to_review: twin ? 1 : 0 };
 }
 
 // ── dispatch ────────────────────────────────────────────────────────────────
@@ -280,8 +306,16 @@ export async function financeQuery(query: string, _args: any): Promise<any> {
     case "categories": return CATEGORIES;
     case "list_transactions":
       return { rows: txns.map((t) => ({ ...t, currency })).sort((a, b) => b.date.localeCompare(a.date)) };
-    case "accounts":
-      return { accounts: accounts.map((a) => ({ ...a, balance: accountBalance(a.name) })) };
+    case "accounts": {
+      const total = accounts.reduce((s, a) => s + accountBalance(a.name) * (a.currency === currency ? 1 : (rate ?? NaN)), 0);
+      const rates = rate ? [{ from: "INR", rate, date: "2026-06-28" }] : [];
+      return {
+        accounts: accounts.map((a) => ({ ...a, balance: accountBalance(a.name) })), main_currency: currency, rates,
+        combined: Number.isNaN(total) || !rate ? null : { currency, total, rates }, quality: quality(),
+      };
+    }
+    case "reviews":
+      return { matches: matches.map((m) => ({ ...m, first: matchSide(m.first), second: matchSide(m.second) })), quality: quality() };
     case "budgets": return { budgets };
     case "goals": return { goals: overview().goal_status };
     case "statements":
@@ -360,6 +394,14 @@ export async function financeAction(action: string, args: any): Promise<any> {
       toLedger(s);
       return { ...checked(s), asks_opening: false };
     }
+    case "confirm_matches":
+    case "reject_matches": {
+      for (const m of matches.filter((m) => args.ids.includes(m.id)))
+        if (action === "confirm_matches") txns.splice(txns.findIndex((t) => t.id === m.second), 1);
+      matches = matches.filter((m) => !args.ids.includes(m.id));
+      return financeQuery("reviews", {});
+    }
+    case "save_rate": { rate = args.rate; return financeQuery("accounts", {}); }
     case "discard_statement": {
       statements.splice(statements.findIndex((s) => s.id === args.id), 1);
       return financeQuery("statements", {});

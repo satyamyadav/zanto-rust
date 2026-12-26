@@ -19,6 +19,7 @@ use zanto_core::session::{format_ts_display, unix_now_pub};
 
 mod aggregate;
 mod import;
+mod matching;
 mod money;
 mod schema;
 mod statement;
@@ -73,6 +74,8 @@ struct View {
     currency: String,
     currencies: Vec<String>,
     dec: u32,
+    /// How far this currency's totals can be trusted (`matching::quality`).
+    quality: Value,
 }
 
 pub struct FinanceApp {
@@ -172,7 +175,7 @@ impl FinanceApp {
             date: date_or_today(&args)?,
             note: text(&args, "note").unwrap_or("").to_string(),
             source: "manual".to_string(),
-            to_account: String::new(),
+            to: None,
             currency,
             merchant,
             account,
@@ -183,10 +186,17 @@ impl FinanceApp {
             let tx = c.unchecked_transaction()?;
             let account_id = ensure_account_id(&tx, &ws, &t.account)?;
             let id = insert_txn(&tx, &ws, account_id, &t, None)?;
+            matching::recheck(&tx, &ws, id)?;
             tx.commit()?;
             Ok(id)
         })?;
-        Ok(json!({ "status": "added", "id": t.id, "record": t.to_json() }))
+        Ok(json!({ "status": "added", "id": t.id, "record": self.stored(data, t.id)?.to_json() }))
+    }
+
+    /// One transaction (not a transfer) as it is stored.
+    fn stored(&self, data: &DataStore, id: i64) -> Result<Txn, String> {
+        let ws = data.workspace().to_string();
+        sql(data, |c| load_txns(c, &ws, Some(id)))?.pop().ok_or_else(|| format!("no transaction with id {id}"))
     }
 
     /// Edit a transaction by id. Only the provided fields are changed.
@@ -194,9 +204,7 @@ impl FinanceApp {
         self.ensure_store(data)?;
         let id = id_arg(&args)?;
         let ws = data.workspace().to_string();
-        let mut t = sql(data, |c| load_txns(c, &ws, Some(id)))?
-            .pop()
-            .ok_or_else(|| format!("no transaction with id {id}"))?;
+        let mut t = self.stored(data, id)?;
 
         if args.get("type").is_some() {
             t.kind = txn_kind(args.get("type"));
@@ -217,14 +225,19 @@ impl FinanceApp {
         }
 
         sql(data, |c| {
-            let category_id = category_id_for(c, &ws, &t.category)?;
-            c.execute(
+            let tx = c.unchecked_transaction()?;
+            let category_id = category_id_for(&tx, &ws, &t.category)?;
+            tx.execute(
                 "UPDATE fin_transactions SET direction=?1, amount_minor=?2, merchant=?3,
                    notes=?4, transaction_date=?5, category_id=?6 WHERE id=?7 AND workspace=?8",
                 params![direction(t.kind), t.amount, t.merchant, t.note, t.date, category_id, id, ws],
-            )
+            )?;
+            if ["type", "amount", "date"].iter().any(|key| args.get(key).is_some()) {
+                matching::recheck(&tx, &ws, id)?;
+            }
+            tx.commit()
         })?;
-        Ok(json!({ "status": "updated", "id": id, "record": t.to_json() }))
+        Ok(json!({ "status": "updated", "id": id, "record": self.stored(data, id)?.to_json() }))
     }
 
     /// Delete a transaction by id. Idempotent at the store layer.
@@ -364,7 +377,7 @@ impl FinanceApp {
         let major = |minor| to_major(minor, view.dec);
 
         let in_month: Vec<Txn> = txns.into_iter().filter(|t| t.date.starts_with(&month)).collect();
-        let sum = |kind| in_month.iter().filter(|t| t.kind == kind).map(|t| t.amount).sum::<i64>();
+        let sum = |kind| in_month.iter().map(|t| t.counts(kind)).sum::<i64>();
         let (income, total) = (sum(TxnKind::Income), sum(TxnKind::Expense));
         let by_category: Vec<Value> = ranked(spend_by_category(&in_month))
             .into_iter()
@@ -373,7 +386,7 @@ impl FinanceApp {
         Ok(json!({
             "month": month, "currency": view.currency, "currencies": view.currencies,
             "income": major(income), "total": major(total), "net": major(income - total),
-            "by_category": by_category,
+            "by_category": by_category, "quality": view.quality,
         }))
     }
 
@@ -426,7 +439,7 @@ impl FinanceApp {
             compute_budget_status(&budgets, &by_category, f, dec);
         let unspent_budgets: i64 = budgets
             .iter()
-            .map(|b| (b.limit - by_category.get(b.category.as_str()).unwrap_or(&0)).max(0))
+            .map(|b| (b.limit - by_category.get(b.category.as_str()).unwrap_or(&0).max(&0)).max(0))
             .sum();
 
         let top_categories: Vec<Value> = ranked(by_category)
@@ -507,6 +520,7 @@ impl FinanceApp {
             "trend_months": trend_months,
             "monthly": monthly,
             "subscriptions": detect_recurring(&all, dec),
+            "quality": view.quality,
         }))
     }
 
@@ -536,8 +550,10 @@ impl FinanceApp {
             currencies.push(currency.clone());
         }
         let mut txns = self.load_all(data)?;
-        txns.retain(|t| t.currency == currency);
-        Ok((View { dec: decimals(&currency), currency, currencies }, txns))
+        // A transfer between two currencies changes a balance in both.
+        txns.retain(|t| t.currency == currency || t.to.as_ref().is_some_and(|to| to.currency == currency));
+        let quality = sql(data, |c| matching::quality(c, &ws, Some(&currency)))?;
+        Ok((View { dec: decimals(&currency), currency, currencies, quality }, txns))
     }
 
     /// The currency of an account, or the main one if the account is new.
@@ -683,7 +699,7 @@ impl FinanceApp {
     /// Recurring/subscription detection over all transactions of one currency.
     fn compute_recurring(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
         let (view, txns) = self.load_view(data, args)?;
-        Ok(json!({ "currency": view.currency, "items": detect_recurring(&txns, view.dec) }))
+        Ok(json!({ "currency": view.currency, "items": detect_recurring(&txns, view.dec), "quality": view.quality }))
     }
 
     /// Rest-of-this-month cash-flow forecast (run-rate + 3-month averages).
@@ -696,6 +712,7 @@ impl FinanceApp {
         let months = last_n_months(&today()[..7], 4);
         let mut out = compute_forecast_data(&txns, net_worth, &months[3], &months[..3], view.dec);
         out["currency"] = json!(view.currency);
+        out["quality"] = view.quality;
         Ok(out)
     }
 
@@ -708,6 +725,7 @@ impl FinanceApp {
         let get = |m: &String| *by_month.get(m.as_str()).unwrap_or(&0);
         let (this, last) = (get(&months[5]), get(&months[4]));
         trends["currency"] = json!(view.currency);
+        trends["quality"] = view.quality;
         trends["mom_delta"] = json!(to_major(this - last, view.dec));
         trends["mom_pct"] = json!(if last > 0 { (this - last) as f64 / last as f64 } else { 0.0 });
         Ok(trends)
@@ -841,12 +859,24 @@ impl FinanceApp {
     // ---- accounts + transfers (v0.4) ----
 
     /// The user's accounts with their current balances:
-    /// `{ accounts: [{id, name, type, currency, opening_balance, balance}] }`.
+    /// `{ accounts: [{id, name, type, currency, opening_balance, balance}] }`. `combined`
+    /// is the total in the main currency, if the user typed every rate it needs.
     fn get_accounts(&self, data: &DataStore) -> Result<Value, String> {
         let txns = self.load_all(data)?;
         let ws = data.workspace().to_string();
-        let accounts = sql(data, |c| load_accounts(c, &ws))?;
+        let (accounts, main, rates, quality) = sql(data, |c| {
+            Ok((load_accounts(c, &ws)?, main_currency(c, &ws)?, load_rates(c, &ws)?, matching::quality(c, &ws, None)?))
+        })?;
         let balances = compute_balances(&accounts, &txns);
+        let mut totals: Vec<(String, i64)> = Vec::new();
+        for a in &accounts {
+            let balance = balances[a.name.as_str()];
+            match totals.iter_mut().find(|(c, _)| *c == a.currency) {
+                Some((_, total)) => *total += balance,
+                None => totals.push((a.currency.clone(), balance)),
+            }
+        }
+        let combined = rates.combine(&totals, &main);
         let accounts: Vec<Value> = accounts
             .iter()
             .map(|a| {
@@ -858,7 +888,52 @@ impl FinanceApp {
                 })
             })
             .collect();
-        Ok(json!({ "accounts": accounts }))
+        let rates: Vec<Value> = rates
+            .0
+            .iter()
+            .filter(|r| r.to == main)
+            .map(|r| json!({ "from": r.from, "rate": r.rate_e8 as f64 / 1e8, "date": r.date }))
+            .collect();
+        Ok(json!({ "accounts": accounts, "main_currency": main, "rates": rates, "combined": combined, "quality": quality }))
+    }
+
+    /// Save the user's rate: 1 `args.from` = `args.rate` of the main currency. No rate
+    /// removes it.
+    fn do_save_rate(&self, data: &DataStore, args: Value) -> Result<Value, String> {
+        self.ensure_store(data)?;
+        let ws = data.workspace().to_string();
+        let from = currency_code(text(&args, "from").unwrap_or(""))?;
+        let main = sql(data, |c| main_currency(c, &ws))?;
+        if from == main {
+            return Err(format!("{main} is already the main currency"));
+        }
+        let rate_e8 = match args.get("rate") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .map(|r| (r * 1e8).round())
+                    .filter(|r| (1.0..1e15).contains(r))
+                    .ok_or("the rate must be a number above 0")? as i64,
+            ),
+        };
+        sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            match rate_e8 {
+                None => tx.execute(
+                    "DELETE FROM fin_rates WHERE workspace = ?1 AND from_currency = ?2 AND to_currency = ?3",
+                    params![ws, from, main],
+                )?,
+                Some(rate) => tx.execute(
+                    "INSERT INTO fin_rates (workspace, from_currency, to_currency, rate_e8, rate_date) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(workspace, from_currency, to_currency)
+                     DO UPDATE SET rate_e8 = excluded.rate_e8, rate_date = excluded.rate_date",
+                    params![ws, from, main, rate, today()],
+                )?,
+            };
+            matching::recheck_transfers(&tx, &ws)?;
+            tx.commit()
+        })?;
+        self.get_accounts(data)
     }
 
     /// Create an account, or change the one with `args.id`. Fields left out keep
@@ -942,7 +1017,8 @@ impl FinanceApp {
     }
 
     /// Record a transfer between two of the user's accounts: one transaction out,
-    /// one in, linked. Neutral to income/expense.
+    /// one in, linked. Neutral to income/expense. Between currencies, `to_amount` is
+    /// what arrived.
     fn do_add_transfer(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
         let from = text(&args, "from_account").unwrap_or(DEFAULT_ACCOUNT).to_string();
@@ -951,20 +1027,30 @@ impl FinanceApp {
             return Err("a transfer needs distinct from/to accounts".to_string());
         }
         let currency = self.account_currency(data, &from)?;
-        if self.account_currency(data, &to)? != currency {
-            return Err("transfers between accounts in different currencies aren't supported yet".to_string());
+        let to_currency = self.account_currency(data, &to)?;
+        let amount = positive_amount(&args, "amount", &currency)?;
+        let to_amount = match args.get("to_amount") {
+            None | Some(Value::Null) if to_currency != currency => {
+                return Err(format!("the accounts have different currencies: give `to_amount`, what arrived in {to_currency}"))
+            }
+            None | Some(Value::Null) => amount,
+            Some(_) => positive_amount(&args, "to_amount", &to_currency)?,
+        };
+        if to_currency == currency && to_amount != amount {
+            return Err("both amounts must be equal in one currency; record a fee as its own expense".to_string());
         }
+        let date = date_or_today(&args)?;
         let mut t = Txn {
             id: 0,
             kind: TxnKind::Transfer,
-            amount: positive_amount(&args, "amount", &currency)?,
+            amount,
             currency,
             category: "transfer".to_string(),
-            date: date_or_today(&args)?,
+            to: Some(Arrival { account: to, amount: to_amount, currency: to_currency, date: date.clone() }),
+            date,
             merchant: String::new(),
             note: text(&args, "note").unwrap_or("").to_string(),
             account: from,
-            to_account: to,
             source: "manual".to_string(),
         };
 
@@ -972,15 +1058,16 @@ impl FinanceApp {
         t.id = sql(data, |c| {
             let tx = c.unchecked_transaction()?;
             let from_id = ensure_account_id(&tx, &ws, &t.account)?;
-            let to_id = ensure_account_id(&tx, &ws, &t.to_account)?;
+            let to_id = ensure_account_id(&tx, &ws, &t.to.as_ref().unwrap().account)?;
             tx.execute(
                 "INSERT INTO fin_transfers (workspace, transfer_date) VALUES (?1, ?2)",
                 params![ws, t.date],
             )?;
             let id = tx.last_insert_rowid();
-            for (account_id, kind) in [(from_id, TxnKind::Expense), (to_id, TxnKind::Income)] {
-                let side = Txn { kind, category: String::new(), ..t.clone() };
-                insert_txn(&tx, &ws, account_id, &side, Some(id))?;
+            for (account_id, kind, amount) in [(from_id, TxnKind::Expense, amount), (to_id, TxnKind::Income, to_amount)] {
+                let side = Txn { kind, amount, category: String::new(), ..t.clone() };
+                let side = insert_txn(&tx, &ws, account_id, &side, Some(id))?;
+                matching::recheck(&tx, &ws, side)?;
             }
             tx.commit()?;
             Ok(id)
@@ -1152,7 +1239,7 @@ fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<V
     conn.prepare(
         "SELECT t.id, t.direction, t.amount_minor, acc.currency,
                 COALESCE(cat.name, 'uncategorized'), t.transaction_date, t.merchant, t.notes,
-                acc.name, t.source
+                acc.name, t.source, acc.type
          FROM fin_transactions t
          JOIN fin_accounts acc ON acc.id = t.account_id
          LEFT JOIN fin_categories cat ON cat.id = t.category_id
@@ -1162,7 +1249,7 @@ fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<V
     .query_map(params![ws, id], |r| {
         Ok(Txn {
             id: r.get(0)?,
-            kind: if r.get::<_, String>(1)? == "in" { TxnKind::Income } else { TxnKind::Expense },
+            kind: TxnKind::of(r.get::<_, String>(1)? == "in", &r.get::<_, String>(10)?, &r.get::<_, String>(6)?),
             amount: r.get(2)?,
             currency: r.get(3)?,
             category: r.get(4)?,
@@ -1170,7 +1257,7 @@ fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<V
             merchant: r.get(6)?,
             note: r.get(7)?,
             account: r.get(8)?,
-            to_account: String::new(),
+            to: None,
             source: r.get(9)?,
         })
     })?
@@ -1180,7 +1267,8 @@ fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<V
 /// Transfers of a workspace, each pair of linked rows as one item.
 fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Txn>> {
     conn.prepare(
-        "SELECT tr.id, o.amount_minor, fa.currency, tr.transfer_date, o.notes, fa.name, ta.name, o.source
+        "SELECT tr.id, o.amount_minor, fa.currency, tr.transfer_date, o.notes, fa.name, ta.name, o.source,
+                i.amount_minor, ta.currency, i.transaction_date
          FROM fin_transfers tr
          JOIN fin_transactions o ON o.transfer_id = tr.id AND o.direction = 'out'
          JOIN fin_transactions i ON i.transfer_id = tr.id AND i.direction = 'in'
@@ -1200,7 +1288,7 @@ fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Txn>> {
             merchant: String::new(),
             note: r.get(4)?,
             account: r.get(5)?,
-            to_account: r.get(6)?,
+            to: Some(Arrival { account: r.get(6)?, amount: r.get(8)?, currency: r.get(9)?, date: r.get(10)? }),
             source: r.get(7)?,
         })
     })?
@@ -1209,7 +1297,7 @@ fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Txn>> {
 
 /// How a transaction is stored: money `in` or `out` of its account.
 fn direction(kind: TxnKind) -> &'static str {
-    if kind == TxnKind::Income { "in" } else { "out" }
+    if kind == TxnKind::Expense { "out" } else { "in" }
 }
 
 fn insert_txn(
@@ -1278,6 +1366,15 @@ fn main_currency(conn: &Connection, ws: &str) -> rusqlite::Result<String> {
         .filter(|p| used.is_empty() || used.contains(p))
         .or(used.into_iter().next())
         .unwrap_or_else(|| FALLBACK_CURRENCY.to_string()))
+}
+
+fn load_rates(conn: &Connection, ws: &str) -> rusqlite::Result<Rates> {
+    conn.prepare("SELECT from_currency, to_currency, rate_e8, rate_date FROM fin_rates WHERE workspace = ?1 ORDER BY from_currency")?
+        .query_map(params![ws], |r| {
+            Ok(Rate { from: r.get(0)?, to: r.get(1)?, rate_e8: r.get(2)?, date: r.get(3)? })
+        })?
+        .collect::<rusqlite::Result<_>>()
+        .map(Rates)
 }
 
 fn load_budgets(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Budget>> {
@@ -1369,7 +1466,9 @@ impl App for FinanceApp {
     fn skill(&self) -> String {
         "You manage the user's personal finances and can DO things, not just describe them. \
          Record a transaction with add_transaction; list with query_transactions; spending \
-         totals with monthly_summary — never compute totals yourself. You can also run the \
+         totals with monthly_summary — never compute totals yourself. Totals come with `quality`: if matches wait for \
+         review, or statements are held, unverified or missing, say that the numbers may \
+         change; the user decides those in the Import tab. You can also run the \
          app on the user's behalf: set_budget (a category's monthly limit), add_account, \
          set_goal (savings/debt), add_category_rule (teach 'merchant contains X → category Y' \
          so future entries auto-categorize), categorize_transactions (bulk-fix categories by \
@@ -1454,6 +1553,7 @@ impl App for FinanceApp {
                         "amount": { "type": "number" },
                         "from_account": { "type": "string" },
                         "to_account": { "type": "string" },
+                        "to_amount": { "type": "number", "description": "What arrived, if the accounts have different currencies" },
                         "date": { "type": "string", "description": "YYYY-MM-DD; defaults to today" },
                         "note": { "type": "string" }
                     },
@@ -1584,6 +1684,7 @@ impl App for FinanceApp {
             "goals" => self.get_goals(data),
             "statements" => import::list_statements(data),
             "statement" => import::get_statement(data, &args),
+            "reviews" => matching::list_reviews(data),
             "category_rules" => self
                 .get_category_rules(data)
                 .map(|rules| json!({ "rules": rules })),
@@ -1614,6 +1715,9 @@ impl App for FinanceApp {
             "finish_statement" => import::finish(data, &args),
             "discard_statement" => import::discard(data, &args),
             "use_statement_opening" => import::use_opening(data, &args),
+            "confirm_matches" => matching::confirm(data, &args),
+            "reject_matches" => matching::reject(data, &args),
+            "save_rate" => self.do_save_rate(data, args),
             "save_account" => self.do_save_account(data, args),
             "delete_account" => self.do_delete_account(data, args),
             "add_transfer" => self.do_add_transfer(data, args),
