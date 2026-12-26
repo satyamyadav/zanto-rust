@@ -43,7 +43,7 @@ pub fn run() {
             // dir save fail with "read-only file system". Must run before the
             // first `Settings::load()` below. (CLI is unaffected — it never sets
             // this and keeps the CWD-relative `.zanto/settings.json`.)
-            if let Some(base) = zanto_core::config::default_desktop_config_base() {
+            if let Some(base) = zanto_core::config::data_dir() {
                 zanto_core::config::set_project_config_base(base);
             }
 

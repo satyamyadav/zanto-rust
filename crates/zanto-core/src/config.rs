@@ -1,5 +1,6 @@
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -20,12 +21,34 @@ pub fn set_project_config_base(dir: PathBuf) {
     let _ = PROJECT_CONFIG_BASE.set(dir);
 }
 
-/// The OS-conventional writable data dir for zanto (macOS
-/// `~/Library/Application Support/zanto`, Linux `~/.local/share/zanto`) — the
-/// same base already used for `zanto.db`, skills and artifacts. The desktop app
-/// passes this to [`set_project_config_base`]. `None` if no home dir is known.
-pub fn default_desktop_config_base() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "zanto").map(|d| d.data_dir().to_path_buf())
+/// The folder for the database, settings, skills and artifacts (macOS
+/// `~/Library/Application Support/zanto`, Linux `~/.local/share/zanto`).
+/// `ZANTO_HOME` moves all of it. `None` if no home dir is known.
+pub fn data_dir() -> Option<PathBuf> {
+    test_home().or_else(|| os_data_dir("zanto"))
+}
+
+/// Set unless this is a released build on the user's real data.
+fn test_home() -> Option<PathBuf> {
+    pick_test_home(
+        std::env::var_os("ZANTO_HOME"),
+        option_env!("ZANTO_HOME"),
+        cfg!(debug_assertions),
+    )
+}
+
+/// Run-time value, then the one built in, then a folder of its own for debug
+/// builds, so that no build in progress ever opens the user's real data.
+fn pick_test_home(run: Option<OsString>, built: Option<&str>, debug: bool) -> Option<PathBuf> {
+    run.or(built.map(OsString::from))
+        .filter(|v| !v.is_empty())
+        // A relative value must not end up in the real folder.
+        .map(|v| std::path::absolute(&v).unwrap_or_else(|_| PathBuf::from(v)))
+        .or_else(|| debug.then(|| os_data_dir("zanto-dev")).flatten())
+}
+
+fn os_data_dir(name: &str) -> Option<PathBuf> {
+    ProjectDirs::from("", "", name).map(|d| d.data_dir().to_path_buf())
 }
 
 /// Absolute path to the project settings file, honoring the configured base
@@ -45,8 +68,14 @@ fn project_config_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".zanto"))
 }
 
-/// Keyring service name under which API keys are stored.
-const KEYRING_SERVICE: &str = "zanto";
+/// Keyring service name under which API keys are stored. Builds with their own
+/// data folder also get their own keys.
+fn keyring_service() -> &'static str {
+    match test_home() {
+        Some(_) => "zanto-dev",
+        None => "zanto",
+    }
+}
 
 // Re-exported so downstream crates (the desktop app) can name provider kinds
 // without depending on genai directly.
@@ -531,6 +560,9 @@ impl Settings {
     }
 
     fn user_path() -> PathBuf {
+        if let Some(home) = test_home() {
+            return home.join("user-settings.json");
+        }
         let base = std::env::var("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|_| {
@@ -653,7 +685,7 @@ pub async fn list_models(p: Provider) -> Result<Vec<String>, String> {
 /// The keyring entry for a provider, or an error string if the entry could not
 /// be constructed (e.g. no secret service backend available).
 fn key_entry(p: Provider) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, p.as_str()).map_err(|e| e.to_string())
+    keyring::Entry::new(keyring_service(), p.as_str()).map_err(|e| e.to_string())
 }
 
 /// Read the API key for a provider: keychain first, then env-var fallback.
@@ -725,19 +757,31 @@ mod tests {
     }
 
     #[test]
-    fn desktop_config_base_is_under_a_zanto_data_dir() {
-        // The desktop base, when a home dir is known, ends in a `zanto` data dir
-        // (macOS "Application Support/zanto", Linux ".local/share/zanto") — the
-        // same OS-writable root used for the DB. Skip only if no home is set.
-        if let Some(base) = default_desktop_config_base() {
-            assert!(
-                base.ends_with("zanto"),
-                "expected a zanto data dir, got {}",
-                base.display()
-            );
-            // And the resolved config path would live under it.
-            assert_eq!(base.join(PROJECT_CONFIG), base.join(".zanto/settings.json"));
+    fn builds_in_progress_never_use_the_real_data() {
+        let pick =
+            |run: Option<&str>, built, debug| pick_test_home(run.map(OsString::from), built, debug);
+        assert_eq!(pick(Some("/a"), Some("/b"), true), Some("/a".into()));
+        assert_eq!(pick(None, Some("/b"), false), Some("/b".into()));
+        // Debug builds without the variable have a folder of their own.
+        if let Some(dir) = os_data_dir("zanto-dev") {
+            assert_eq!(pick(None, None, true), Some(dir.clone()));
+            assert_eq!(pick(Some(""), None, true), Some(dir));
         }
+        // Relative values stay relative to here, never to the real folder.
+        assert!(pick(Some("x"), None, false).unwrap().is_absolute());
+        // Only a release build without the variable opens the real data.
+        assert_eq!(pick(None, None, false), None);
+        // Tests are debug builds: every place follows `data_dir`.
+        let dir = data_dir().unwrap();
+        assert_ne!(Some(&dir), os_data_dir("zanto").as_ref());
+        assert!(Settings::user_path().starts_with(&dir));
+        assert!(crate::session::db_path().unwrap().starts_with(&dir));
+        assert!(
+            crate::context::skill_dir(crate::context::SkillScope::Global, None)
+                .unwrap()
+                .starts_with(&dir)
+        );
+        assert_eq!(keyring_service(), "zanto-dev");
     }
 
     #[test]

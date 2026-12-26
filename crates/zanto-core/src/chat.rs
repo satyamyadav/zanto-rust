@@ -441,10 +441,7 @@ pub async fn chat(
         // the estimate matches how the provider path sums prompt_tokens across
         // iterations. `answer_chars` likewise accumulates — both cover the whole
         // turn, so the chars/4 estimate is internally consistent.
-        sent_chars += send_messages
-            .iter()
-            .map(|m| message_text_len(m))
-            .sum::<usize>();
+        sent_chars += send_messages.iter().map(message_text_len).sum::<usize>();
 
         let req = ChatRequest::new(send_messages).with_tools(request_tools.clone());
         let res = client

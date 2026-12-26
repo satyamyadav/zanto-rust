@@ -12,8 +12,6 @@
 
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
-
 use crate::config::ContextSource;
 
 /// Max bytes read from any single context file. Larger files are truncated.
@@ -159,7 +157,7 @@ fn skill_dirs(project_dir: Option<&Path>) -> Vec<PathBuf> {
 
 /// Global skills directory: `<user data dir>/zanto/skills`.
 fn global_skills_dir() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "zanto").map(|d| d.data_dir().join("skills"))
+    crate::config::data_dir().map(|d| d.join("skills"))
 }
 
 /// Which on-disk skills directory a CRUD operation targets. `list_skills`/

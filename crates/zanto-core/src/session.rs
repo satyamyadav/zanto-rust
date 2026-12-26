@@ -1,4 +1,3 @@
-use directories::ProjectDirs;
 use genai::chat::{ChatMessage, ChatRole};
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
@@ -720,8 +719,8 @@ fn role_str(role: &ChatRole) -> &'static str {
 }
 
 pub fn db_path() -> Result<PathBuf, SessionError> {
-    ProjectDirs::from("", "", "zanto")
-        .map(|d| d.data_dir().join("zanto.db"))
+    crate::config::data_dir()
+        .map(|d| d.join("zanto.db"))
         .ok_or(SessionError::NoDataDir)
 }
 

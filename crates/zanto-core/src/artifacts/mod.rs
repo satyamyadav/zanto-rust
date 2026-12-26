@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use rmcp::schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -111,8 +110,8 @@ impl ArtifactStore {
     pub fn new(project_dir: Option<&Path>) -> Self {
         let global_root = match std::env::var("ZANTO_ARTIFACTS") {
             Ok(v) => PathBuf::from(v),
-            Err(_) => ProjectDirs::from("", "", "zanto")
-                .map(|d| d.data_dir().join("artifacts"))
+            Err(_) => crate::config::data_dir()
+                .map(|d| d.join("artifacts"))
                 // Fall back to a relative path; `save` surfaces a real IO error if
                 // this location is unusable, rather than panicking at construction.
                 .unwrap_or_else(|| PathBuf::from(".zanto-artifacts")),
@@ -188,7 +187,7 @@ impl ArtifactStore {
             }
         }
         // Newest first across whatever scopes were collected.
-        out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        out.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(out)
     }
 
