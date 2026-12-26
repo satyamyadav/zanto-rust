@@ -499,21 +499,37 @@ mod tests {
         // write → list_in → read_in round-trip
         write_skill(SkillScope::Project, proj, "tester", "do the thing", false).unwrap();
         let listed = list_skills_in(SkillScope::Project, proj);
-        assert_eq!(listed.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["tester"]);
+        assert_eq!(
+            listed.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            vec!["tester"]
+        );
         let got = read_skill_in(SkillScope::Project, proj, "tester").unwrap();
         assert_eq!(got.body, "do the thing");
 
         // create (overwrite=false) refuses to clobber an existing skill…
         assert!(write_skill(SkillScope::Project, proj, "tester", "clobber", false).is_err());
-        assert_eq!(read_skill_in(SkillScope::Project, proj, "tester").unwrap().body, "do the thing");
+        assert_eq!(
+            read_skill_in(SkillScope::Project, proj, "tester")
+                .unwrap()
+                .body,
+            "do the thing"
+        );
         // …but an explicit edit (overwrite=true) replaces it.
         write_skill(SkillScope::Project, proj, "tester", "v2", true).unwrap();
-        assert_eq!(read_skill_in(SkillScope::Project, proj, "tester").unwrap().body, "v2");
+        assert_eq!(
+            read_skill_in(SkillScope::Project, proj, "tester")
+                .unwrap()
+                .body,
+            "v2"
+        );
 
         // rename
         rename_skill(SkillScope::Project, proj, "tester", "qa").unwrap();
         assert!(read_skill_in(SkillScope::Project, proj, "tester").is_none());
-        assert_eq!(read_skill_in(SkillScope::Project, proj, "qa").unwrap().body, "v2");
+        assert_eq!(
+            read_skill_in(SkillScope::Project, proj, "qa").unwrap().body,
+            "v2"
+        );
 
         // delete
         delete_skill(SkillScope::Project, proj, "qa").unwrap();
@@ -543,18 +559,36 @@ mod tests {
         // Stand in a fake global dir by writing both via the project path helper:
         // here we exercise the project scope directly, and a separate dir for the
         // "global" case using project scope rooted at a different temp dir.
-        write_skill(SkillScope::Project, Some(proj_root.path()), "reviewer", "PROJECT body", false).unwrap();
-        write_skill(SkillScope::Project, Some(global_root.path()), "reviewer", "GLOBAL body", false).unwrap();
+        write_skill(
+            SkillScope::Project,
+            Some(proj_root.path()),
+            "reviewer",
+            "PROJECT body",
+            false,
+        )
+        .unwrap();
+        write_skill(
+            SkillScope::Project,
+            Some(global_root.path()),
+            "reviewer",
+            "GLOBAL body",
+            false,
+        )
+        .unwrap();
 
         // Reading project scope at proj_root yields the project body; reading the
         // other root yields its own — proving reads are pinned to the given dir,
         // never deduped/shadowed.
         assert_eq!(
-            read_skill_in(SkillScope::Project, Some(proj_root.path()), "reviewer").unwrap().body,
+            read_skill_in(SkillScope::Project, Some(proj_root.path()), "reviewer")
+                .unwrap()
+                .body,
             "PROJECT body"
         );
         assert_eq!(
-            read_skill_in(SkillScope::Project, Some(global_root.path()), "reviewer").unwrap().body,
+            read_skill_in(SkillScope::Project, Some(global_root.path()), "reviewer")
+                .unwrap()
+                .body,
             "GLOBAL body"
         );
     }

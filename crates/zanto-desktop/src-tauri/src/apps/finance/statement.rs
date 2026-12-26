@@ -76,7 +76,10 @@ pub(super) struct Problem {
 }
 
 fn problem<T>(code: &'static str, text: impl Into<String>) -> Result<T, Problem> {
-    Err(Problem { code, text: text.into() })
+    Err(Problem {
+        code,
+        text: text.into(),
+    })
 }
 
 #[derive(Debug)]
@@ -114,7 +117,11 @@ pub(super) struct Check {
 }
 
 /// `rows` holds each row's signed amount (`None`: direction unknown) and printed balance.
-pub(super) fn check(opening: Option<i64>, closing: Option<i64>, rows: &[(Option<i64>, Option<i64>)]) -> Check {
+pub(super) fn check(
+    opening: Option<i64>,
+    closing: Option<i64>,
+    rows: &[(Option<i64>, Option<i64>)],
+) -> Check {
     let mut out = Check {
         status: "held",
         row: None,
@@ -166,7 +173,11 @@ pub(super) fn check(opening: Option<i64>, closing: Option<i64>, rows: &[(Option<
         checked = true;
         last_checked = rows.len();
     }
-    out.status = if checked && last_checked == rows.len() { "verified" } else { "unverified" };
+    out.status = if checked && last_checked == rows.len() {
+        "verified"
+    } else {
+        "unverified"
+    };
     out
 }
 
@@ -175,8 +186,22 @@ pub(super) fn check(opening: Option<i64>, closing: Option<i64>, rows: &[(Option<
 /// The field a header cell names, if every word in it belongs in a header.
 fn header_field(cell: &str) -> Option<Field> {
     let lower = cell.to_lowercase();
-    let compact: String = lower.chars().filter(|c| c.is_alphanumeric() || *c == '/').collect();
-    if ["dr/cr", "cr/dr", "d/c", "c/d", "debit/credit", "credit/debit", "type", "transactiontype"].contains(&compact.as_str()) {
+    let compact: String = lower
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '/')
+        .collect();
+    if [
+        "dr/cr",
+        "cr/dr",
+        "d/c",
+        "c/d",
+        "debit/credit",
+        "credit/debit",
+        "type",
+        "transactiontype",
+    ]
+    .contains(&compact.as_str())
+    {
         return Some(Mark);
     }
     let phrases = lower
@@ -184,14 +209,17 @@ fn header_field(cell: &str) -> Option<Field> {
         .replace("money out", "debit")
         .replace("paid in", "credit")
         .replace("money in", "credit");
-    let words: Vec<&str> = phrases.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = phrases
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
     let mut found: Option<Field> = None;
     let mut transaction = false;
     for word in words {
         let field = match word {
             "date" | "dt" => Date,
-            "description" | "desc" | "details" | "detail" | "narration" | "narrative" | "particulars" | "merchant"
-            | "payee" | "remarks" | "memo" | "name" => Description,
+            "description" | "desc" | "details" | "detail" | "narration" | "narrative"
+            | "particulars" | "merchant" | "payee" | "remarks" | "memo" | "name" => Description,
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
             "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" => Debit,
@@ -202,8 +230,10 @@ fn header_field(cell: &str) -> Option<Field> {
                 transaction = true;
                 continue;
             }
-            "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing" | "running" | "available"
-            | "in" | "of" | "the" | "no" | "number" | "id" | "rs" => continue,
+            "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing"
+            | "running" | "available" | "in" | "of" | "the" | "no" | "number" | "id" | "rs" => {
+                continue
+            }
             // A currency code, like "Debit (AED)".
             w if w.len() == 3 && cell.contains(&w.to_uppercase()) => continue,
             _ => return None,
@@ -226,7 +256,9 @@ fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
         if let Some(field) = header_field(&cell.text) {
             // "Transaction date" is better than "Value date", whichever comes first.
             let replaces = field == Date
-                && fields.get(&Date).is_some_and(|j: &usize| line.cells[*j].text.to_lowercase().contains("value"));
+                && fields
+                    .get(&Date)
+                    .is_some_and(|j: &usize| line.cells[*j].text.to_lowercase().contains("value"));
             if replaces {
                 fields.insert(field, i);
             } else {
@@ -238,7 +270,9 @@ fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
 }
 
 fn is_date(s: &str) -> bool {
-    date_with_year(s, true).or_else(|| date_with_year(s, false)).is_some()
+    date_with_year(s, true)
+        .or_else(|| date_with_year(s, false))
+        .is_some()
 }
 
 /// A date, or one without a year read as if in 2024 (a leap year, so 29 Feb exists).
@@ -247,7 +281,9 @@ fn date_with_year(s: &str, day_first: bool) -> Option<(String, bool)> {
         return Some((date, true));
     }
     let has_two_parts = s.chars().filter(|c| c.is_ascii_digit()).count() <= 4;
-    parse_date(&format!("{s} 2024"), day_first).filter(|_| has_two_parts).map(|date| (date, false))
+    parse_date(&format!("{s} 2024"), day_first)
+        .filter(|_| has_two_parts)
+        .map(|date| (date, false))
 }
 
 fn is_amount(s: &str) -> bool {
@@ -257,7 +293,11 @@ fn is_amount(s: &str) -> bool {
 /// "-" and blank mean nothing was printed.
 fn printed(s: &str) -> &str {
     let s = s.trim();
-    if s.chars().any(char::is_alphanumeric) { s } else { "" }
+    if s.chars().any(char::is_alphanumeric) {
+        s
+    } else {
+        ""
+    }
 }
 
 /// Where each column is on the page: left and right edge.
@@ -269,8 +309,13 @@ fn spans(header: &Line) -> Spans {
 
 /// Columns of a table without a header, from the gaps that all its rows share.
 fn guess_spans(table: &Table) -> Spans {
-    let rows = table.lines.iter().filter(|l| l.cells.len() >= 3 && l.cells.iter().any(|c| is_date(&c.text)));
-    let mut cells: Spans = rows.flat_map(|l| l.cells.iter().map(|c| (c.x0, c.x1))).collect();
+    let rows = table
+        .lines
+        .iter()
+        .filter(|l| l.cells.len() >= 3 && l.cells.iter().any(|c| is_date(&c.text)));
+    let mut cells: Spans = rows
+        .flat_map(|l| l.cells.iter().map(|c| (c.x0, c.x1)))
+        .collect();
     cells.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut out: Spans = Vec::new();
     for (x0, x1) in cells {
@@ -297,11 +342,21 @@ fn edge((x0, x1): (f64, f64), edge: Edge) -> f64 {
     }
 }
 
-fn money_distance(cell: &Cell, spans: &Spans, fields: &BTreeMap<Field, usize>, by: Edge) -> Option<(f64, usize)> {
+fn money_distance(
+    cell: &Cell,
+    spans: &Spans,
+    fields: &BTreeMap<Field, usize>,
+    by: Edge,
+) -> Option<(f64, usize)> {
     MONEY
         .iter()
         .filter_map(|f| fields.get(f))
-        .filter_map(|&i| Some(((edge((cell.x0, cell.x1), by) - edge(*spans.get(i)?, by)).abs(), i)))
+        .filter_map(|&i| {
+            Some((
+                (edge((cell.x0, cell.x1), by) - edge(*spans.get(i)?, by)).abs(),
+                i,
+            ))
+        })
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
@@ -315,7 +370,13 @@ struct Align {
 
 /// Put a PDF line's cells into columns. Amounts go to the money column whose header
 /// they line up with; anything else to the column it is printed under.
-fn place(line: &Line, spans: &Spans, fields: &BTreeMap<Field, usize>, has_header: bool, align: &Align) -> Vec<String> {
+fn place(
+    line: &Line,
+    spans: &Spans,
+    fields: &BTreeMap<Field, usize>,
+    has_header: bool,
+    align: &Align,
+) -> Vec<String> {
     let mut out = vec![String::new(); spans.len()];
     let mut put = |i: usize, text: &str| {
         let cell: &mut String = &mut out[i];
@@ -328,14 +389,17 @@ fn place(line: &Line, spans: &Spans, fields: &BTreeMap<Field, usize>, has_header
     for cell in &line.cells {
         if !has_header {
             let overlap = |s: &(f64, f64)| cell.x1.min(s.1) - cell.x0.max(s.0);
-            if let Some(i) = (0..spans.len()).max_by(|a, b| overlap(&spans[*a]).total_cmp(&overlap(&spans[*b]))) {
+            if let Some(i) =
+                (0..spans.len()).max_by(|a, b| overlap(&spans[*a]).total_cmp(&overlap(&spans[*b])))
+            {
                 put(i, &cell.text);
             }
             continue;
         }
         // "CR" printed apart from its amount. Without an amount on this line it makes the
         // line unreadable, so it is never lost.
-        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && !fields.contains_key(&Mark) {
+        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && !fields.contains_key(&Mark)
+        {
             let nearest = || money_distance(cell, spans, fields, align.by).map(|(_, i)| i);
             if let Some(i) = last_amount.or_else(nearest) {
                 put(i, &cell.text);
@@ -351,9 +415,15 @@ fn place(line: &Line, spans: &Spans, fields: &BTreeMap<Field, usize>, has_header
                 let (left, right) = match (align.text_left, i + 1 < spans.len()) {
                     (true, true) => (spans[i].0, spans[i + 1].0.max(spans[i].1)),
                     (true, false) => (spans[i].0, f64::MAX),
-                    (false, more) => (if i > 0 { half(i - 1) } else { 0.0 }, if more { half(i) } else { f64::MAX }),
+                    (false, more) => (
+                        if i > 0 { half(i - 1) } else { 0.0 },
+                        if more { half(i) } else { f64::MAX },
+                    ),
                 };
-                ((left - cell.x1).max(cell.x0 - right).max(0.0) + 0.01 * (cell.x0 - left).abs(), i)
+                (
+                    (left - cell.x1).max(cell.x0 - right).max(0.0) + 0.01 * (cell.x0 - left).abs(),
+                    i,
+                )
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let money = money_distance(cell, spans, fields, align.by).filter(|_| is_amount(&cell.text));
@@ -370,7 +440,9 @@ fn place(line: &Line, spans: &Spans, fields: &BTreeMap<Field, usize>, has_header
         if let (Some(&date), Some(&description)) = (fields.get(&Date), fields.get(&Description)) {
             if column == date && !is_date(&cell.text) {
                 let words: Vec<&str> = cell.text.split(' ').collect();
-                let split = (1..words.len().min(4)).rev().find(|n| is_date(&words[..*n].join(" ")));
+                let split = (1..words.len().min(4))
+                    .rev()
+                    .find(|n| is_date(&words[..*n].join(" ")));
                 if let Some(n) = split {
                     put(date, &words[..n].join(" "));
                     put(description, &words[n..].join(" "));
@@ -408,7 +480,11 @@ fn stacked(lines: &[Line]) -> Option<Line> {
     }
     let mut out = lines.first()?.clone();
     for cell in lines[1..].iter().flat_map(|l| &l.cells) {
-        match out.cells.iter_mut().find(|c| c.x0 < cell.x1 && cell.x0 < c.x1) {
+        match out
+            .cells
+            .iter_mut()
+            .find(|c| c.x0 < cell.x1 && cell.x0 < c.x1)
+        {
             Some(above) => {
                 above.text = format!("{} {}", above.text, cell.text);
                 (above.x0, above.x1) = (above.x0.min(cell.x0), above.x1.max(cell.x1));
@@ -427,7 +503,11 @@ fn header_at(table: &Table, i: usize) -> Option<(usize, Line, BTreeMap<Field, us
         .filter_map(|n| {
             let line = stacked(table.lines.get(i..i + n)?)?;
             let fields = header_fields(&line)?;
-            let known = line.cells.iter().filter(|c| header_field(&c.text).is_some()).count() as i64;
+            let known = line
+                .cells
+                .iter()
+                .filter(|c| header_field(&c.text).is_some())
+                .count() as i64;
             Some((2 * known - line.cells.len() as i64, n, line, fields))
         })
         .max_by_key(|(score, n, _, _)| (*score, *n))
@@ -435,7 +515,11 @@ fn header_at(table: &Table, i: usize) -> Option<(usize, Line, BTreeMap<Field, us
 }
 
 fn same_header(a: &Line, b: &Line) -> bool {
-    a.cells.len() == b.cells.len() && a.cells.iter().zip(&b.cells).all(|(a, b)| a.text.eq_ignore_ascii_case(&b.text))
+    a.cells.len() == b.cells.len()
+        && a.cells
+            .iter()
+            .zip(&b.cells)
+            .all(|(a, b)| a.text.eq_ignore_ascii_case(&b.text))
 }
 
 fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a>, Problem> {
@@ -444,7 +528,9 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         let (n, line, fields) = header_at(table, i)?;
         // Skip a summary box that only looks like a header.
         let followed = table.lines[i + n..].iter().take(20).any(|l| {
-            l.cells.iter().any(|c| is_date(&c.text) || c.text.split(' ').next().is_some_and(is_date))
+            l.cells
+                .iter()
+                .any(|c| is_date(&c.text) || c.text.split(' ').next().is_some_and(is_date))
         });
         followed.then_some((i, n, line, fields))
     });
@@ -467,10 +553,20 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
                 return problem("no_table", "no table with dates and amounts was found");
             }
             let columns = (1..=spans.len()).map(|n| format!("Column {n}")).collect();
-            (0, columns, BTreeMap::new(), format!("{kind}|#{}", spans.len()), spans)
+            (
+                0,
+                columns,
+                BTreeMap::new(),
+                format!("{kind}|#{}", spans.len()),
+                spans,
+            )
         }
     };
-    let fields = if chosen.is_empty() { found } else { chosen.clone() };
+    let fields = if chosen.is_empty() {
+        found
+    } else {
+        chosen.clone()
+    };
     if fields.values().any(|i| *i >= columns.len()) {
         return problem("bad_choice", "a chosen column does not exist in this file");
     }
@@ -482,14 +578,22 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
             .filter(|(_, line)| same_header(line, h))
             .collect()
     });
-    let mut headers: Vec<usize> = header.iter().map(|h| h.0).chain(repeats.iter().map(|r| r.0)).collect();
+    let mut headers: Vec<usize> = header
+        .iter()
+        .map(|h| h.0)
+        .chain(repeats.iter().map(|r| r.0))
+        .collect();
     headers = headers.into_iter().flat_map(|i| i..i + height).collect();
-    let first_page = table.lines.get(start.saturating_sub(1)).map_or(1, |l| l.page);
+    let first_page = table
+        .lines
+        .get(start.saturating_sub(1))
+        .map_or(1, |l| l.page);
     let body: Vec<usize> = (start..table.lines.len())
         .filter(|i| {
             let page = table.lines[*i].page;
             !headers.contains(i)
-                && (page == first_page || !repeats.iter().any(|(r, line)| r > i && line.page == page))
+                && (page == first_page
+                    || !repeats.iter().any(|(r, line)| r > i && line.page == page))
         })
         .collect();
 
@@ -509,12 +613,28 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         .map_or(Edge::Right, |(_, by)| by);
     let mut starts: Vec<f64> = body
         .iter()
-        .flat_map(|i| table.lines[*i].cells.iter().map(|c| (c, table.lines[*i].size)))
+        .flat_map(|i| {
+            table.lines[*i]
+                .cells
+                .iter()
+                .map(|c| (c, table.lines[*i].size))
+        })
         .filter(|(c, _)| !is_amount(&c.text))
-        .map(|(c, size)| at_spans.iter().map(|s| (s.0 - c.x0).abs()).fold(f64::MAX, f64::min) / size)
+        .map(|(c, size)| {
+            at_spans
+                .iter()
+                .map(|s| (s.0 - c.x0).abs())
+                .fold(f64::MAX, f64::min)
+                / size
+        })
         .collect();
     starts.sort_by(f64::total_cmp);
-    let align = Align { by, text_left: starts.get(starts.len() / 2).is_none_or(|middle| *middle < 1.0) };
+    let align = Align {
+        by,
+        text_left: starts
+            .get(starts.len() / 2)
+            .is_none_or(|middle| *middle < 1.0),
+    };
 
     let mut lines = Vec::new();
     let mut next_repeat = repeats.iter().peekable();
@@ -530,7 +650,14 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         };
         lines.push((line, cells));
     }
-    Ok(Grid { columns, fields, fingerprint, lines, at: body, headers })
+    Ok(Grid {
+        columns,
+        fields,
+        fingerprint,
+        lines,
+        at: body,
+        headers,
+    })
 }
 
 enum Kind {
@@ -549,10 +676,31 @@ fn starts_with_any(s: &str, starts: &[&str]) -> bool {
 }
 
 const TOTALS: &[&str] = &["total", "sub total", "subtotal", "grand total"];
-const OPENING: &[&str] = &["opening balance", "previous balance", "starting balance", "beginning balance", "start balance"];
-const CLOSING: &[&str] = &["closing balance", "new balance", "ending balance", "end balance"];
-const FORWARD_IN: &[&str] = &["balance brought forward", "brought forward", "balance b/f", "b/f"];
-const FORWARD_OUT: &[&str] = &["balance carried forward", "carried forward", "balance c/f", "c/f"];
+const OPENING: &[&str] = &[
+    "opening balance",
+    "previous balance",
+    "starting balance",
+    "beginning balance",
+    "start balance",
+];
+const CLOSING: &[&str] = &[
+    "closing balance",
+    "new balance",
+    "ending balance",
+    "end balance",
+];
+const FORWARD_IN: &[&str] = &[
+    "balance brought forward",
+    "brought forward",
+    "balance b/f",
+    "b/f",
+];
+const FORWARD_OUT: &[&str] = &[
+    "balance carried forward",
+    "carried forward",
+    "balance c/f",
+    "c/f",
+];
 
 /// A money cell's value, `None` if nothing is printed.
 fn money(cell: &str, decimals: u32, separator: char) -> Result<Option<i64>, String> {
@@ -575,19 +723,23 @@ fn owned((value, mark): Printed, is_card: bool) -> i64 {
 
 /// `in` or `out` if the text says CR or DR.
 fn mark(text: &str) -> Option<&'static str> {
-    text.split(|c: char| !c.is_alphabetic()).find_map(|w| match w.to_uppercase().as_str() {
-        "CR" | "C" | "CREDIT" | "DEPOSIT" => Some("in"),
-        "DR" | "D" | "DEBIT" | "WITHDRAWAL" => Some("out"),
-        _ => None,
-    })
+    text.split(|c: char| !c.is_alphabetic())
+        .find_map(|w| match w.to_uppercase().as_str() {
+            "CR" | "C" | "CREDIT" | "DEPOSIT" => Some("in"),
+            "DR" | "D" | "DEBIT" | "WITHDRAWAL" => Some("out"),
+            _ => None,
+        })
 }
 
 /// Give each text line to the row it is printed closest to. Neighbours are joined
 /// smallest gap first, and a group never holds two rows.
 fn owners(lines: &[(&Line, Vec<String>)], kinds: &[Kind], is_pdf: bool) -> Vec<Option<usize>> {
     let mut group: Vec<usize> = (0..lines.len()).collect();
-    let mut owner: Vec<Option<usize>> =
-        kinds.iter().enumerate().map(|(i, k)| matches!(k, Kind::Transaction(_)).then_some(i)).collect();
+    let mut owner: Vec<Option<usize>> = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, k)| matches!(k, Kind::Transaction(_)).then_some(i))
+        .collect();
     let mut gaps: Vec<(f64, usize)> = (1..lines.len())
         .filter(|&i| {
             let joins = |k: &Kind| matches!(k, Kind::Text | Kind::Transaction(_));
@@ -619,7 +771,9 @@ fn dates_in(text: &str) -> Vec<String> {
             // "01/12/2026-31/12/2026"
             let halves: Vec<&str> = w.split('-').collect();
             match halves.as_slice() {
-                [a, b] if a.contains(['/', '.']) && b.contains(['/', '.']) => vec![a.to_string(), b.to_string()],
+                [a, b] if a.contains(['/', '.']) && b.contains(['/', '.']) => {
+                    vec![a.to_string(), b.to_string()]
+                }
                 _ => vec![w.to_string()],
             }
         })
@@ -629,7 +783,9 @@ fn dates_in(text: &str) -> Vec<String> {
     while i < words.len() {
         let taken = (1..=3.min(words.len() - i)).rev().find(|n| {
             let s = words[i..i + n].join(" ");
-            parse_date(&s, true).or_else(|| parse_date(&s, false)).is_some()
+            parse_date(&s, true)
+                .or_else(|| parse_date(&s, false))
+                .is_some()
         });
         if let Some(n) = taken {
             out.push(words[i..i + n].join(" ").trim_end_matches(',').to_string());
@@ -649,33 +805,63 @@ fn amount_after(text: &str, decimals: u32, separator: char) -> Option<Printed> {
         return Some((v, mark(text)));
     }
     let words: Vec<&str> = text.split_whitespace().collect();
-    let i = words.iter().rposition(|w| w.contains(|c: char| c.is_ascii_digit()))?;
+    let i = words
+        .iter()
+        .rposition(|w| w.contains(|c: char| c.is_ascii_digit()))?;
     // Only a number with decimals: "as of 1 Dec 2026" is not an amount.
-    let fraction = words[i].rsplit_once(separator)?.1.chars().filter(char::is_ascii_digit).count();
+    let fraction = words[i]
+        .rsplit_once(separator)?
+        .1
+        .chars()
+        .filter(char::is_ascii_digit)
+        .count();
     let amount = words[i..].join(" ");
     let value = parse_amount(&amount, decimals, separator).ok()?;
     (decimals > 0 && fraction == decimals as usize).then(|| (value, mark(&amount)))
 }
 
 /// The amount printed after, or below, a label that starts a cell.
-fn labelled(lines: &[Line], i: usize, labels: &[&str], decimals: u32, separator: char) -> Option<Printed> {
+fn labelled(
+    lines: &[Line],
+    i: usize,
+    labels: &[&str],
+    decimals: u32,
+    separator: char,
+) -> Option<Printed> {
     let cells = &lines[i].cells;
-    let at = cells.iter().position(|c| starts_with_any(&c.text, labels))?;
-    let label = labels.iter().filter(|l| starts_with_any(&cells[at].text, &[l])).map(|l| l.len()).max()?;
+    let at = cells
+        .iter()
+        .position(|c| starts_with_any(&c.text, labels))?;
+    let label = labels
+        .iter()
+        .filter(|l| starts_with_any(&cells[at].text, &[l]))
+        .map(|l| l.len())
+        .max()?;
     let rest: String = cells[at].text.trim().chars().skip(label).collect();
     if let Some(v) = amount_after(&rest, decimals, separator) {
         return Some(v);
     }
-    if let Some(next) = cells[at + 1..].iter().find(|c| !printed(&c.text).is_empty()) {
+    if let Some(next) = cells[at + 1..]
+        .iter()
+        .find(|c| !printed(&c.text).is_empty())
+    {
         if let Some(v) = amount_after(&next.text, decimals, separator) {
             return Some(v);
         }
     }
-    let below = lines[i + 1..].iter().take(2).filter(|l| l.page == lines[i].page);
+    let below = lines[i + 1..]
+        .iter()
+        .take(2)
+        .filter(|l| l.page == lines[i].page);
     below
         .flat_map(|l| &l.cells)
         .find(|c| c.x0 <= cells[at].x1 && c.x1 >= cells[at].x0 && is_amount(&c.text))
-        .and_then(|c| Some((parse_amount(&c.text, decimals, separator).ok()?, mark(&c.text))))
+        .and_then(|c| {
+            Some((
+                parse_amount(&c.text, decimals, separator).ok()?,
+                mark(&c.text),
+            ))
+        })
 }
 
 // ---- reading ----
@@ -689,7 +875,12 @@ struct Raw {
 }
 
 /// Read a statement. `is_card`: balances are money owed, plain amounts are purchases.
-pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u32) -> Result<Statement, Problem> {
+pub(super) fn read(
+    table: &Table,
+    choices: &Choices,
+    is_card: bool,
+    decimals: u32,
+) -> Result<Statement, Problem> {
     let grid = grid(table, &choices.columns)?;
     let mut out = Statement {
         sample: grid
@@ -703,7 +894,10 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         columns: grid.columns,
         fingerprint: grid.fingerprint,
         asks: Vec::new(),
-        used: Choices { columns: grid.fields.clone(), ..choices.clone() },
+        used: Choices {
+            columns: grid.fields.clone(),
+            ..choices.clone()
+        },
         rows: Vec::new(),
         period: None,
         opening: None,
@@ -720,22 +914,31 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
     }
 
     // How amounts are written, decided by all of them together.
-    let amounts: Vec<&str> =
-        grid.lines.iter().flat_map(|(_, cells)| MONEY.iter().map(|f| cell(cells, fields.get(f)))).collect();
+    let amounts: Vec<&str> = grid
+        .lines
+        .iter()
+        .flat_map(|(_, cells)| MONEY.iter().map(|f| cell(cells, fields.get(f))))
+        .collect();
     let separator = if table.typed_numbers {
         '.'
     } else {
         match decimal_separator(&amounts, decimals) {
             Ok(Some(s)) => s,
-            Ok(None) => choices.decimal.filter(|c| [',', '.'].contains(c)).unwrap_or_else(|| {
-                out.asks.push("decimal");
-                '.'
-            }),
+            Ok(None) => choices
+                .decimal
+                .filter(|c| [',', '.'].contains(c))
+                .unwrap_or_else(|| {
+                    out.asks.push("decimal");
+                    '.'
+                }),
             Err(e) => return problem("mixed_numbers", e),
         }
     };
     // Remember only what this file really shows.
-    if amounts.iter().any(|a| parse_amount(a, decimals, '.').ok() != parse_amount(a, decimals, ',').ok()) {
+    if amounts
+        .iter()
+        .any(|a| parse_amount(a, decimals, '.').ok() != parse_amount(a, decimals, ',').ok())
+    {
         out.used.decimal = Some(separator);
     }
     let money = |text: &str| money(text, decimals, separator);
@@ -751,16 +954,24 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         let (date, description) = (get(Date), get(Description));
         let texts = [description, date];
         let labelled = |labels: &[&str]| texts.iter().any(|t| starts_with_any(t, labels));
-        let kind = if [OPENING, CLOSING, FORWARD_IN, FORWARD_OUT].iter().any(|l| labelled(l))
+        let kind = if [OPENING, CLOSING, FORWARD_IN, FORWARD_OUT]
+            .iter()
+            .any(|l| labelled(l))
             || (!is_date(date) && labelled(TOTALS))
         {
             Kind::Other
         } else {
             let amount = [Debit, Credit, Amount].map(|f| money(get(f)));
-            let has_amount = [Debit, Credit, Amount].iter().any(|f| !printed(get(*f)).is_empty());
+            let has_amount = [Debit, Credit, Amount]
+                .iter()
+                .any(|f| !printed(get(*f)).is_empty());
             let dated = is_date(date);
             match amount {
-                _ if !has_amount && dated && description.is_empty() && printed(get(Balance)).is_empty() => {
+                _ if !has_amount
+                    && dated
+                    && description.is_empty()
+                    && printed(get(Balance)).is_empty() =>
+                {
                     previous_date = Some(date.to_string());
                     Kind::Other
                 }
@@ -773,20 +984,33 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
                 }
                 _ if !has_amount => {
                     let others = cells.iter().enumerate().any(|(c, text)| {
-                        !text.is_empty() && fields.get(&Description) != Some(&c) && fields.get(&Reference) != Some(&c)
+                        !text.is_empty()
+                            && fields.get(&Description) != Some(&c)
+                            && fields.get(&Reference) != Some(&c)
                     });
-                    if others || description.is_empty() { Kind::Other } else { Kind::Text }
+                    if others || description.is_empty() {
+                        Kind::Other
+                    } else {
+                        Kind::Text
+                    }
                 }
-                _ if !dated && !date.is_empty() => Kind::Unreadable(format!("\"{date}\" is not a readable date")),
+                _ if !dated && !date.is_empty() => {
+                    Kind::Unreadable(format!("\"{date}\" is not a readable date"))
+                }
                 _ if !dated && previous_date.is_none() => Kind::Unreadable("no date".to_string()),
                 [Err(e), _, _] | [_, Err(e), _] | [_, _, Err(e)] => Kind::Unreadable(e),
                 [Ok(debit), Ok(credit), Ok(amount)] => {
-                    let mut nonzero = [debit, credit, amount].into_iter().enumerate().filter_map(|(c, v)| Some((c, v.filter(|v| *v != 0)?)));
+                    let mut nonzero = [debit, credit, amount]
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(c, v)| Some((c, v.filter(|v| *v != 0)?)));
                     match (nonzero.next(), nonzero.next(), money(get(Balance))) {
                         (_, _, Err(e)) => Kind::Unreadable(e),
                         // shortcut: a row of 0.00 changes no money and is not kept, until someone misses one.
                         (None, _, _) => Kind::Other,
-                        (Some(_), Some(_), _) => Kind::Unreadable("more than one amount".to_string()),
+                        (Some(_), Some(_), _) => {
+                            Kind::Unreadable("more than one amount".to_string())
+                        }
                         (Some((column, value)), None, Ok(balance)) => {
                             let balance_mark = mark(get(Balance));
                             let direction = match column {
@@ -797,28 +1021,36 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
                             let mut description = description.to_string();
                             if !dated {
                                 if let Some((_, first)) = waiting.take() {
-                                    description = format!("{first} {description}").trim().to_string();
+                                    description =
+                                        format!("{first} {description}").trim().to_string();
                                 }
                             }
                             let balance = balance.map(|b| owned((b, balance_mark), is_card));
-                            let date = if dated { date.to_string() } else { previous_date.clone().unwrap_or_default() };
-                            raws.insert(i, Raw {
-                                row: Row {
-                                    page: line.page,
-                                    line: line.number,
-                                    cells: cells.clone(),
-                                    date: String::new(),
-                                    description,
-                                    reference: get(Reference).to_string(),
-                                    category: get(Category).to_string(),
-                                    amount: value.abs(),
-                                    direction,
-                                    balance,
+                            let date = if dated {
+                                date.to_string()
+                            } else {
+                                previous_date.clone().unwrap_or_default()
+                            };
+                            raws.insert(
+                                i,
+                                Raw {
+                                    row: Row {
+                                        page: line.page,
+                                        line: line.number,
+                                        cells: cells.clone(),
+                                        date: String::new(),
+                                        description,
+                                        reference: get(Reference).to_string(),
+                                        category: get(Category).to_string(),
+                                        amount: value.abs(),
+                                        direction,
+                                        balance,
+                                    },
+                                    date: date.clone(),
+                                    value,
+                                    balance_marked: balance_mark.is_some(),
                                 },
-                                date: date.clone(),
-                                value,
-                                balance_marked: balance_mark.is_some(),
-                            });
+                            );
                             previous_date = Some(date.clone());
                             Kind::Transaction(dated.then_some(date))
                         }
@@ -839,20 +1071,35 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         }
     }
     if raws.len() > MAX_ROWS {
-        return problem("too_many_rows", format!("the file has more than {MAX_ROWS} rows"));
+        return problem(
+            "too_many_rows",
+            format!("the file has more than {MAX_ROWS} rows"),
+        );
     }
     let unreadable: Vec<String> = kinds
         .iter()
         .zip(&grid.lines)
         .filter_map(|(k, (line, _))| match k {
-            Kind::Unreadable(why) if table.is_pdf => Some(format!("page {} line {}: {why}", line.page, line.number)),
+            Kind::Unreadable(why) if table.is_pdf => {
+                Some(format!("page {} line {}: {why}", line.page, line.number))
+            }
             Kind::Unreadable(why) => Some(format!("line {}: {why}", line.number)),
             _ => None,
         })
         .collect();
     let refuse_unreadable = || {
-        let more = if unreadable.len() > 3 { format!(" and {} more", unreadable.len() - 3) } else { String::new() };
-        problem("unreadable_rows", format!("some rows can't be read: {}{more}", unreadable[..unreadable.len().min(3)].join("; ")))
+        let more = if unreadable.len() > 3 {
+            format!(" and {} more", unreadable.len() - 3)
+        } else {
+            String::new()
+        };
+        problem(
+            "unreadable_rows",
+            format!(
+                "some rows can't be read: {}{more}",
+                unreadable[..unreadable.len().min(3)].join("; ")
+            ),
+        )
     };
     if raws.is_empty() {
         return if unreadable.is_empty() {
@@ -869,13 +1116,21 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         if let (Kind::Text, Some(owner)) = (&kinds[i], owner) {
             let (above, below) = around.entry(*owner).or_default();
             let text = cell(&grid.lines[i].1, fields.get(&Description));
-            if i < *owner { above.push(text) } else { below.push(text) }
+            if i < *owner {
+                above.push(text)
+            } else {
+                below.push(text)
+            }
         }
     }
     for (owner, (above, below)) in around {
         if let Some(raw) = raws.get_mut(&owner) {
             let own = std::mem::take(&mut raw.row.description);
-            let parts = above.into_iter().chain([own.as_str()]).chain(below).filter(|s| !s.is_empty());
+            let parts = above
+                .into_iter()
+                .chain([own.as_str()])
+                .chain(below)
+                .filter(|s| !s.is_empty());
             raw.row.description = parts.collect::<Vec<_>>().join(" ");
         }
     }
@@ -891,12 +1146,21 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         if row_lines.binary_search(&i).is_ok() || grid.headers.contains(&i) {
             continue;
         }
-        let text = line.cells.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ");
+        let text = line
+            .cells
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         let dates = dates_in(&text);
         if let ([from, to], None) = (dates.as_slice(), &period_text) {
             period_text = Some((from.clone(), to.clone()));
         }
-        if let ([date], None, true) = (dates.as_slice(), &statement_date, text.to_lowercase().contains("statement")) {
+        if let ([date], None, true) = (
+            dates.as_slice(),
+            &statement_date,
+            text.to_lowercase().contains("statement"),
+        ) {
             statement_date = Some(date.clone());
         }
         let find = |labels| labelled(&table.lines, i, labels, decimals, separator);
@@ -916,22 +1180,36 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
     // Day or month first, and the year if none is printed.
     let mut raws: Vec<Raw> = raws.into_values().collect();
     let read_dates = |day_first: bool, year: Option<i64>| -> Option<Reading> {
-        read_dates(&raws, day_first, period_text.as_ref(), statement_date.as_deref(), year)
+        read_dates(
+            &raws,
+            day_first,
+            period_text.as_ref(),
+            statement_date.as_deref(),
+            year,
+        )
     };
-    let readings: Vec<(bool, Reading)> =
-        [true, false].into_iter().filter_map(|d| Some((d, read_dates(d, choices.year)?))).collect();
+    let readings: Vec<(bool, Reading)> = [true, false]
+        .into_iter()
+        .filter_map(|d| Some((d, read_dates(d, choices.year)?)))
+        .collect();
     let mut fitting: Vec<&(bool, Reading)> = readings.iter().filter(|(_, r)| r.in_period).collect();
     if fitting.is_empty() {
         fitting = readings.iter().collect();
     }
     let reading = match fitting.as_slice() {
         [] => return problem("mixed_dates", "the dates mix two styles"),
-        [(_, a), (_, b)] if a.dates != b.dates => {
-            choices.day_first.and_then(|d| fitting.iter().find(|(day_first, _)| *day_first == d).copied()).unwrap_or_else(|| {
+        [(_, a), (_, b)] if a.dates != b.dates => choices
+            .day_first
+            .and_then(|d| {
+                fitting
+                    .iter()
+                    .find(|(day_first, _)| *day_first == d)
+                    .copied()
+            })
+            .unwrap_or_else(|| {
                 out.asks.push("day_first");
                 fitting[0]
-            })
-        }
+            }),
         _ => fitting[0],
     };
     if reading.1.needs_year {
@@ -953,8 +1231,16 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
             .iter_mut()
             .filter(|r| !r.balance_marked)
             .filter_map(|r| r.row.balance.as_mut())
-            .chain(out.opening.as_mut().filter(|_| opening.is_some_and(|p| p.1.is_none())))
-            .chain(out.closing.as_mut().filter(|_| closing.is_some_and(|p| p.1.is_none())))
+            .chain(
+                out.opening
+                    .as_mut()
+                    .filter(|_| opening.is_some_and(|p| p.1.is_none())),
+            )
+            .chain(
+                out.closing
+                    .as_mut()
+                    .filter(|_| closing.is_some_and(|p| p.1.is_none())),
+            )
             .collect();
         if unmarked.iter().map(|b| **b).sum::<i64>() > 0 {
             unmarked.iter_mut().for_each(|b| **b = -**b);
@@ -974,7 +1260,13 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
             .map(|r| {
                 let plain = if unsigned_is == "in" { "in" } else { "out" };
                 let other = if unsigned_is == "in" { "out" } else { "in" };
-                Row { direction: r.row.direction.or(Some(if r.value < 0 { other } else { plain })), ..r.row.clone() }
+                Row {
+                    direction: r
+                        .row
+                        .direction
+                        .or(Some(if r.value < 0 { other } else { plain })),
+                    ..r.row.clone()
+                }
             })
             .collect()
     };
@@ -993,7 +1285,10 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
             "in"
         } else if negative {
             // Banks disagree on what a minus means on a card.
-            let fits: Vec<&str> = ["out", "in"].into_iter().filter(|s| verified(&try_unsigned(raws, s))).collect();
+            let fits: Vec<&str> = ["out", "in"]
+                .into_iter()
+                .filter(|s| verified(&try_unsigned(raws, s)))
+                .collect();
             match fits.as_slice() {
                 [side] => *side,
                 _ => return None,
@@ -1005,9 +1300,14 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
         } else if raws.iter().all(|r| r.row.balance.is_some()) {
             let mut before = opening;
             let rows = raws.iter().map(|r| {
-                let change = before.zip(r.row.balance).map(|(a, b)| if b > a { "in" } else { "out" });
+                let change = before
+                    .zip(r.row.balance)
+                    .map(|(a, b)| if b > a { "in" } else { "out" });
                 before = r.row.balance;
-                Row { direction: r.row.direction.or(change), ..r.row.clone() }
+                Row {
+                    direction: r.row.direction.or(change),
+                    ..r.row.clone()
+                }
             });
             return Some((None, rows.collect()));
         } else {
@@ -1037,7 +1337,10 @@ pub(super) fn read(table: &Table, choices: &Choices, is_card: bool, decimals: u3
 }
 
 pub(super) fn check_rows(opening: Option<i64>, closing: Option<i64>, rows: &[Row]) -> Check {
-    let nets: Vec<_> = rows.iter().map(|r| (net(r.amount, r.direction), r.balance)).collect();
+    let nets: Vec<_> = rows
+        .iter()
+        .map(|r| (net(r.amount, r.direction), r.balance))
+        .collect();
     check(opening, closing, &nets)
 }
 
@@ -1057,19 +1360,32 @@ fn read_dates(
     statement_date: Option<&str>,
     year: Option<i64>,
 ) -> Option<Reading> {
-    let read: Vec<(String, bool)> = raws.iter().map(|r| date_with_year(&r.date, day_first)).collect::<Option<_>>()?;
+    let read: Vec<(String, bool)> = raws
+        .iter()
+        .map(|r| date_with_year(&r.date, day_first))
+        .collect::<Option<_>>()?;
     let printed = period;
     let period = printed
         .and_then(|(a, b)| Some((parse_date(a, day_first)?, parse_date(b, day_first)?)))
         .filter(|(a, b)| a <= b);
-    let end = period.as_ref().map(|p| p.1.clone()).or_else(|| parse_date(statement_date?, day_first));
+    let end = period
+        .as_ref()
+        .map(|p| p.1.clone())
+        .or_else(|| parse_date(statement_date?, day_first));
     let has_year = read.iter().all(|(_, full)| *full);
     // shortcut: a statement without years covers less than a year.
     let with_years = |newest: &str, year: i64| -> Option<Vec<String>> {
         read.iter()
             .map(|(date, full)| match full {
                 true => Some(date.clone()),
-                false => parse_date(&format!("{:04}{}", if date[5..] > *newest { year - 1 } else { year }, &date[4..]), true),
+                false => parse_date(
+                    &format!(
+                        "{:04}{}",
+                        if date[5..] > *newest { year - 1 } else { year },
+                        &date[4..]
+                    ),
+                    true,
+                ),
             })
             .collect()
     };
@@ -1077,11 +1393,18 @@ fn read_dates(
         (Some(end), _) => with_years(&end[5..], end[..4].parse().ok()?)?,
         (None, Some(year)) if !has_year => {
             // The newest row is the first or the last: whichever gives the shorter statement.
-            let days = |d: &String| d[..4].parse::<i64>().unwrap_or(0) * 372 + d[5..7].parse::<i64>().unwrap_or(0) * 31 + d[8..].parse::<i64>().unwrap_or(0);
+            let days = |d: &String| {
+                d[..4].parse::<i64>().unwrap_or(0) * 372
+                    + d[5..7].parse::<i64>().unwrap_or(0) * 31
+                    + d[8..].parse::<i64>().unwrap_or(0)
+            };
             [read.last()?, read.first()?]
                 .into_iter()
                 .filter_map(|(date, _)| with_years(&date[5..], year))
-                .min_by_key(|dates| dates.iter().map(days).max().unwrap_or(0) - dates.iter().map(days).min().unwrap_or(0))?
+                .min_by_key(|dates| {
+                    dates.iter().map(days).max().unwrap_or(0)
+                        - dates.iter().map(days).min().unwrap_or(0)
+                })?
         }
         _ => read.iter().map(|(date, _)| date.clone()).collect(),
     };
@@ -1090,7 +1413,12 @@ fn read_dates(
         Some((a, b)) => dates.iter().all(|d| d <= b && month_before(a) <= *d),
         None => printed.is_none(),
     };
-    Some(Reading { dates, period, in_period, needs_year: !has_year && end.is_none() && year.is_none() })
+    Some(Reading {
+        dates,
+        period,
+        in_period,
+        needs_year: !has_year && end.is_none() && year.is_none(),
+    })
 }
 
 /// The same day a month earlier. Only for comparing: it may not be a real date.

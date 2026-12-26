@@ -363,7 +363,11 @@ mod tests {
             .unwrap();
         let listed = store.list(Some(Scope::Global)).unwrap();
         let docs: Vec<_> = listed.iter().filter(|a| a.title == "Doc").collect();
-        assert_eq!(docs.len(), 1, "same-title save should upsert, not duplicate");
+        assert_eq!(
+            docs.len(),
+            1,
+            "same-title save should upsert, not duplicate"
+        );
         let (_, bytes) = store.read(&docs[0].id).unwrap();
         assert_eq!(bytes, b"v2", "content should be the latest save");
     }
@@ -385,7 +389,9 @@ mod tests {
             .unwrap();
         let listed = store.list(Some(Scope::Global)).unwrap();
         assert!(
-            listed.windows(2).all(|w| w[0].created_at >= w[1].created_at),
+            listed
+                .windows(2)
+                .all(|w| w[0].created_at >= w[1].created_at),
             "list must be sorted by created_at descending: {:?}",
             listed.iter().map(|a| a.created_at).collect::<Vec<_>>(),
         );

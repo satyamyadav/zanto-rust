@@ -29,7 +29,9 @@ fn main() {
             println!("result: refused\nreason: cannot_open");
             continue;
         };
-        let describe = |password: Option<&str>| zanto_desktop_lib::describe_statement(path, &bytes, password, card, &currency);
+        let describe = |password: Option<&str>| {
+            zanto_desktop_lib::describe_statement(path, &bytes, password, card, &currency)
+        };
         let mut result = describe(None);
         if result.ends_with("password_needed") {
             // shortcut: the password shows while typing; hide it if others use this tool.

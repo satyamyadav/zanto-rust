@@ -918,11 +918,7 @@ fn add_opt(acc: &mut Option<u32>, v: Option<i32>) {
 /// Approximate the char length of a chat message's text content (for the chars/4
 /// token estimate). Sums all text parts; non-text parts (images) contribute 0.
 fn message_text_len(m: &ChatMessage) -> usize {
-    m.content
-        .texts()
-        .iter()
-        .map(|t| t.chars().count())
-        .sum()
+    m.content.texts().iter().map(|t| t.chars().count()).sum()
 }
 
 /// Finalize the turn's usage: use the accumulated provider counts when any were
@@ -1411,8 +1407,13 @@ mod tests {
             data: serde_json::json!({ "points": [1, 2, 3] }),
             target: Target::Canvas,
         }];
-        let meta = assistant_turn_meta(&TurnDisplay::default(), &blocks, false, &TurnUsage::default())
-            .expect("component block present → metadata");
+        let meta = assistant_turn_meta(
+            &TurnDisplay::default(),
+            &blocks,
+            false,
+            &TurnUsage::default(),
+        )
+        .expect("component block present → metadata");
 
         // Persist a plain user turn, then the assistant turn carrying block metadata.
         push_msg(&store, &mut session, ChatMessage::user("plot it"))

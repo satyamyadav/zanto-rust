@@ -70,7 +70,11 @@ impl fmt::Display for ReadError {
             Self::WrongPassword => write!(f, "the password is not correct"),
             Self::NoText(pages) => {
                 let pages: Vec<String> = pages.iter().map(u32::to_string).collect();
-                write!(f, "no text on page {}: scans are not supported yet", pages.join(", "))
+                write!(
+                    f,
+                    "no text on page {}: scans are not supported yet",
+                    pages.join(", ")
+                )
             }
             Self::TooLarge(s) | Self::Unsupported(s) | Self::Damaged(s) => write!(f, "{s}"),
         }
@@ -79,18 +83,30 @@ impl fmt::Display for ReadError {
 
 /// Read a whole file, never a part of it. `name` only gives the file type.
 pub fn read_table(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Table, ReadError> {
-    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(ReadError::TooLarge("the file is larger than 50 MB".to_string()));
+        return Err(ReadError::TooLarge(
+            "the file is larger than 50 MB".to_string(),
+        ));
     }
     let (rows, typed_numbers) = match ext.as_str() {
         "pdf" => {
-            return Ok(Table { lines: read_pdf(bytes, password)?, is_pdf: true, typed_numbers: false });
+            return Ok(Table {
+                lines: read_pdf(bytes, password)?,
+                is_pdf: true,
+                typed_numbers: false,
+            });
         }
         "csv" | "tsv" | "txt" => (read_delimited(bytes)?, false),
         "xlsx" | "xls" | "xlsm" | "xlsb" | "ods" => read_spreadsheet(bytes)?,
         _ => {
-            return Err(ReadError::Unsupported(format!("\".{ext}\" files can't be read (use PDF, CSV, TSV, Excel or ODS)")));
+            return Err(ReadError::Unsupported(format!(
+                "\".{ext}\" files can't be read (use PDF, CSV, TSV, Excel or ODS)"
+            )));
         }
     };
     let lines = rows
@@ -104,14 +120,22 @@ pub fn read_table(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Ta
             cells: cells
                 .into_iter()
                 .enumerate()
-                .map(|(i, text)| Cell { text, x0: i as f64, x1: i as f64 })
+                .map(|(i, text)| Cell {
+                    text,
+                    x0: i as f64,
+                    x1: i as f64,
+                })
                 .collect(),
         })
         .collect::<Vec<_>>();
     if lines.is_empty() {
         return Err(ReadError::Damaged("the file is empty".to_string()));
     }
-    Ok(Table { lines, is_pdf: false, typed_numbers })
+    Ok(Table {
+        lines,
+        is_pdf: false,
+        typed_numbers,
+    })
 }
 
 /// Line number and cells.
@@ -119,8 +143,11 @@ type Rows = Vec<(u32, Vec<String>)>;
 
 /// The separator is the one that gives the most lines the same number of cells.
 fn read_delimited(bytes: &[u8]) -> Result<Rows, ReadError> {
-    std::str::from_utf8(bytes)
-        .map_err(|_| ReadError::Unsupported("the file is not UTF-8 text; save it as UTF-8 and try again".to_string()))?;
+    std::str::from_utf8(bytes).map_err(|_| {
+        ReadError::Unsupported(
+            "the file is not UTF-8 text; save it as UTF-8 and try again".to_string(),
+        )
+    })?;
     let read = |delimiter: u8| -> Result<Rows, String> {
         csv::ReaderBuilder::new()
             .delimiter(delimiter)
@@ -131,9 +158,18 @@ fn read_delimited(bytes: &[u8]) -> Result<Rows, ReadError> {
             .map(|r| {
                 let r = r.map_err(|e| e.to_string())?;
                 // The reported position is before any blank lines; count those too.
-                let (line, byte) = r.position().map_or((0, 0), |p| (p.line() as u32, p.byte() as usize));
-                let blank = bytes[byte..].iter().take_while(|b| matches!(b, b'\n' | b'\r')).filter(|b| **b == b'\n').count();
-                Ok((line + blank as u32, r.iter().map(|s| s.trim().to_string()).collect()))
+                let (line, byte) = r
+                    .position()
+                    .map_or((0, 0), |p| (p.line() as u32, p.byte() as usize));
+                let blank = bytes[byte..]
+                    .iter()
+                    .take_while(|b| matches!(b, b'\n' | b'\r'))
+                    .filter(|b| **b == b'\n')
+                    .count();
+                Ok((
+                    line + blank as u32,
+                    r.iter().map(|s| s.trim().to_string()).collect(),
+                ))
             })
             .collect()
     };
@@ -142,7 +178,11 @@ fn read_delimited(bytes: &[u8]) -> Result<Rows, ReadError> {
         for (_, cells) in rows.iter().filter(|(_, cells)| cells.len() > 1) {
             *counts.entry(cells.len()).or_insert(0usize) += 1;
         }
-        counts.into_iter().map(|(cells, lines)| (lines, cells)).max().unwrap_or_default()
+        counts
+            .into_iter()
+            .map(|(cells, lines)| (lines, cells))
+            .max()
+            .unwrap_or_default()
     };
     b",;\t|"
         .iter()
@@ -170,11 +210,18 @@ fn read_spreadsheet(bytes: &[u8]) -> Result<(Rows, bool), ReadError> {
         .find(|range| !range.is_empty())
         .ok_or_else(|| ReadError::Damaged("the spreadsheet is empty".to_string()))?;
     let first = sheet.start().map_or(0, |(row, _)| row);
-    let typed = sheet.used_cells().any(|(_, _, c)| matches!(c, Data::Float(_)));
+    let typed = sheet
+        .used_cells()
+        .any(|(_, _, c)| matches!(c, Data::Float(_)));
     let rows = sheet
         .rows()
         .enumerate()
-        .map(|(i, row)| (first + i as u32 + 1, row.iter().map(cell_to_string).collect()))
+        .map(|(i, row)| {
+            (
+                first + i as u32 + 1,
+                row.iter().map(cell_to_string).collect(),
+            )
+        })
         .collect();
     Ok((rows, typed))
 }
@@ -232,7 +279,11 @@ mod tests {
 
     fn cells(name: &str, text: &str) -> Vec<Vec<String>> {
         let table = read_table(name, text.as_bytes(), None).unwrap();
-        table.lines.into_iter().map(|l| l.cells.into_iter().map(|c| c.text).collect()).collect()
+        table
+            .lines
+            .into_iter()
+            .map(|l| l.cells.into_iter().map(|c| c.text).collect())
+            .collect()
     }
 
     #[test]
@@ -240,16 +291,26 @@ mod tests {
         let text = "My Bank\n\nDate,Description,Amount\n2026-06-01,\"Cafe, Dubai\",-12.50\n";
         assert_eq!(
             cells("s.csv", text),
-            [vec!["My Bank"], vec!["Date", "Description", "Amount"], vec!["2026-06-01", "Cafe, Dubai", "-12.50"]]
+            [
+                vec!["My Bank"],
+                vec!["Date", "Description", "Amount"],
+                vec!["2026-06-01", "Cafe, Dubai", "-12.50"]
+            ]
         );
         let table = read_table("s.csv", text.as_bytes(), None).unwrap();
-        assert_eq!(table.lines.iter().map(|l| l.number).collect::<Vec<_>>(), [1, 3, 4]);
+        assert_eq!(
+            table.lines.iter().map(|l| l.number).collect::<Vec<_>>(),
+            [1, 3, 4]
+        );
     }
 
     #[test]
     fn finds_the_separator() {
         let text = "Datum;Text;Betrag;Saldo\n01.12.2026;Cafe;-12,50;1.234,50\n02.12.2026;Tee;-1,50;1.233,00\n";
-        assert_eq!(cells("s.csv", text)[1], ["01.12.2026", "Cafe", "-12,50", "1.234,50"]);
+        assert_eq!(
+            cells("s.csv", text)[1],
+            ["01.12.2026", "Cafe", "-12,50", "1.234,50"]
+        );
         assert_eq!(cells("s.tsv", "a\tb\n1\t2,5\n")[1], ["1", "2,5"]);
         assert_eq!(cells("s.csv", "a,b,c\n1,x;y,3\n")[1], ["1", "x;y", "3"]);
     }
@@ -262,7 +323,10 @@ mod tests {
         assert_eq!(code("x.csv", b"caf\xe9,1\n"), "unsupported");
         assert_eq!(code("x.pdf", b"not a pdf"), "damaged");
         assert_eq!(code("x.xlsx", b"not a spreadsheet"), "damaged");
-        assert_eq!(code("x.csv", &vec![b'a'; MAX_BYTES as usize + 1]), "too_large");
+        assert_eq!(
+            code("x.csv", &vec![b'a'; MAX_BYTES as usize + 1]),
+            "too_large"
+        );
     }
 
     #[test]

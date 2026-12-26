@@ -43,8 +43,9 @@ pub(super) fn amount_from_json(v: &Value, decimals: u32) -> Result<i64, String> 
             parse_amount(s.strip_suffix(".0").unwrap_or(&s), decimals, '.')
         }
         Value::String(s) => {
-            let separator = decimal_separator(&[s], decimals)?
-                .ok_or_else(|| format!("in \"{s}\" it is unclear if \",\" or \".\" marks the decimals"))?;
+            let separator = decimal_separator(&[s], decimals)?.ok_or_else(|| {
+                format!("in \"{s}\" it is unclear if \",\" or \".\" marks the decimals")
+            })?;
             parse_amount(s, decimals, separator)
         }
         _ => Err("the amount is missing".to_string()),
@@ -56,7 +57,12 @@ pub(super) fn amount_from_json(v: &Value, decimals: u32) -> Result<i64, String> 
 pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<Option<char>, String> {
     let reads: Vec<_> = values
         .iter()
-        .map(|s| (parse_amount(s, decimals, '.').ok(), parse_amount(s, decimals, ',').ok()))
+        .map(|s| {
+            (
+                parse_amount(s, decimals, '.').ok(),
+                parse_amount(s, decimals, ',').ok(),
+            )
+        })
         .filter(|(dot, comma)| dot.is_some() || comma.is_some())
         .collect();
     if reads.iter().all(|(dot, comma)| dot == comma) {
@@ -118,7 +124,8 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
         }
     }
     let marks = minus + open;
-    if open != close || marks + plus > 1 || (credit && (debit || marks > 0)) || (debit && plus > 0) {
+    if open != close || marks + plus > 1 || (credit && (debit || marks > 0)) || (debit && plus > 0)
+    {
         return Err(bad());
     }
 
@@ -128,7 +135,10 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
         body.split_once(decimal).unwrap_or((body, ""))
     };
     if fraction.len() > decimals as usize {
-        return Err(format!("\"{}\" has more decimals than the currency allows", s.trim()));
+        return Err(format!(
+            "\"{}\" has more decimals than the currency allows",
+            s.trim()
+        ));
     }
     let groups: Vec<&str> = whole
         .split(|c: char| {
@@ -140,7 +150,11 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
         || (groups[0].len() <= 3
             && groups[groups.len() - 1].len() == 3
             && groups[1..].iter().all(|g| g.len() == 2 || g.len() == 3));
-    let digits = format!("{}{fraction:0<width$}", groups.concat(), width = decimals as usize);
+    let digits = format!(
+        "{}{fraction:0<width$}",
+        groups.concat(),
+        width = decimals as usize
+    );
     if !grouped || groups[0].is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
         return Err(bad());
     }
@@ -175,8 +189,8 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
     let mut previous = ' ';
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
-            let joins = previous.is_ascii_alphanumeric()
-                && previous.is_ascii_digit() == c.is_ascii_digit();
+            let joins =
+                previous.is_ascii_alphanumeric() && previous.is_ascii_digit() == c.is_ascii_digit();
             match parts.last_mut() {
                 Some(p) if joins => p.push(c.to_ascii_lowercase()),
                 _ => parts.push(c.to_ascii_lowercase().to_string()),
@@ -186,7 +200,9 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
         }
         previous = c;
     }
-    let [a, b, c] = parts.as_slice() else { return None };
+    let [a, b, c] = parts.as_slice() else {
+        return None;
+    };
     let named = |p: &str| p.starts_with(|c: char| c.is_ascii_alphabetic());
     let (y, m, d) = if a.len() == 4 && !named(a) {
         (a, b, c)
@@ -256,8 +272,22 @@ mod tests {
     #[test]
     fn unreadable_amounts_are_errors_not_zero() {
         for text in [
-            "", "abc", "n/a", "-", "12%", "12.5.0", "1,23", "1,2345", "12.505", "(12.50", "(-5)",
-            "-5 CR", "--5", "Page 3 of 9", "2026-12-01", "99999999999999999999",
+            "",
+            "abc",
+            "n/a",
+            "-",
+            "12%",
+            "12.5.0",
+            "1,23",
+            "1,2345",
+            "12.505",
+            "(12.50",
+            "(-5)",
+            "-5 CR",
+            "--5",
+            "Page 3 of 9",
+            "2026-12-01",
+            "99999999999999999999",
         ] {
             let got = parse_amount(text, 2, '.');
             assert!(got.is_err(), "{text:?} gave {got:?}");
@@ -274,7 +304,10 @@ mod tests {
         assert!(amount_from_json(&json!("1.234"), 3).is_err());
         assert_eq!(decimal_separator(&["1.234", "10.5"], 3), Ok(Some('.')));
         assert_eq!(decimal_separator(&["1.234", "10,5"], 3), Ok(Some(',')));
-        assert_eq!(decimal_separator(&["1,234", "10.50", "n/a", ""], 2), Ok(Some('.')));
+        assert_eq!(
+            decimal_separator(&["1,234", "10.50", "n/a", ""], 2),
+            Ok(Some('.'))
+        );
         assert!(decimal_separator(&["10,50", "10.50"], 2).is_err());
     }
 
@@ -282,19 +315,47 @@ mod tests {
     fn amounts_survive_a_round_trip_through_the_screen() {
         for decimals in [0, 2, 3] {
             for minor in [0, 1, 7, 10, 99, 1005, 123_456_789, MAX_MINOR, -MAX_MINOR] {
-                assert_eq!(amount_from_json(&json!(to_major(minor, decimals)), decimals), Ok(minor));
+                assert_eq!(
+                    amount_from_json(&json!(to_major(minor, decimals)), decimals),
+                    Ok(minor)
+                );
             }
         }
     }
 
     #[test]
     fn dates() {
-        for text in ["2026-12-01", "01/12/2026", "1.12.26", "01 Dec 2026", "01-DEC-26", "01DEC2026",
-            "December 1, 2026", "2026/12/01", "2026-12-01T00:00:00", "2026-12-01 10:30"] {
-            assert_eq!(parse_date(text, true).as_deref(), Some("2026-12-01"), "{text}");
+        for text in [
+            "2026-12-01",
+            "01/12/2026",
+            "1.12.26",
+            "01 Dec 2026",
+            "01-DEC-26",
+            "01DEC2026",
+            "December 1, 2026",
+            "2026/12/01",
+            "2026-12-01T00:00:00",
+            "2026-12-01 10:30",
+        ] {
+            assert_eq!(
+                parse_date(text, true).as_deref(),
+                Some("2026-12-01"),
+                "{text}"
+            );
         }
-        assert_eq!(parse_date("12/01/2026", false).as_deref(), Some("2026-12-01"));
-        for text in ["", "x", "31/02/2026", "2026-13-01", "03 DEC", "20261201", "1/2/3/4"] {
+        assert_eq!(
+            parse_date("12/01/2026", false).as_deref(),
+            Some("2026-12-01")
+        );
+        for text in [
+            "",
+            "x",
+            "31/02/2026",
+            "2026-13-01",
+            "03 DEC",
+            "20261201",
+            "1/2/3/4",
+        ] {
             assert_eq!(parse_date(text, true), None, "{text}");
         }
         assert!(valid_date("2024-02-29").is_ok());

@@ -11,8 +11,15 @@ use zanto_core::permissions::{Op, PermissionGuard};
 use zanto_core::tools::docs::parse_table::MAX_BYTES;
 
 /// The password is used once and never stored or logged.
-async fn read_file(permissions: &PermissionGuard, path: &str, password: Option<String>) -> Result<StatementFile, String> {
-    let resolved = permissions.check(path, Op::Read).await.map_err(|e| e.to_string())?;
+async fn read_file(
+    permissions: &PermissionGuard,
+    path: &str,
+    password: Option<String>,
+) -> Result<StatementFile, String> {
+    let resolved = permissions
+        .check(path, Op::Read)
+        .await
+        .map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let failed = |e: std::io::Error| format!("the file could not be opened: {e}");
         if std::fs::metadata(&resolved).map_err(failed)?.len() > MAX_BYTES {
@@ -36,7 +43,11 @@ pub async fn finance_read_statement(
     password: Option<String>,
 ) -> Result<Value, String> {
     let file = read_file(&state.permissions, &path, password).await?;
-    preview_statement(&state.data, &file, &json!({ "account_id": account_id, "choices": choices }))
+    preview_statement(
+        &state.data,
+        &file,
+        &json!({ "account_id": account_id, "choices": choices }),
+    )
 }
 
 /// Read a statement again and store it, with its rows, in one transaction.
@@ -49,7 +60,12 @@ pub async fn finance_import_statement(
     password: Option<String>,
 ) -> Result<Value, String> {
     let file = read_file(&state.permissions, &path, password).await?;
-    import_statement(&state.data, &file, &json!({ "account_id": account_id, "choices": choices }), "user")
+    import_statement(
+        &state.data,
+        &file,
+        &json!({ "account_id": account_id, "choices": choices }),
+        "user",
+    )
 }
 
 /// Import a statement for the AI, after the user's yes. The AI gets counts and codes, never
@@ -70,7 +86,8 @@ where
     let file = read_file(permissions, path, None).await?;
     let next = "Open the import view; the user can finish it there.";
     let refused = |r: &Value| {
-        r.get("problem").map(|p| json!({ "status": "not_imported", "reason": p["code"], "next": next }))
+        r.get("problem")
+            .map(|p| json!({ "status": "not_imported", "reason": p["code"], "next": next }))
     };
 
     let preview = preview_statement(data, &file, &args)?;
@@ -88,7 +105,11 @@ where
     };
     let question = format!(
         "Import {} into {}? {} transactions, {} to {}. {check}",
-        text("file"), text("account"), preview["row_count"], text("start"), text("end")
+        text("file"),
+        text("account"),
+        preview["row_count"],
+        text("start"),
+        text("end")
     );
     if !ask(question).await {
         return Err("the user said no; nothing was imported".to_string());
@@ -97,8 +118,23 @@ where
     if let Some(r) = refused(&done) {
         return Ok(r);
     }
-    let keys = ["status", "currency", "row_count", "start", "end", "money_in", "money_out", "already_there", "to_review", "asks_opening"];
-    Ok(keys.iter().map(|k| (k.to_string(), done[*k].clone())).collect::<serde_json::Map<_, _>>().into())
+    let keys = [
+        "status",
+        "currency",
+        "row_count",
+        "start",
+        "end",
+        "money_in",
+        "money_out",
+        "already_there",
+        "to_review",
+        "asks_opening",
+    ];
+    Ok(keys
+        .iter()
+        .map(|k| (k.to_string(), done[*k].clone()))
+        .collect::<serde_json::Map<_, _>>()
+        .into())
 }
 
 #[cfg(test)]
@@ -125,12 +161,28 @@ mod tests {
             path.to_string_lossy().into_owned()
         };
         let good = write("good.csv", "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n2026-11-13,Secret shop,10.00,,90.00\n2026-11-30,Pay,,50.00,140.00\n");
-        let unclear = write("unclear.csv", "Date,Description,Amount\n01/02/2026,Secret shop,-5.00\n");
-        let bad = write("bad.csv", "Date,Description,Amount\n2026-02-01,Secret shop,abc\n");
+        let unclear = write(
+            "unclear.csv",
+            "Date,Description,Amount\n01/02/2026,Secret shop,-5.00\n",
+        );
+        let bad = write(
+            "bad.csv",
+            "Date,Description,Amount\n2026-02-01,Secret shop,abc\n",
+        );
 
-        let settings = Settings { allow_read_outside: true, ..Settings::default() };
+        let settings = Settings {
+            allow_read_outside: true,
+            ..Settings::default()
+        };
         let allowed = PermissionGuard::new(&settings, Deny);
-        let denied = PermissionGuard::new(&Settings { allow_read_outside: false, allowed_paths: vec![], ..Settings::default() }, Deny);
+        let denied = PermissionGuard::new(
+            &Settings {
+                allow_read_outside: false,
+                allowed_paths: vec![],
+                ..Settings::default()
+            },
+            Deny,
+        );
         let app = FinanceApp::new();
         let mut ledgers = Vec::new();
         for by_ai in [true, false] {
@@ -138,14 +190,29 @@ mod tests {
             app_account(&app, &data);
             if by_ai {
                 let args = |path: &str| json!({ "path": path, "account": "bank" });
-                assert!(import_from_chat(&denied, &data, &args(&good), |_| async { panic!("asked") }).await.is_err());
-                assert!(import_from_chat(&allowed, &data, &args(&good), |_| async { false }).await.is_err());
+                assert!(import_from_chat(&denied, &data, &args(&good), |_| async {
+                    panic!("asked")
+                })
+                .await
+                .is_err());
+                assert!(
+                    import_from_chat(&allowed, &data, &args(&good), |_| async { false })
+                        .await
+                        .is_err()
+                );
                 for (path, status) in [(&unclear, "needs_answers"), (&bad, "not_imported")] {
-                    let r = import_from_chat(&allowed, &data, &args(path), |_| async { panic!("asked") }).await.unwrap();
+                    let r = import_from_chat(&allowed, &data, &args(path), |_| async {
+                        panic!("asked")
+                    })
+                    .await
+                    .unwrap();
                     assert_eq!(r["status"], json!(status));
                     assert!(!r.to_string().contains("Secret"), "{r}");
                 }
-                assert_eq!(app.query(&data, "statements", json!({})).unwrap()["statements"], json!([]));
+                assert_eq!(
+                    app.query(&data, "statements", json!({})).unwrap()["statements"],
+                    json!([])
+                );
 
                 let good_args = args(&good);
                 let r = import_from_chat(&allowed, &data, &good_args, |q| async move {
@@ -153,10 +220,18 @@ mod tests {
                     true
                 });
                 let r = r.await.unwrap();
-                assert_eq!((&r["status"], &r["row_count"]), (&json!("verified"), &json!(2)));
+                assert_eq!(
+                    (&r["status"], &r["row_count"]),
+                    (&json!("verified"), &json!(2))
+                );
                 assert!(!r.to_string().contains("Secret"), "{r}");
                 let unknown = json!({ "path": good, "account": "x" });
-                assert!(import_from_chat(&allowed, &data, &unknown, |_| async { true }).await.unwrap_err().contains("Bank"));
+                assert!(
+                    import_from_chat(&allowed, &data, &unknown, |_| async { true })
+                        .await
+                        .unwrap_err()
+                        .contains("Bank")
+                );
             } else {
                 let file = read_file(&allowed, &good, None).await.unwrap();
                 import_statement(&data, &file, &json!({ "account_id": 1 }), "user").unwrap();
@@ -168,6 +243,7 @@ mod tests {
 
     fn app_account(app: &std::sync::Arc<dyn crate::app::App>, data: &DataStore) {
         // One app instance serves both databases here, so make sure each has its tables.
-        app.action(data, "save_account", json!({ "name": "Bank" })).unwrap();
+        app.action(data, "save_account", json!({ "name": "Bank" }))
+            .unwrap();
     }
 }

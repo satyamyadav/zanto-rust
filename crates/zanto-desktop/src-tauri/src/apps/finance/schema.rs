@@ -258,8 +258,15 @@ fn free_copy_path(conn: &Connection) -> rusqlite::Result<String> {
 /// Default expense categories seeded for a fresh workspace (matches the prior
 /// JSON defaults). `income` is added as the lone income-type category so imported
 /// salary rows can map somewhere.
-pub const DEFAULT_EXPENSE_CATEGORIES: &[&str] =
-    &["groceries", "dining", "transport", "utilities", "rent", "entertainment", "other"];
+pub const DEFAULT_EXPENSE_CATEGORIES: &[&str] = &[
+    "groceries",
+    "dining",
+    "transport",
+    "utilities",
+    "rent",
+    "entertainment",
+    "other",
+];
 
 /// Seed default categories for a workspace if it has none yet. Idempotent via the
 /// UNIQUE(workspace, name) constraint + INSERT OR IGNORE.

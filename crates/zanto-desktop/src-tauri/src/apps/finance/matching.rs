@@ -87,20 +87,32 @@ fn same(new: &[Fact], old: &[Fact]) -> Vec<(i64, i64)> {
     }
 
     // Without a reference or balance to compare, only a whole day that is equal in both files.
-    let inside = |f: &Fact| f.statement.as_ref().is_some_and(|p| p.start < f.day && f.day < p.end);
+    let inside = |f: &Fact| {
+        f.statement
+            .as_ref()
+            .is_some_and(|p| p.start < f.day && f.day < p.end)
+    };
     let alike = |a: &Fact, b: &Fact| {
         (a.amount, a.is_in, &a.description) == (b.amount, b.is_in, &b.description)
     };
     let comparable = |a: &Fact, b: &Fact| {
-        (a.reference.is_some() && b.reference.is_some()) || (a.balance.is_some() && b.balance.is_some())
+        (a.reference.is_some() && b.reference.is_some())
+            || (a.balance.is_some() && b.balance.is_some())
     };
     let new_by_day = by_day(new);
     for n in rest {
         let found = on(n.day).find(|o| {
-            !used.contains(&o.txn) && alike(o, n) && !comparable(o, n) && inside(o) && inside(n) && {
-                let count_old = on(n.day).filter(|x| x.statement == o.statement && alike(x, n)).count();
-                count_old == new_by_day[&n.day].iter().filter(|x| alike(x, n)).count()
-            }
+            !used.contains(&o.txn)
+                && alike(o, n)
+                && !comparable(o, n)
+                && inside(o)
+                && inside(n)
+                && {
+                    let count_old = on(n.day)
+                        .filter(|x| x.statement == o.statement && alike(x, n))
+                        .count();
+                    count_old == new_by_day[&n.day].iter().filter(|x| alike(x, n)).count()
+                }
         });
         if let Some(o) = found {
             used.insert(o.txn);
@@ -121,12 +133,17 @@ fn may_overlap(a: &Fact, b: &Fact) -> bool {
 
 /// Pairs `(old, new, reason)` the user has to decide about: at most one per transaction,
 /// closest first. `known` pairs were asked before.
-fn likely(new: &[Fact], old: &[Fact], known: &HashSet<(i64, i64)>) -> Vec<(i64, i64, &'static str)> {
+fn likely(
+    new: &[Fact],
+    old: &[Fact],
+    known: &HashSet<(i64, i64)>,
+) -> Vec<(i64, i64, &'static str)> {
     let count = |facts: &[Fact]| {
         let mut out: HashMap<(Option<i64>, String), usize> = HashMap::new();
         for f in facts {
             if let Some(r) = &f.reference {
-                *out.entry((f.statement.as_ref().map(|p| p.id), r.clone())).or_default() += 1;
+                *out.entry((f.statement.as_ref().map(|p| p.id), r.clone()))
+                    .or_default() += 1;
             }
         }
         out
@@ -134,23 +151,36 @@ fn likely(new: &[Fact], old: &[Fact], known: &HashSet<(i64, i64)>) -> Vec<(i64, 
     let (new_refs, old_refs) = (count(new), count(old));
     // A reference that a file repeats doesn't identify one transaction.
     let unique = |f: &Fact, refs: &HashMap<(Option<i64>, String), usize>| {
-        f.reference.as_ref().is_some_and(|r| refs[&(f.statement.as_ref().map(|p| p.id), r.clone())] == 1)
+        f.reference
+            .as_ref()
+            .is_some_and(|r| refs[&(f.statement.as_ref().map(|p| p.id), r.clone())] == 1)
     };
     let old_by_day = by_day(old);
     let mut found = Vec::new();
     for n in new {
-        for o in (n.day - WINDOW..=n.day + WINDOW).flat_map(|d| old_by_day.get(&d).into_iter().flatten()) {
+        for o in
+            (n.day - WINDOW..=n.day + WINDOW).flat_map(|d| old_by_day.get(&d).into_iter().flatten())
+        {
             if o.is_in != n.is_in || !may_overlap(o, n) || known.contains(&ordered(o.txn, n.txn)) {
                 continue;
             }
             let reason = if o.amount == n.amount {
                 "near"
-            } else if equal(&o.reference, &n.reference) && unique(o, &old_refs) && unique(n, &new_refs) {
+            } else if equal(&o.reference, &n.reference)
+                && unique(o, &old_refs)
+                && unique(n, &new_refs)
+            {
                 "conflict"
             } else {
                 continue;
             };
-            let rank = (reason == "near", (o.day - n.day).abs(), o.description != n.description, o.txn, n.txn);
+            let rank = (
+                reason == "near",
+                (o.day - n.day).abs(),
+                o.description != n.description,
+                o.txn,
+                n.txn,
+            );
             found.push((rank, (o.txn, n.txn, reason)));
         }
     }
@@ -168,7 +198,12 @@ fn likely(new: &[Fact], old: &[Fact], known: &HashSet<(i64, i64)>) -> Vec<(i64, 
 
 /// Possible transfers `(out, in, sure)` between `new` and all `sides`. Every candidate is
 /// listed; one is sure only if nothing else shares its reference.
-fn transfers(new: &HashSet<i64>, sides: &[Side], rates: &Rates, known: &HashSet<(i64, i64)>) -> Vec<(i64, i64, bool)> {
+fn transfers(
+    new: &HashSet<i64>,
+    sides: &[Side],
+    rates: &Rates,
+    known: &HashSet<(i64, i64)>,
+) -> Vec<(i64, i64, bool)> {
     let mut by_day: HashMap<i64, Vec<&Side>> = HashMap::new();
     for s in sides {
         by_day.entry(s.day).or_default().push(s);
@@ -178,18 +213,26 @@ fn transfers(new: &HashSet<i64>, sides: &[Side], rates: &Rates, known: &HashSet<
             return a.amount == b.amount;
         }
         let major = |s: &Side| to_major(s.amount, decimals(&s.currency));
-        rates.get(&a.currency, &b.currency).is_some_and(|rate| (major(a) * rate - major(b)).abs() <= 0.05 * major(b))
+        rates
+            .get(&a.currency, &b.currency)
+            .is_some_and(|rate| (major(a) * rate - major(b)).abs() <= 0.05 * major(b))
     };
     let mut seen = HashSet::new();
     let mut found: Vec<(&Side, &Side, bool)> = Vec::new();
     for n in sides.iter().filter(|s| new.contains(&s.txn)) {
-        for o in (n.day - WINDOW..=n.day + WINDOW).flat_map(|d| by_day.get(&d).into_iter().flatten()) {
+        for o in
+            (n.day - WINDOW..=n.day + WINDOW).flat_map(|d| by_day.get(&d).into_iter().flatten())
+        {
             let (from, to) = if n.is_in { (*o, n) } else { (n, *o) };
             if from.is_in == to.is_in || from.account == to.account || !agree(from, to) {
                 continue;
             }
             if !known.contains(&(from.txn, to.txn)) && seen.insert((from.txn, to.txn)) {
-                found.push((from, to, from.currency == to.currency && equal(&from.reference, &to.reference)));
+                found.push((
+                    from,
+                    to,
+                    from.currency == to.currency && equal(&from.reference, &to.reference),
+                ));
             }
         }
     }
@@ -200,7 +243,13 @@ fn transfers(new: &HashSet<i64>, sides: &[Side], rates: &Rates, known: &HashSet<
     }
     found
         .into_iter()
-        .map(|(from, to, proof)| (from.txn, to.txn, proof && proofs[&from.txn] == 1 && proofs[&to.txn] == 1))
+        .map(|(from, to, proof)| {
+            (
+                from.txn,
+                to.txn,
+                proof && proofs[&from.txn] == 1 && proofs[&to.txn] == 1,
+            )
+        })
         .collect()
 }
 
@@ -220,7 +269,11 @@ pub(super) struct Linked {
 }
 
 /// Match a statement that was just written to the ledger.
-pub(super) fn link_statement(c: &Connection, ws: &str, statement_id: i64) -> rusqlite::Result<Linked> {
+pub(super) fn link_statement(
+    c: &Connection,
+    ws: &str,
+    statement_id: i64,
+) -> rusqlite::Result<Linked> {
     let (account, start, end): (i64, String, String) = c.query_row(
         "SELECT account_id, period_start, period_end FROM fin_statements WHERE id = ?1",
         [statement_id],
@@ -238,20 +291,33 @@ pub(super) fn link_statement(c: &Connection, ws: &str, statement_id: i64) -> rus
     old.retain(|f| !done.contains(&f.txn));
 
     let mut waiting = suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
-    waiting += link_transfers(c, ws, Some(new.iter().map(|f| f.txn).collect()), &start, &end)?;
-    Ok(Linked { matched: pairs.len(), waiting })
+    waiting += link_transfers(
+        c,
+        ws,
+        Some(new.iter().map(|f| f.txn).collect()),
+        &start,
+        &end,
+    )?;
+    Ok(Linked {
+        matched: pairs.len(),
+        waiting,
+    })
 }
 
 /// Look for matches of one typed or changed transaction. Its open suggestions are redone.
 pub(super) fn recheck(c: &Connection, ws: &str, txn: i64) -> rusqlite::Result<()> {
-    c.execute("DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id)", [txn])?;
+    c.execute(
+        "DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id)",
+        [txn],
+    )?;
     let (account, date): (i64, String) = c.query_row(
         "SELECT account_id, transaction_date FROM fin_transactions WHERE id = ?1",
         [txn],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let (new, old): (Vec<Fact>, Vec<Fact>) =
-        facts(c, account, &date, &date)?.into_iter().partition(|f| f.txn == txn);
+    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &date, &date)?
+        .into_iter()
+        .partition(|f| f.txn == txn);
     suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
     tidy(c, txn)?;
     link_transfers(c, ws, Some(HashSet::from([txn])), &date, &date)?;
@@ -268,7 +334,12 @@ pub(super) fn recheck_transfers(c: &Connection, ws: &str) -> rusqlite::Result<()
 /// many after `end`.
 fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Result<Vec<Fact>> {
     let day = |text: String| date_ordinal(&text).unwrap_or_default();
-    let words = |text: String| text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = |text: String| {
+        text.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let mut out: Vec<Fact> = c
         .prepare(
             "SELECT r.transaction_id, s.id, s.period_start, s.period_end, COALESCE(r.fixed_date, r.row_date) AS day,
@@ -324,7 +395,11 @@ fn known(c: &Connection, ws: &str, kind: &str) -> rusqlite::Result<HashSet<(i64,
         .collect()
 }
 
-fn suggest(c: &Connection, ws: &str, pairs: &[(i64, i64, &'static str)]) -> rusqlite::Result<usize> {
+fn suggest(
+    c: &Connection,
+    ws: &str,
+    pairs: &[(i64, i64, &'static str)],
+) -> rusqlite::Result<usize> {
     for (a, b, reason) in pairs {
         let (first, second) = ordered(*a, *b);
         insert_match(c, ws, "same", "suggested", first, second, reason)?;
@@ -378,14 +453,22 @@ fn link_transfers(
         })?
         .collect::<rusqlite::Result<_>>()?;
     let new = new.unwrap_or_else(|| sides.iter().map(|s| s.txn).collect());
-    let found = transfers(&new, &sides, &load_rates(c, ws)?, &known(c, ws, "transfer")?);
+    let found = transfers(
+        &new,
+        &sides,
+        &load_rates(c, ws)?,
+        &known(c, ws, "transfer")?,
+    );
     let mut linked = HashSet::new();
     for (from, to, _) in found.iter().filter(|f| f.2) {
         make_transfer(c, ws, *from, *to)?;
         linked.extend([*from, *to]);
     }
     let mut waiting = 0;
-    for (from, to, _) in found.iter().filter(|(a, b, _)| !linked.contains(a) && !linked.contains(b)) {
+    for (from, to, _) in found
+        .iter()
+        .filter(|(a, b, _)| !linked.contains(a) && !linked.contains(b))
+    {
         waiting += insert_match(c, ws, "transfer", "suggested", *from, *to, "transfer")?;
     }
     Ok(waiting)
@@ -394,7 +477,10 @@ fn link_transfers(
 /// Two entries are one transaction: keep the first with its category, date and text, and
 /// let it stand for the rows of both.
 fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
-    c.prepare_cached("UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2")?.execute([keep, extra])?;
+    c.prepare_cached(
+        "UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2",
+    )?
+    .execute([keep, extra])?;
     c.prepare_cached("UPDATE fin_transactions SET category_id = COALESCE(category_id, (SELECT category_id FROM fin_transactions WHERE id = ?2))
          WHERE id = ?1")?.execute([keep, extra],
     )?;
@@ -404,13 +490,19 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
             .query_row([id], |r| r.get::<_, Option<i64>>(0))
     };
     if let Some(transfer) = transfer_of(extra)? {
-        c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE id = ?1")?.execute([extra])?;
+        c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE id = ?1")?
+            .execute([extra])?;
         if transfer_of(keep)?.is_none() {
-            c.prepare_cached("UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1")?.execute([keep, transfer])?;
+            c.prepare_cached("UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1")?
+                .execute([keep, transfer])?;
         } else {
             // Both were transfers: the other end is a duplicate too, and is asked about on its own.
-            c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1")?.execute([transfer])?;
-            c.prepare_cached("DELETE FROM fin_transfers WHERE id = ?1")?.execute([transfer])?;
+            c.prepare_cached(
+                "UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1",
+            )?
+            .execute([transfer])?;
+            c.prepare_cached("DELETE FROM fin_transfers WHERE id = ?1")?
+                .execute([transfer])?;
         }
     }
 
@@ -429,7 +521,8 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
             insert_match(c, &ws, &kind, &status, first, second, &reason)?;
         }
     }
-    c.prepare_cached("DELETE FROM fin_transactions WHERE id = ?1")?.execute([extra])?;
+    c.prepare_cached("DELETE FROM fin_transactions WHERE id = ?1")?
+        .execute([extra])?;
     tidy(c, keep)
 }
 
@@ -439,7 +532,10 @@ fn make_transfer(c: &Connection, ws: &str, from: i64, to: i64) -> rusqlite::Resu
         params![ws, from],
     )?;
     let id = c.last_insert_rowid();
-    c.execute("UPDATE fin_transactions SET transfer_id = ?1 WHERE id IN (?2, ?3)", [id, from, to])?;
+    c.execute(
+        "UPDATE fin_transactions SET transfer_id = ?1 WHERE id IN (?2, ?3)",
+        [id, from, to],
+    )?;
     tidy(c, from)?;
     tidy(c, to)
 }
@@ -501,13 +597,32 @@ pub(super) fn list_reviews(data: &DataStore) -> Result<Value, String> {
 /// The question to ask before the AI confirms the match `id`.
 pub(super) fn question(data: &DataStore, id: i64) -> Option<String> {
     let open = list_reviews(data).ok()?;
-    let m = open["matches"].as_array()?.iter().find(|m| m["id"] == json!(id))?.clone();
+    let m = open["matches"]
+        .as_array()?
+        .iter()
+        .find(|m| m["id"] == json!(id))?
+        .clone();
     let side = |s: &Value| {
         let text = |k: &str| s[k].as_str().unwrap_or_default().to_string();
-        format!("{} {}, {} {} ({})", text("date"), text("description"), s["amount"], text("currency"), text("account"))
+        format!(
+            "{} {}, {} {} ({})",
+            text("date"),
+            text("description"),
+            s["amount"],
+            text("currency"),
+            text("account")
+        )
     };
-    let ask = if m["kind"] == json!("same") { "Count these as one transaction?" } else { "Is this a transfer between your accounts?" };
-    Some(format!("{ask}\n{}\n{}", side(&m["first"]), side(&m["second"])))
+    let ask = if m["kind"] == json!("same") {
+        "Count these as one transaction?"
+    } else {
+        "Is this a transfer between your accounts?"
+    };
+    Some(format!(
+        "{ask}\n{}\n{}",
+        side(&m["first"]),
+        side(&m["second"])
+    ))
 }
 
 /// Confirm the matches `args.ids`. One that an earlier one in the list settled is skipped.
@@ -521,7 +636,11 @@ pub(super) fn confirm(data: &DataStore, args: &Value) -> Result<Value, String> {
 /// These are not the same, or not a transfer. Never suggested again.
 pub(super) fn reject(data: &DataStore, args: &Value) -> Result<Value, String> {
     decide(data, args, |c, _, id, _, _, _| {
-        c.execute("UPDATE fin_matches SET status = 'rejected' WHERE id = ?1", [id]).map(|_| ())
+        c.execute(
+            "UPDATE fin_matches SET status = 'rejected' WHERE id = ?1",
+            [id],
+        )
+        .map(|_| ())
     })
 }
 
@@ -532,7 +651,10 @@ fn decide(
 ) -> Result<Value, String> {
     ensure(data)?;
     let ws = data.workspace().to_string();
-    let ids: Vec<i64> = list(args, "ids")?.iter().filter_map(|v| v.as_i64()).collect();
+    let ids: Vec<i64> = list(args, "ids")?
+        .iter()
+        .filter_map(|v| v.as_i64())
+        .collect();
     let done = sql(data, |c| {
         let tx = c.unchecked_transaction()?;
         let mut done = 0;
@@ -580,7 +702,12 @@ pub(super) fn quality(c: &Connection, ws: &str, currency: Option<&str>) -> rusql
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let count = |wanted: &[&str]| statements.iter().filter(|s| wanted.contains(&s.1.as_str())).count();
+    let count = |wanted: &[&str]| {
+        statements
+            .iter()
+            .filter(|s| wanted.contains(&s.1.as_str()))
+            .count()
+    };
 
     let mut gaps = Vec::new();
     // The statement that reaches furthest so far: account, end, closing balance.
@@ -590,7 +717,8 @@ pub(super) fn quality(c: &Connection, ws: &str, currency: Option<&str>) -> rusql
             continue;
         }
         if let Some((_, until, before)) = last.filter(|l| l.0 == account) {
-            if start.as_str() > until && before.is_some() && opening.is_some() && before != *opening {
+            if start.as_str() > until && before.is_some() && opening.is_some() && before != *opening
+            {
                 gaps.push(json!({ "account": account, "from": until, "to": start }));
             }
             if end.as_str() <= until {

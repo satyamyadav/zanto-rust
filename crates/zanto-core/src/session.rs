@@ -1314,11 +1314,15 @@ mod tests {
         // Round-trip: load metadata and check the attachments survive.
         let loaded_meta = store.load_message_meta(&s.id).unwrap();
         assert_eq!(loaded_meta.len(), 2);
-        let user_meta = loaded_meta[0].as_ref().expect("user message must have metadata");
+        let user_meta = loaded_meta[0]
+            .as_ref()
+            .expect("user message must have metadata");
         let attachments = user_meta
             .get("attachments")
             .expect("attachments key must be present");
-        let arr = attachments.as_array().expect("attachments must be an array");
+        let arr = attachments
+            .as_array()
+            .expect("attachments must be an array");
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["path"], "/home/user/photo.png");
         assert_eq!(arr[0]["name"], "photo.png");
@@ -1331,7 +1335,9 @@ mod tests {
         assert_eq!(display.len(), 2);
         let (role, _text, meta) = &display[0];
         assert_eq!(role, "user");
-        let meta = meta.as_ref().expect("user display entry must carry metadata");
+        let meta = meta
+            .as_ref()
+            .expect("user display entry must carry metadata");
         assert!(meta.get("attachments").is_some());
     }
 

@@ -292,10 +292,7 @@ pub async fn send_message(
     // Carry the turn's token usage + the model's context window on `chat_done`
     // (usage default-empty if the turn errored; window is policy-independent). The
     // single `chat_done` emitter is `sink.finish`.
-    let usage = result
-        .as_ref()
-        .map(|t| t.usage.clone())
-        .unwrap_or_default();
+    let usage = result.as_ref().map(|t| t.usage.clone()).unwrap_or_default();
     sink.finish(&usage, window_tokens);
     let turn = result.map_err(|e| e.to_string())?;
 

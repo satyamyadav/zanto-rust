@@ -13,8 +13,19 @@ const KEPT: i64 = 50;
 
 /// Parents before children.
 const TABLES: &[&str] = &[
-    "fin_statements", "fin_accounts", "fin_categories", "fin_transfers", "fin_transactions", "fin_statement_rows",
-    "fin_layouts", "fin_budgets", "fin_goals", "fin_category_rules", "fin_rates", "fin_profile", "fin_matches",
+    "fin_statements",
+    "fin_accounts",
+    "fin_categories",
+    "fin_transfers",
+    "fin_transactions",
+    "fin_statement_rows",
+    "fin_layouts",
+    "fin_budgets",
+    "fin_goals",
+    "fin_category_rules",
+    "fin_rates",
+    "fin_profile",
+    "fin_matches",
 ];
 
 /// One operation at a time: the AI and the screen may both act, and each change belongs
@@ -22,7 +33,9 @@ const TABLES: &[&str] = &[
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn columns(c: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
-    c.prepare_cached("SELECT name FROM pragma_table_info(?1)")?.query_map([table], |r| r.get(0))?.collect()
+    c.prepare_cached("SELECT name FROM pragma_table_info(?1)")?
+        .query_map([table], |r| r.get(0))?
+        .collect()
 }
 
 /// A row as JSON text; `row` is a prefix like `NEW.`.
@@ -33,7 +46,9 @@ fn as_json(columns: &[String], row: &str) -> String {
 
 /// Create this connection's triggers. Temporary, so they always fit the current tables.
 pub(super) fn ensure_triggers(c: &Connection) -> rusqlite::Result<()> {
-    c.execute_batch("CREATE TEMP TABLE IF NOT EXISTS fin_undo_now (operation_id INTEGER NOT NULL)")?;
+    c.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS fin_undo_now (operation_id INTEGER NOT NULL)",
+    )?;
     for table in TABLES {
         let columns = columns(c, table)?;
         let (old, new) = (as_json(&columns, "OLD."), as_json(&columns, "NEW."));
@@ -56,7 +71,12 @@ pub(super) fn ensure_triggers(c: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Run `f` as one operation that can be undone. `by` is "user" or "ai".
-pub(super) fn recorded<T>(data: &DataStore, by: &str, label: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+pub(super) fn recorded<T>(
+    data: &DataStore,
+    by: &str,
+    label: &str,
+    f: impl FnOnce() -> T,
+) -> Result<T, String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     ensure(data)?;
     let ws = data.workspace().to_string();
@@ -121,9 +141,11 @@ pub(super) fn undo(data: &DataStore, args: &Value) -> Result<Value, String> {
     let label = sql(data, |c| {
         let tx = c.unchecked_transaction()?;
         let Some(label) = tx
-            .query_row("SELECT label FROM fin_operations WHERE id = ?1 AND workspace = ?2", params![id, ws], |r| {
-                r.get::<_, String>(0)
-            })
+            .query_row(
+                "SELECT label FROM fin_operations WHERE id = ?1 AND workspace = ?2",
+                params![id, ws],
+                |r| r.get::<_, String>(0),
+            )
             .optional()?
         else {
             return Ok(Err("this change can no longer be undone".to_string()));
@@ -156,7 +178,11 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
     while let Some(r) = rows.next()? {
         let (table, row, before, after): (String, i64, Option<String>, Option<String>) =
             (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
-        all.entry(table).or_default().entry(row).or_insert((before, None)).1 = after;
+        all.entry(table)
+            .or_default()
+            .entry(row)
+            .or_insert((before, None))
+            .1 = after;
     }
     for rows in all.values_mut() {
         rows.retain(|_, (before, after)| before != after);
@@ -164,9 +190,15 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
     let of = |table: &str| all.get(table).into_iter().flatten();
 
     for table in TABLES.iter().filter(|t| **t != "fin_matches") {
-        let current = format!("SELECT {} FROM {table} WHERE rowid = ?1", as_json(&columns(c, table)?, ""));
+        let current = format!(
+            "SELECT {} FROM {table} WHERE rowid = ?1",
+            as_json(&columns(c, table)?, "")
+        );
         for (row, (_, after)) in of(table) {
-            let now: Option<String> = c.prepare_cached(&current)?.query_row([row], |r| r.get(0)).optional()?;
+            let now: Option<String> = c
+                .prepare_cached(&current)?
+                .query_row([row], |r| r.get(0))
+                .optional()?;
             if now != *after {
                 return Ok(false);
             }
@@ -176,7 +208,10 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
     // Changed rows first, so that nothing points at a row when it is deleted.
     for table in TABLES.iter().filter(|t| **t != "fin_matches") {
         let columns = columns(c, table)?;
-        let set: Vec<String> = columns.iter().map(|k| format!("{k} = json_extract(?2, '$.{k}')")).collect();
+        let set: Vec<String> = columns
+            .iter()
+            .map(|k| format!("{k} = json_extract(?2, '$.{k}')"))
+            .collect();
         let update = format!("UPDATE {table} SET {} WHERE rowid = ?1", set.join(", "));
         for (row, (before, after)) in of(table) {
             if let (Some(before), Some(_)) = (before, after) {
@@ -188,13 +223,16 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
     for table in TABLES.iter().filter(|t| **t != "fin_matches") {
         for (row, _) in of(table).filter(|(_, (before, _))| before.is_none()) {
             if *table == "fin_transactions"
-                && c.prepare_cached("SELECT EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = ?1)")?
-                    .query_row([row], |r| r.get(0))?
+                && c.prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = ?1)",
+                )?
+                .query_row([row], |r| r.get(0))?
             {
                 kept.push(*row);
                 continue;
             }
-            c.prepare_cached(&format!("DELETE FROM {table} WHERE rowid = ?1"))?.execute([row])?;
+            c.prepare_cached(&format!("DELETE FROM {table} WHERE rowid = ?1"))?
+                .execute([row])?;
         }
     }
     for table in TABLES.iter().filter(|t| **t != "fin_matches") {
@@ -213,7 +251,9 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
     }
 
     // Transactions of an undone import stay if another statement has them too.
-    let statements: Vec<&String> = of("fin_statements").filter_map(|(_, (b, a))| a.as_ref().or(b.as_ref())).collect();
+    let statements: Vec<&String> = of("fin_statements")
+        .filter_map(|(_, (b, a))| a.as_ref().or(b.as_ref()))
+        .collect();
     if !kept.is_empty() && statements.is_empty() {
         return Ok(false);
     }
@@ -226,26 +266,46 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
         matching::recheck(c, ws, txn)?;
     }
     for statement in statements {
-        let account: i64 = c.query_row("SELECT json_extract(?1, '$.account_id')", [statement], |r| r.get(0))?;
+        let account: i64 = c.query_row(
+            "SELECT json_extract(?1, '$.account_id')",
+            [statement],
+            |r| r.get(0),
+        )?;
         import::restore_opening(c, account)?;
     }
     Ok(true)
 }
 
 /// Put a deleted row back under its old id.
-fn restore(c: &Connection, table: &str, row: i64, json: &str, filter: &str) -> rusqlite::Result<()> {
+fn restore(
+    c: &Connection,
+    table: &str,
+    row: i64,
+    json: &str,
+    filter: &str,
+) -> rusqlite::Result<()> {
     let columns = columns(c, table)?;
-    let (mut names, mut values): (Vec<String>, Vec<String>) =
-        columns.iter().map(|k| (k.clone(), format!("json_extract(?2, '$.{k}')"))).unzip();
+    let (mut names, mut values): (Vec<String>, Vec<String>) = columns
+        .iter()
+        .map(|k| (k.clone(), format!("json_extract(?2, '$.{k}')")))
+        .unzip();
     if columns.iter().any(|k| k == "id") {
         values[columns.iter().position(|k| k == "id").unwrap_or(0)] = "?1".to_string();
     } else {
         names.push("rowid".to_string());
         values.push("?1".to_string());
     }
-    let ignore = if table == "fin_matches" { "OR IGNORE " } else { "" };
-    c.prepare_cached(&format!("INSERT {ignore}INTO {table} ({}) SELECT {} {filter}", names.join(", "), values.join(", ")))?
-        .execute(params![row, json])?;
+    let ignore = if table == "fin_matches" {
+        "OR IGNORE "
+    } else {
+        ""
+    };
+    c.prepare_cached(&format!(
+        "INSERT {ignore}INTO {table} ({}) SELECT {} {filter}",
+        names.join(", "),
+        values.join(", ")
+    ))?
+    .execute(params![row, json])?;
     Ok(())
 }
 

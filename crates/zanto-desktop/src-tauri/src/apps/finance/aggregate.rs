@@ -42,7 +42,9 @@ impl TxnKind {
         // words or a manual choice if another language needs it.
         let text = merchant.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-        if has(&["payment", "pymt", "autopay", "auto pay"]) && !has(&["refund", "reversal", "returned"]) {
+        if has(&["payment", "pymt", "autopay", "auto pay"])
+            && !has(&["refund", "reversal", "returned"])
+        {
             TxnKind::Payment
         } else {
             TxnKind::Refund
@@ -161,7 +163,11 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 /// Parse a `YYYY-MM-DD` date into a day ordinal, or None if malformed.
 pub(super) fn date_ordinal(date: &str) -> Option<i64> {
     let mut parts = date.split('-').map(|p| p.parse::<i64>().ok());
-    Some(days_from_civil(parts.next()??, parts.next()??, parts.next()??))
+    Some(days_from_civil(
+        parts.next()??,
+        parts.next()??,
+        parts.next()??,
+    ))
 }
 
 /// Detect recurring expenses: same merchant + ~amount, ≥3 occurrences across ≥3
@@ -174,9 +180,14 @@ pub(super) fn detect_recurring(txns: &[Txn], today: &str, dec: u32) -> Vec<Value
         if t.kind != TxnKind::Expense || t.merchant.trim().is_empty() {
             continue;
         }
-        let Some(ord) = date_ordinal(&t.date) else { continue };
+        let Some(ord) = date_ordinal(&t.date) else {
+            continue;
+        };
         let whole = to_major(t.amount, dec).round() as i64;
-        groups.entry((t.merchant.to_lowercase(), whole)).or_default().push((ord, t));
+        groups
+            .entry((t.merchant.to_lowercase(), whole))
+            .or_default()
+            .push((ord, t));
     }
 
     let mut found: Vec<(i64, Value)> = Vec::new();
@@ -292,7 +303,10 @@ pub(super) fn compute_forecast_data(
         let by_month = total_by_month(txns, kind);
         let get = |m: &str| *by_month.get(m).unwrap_or(&0);
         let sum = prev_months.iter().map(|m| get(m)).sum();
-        (get(this_month), divide(sum, prev_months.len().max(1) as f64))
+        (
+            get(this_month),
+            divide(sum, prev_months.len().max(1) as f64),
+        )
     };
     let (mtd_exp, avg_exp) = month_and_average(TxnKind::Expense);
     let (mtd_inc, avg_inc) = month_and_average(TxnKind::Income);
@@ -312,7 +326,11 @@ pub(super) fn compute_forecast_data(
 
 /// Goal progress derived from the linked account's balance. Savings: current vs
 /// target; debt: amount still owed (a liability account's negative balance).
-pub(super) fn compute_goal_status(goals: &[Goal], balances: &HashMap<&str, i64>, dec: u32) -> Vec<Value> {
+pub(super) fn compute_goal_status(
+    goals: &[Goal],
+    balances: &HashMap<&str, i64>,
+    dec: u32,
+) -> Vec<Value> {
     goals
         .iter()
         .map(|g| {
@@ -351,10 +369,14 @@ pub(super) fn compute_goal_status(goals: &[Goal], balances: &HashMap<&str, i64>,
 /// money from one account to the other. What happened before an opening balance's date
 /// is already in it.
 pub(super) fn compute_balances<'a>(accounts: &'a [Account], txns: &[Txn]) -> HashMap<&'a str, i64> {
-    let mut balances: HashMap<&str, i64> =
-        accounts.iter().map(|a| (a.name.as_str(), a.opening)).collect();
-    let since: HashMap<&str, &str> =
-        accounts.iter().filter_map(|a| Some((a.name.as_str(), a.opening_date.as_deref()?))).collect();
+    let mut balances: HashMap<&str, i64> = accounts
+        .iter()
+        .map(|a| (a.name.as_str(), a.opening))
+        .collect();
+    let since: HashMap<&str, &str> = accounts
+        .iter()
+        .filter_map(|a| Some((a.name.as_str(), a.opening_date.as_deref()?)))
+        .collect();
     let mut add = |name: &str, amount: i64, date: &str| {
         if since.get(name).is_some_and(|day| date < *day) {
             return;
@@ -365,7 +387,9 @@ pub(super) fn compute_balances<'a>(accounts: &'a [Account], txns: &[Txn]) -> Has
     };
     for t in txns {
         match t.kind {
-            TxnKind::Income | TxnKind::Refund | TxnKind::Payment => add(&t.account, t.amount, &t.date),
+            TxnKind::Income | TxnKind::Refund | TxnKind::Payment => {
+                add(&t.account, t.amount, &t.date)
+            }
             TxnKind::Expense => add(&t.account, -t.amount, &t.date),
             TxnKind::Transfer => {
                 add(&t.account, -t.amount, &t.date);
@@ -393,11 +417,24 @@ impl Rates {
     /// for comparing.
     pub(super) fn get(&self, from: &str, to: &str) -> Option<f64> {
         let one = |a: &str, b: &str| {
-            let direct = self.0.iter().find(|r| r.from == a && r.to == b).map(|r| r.rate_e8 as f64 / 1e8);
-            let inverse = || self.0.iter().find(|r| r.from == b && r.to == a).map(|r| 1e8 / r.rate_e8 as f64);
+            let direct = self
+                .0
+                .iter()
+                .find(|r| r.from == a && r.to == b)
+                .map(|r| r.rate_e8 as f64 / 1e8);
+            let inverse = || {
+                self.0
+                    .iter()
+                    .find(|r| r.from == b && r.to == a)
+                    .map(|r| 1e8 / r.rate_e8 as f64)
+            };
             direct.or_else(inverse)
         };
-        one(from, to).or_else(|| self.0.iter().find_map(|r| Some(one(from, &r.to)? * one(&r.to, to)?)))
+        one(from, to).or_else(|| {
+            self.0
+                .iter()
+                .find_map(|r| Some(one(from, &r.to)? * one(&r.to, to)?))
+        })
     }
 
     /// Everything in one currency, or null if there is only one or a rate is missing.
@@ -411,7 +448,9 @@ impl Rates {
                 sum += *minor as i128;
                 continue;
             }
-            let Some(r) = self.0.iter().find(|r| r.from == *currency && r.to == main) else { return Value::Null };
+            let Some(r) = self.0.iter().find(|r| r.from == *currency && r.to == main) else {
+                return Value::Null;
+            };
             let top = *minor as i128 * r.rate_e8 as i128 * 10i128.pow(decimals(main));
             let bottom = 10i128.pow(8 + decimals(currency));
             sum += (top + top.signum() * bottom / 2) / bottom;
