@@ -274,6 +274,197 @@
         "Dec"
       ],
       "uncategorized_count": 0
+    },
+    "import_asks": {
+      "account": "Bank",
+      "asks": [
+        "day_first"
+      ],
+      "choices": {
+        "columns": {
+          "amount": 2,
+          "date": 0,
+          "description": 1,
+          "balance": 3
+        },
+        "day_first": true,
+        "decimal": ".",
+        "unsigned_is": "in"
+      },
+      "columns": [
+        "Date",
+        "Description",
+        "Amount",
+        "Balance"
+      ],
+      "currency": "USD",
+      "file": "made-up.csv",
+      "sample": [
+        [
+          "01/10/2026",
+          "Tea",
+          "-5.25",
+          "9.00"
+        ],
+        [
+          "02/10/2026",
+          "Tea",
+          "-5.25",
+          "9.00"
+        ]
+      ],
+      "status": null
+    },
+    "import_held": {
+      "account": "Bank",
+      "asks": [
+        "day_first"
+      ],
+      "asks_opening": false,
+      "break": {
+        "expected": 131.5,
+        "line": 4,
+        "printed": 131.0,
+        "row": 1
+      },
+      "choices": {
+        "columns": {
+          "balance": 4,
+          "credit": 3,
+          "date": 0,
+          "debit": 2,
+          "description": 1
+        },
+        "day_first": true,
+        "decimal": ".",
+        "unsigned_is": null
+      },
+      "closing": null,
+      "columns": [
+        "Date",
+        "Description",
+        "Debit",
+        "Credit",
+        "Balance"
+      ],
+      "currency": "USD",
+      "end": "2026-12-14",
+      "file": "made-up.csv",
+      "money_in": 0.0,
+      "money_out": 8.5,
+      "opening": 140.0,
+      "opening_confirmed": true,
+      "row_count": 2,
+      "rows": [
+        {
+          "amount": 4.5,
+          "date": "2026-12-13",
+          "description": "Coffee",
+          "direction": "out"
+        },
+        {
+          "amount": 4.0,
+          "date": "2026-12-14",
+          "description": "Coffee",
+          "direction": "out"
+        }
+      ],
+      "sample": [
+        [
+          "13/12/2026",
+          "Coffee",
+          "4.50",
+          "",
+          "135.50"
+        ],
+        [
+          "14/12/2026",
+          "Coffee",
+          "4.00",
+          "",
+          "131.00"
+        ]
+      ],
+      "start": "2026-12-13",
+      "statement_id": 1,
+      "status": "held"
+    },
+    "import_refused": {
+      "problem": {
+        "code": "damaged",
+        "text": "the file is empty"
+      }
+    },
+    "statement": {
+      "account": "Bank",
+      "break": {
+        "expected": 131.5,
+        "line": 4,
+        "printed": 131.0,
+        "row": 1,
+        "row_id": 2
+      },
+      "check": "held",
+      "closing": null,
+      "currency": "USD",
+      "end": "2026-12-14",
+      "file": "made-up.csv",
+      "id": 1,
+      "opening": 140.0,
+      "rows": [
+        {
+          "added": false,
+          "amount": 4.5,
+          "balance": 135.5,
+          "changed": false,
+          "date": "2026-12-13",
+          "description": "Coffee",
+          "direction": "out",
+          "id": 1,
+          "ignored": false,
+          "line": 3,
+          "page": 1,
+          "printed": {
+            "amount": 4.5,
+            "date": "2026-12-13",
+            "description": "Coffee",
+            "direction": "out"
+          }
+        },
+        {
+          "added": false,
+          "amount": 4.0,
+          "balance": 131.0,
+          "changed": false,
+          "date": "2026-12-14",
+          "description": "Coffee",
+          "direction": "out",
+          "id": 2,
+          "ignored": false,
+          "line": 4,
+          "page": 1,
+          "printed": {
+            "amount": 4.0,
+            "date": "2026-12-14",
+            "description": "Coffee",
+            "direction": "out"
+          }
+        }
+      ],
+      "start": "2026-12-13",
+      "status": "held"
+    },
+    "statements": {
+      "statements": [
+        {
+          "account": "Bank",
+          "end": "2026-12-14",
+          "file": "made-up.csv",
+          "id": 1,
+          "start": "2026-12-13",
+          "status": "held"
+        }
+      ]
     }
   }
 }

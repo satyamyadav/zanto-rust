@@ -69,6 +69,8 @@ pub(super) struct Account {
     pub(super) kind: String,
     pub(super) currency: String,
     pub(super) opening: i64,
+    /// Set if the opening balance comes from a statement: the balance on that day.
+    pub(super) opening_date: Option<String>,
 }
 
 pub(super) struct Budget {
@@ -289,22 +291,28 @@ pub(super) fn compute_goal_status(goals: &[Goal], balances: &HashMap<&str, i64>,
 }
 
 /// Balance per account name: opening + income − expense, with transfers moving
-/// money from one account to the other.
+/// money from one account to the other. What happened before an opening balance's date
+/// is already in it.
 pub(super) fn compute_balances<'a>(accounts: &'a [Account], txns: &[Txn]) -> HashMap<&'a str, i64> {
     let mut balances: HashMap<&str, i64> =
         accounts.iter().map(|a| (a.name.as_str(), a.opening)).collect();
-    let mut add = |name: &str, amount: i64| {
+    let since: HashMap<&str, &str> =
+        accounts.iter().filter_map(|a| Some((a.name.as_str(), a.opening_date.as_deref()?))).collect();
+    let mut add = |name: &str, amount: i64, date: &str| {
+        if since.get(name).is_some_and(|day| date < *day) {
+            return;
+        }
         if let Some(b) = balances.get_mut(name) {
             *b += amount;
         }
     };
     for t in txns {
         match t.kind {
-            TxnKind::Income => add(&t.account, t.amount),
-            TxnKind::Expense => add(&t.account, -t.amount),
+            TxnKind::Income => add(&t.account, t.amount, &t.date),
+            TxnKind::Expense => add(&t.account, -t.amount, &t.date),
             TxnKind::Transfer => {
-                add(&t.account, -t.amount);
-                add(&t.to_account, t.amount);
+                add(&t.account, -t.amount, &t.date);
+                add(&t.to_account, t.amount, &t.date);
             }
         }
     }

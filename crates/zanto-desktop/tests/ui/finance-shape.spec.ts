@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { financeQuery } from "../../src/lib/mock/finance";
+import { financeQuery, importStatement, readStatement } from "../../src/lib/mock/finance";
 
 // The Rust test `responses_match_the_fixture_the_mock_is_checked_against` proves the
 // fixture has the real backend's shapes. The mock may leave fields out, but may not
@@ -27,3 +27,14 @@ for (const query of ["accounts", "overview", "list_transactions"]) {
     expect(differences(await financeQuery(query, {}), real[query], query)).toEqual([]);
   });
 }
+
+test("mock statements match the real backend", async () => {
+  const args = (path: string) => ({ path, accountId: 1, choices: {}, password: null });
+  const same = (mock: any, name: string) => expect(differences(mock, real[name], name)).toEqual([]);
+  same(await readStatement(args("/scan.pdf")), "import_refused");
+  same(await readStatement(args("/unclear.csv")), "import_asks");
+  const held = await importStatement(args("/broken.csv"));
+  same(held, "import_held");
+  same(await financeQuery("statements", {}), "statements");
+  same(await financeQuery("statement", { id: held.statement_id }), "statement");
+});

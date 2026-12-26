@@ -7,7 +7,7 @@
   import Onboarding from "./Onboarding.svelte";
   import ResourcesPanel from "./ResourcesPanel.svelte";
   import TransactionsView from "./TransactionsView.svelte";
-  import Import from "./Import.svelte";
+  import ImportTab from "./v1/ImportTab.svelte";
   import CategoryRules from "./CategoryRules.svelte";
   import Budgets from "./Budgets.svelte";
   import Accounts from "./Accounts.svelte";
@@ -426,7 +426,7 @@
           onChanged={load}
         />
       {:else if tab === "import"}
-        <Import onImported={load} />
+        <ImportTab />
       {:else if tab === "subscriptions"}
         <Subscriptions {currency} />
       {:else if tab === "trends"}

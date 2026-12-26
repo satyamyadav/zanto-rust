@@ -51,15 +51,64 @@ CREATE TABLE IF NOT EXISTS fin_transactions (
     notes            TEXT NOT NULL DEFAULT '',
     transaction_date TEXT NOT NULL CHECK(transaction_date IS date(transaction_date)),
     source           TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual','import')),
-    import_hash      TEXT,
     created_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_fin_txn_ws_date  ON fin_transactions(workspace, transaction_date);
 CREATE INDEX IF NOT EXISTS idx_fin_txn_account  ON fin_transactions(account_id);
 CREATE INDEX IF NOT EXISTS idx_fin_txn_category ON fin_transactions(category_id);
-CREATE INDEX IF NOT EXISTS idx_fin_txn_hash     ON fin_transactions(workspace, import_hash);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_txn_transfer
     ON fin_transactions(transfer_id, direction) WHERE transfer_id IS NOT NULL;
+
+-- An imported file. A held one's rows are not in fin_transactions.
+CREATE TABLE IF NOT EXISTS fin_statements (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace     TEXT NOT NULL,
+    account_id    INTEGER NOT NULL REFERENCES fin_accounts(id),
+    file_name     TEXT NOT NULL,
+    file_sha256   TEXT NOT NULL,
+    period_start  TEXT NOT NULL CHECK(period_start IS date(period_start)),
+    period_end    TEXT NOT NULL CHECK(period_end IS date(period_end)),
+    opening_minor INTEGER,
+    closing_minor INTEGER,
+    status        TEXT NOT NULL CHECK(status IN ('verified','unverified','held','accepted')),
+    created_at    INTEGER NOT NULL,
+    UNIQUE(workspace, file_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_fin_stmt_account ON fin_statements(account_id);
+
+-- What the file says never changes; the user's corrections are in the fixed_* columns.
+CREATE TABLE IF NOT EXISTS fin_statement_rows (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    statement_id       INTEGER NOT NULL REFERENCES fin_statements(id) ON DELETE CASCADE,
+    position           INTEGER NOT NULL,
+    page               INTEGER NOT NULL,
+    line               INTEGER NOT NULL,
+    raw_json           TEXT, -- NULL: added by the user
+    row_date           TEXT NOT NULL CHECK(row_date IS date(row_date)),
+    description        TEXT NOT NULL,
+    reference          TEXT NOT NULL DEFAULT '',
+    category           TEXT NOT NULL DEFAULT '',
+    amount_minor       INTEGER NOT NULL CHECK(typeof(amount_minor) = 'integer' AND amount_minor > 0),
+    direction          TEXT CHECK(direction IN ('in','out')),
+    balance_minor      INTEGER,
+    fixed_date         TEXT CHECK(fixed_date IS date(fixed_date)),
+    fixed_description  TEXT,
+    fixed_amount_minor INTEGER CHECK(fixed_amount_minor > 0),
+    fixed_direction    TEXT CHECK(fixed_direction IN ('in','out')),
+    ignored            INTEGER NOT NULL DEFAULT 0,
+    transaction_id     INTEGER REFERENCES fin_transactions(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fin_row_statement   ON fin_statement_rows(statement_id, position);
+CREATE INDEX IF NOT EXISTS idx_fin_row_transaction ON fin_statement_rows(transaction_id);
+
+-- How one account's files of one layout are read.
+CREATE TABLE IF NOT EXISTS fin_layouts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id   INTEGER NOT NULL REFERENCES fin_accounts(id) ON DELETE CASCADE,
+    fingerprint  TEXT NOT NULL,
+    choices_json TEXT NOT NULL,
+    UNIQUE(account_id, fingerprint)
+);
 
 CREATE TABLE IF NOT EXISTS fin_budgets (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,

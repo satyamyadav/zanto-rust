@@ -1,71 +1,51 @@
-//! Finance-specific IPC. Statement parsing AND import both live here so the file
-//! read is permission-checked (the pure finance app never touches the
-//! filesystem) — the parsed rows never round-trip through the client.
+//! Statement files. They are read here, after the permission check: the finance app
+//! never opens a file, and rows never come from the client.
 
 use super::DesktopState;
-use crate::apps::finance;
+use crate::apps::finance::{import_statement, preview_statement, StatementFile};
 use serde_json::{json, Value};
 use tauri::State;
 use zanto_core::permissions::Op;
-use zanto_core::tools::docs::parse_table::parse_table;
+use zanto_core::tools::docs::parse_table::MAX_BYTES;
 
-/// Parse a local CSV/XLSX statement into headers + a small PREVIEW + a suggested
-/// column mapping. The path is permission-checked (Read) before the file is
-/// opened. Full rows are NOT returned — import re-reads the (still
-/// permission-checked) file server-side, so nothing large round-trips.
-#[tauri::command]
-pub async fn finance_parse_statement(
-    state: State<'_, DesktopState>,
-    path: String,
-) -> Result<Value, String> {
-    let resolved = state
-        .permissions
-        .check(&path, Op::Read)
-        .await
-        .map_err(|e| e.to_string())?;
-    let table = parse_table(&resolved)?;
-    let preview: Vec<Value> = table.rows.iter().take(50).map(|r| json!(r)).collect();
-    Ok(json!({
-        "columns": table.headers,
-        "headers": table.headers,
-        "preview": preview,
-        "row_count": table.rows.len(),
-        "total_rows": table.total_rows,
-        "truncated": table.truncated,
-        "malformed": table.malformed,
-        "suggested_mapping": finance::suggest_mapping(&table.headers),
-    }))
+/// The password is used once and never stored or logged.
+async fn read_file(state: &DesktopState, path: &str, password: Option<String>) -> Result<StatementFile, String> {
+    let resolved = state.permissions.check(path, Op::Read).await.map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let failed = |e: std::io::Error| format!("the file could not be opened: {e}");
+        if std::fs::metadata(&resolved).map_err(failed)?.len() > MAX_BYTES {
+            return Err("the file is larger than 50 MB".to_string());
+        }
+        let bytes = std::fs::read(&resolved).map_err(failed)?;
+        let name = resolved.file_name().unwrap_or_default().to_string_lossy();
+        Ok(StatementFile::read(&name, &bytes, password.as_deref()))
+    })
+    .await
+    .map_err(|e| format!("reading the file failed: {e}"))?
 }
 
-/// Import a statement: re-read + parse the permission-checked path server-side,
-/// then run the finance app's `import_transactions` flow with the SERVER-parsed
-/// rows. Closes the confused-deputy gap where the client could hand fabricated
-/// rows to an un-gated action.
+/// Read a statement and check it, without storing anything.
+#[tauri::command]
+pub async fn finance_read_statement(
+    state: State<'_, DesktopState>,
+    path: String,
+    account_id: i64,
+    choices: Value,
+    password: Option<String>,
+) -> Result<Value, String> {
+    let file = read_file(&state, &path, password).await?;
+    preview_statement(&state.data, &file, &json!({ "account_id": account_id, "choices": choices }))
+}
+
+/// Read a statement again and store it, with its rows, in one transaction.
 #[tauri::command]
 pub async fn finance_import_statement(
     state: State<'_, DesktopState>,
     path: String,
-    mapping: Value,
-    account: String,
+    account_id: i64,
+    choices: Value,
+    password: Option<String>,
 ) -> Result<Value, String> {
-    let resolved = state
-        .permissions
-        .check(&path, Op::Read)
-        .await
-        .map_err(|e| e.to_string())?;
-    let table = parse_table(&resolved)?;
-    let rows: Vec<Value> = table.rows.iter().map(|r| json!(r)).collect();
-    let app = state
-        .registry
-        .get("finance")
-        .ok_or_else(|| "finance app not mounted".to_string())?;
-    app.action(
-        &state.data,
-        "import_transactions",
-        json!({
-            "headers": table.headers, "rows": rows, "mapping": mapping, "account": account,
-            // Surface parse-level data loss so the import result can warn the user.
-            "total_rows": table.total_rows, "truncated": table.truncated, "malformed": table.malformed,
-        }),
-    )
+    let file = read_file(&state, &path, password).await?;
+    import_statement(&state.data, &file, &json!({ "account_id": account_id, "choices": choices }))
 }

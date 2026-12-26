@@ -242,10 +242,11 @@ export const ipc = {
   runAppAction: (id: string, action: string, args: any = {}) =>
     invoke<any>("run_app_action", { id, action, args }),
   notify: (title: string, body: string) => invoke<void>("notify", { title, body }),
-  financeParseStatement: (path: string) =>
-    invoke<any>("finance_parse_statement", { path }),
-  financeImportStatement: (path: string, mapping: Record<string, string>, account: string) =>
-    invoke<any>("finance_import_statement", { path, mapping, account }),
+  // `choices` are the user's answers for this file; the password is never stored.
+  financeReadStatement: (path: string, accountId: number, choices: object, password: string | null) =>
+    invoke<any>("finance_read_statement", { path, accountId, choices, password }),
+  financeImportStatement: (path: string, accountId: number, choices: object, password: string | null) =>
+    invoke<any>("finance_import_statement", { path, accountId, choices, password }),
   // Sessions (scoped to the active app)
   listSessions: () => invoke<SessionMeta[]>("list_sessions"),
   listSessionsPage: (offset: number, limit: number) =>

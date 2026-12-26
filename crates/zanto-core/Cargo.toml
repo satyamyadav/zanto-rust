@@ -34,10 +34,10 @@ url = "2"
 # calamine (xlsx/xls/ods), pdf-extract (PDF text; pulls lopdf + font crates — biggest of the three),
 # docx-rust (docx paragraph text via zip+xml).
 calamine = "0.35"
-pdf-extract = "0.10"
+pdf-extract = "0.12"
 docx-rust = "0.1"
-# csv: structured parsing of statement files for the finance import pipeline
-# (headers + cells, unlike read_document which flattens to text).
+# csv: cells of statement files for the finance import
+# (read_document flattens them to text).
 csv = "1"
 
 [dev-dependencies]

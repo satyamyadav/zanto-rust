@@ -209,12 +209,12 @@ test("C-7: a large paste collapses to a chip but the full text is still sent", a
   // Send — composeMessage() includes the paste text in the user message.
   await composer.press("Enter");
 
-  // Scope the full-text assertions to the sent USER MESSAGE BUBBLE (bg-primary).
+  // Scope the full-text assertions to the sent USER MESSAGE BUBBLE.
   // This rules out any match against the composer chip or its aria/metadata text.
   // The bubble renders the full composed text as a text segment (via TextSegment →
   // Block → markdown), so both boundary lines must appear inside it.
   const userBubble = page
-    .locator("div.bg-primary")
+    .locator('[data-role="user"]')
     .filter({ hasText: "line 0" });
   await expect(userBubble).toBeVisible();
   // The same bubble must also contain "line 59" (the last line), proving the full

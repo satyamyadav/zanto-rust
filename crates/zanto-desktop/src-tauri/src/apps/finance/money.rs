@@ -42,28 +42,32 @@ pub(super) fn amount_from_json(v: &Value, decimals: u32) -> Result<i64, String> 
             let s = n.to_string();
             parse_amount(s.strip_suffix(".0").unwrap_or(&s), decimals, '.')
         }
-        Value::String(s) => parse_amount(s, decimals, decimal_separator(&[s], decimals)?),
+        Value::String(s) => {
+            let separator = decimal_separator(&[s], decimals)?
+                .ok_or_else(|| format!("in \"{s}\" it is unclear if \",\" or \".\" marks the decimals"))?;
+            parse_amount(s, decimals, separator)
+        }
         _ => Err("the amount is missing".to_string()),
     }
 }
 
-/// Decide the decimal separator once for a whole column. Unreadable cells are
-/// ignored here; the caller reports them.
-pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<char, String> {
+/// Decide the decimal separator once for a whole column; `None` if both fit and give
+/// different amounts. Unreadable cells are ignored here; the caller reports them.
+pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<Option<char>, String> {
     let reads: Vec<_> = values
         .iter()
         .map(|s| (parse_amount(s, decimals, '.').ok(), parse_amount(s, decimals, ',').ok()))
         .filter(|(dot, comma)| dot.is_some() || comma.is_some())
         .collect();
     if reads.iter().all(|(dot, comma)| dot == comma) {
-        return Ok('.');
+        return Ok(Some('.'));
     }
     let dot_fits = reads.iter().all(|(dot, _)| dot.is_some());
     let comma_fits = reads.iter().all(|(_, comma)| comma.is_some());
     match (dot_fits, comma_fits) {
-        (true, false) => Ok('.'),
-        (false, true) => Ok(','),
-        (true, true) => Err("it is unclear if \",\" or \".\" marks the decimals".to_string()),
+        (true, false) => Ok(Some('.')),
+        (false, true) => Ok(Some(',')),
+        (true, true) => Ok(None),
         (false, false) => Err("the amounts mix two number styles".to_string()),
     }
 }
@@ -154,27 +158,6 @@ pub(super) fn valid_date(s: &str) -> Result<String, String> {
     match parse_date(s, true) {
         Some(d) if d == s => Ok(d),
         _ => Err(format!("\"{s}\" is not a valid date (use YYYY-MM-DD)")),
-    }
-}
-
-/// Decide once for a whole column if `01/12/2026` starts with the day.
-/// Unreadable cells are ignored here; the caller reports them.
-pub(super) fn day_first(values: &[&str]) -> Result<bool, String> {
-    let reads: Vec<_> = values
-        .iter()
-        .map(|s| (parse_date(s, true), parse_date(s, false)))
-        .filter(|(day, month)| day.is_some() || month.is_some())
-        .collect();
-    if reads.iter().all(|(day, month)| day == month) {
-        return Ok(true);
-    }
-    let day_fits = reads.iter().all(|(day, _)| day.is_some());
-    let month_fits = reads.iter().all(|(_, month)| month.is_some());
-    match (day_fits, month_fits) {
-        (true, false) => Ok(true),
-        (false, true) => Ok(false),
-        (true, true) => Err("it is unclear if the dates start with the day or the month".to_string()),
-        (false, false) => Err("the dates mix two styles".to_string()),
     }
 }
 
@@ -287,10 +270,11 @@ mod tests {
     #[test]
     fn separator_is_decided_by_the_whole_column() {
         // Alone, "1.234" dinar could be 1.234 or 1234; its neighbour settles it.
-        assert!(decimal_separator(&["1.234"], 3).is_err());
-        assert_eq!(decimal_separator(&["1.234", "10.5"], 3), Ok('.'));
-        assert_eq!(decimal_separator(&["1.234", "10,5"], 3), Ok(','));
-        assert_eq!(decimal_separator(&["1,234", "10.50", "n/a", ""], 2), Ok('.'));
+        assert_eq!(decimal_separator(&["1.234"], 3), Ok(None));
+        assert!(amount_from_json(&json!("1.234"), 3).is_err());
+        assert_eq!(decimal_separator(&["1.234", "10.5"], 3), Ok(Some('.')));
+        assert_eq!(decimal_separator(&["1.234", "10,5"], 3), Ok(Some(',')));
+        assert_eq!(decimal_separator(&["1,234", "10.50", "n/a", ""], 2), Ok(Some('.')));
         assert!(decimal_separator(&["10,50", "10.50"], 2).is_err());
     }
 
@@ -317,14 +301,5 @@ mod tests {
         for text in ["2026-02-29", "2026-2-9", "01/12/2026", ""] {
             assert!(valid_date(text).is_err(), "{text}");
         }
-    }
-
-    #[test]
-    fn day_order_is_decided_by_the_whole_column() {
-        assert_eq!(day_first(&["01/12/2026", "13/12/2026"]), Ok(true));
-        assert_eq!(day_first(&["01/12/2026", "12/13/2026"]), Ok(false));
-        assert!(day_first(&["01/12/2026", "02/12/2026"]).is_err());
-        assert_eq!(day_first(&["05/05/2026", "Total"]), Ok(true)); // same either way
-        assert!(day_first(&["13/12/2026", "12/13/2026"]).is_err());
     }
 }

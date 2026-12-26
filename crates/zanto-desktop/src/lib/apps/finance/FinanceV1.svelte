@@ -40,7 +40,7 @@
   <div
     role="tablist"
     aria-label="Finance"
-    class="inline-flex items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted/40 p-0.5"
+    class="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted/40 p-0.5"
   >
     {#each TABS as t (t.id)}
       <button

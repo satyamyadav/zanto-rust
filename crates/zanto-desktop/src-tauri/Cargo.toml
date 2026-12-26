@@ -26,6 +26,8 @@ base64 = "0.22"
 tokio = { version = "1", features = ["full"] }
 async-trait = "0.1"
 jsonschema = "0.18"
+# Recognises a statement file that was already imported.
+sha2 = "0.10"
 zanto-core = { path = "../../zanto-core" }
 
 [dev-dependencies]

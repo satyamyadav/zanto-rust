@@ -1,191 +1,608 @@
-//! Statement import for the finance app: header mapping, turning rows into exact
-//! amounts and dates, and the import-dedupe hash.
+//! Statements in the database: previewing and importing a file, correcting a held
+//! statement, and writing its rows to the ledger.
+//!
+//! The file is read by the caller (`ipc/finance.rs`), after the permission check.
 
-use super::aggregate::TxnKind;
-use super::money::{day_first, decimal_separator, parse_amount, parse_date};
-use serde_json::{json, Value};
+use super::statement::{check, check_rows, net, read, Check, Choices, Row};
+use super::*;
+use sha2::{Digest, Sha256};
+use zanto_core::tools::docs::parse_table::{read_table, ReadError, Table};
 
-/// Heuristic column mapping for a statement's headers: best-effort match of
-/// date / merchant / category, and either debit+credit or a single amount.
-pub(crate) fn suggest_mapping(headers: &[String]) -> Value {
-    let find = |keys: &[&str]| -> Option<String> {
-        headers
-            .iter()
-            .find(|h| {
-                let hl = h.to_lowercase();
-                keys.iter().any(|k| hl.contains(k))
-            })
-            .cloned()
-    };
-    let mut m = serde_json::Map::new();
-    if let Some(h) = find(&["date"]) {
-        m.insert("date".into(), json!(h));
-    }
-    if let Some(h) = find(&[
-        "description",
-        "merchant",
-        "payee",
-        "name",
-        "details",
-        "narration",
-    ]) {
-        m.insert("merchant".into(), json!(h));
-    }
-    if let Some(h) = find(&["category"]) {
-        m.insert("category".into(), json!(h));
-    }
-    let debit = find(&["debit", "withdrawal", "paid out", "money out"]);
-    let credit = find(&["credit", "deposit", "paid in", "money in"]);
-    if debit.is_some() || credit.is_some() {
-        if let Some(d) = debit {
-            m.insert("debit".into(), json!(d));
-        }
-        if let Some(c) = credit {
-            m.insert("credit".into(), json!(c));
-        }
-    } else if let Some(h) = find(&["amount", "value", "total"]) {
-        m.insert("amount".into(), json!(h));
-    }
-    Value::Object(m)
+/// A statement file, read but not interpreted.
+pub(crate) struct StatementFile {
+    name: String,
+    sha256: String,
+    table: Result<Table, ReadError>,
 }
 
-/// A statement row ready to store. `amount` is positive minor units.
-#[derive(Debug)]
-pub(super) struct ImportRow {
-    pub(super) kind: TxnKind,
-    pub(super) amount: i64,
-    pub(super) merchant: String,
-    pub(super) category: Option<String>,
-    pub(super) date: String,
+impl StatementFile {
+    /// Slow for a large PDF: run it off the async threads.
+    pub(crate) fn read(name: &str, bytes: &[u8], password: Option<&str>) -> Self {
+        Self {
+            name: name.to_string(),
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            table: read_table(name, bytes, password),
+        }
+    }
 }
 
-/// Map statement rows using `mapping` (field → header name). A row that can't be
-/// read becomes an error entry; a file whose number or date style is unclear is
-/// refused as a whole.
-pub(super) fn read_rows(
-    headers: &[String],
-    rows: &[Vec<String>],
-    mapping: &Value,
-    decimals: u32,
-) -> Result<(Vec<ImportRow>, Vec<Value>), String> {
-    let column = |key: &str| {
-        let header = mapping.get(key).and_then(|v| v.as_str())?;
-        headers.iter().position(|h| h.eq_ignore_ascii_case(header))
-    };
-    fn cell(row: &[String], column: Option<usize>) -> &str {
-        column.and_then(|i| row.get(i)).map_or("", |s| s.trim())
+fn problem(code: &str, text: impl Into<String>) -> Value {
+    json!({ "problem": { "code": code, "text": text.into() } })
+}
+
+/// What reading `file` for `args.account_id` gives, without changing anything.
+/// `args.choices` holds the user's answers. Either `problem` is set, or `asks` lists
+/// what the user has to decide, or `status` has the result of the balance check.
+pub(crate) fn preview_statement(data: &DataStore, file: &StatementFile, args: &Value) -> Result<Value, String> {
+    run(data, file, args, false)
+}
+
+/// Import `file`. A held statement is stored, but its rows stay out of the ledger.
+pub(crate) fn import_statement(data: &DataStore, file: &StatementFile, args: &Value) -> Result<Value, String> {
+    run(data, file, args, true)
+}
+
+fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Result<Value, String> {
+    ensure(data)?;
+    let ws = data.workspace().to_string();
+    let account_id = args["account_id"].as_i64().ok_or("choose an account first")?;
+    let account = sql(data, |c| load_accounts(c, &ws))?
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or("this account does not exist")?;
+    let (dec, is_card) = (decimals(&account.currency), account.kind == "credit");
+
+    if let Some(text) = sql(data, |c| already_imported(c, &ws, &file.sha256))? {
+        return Ok(problem("already_imported", text));
     }
-    let [date, merchant, category, amount, debit, credit] =
-        ["date", "merchant", "category", "amount", "debit", "credit"].map(column);
-
-    let cells = |columns: &[Option<usize>]| -> Vec<&str> {
-        rows.iter().flat_map(|r| columns.iter().map(|c| cell(r, *c))).collect()
+    let table = match &file.table {
+        Ok(table) => table,
+        Err(e) => return Ok(problem(e.code(), e.to_string())),
     };
-    let separator = decimal_separator(&cells(&[amount, debit, credit]), decimals)?;
-    let day_first = day_first(&cells(&[date]))?;
+    let user: Choices = match &args["choices"] {
+        Value::Null => Choices::default(),
+        v => serde_json::from_value(v.clone()).map_err(|e| format!("bad choices: {e}"))?,
+    };
+    let mut result = read(table, &user, is_card, dec);
+    // A remembered layout answers what the user didn't.
+    if let Ok(first) = &result {
+        if let Some(known) = sql(data, |c| load_layout(c, account_id, &first.fingerprint))? {
+            let choices = Choices {
+                columns: if user.columns.is_empty() { known.columns } else { user.columns.clone() },
+                day_first: user.day_first.or(known.day_first),
+                decimal: user.decimal.or(known.decimal),
+                unsigned_is: user.unsigned_is.clone().or(known.unsigned_is),
+                year: user.year,
+            };
+            result = read(table, &choices, is_card, dec);
+        }
+    }
+    let mut s = match result {
+        Ok(s) => s,
+        Err(p) => return Ok(problem(p.code, p.text)),
+    };
+    let mut out = json!({
+        "file": file.name, "account": account.name, "currency": account.currency,
+        "columns": s.columns, "sample": s.sample, "asks": s.asks, "choices": s.used, "status": null,
+    });
+    if !s.asks.is_empty() {
+        return Ok(out);
+    }
 
-    let read = |row: &[String]| -> Result<ImportRow, String> {
-        let money = |column| match cell(row, column) {
-            "" => Ok(0),
-            text => parse_amount(text, decimals, separator),
+    let dates = || s.rows.iter().map(|r| r.date.clone());
+    let start = dates().chain(s.period.iter().map(|p| p.0.clone())).min().unwrap_or_default();
+    let end = dates().chain(s.period.iter().map(|p| p.1.clone())).max().unwrap_or_default();
+    if s.opening.is_none() {
+        s.opening = sql(data, |c| closing_the_day_before(c, account_id, &start))?;
+    }
+    let result = check_rows(s.opening, s.closing, &s.rows);
+    let sum = |d: &str| s.rows.iter().filter(|r| r.direction == Some(d)).map(|r| r.amount).sum::<i64>();
+    let major = |m: Option<i64>| m.map(|m| to_major(m, dec));
+    out["status"] = json!(result.status);
+    out["start"] = json!(start);
+    out["end"] = json!(end);
+    out["row_count"] = json!(s.rows.len());
+    out["money_in"] = json!(to_major(sum("in"), dec));
+    out["money_out"] = json!(to_major(sum("out"), dec));
+    out["opening"] = json!(major(result.opening));
+    out["opening_confirmed"] = json!(result.opening_confirmed);
+    out["closing"] = json!(major(result.end.or(s.closing)));
+    out["break"] = break_json(&result, dec, s.rows.iter().map(|r| r.line).collect());
+    out["rows"] = s
+        .rows
+        .iter()
+        .take(8)
+        .map(|r| json!({ "date": r.date, "description": r.description, "amount": to_major(r.amount, dec), "direction": r.direction }))
+        .collect();
+    if !store {
+        return Ok(out);
+    }
+
+    let (id, question) = sql(data, |c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
+                                         opening_minor, closing_minor, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64],
+        )?;
+        let id = tx.last_insert_rowid();
+        for (position, r) in s.rows.iter().enumerate() {
+            insert_row(&tx, id, position as i64, r)?;
+        }
+        if result.status == "verified" || user != Choices::default() {
+            tx.execute(
+                "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
+                params![account_id, s.fingerprint, json!(s.used).to_string()],
+            )?;
+        }
+        let question = match result.status {
+            "held" => false,
+            _ => to_ledger(&tx, &ws, id, &result)?,
         };
-        let signed = match (money(amount)?, money(debit)?.abs(), money(credit)?.abs()) {
-            (0, 0, 0) => return Err("no amount — map a debit/credit or amount column".to_string()),
-            (0, out, 0) => -out,
-            (0, 0, inn) => inn,
-            (0, _, _) => return Err("both a debit and a credit amount".to_string()),
-            (signed, _, _) => signed,
-        };
-        let date = cell(row, date);
-        Ok(ImportRow {
-            kind: if signed < 0 { TxnKind::Expense } else { TxnKind::Income },
-            amount: signed.abs(),
-            merchant: cell(row, merchant).to_string(),
-            category: Some(cell(row, category)).filter(|c| !c.is_empty()).map(String::from),
-            date: parse_date(date, day_first).ok_or(format!("\"{date}\" is not a readable date"))?,
+        tx.commit()?;
+        Ok((id, question))
+    })?;
+    out["statement_id"] = json!(id);
+    out["asks_opening"] = json!(question);
+    Ok(out)
+}
+
+fn already_imported(c: &Connection, ws: &str, sha256: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT s.created_at, s.status, a.name FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
+         WHERE s.workspace = ?1 AND s.file_sha256 = ?2",
+        params![ws, sha256],
+        |r| {
+            let day = format_ts_display(r.get::<_, i64>(0)? as u64)[..10].to_string();
+            let held = if r.get::<_, String>(1)? == "held" { " and is waiting for your review" } else { "" };
+            Ok(format!("this file was already imported into {} on {day}{held}", r.get::<_, String>(2)?))
+        },
+    )
+    .optional()
+}
+
+fn load_layout(c: &Connection, account_id: i64, fingerprint: &str) -> rusqlite::Result<Option<Choices>> {
+    let text: Option<String> = c
+        .query_row(
+            "SELECT choices_json FROM fin_layouts WHERE account_id = ?1 AND fingerprint = ?2",
+            params![account_id, fingerprint],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // An unreadable layout is only a lost shortcut: the user is asked again.
+    Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+}
+
+/// The closing balance of this account's statement that ended the day before `start`.
+fn closing_the_day_before(c: &Connection, account_id: i64, start: &str) -> rusqlite::Result<Option<i64>> {
+    c.query_row(
+        "SELECT closing_minor FROM fin_statements
+         WHERE account_id = ?1 AND status = 'verified' AND closing_minor IS NOT NULL
+           AND date(period_end, '+1 day') = ?2
+         ORDER BY id DESC LIMIT 1",
+        params![account_id, start],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+fn insert_row(c: &Connection, statement_id: i64, position: i64, r: &Row) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO fin_statement_rows (statement_id, position, page, line, raw_json, row_date, description,
+                                         reference, category, amount_minor, direction, balance_minor)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            statement_id, position, r.page, r.line, json!(r.cells).to_string(), r.date, r.description, r.reference,
+            r.category, r.amount, r.direction, r.balance
+        ],
+    )?;
+    Ok(())
+}
+
+/// Where the balance stops adding up, for the user. `lines` are the rows' lines in the file.
+fn break_json(check: &Check, dec: u32, lines: Vec<u32>) -> Value {
+    if check.status != "held" {
+        return Value::Null;
+    }
+    let major = |m: Option<i64>| m.map(|m| to_major(m, dec));
+    json!({
+        // No row: the closing balance is what doesn't fit.
+        "row": check.row, "line": check.row.map(|i| lines[i]),
+        "expected": major(check.expected), "printed": major(check.printed),
+    })
+}
+
+// ---- stored statements ----
+
+/// A stored row with the user's corrections applied.
+struct Stored {
+    id: i64,
+    page: u32,
+    line: u32,
+    /// `None` for a row the user added.
+    raw: Option<String>,
+    printed: (String, String, i64, Option<String>),
+    date: String,
+    description: String,
+    amount: i64,
+    direction: Option<String>,
+    category: String,
+    balance: Option<i64>,
+    ignored: bool,
+}
+
+fn load_rows(c: &Connection, statement_id: i64) -> rusqlite::Result<Vec<Stored>> {
+    c.prepare(
+        "SELECT id, page, line, raw_json, row_date, description, amount_minor, direction,
+                COALESCE(fixed_date, row_date), COALESCE(fixed_description, description),
+                COALESCE(fixed_amount_minor, amount_minor), COALESCE(fixed_direction, direction),
+                category, balance_minor, ignored
+         FROM fin_statement_rows WHERE statement_id = ?1 ORDER BY position",
+    )?
+    .query_map([statement_id], |r| {
+        Ok(Stored {
+            id: r.get(0)?,
+            page: r.get(1)?,
+            line: r.get(2)?,
+            raw: r.get(3)?,
+            printed: (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?),
+            date: r.get(8)?,
+            description: r.get(9)?,
+            amount: r.get(10)?,
+            direction: r.get(11)?,
+            category: r.get(12)?,
+            balance: r.get(13)?,
+            ignored: r.get(14)?,
         })
-    };
-    let (mut good, mut errors) = (Vec::new(), Vec::new());
-    for (i, row) in rows.iter().enumerate() {
-        match read(row) {
-            Ok(r) => good.push(r),
-            Err(reason) => errors.push(json!({ "row": i, "reason": reason })),
+    })?
+    .collect()
+}
+
+struct Head {
+    account_id: i64,
+    account: String,
+    currency: String,
+    file: String,
+    status: String,
+    start: String,
+    end: String,
+    opening: Option<i64>,
+    closing: Option<i64>,
+}
+
+fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<(i64, Head)>> {
+    c.prepare(
+        "SELECT s.id, s.account_id, a.name, a.currency, s.file_name, s.status, s.period_start, s.period_end,
+                s.opening_minor, s.closing_minor
+         FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
+         WHERE s.workspace = ?1 AND (?2 IS NULL OR s.id = ?2)
+         ORDER BY s.status = 'held' DESC, s.period_end DESC, s.id DESC",
+    )?
+    .query_map(params![ws, id], |r| {
+        Ok((
+            r.get(0)?,
+            Head {
+                account_id: r.get(1)?,
+                account: r.get(2)?,
+                currency: r.get(3)?,
+                file: r.get(4)?,
+                status: r.get(5)?,
+                start: r.get(6)?,
+                end: r.get(7)?,
+                opening: r.get(8)?,
+                closing: r.get(9)?,
+            },
+        ))
+    })?
+    .collect()
+}
+
+fn head(c: &Connection, ws: &str, id: i64) -> Result<Head, String> {
+    load_heads(c, ws, Some(id))
+        .map_err(|e| e.to_string())?
+        .pop()
+        .map(|(_, h)| h)
+        .ok_or_else(|| format!("no statement with id {id}"))
+}
+
+fn check_stored(h: &Head, rows: &[Stored]) -> Check {
+    // An ignored row's printed balance is ignored with it.
+    let nets: Vec<_> =
+        rows.iter().filter(|r| !r.ignored).map(|r| (net(r.amount, r.direction.as_deref()), r.balance)).collect();
+    check(h.opening, h.closing, &nets)
+}
+
+/// All statements, held ones first.
+pub(super) fn list_statements(data: &DataStore) -> Result<Value, String> {
+    ensure(data)?;
+    let ws = data.workspace().to_string();
+    let list: Vec<Value> = sql(data, |c| load_heads(c, &ws, None))?
+        .into_iter()
+        .map(|(id, h)| json!({ "id": id, "file": h.file, "account": h.account, "status": h.status, "start": h.start, "end": h.end }))
+        .collect();
+    Ok(json!({ "statements": list }))
+}
+
+/// One statement with its rows and where its balance stops adding up.
+pub(super) fn get_statement(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    with(data, |c| {
+        let h = head(c, &ws, id)?;
+        let rows = load_rows(c, id).map_err(|e| e.to_string())?;
+        let dec = decimals(&h.currency);
+        let result = check_stored(&h, &rows);
+        let active: Vec<&Stored> = rows.iter().filter(|r| !r.ignored).collect();
+        let mut broken = break_json(&result, dec, active.iter().map(|r| r.line).collect());
+        if let Some(i) = result.row {
+            broken["row_id"] = json!(active[i].id);
         }
-    }
-    Ok((good, errors))
+        let list: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                let (date, description, amount, direction) = &r.printed;
+                json!({
+                    "id": r.id, "page": r.page, "line": r.line, "added": r.raw.is_none(), "ignored": r.ignored,
+                    "date": r.date, "description": r.description, "amount": to_major(r.amount, dec),
+                    "direction": r.direction, "balance": r.balance.map(|b| to_major(b, dec)),
+                    "changed": (date, description, amount, direction) != (&r.date, &r.description, &r.amount, &r.direction),
+                    "printed": { "date": date, "description": description, "amount": to_major(*amount, dec), "direction": direction },
+                })
+            })
+            .collect();
+        Ok(json!({
+            "id": id, "file": h.file, "account": h.account, "currency": h.currency, "status": h.status,
+            "start": h.start, "end": h.end, "check": result.status, "break": broken,
+            "opening": h.opening.map(|v| to_major(v, dec)), "closing": h.closing.map(|v| to_major(v, dec)),
+            "rows": list,
+        }))
+    })
 }
 
-/// A stable identity hash for import dedupe, over date + amount + merchant
-/// (case-insensitive) + account. `DefaultHasher::new()` uses fixed keys →
-/// deterministic across runs, which is all dedupe needs.
-pub(super) fn import_hash(date: &str, amount: i64, merchant: &str, account: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    format!("{date}|{amount}|{}|{}", merchant.to_lowercase(), account.to_lowercase()).hash(&mut h);
-    format!("{:016x}", h.finish())
+/// Like `sql`, for steps that can fail with a message of their own. All or nothing.
+fn with<T>(data: &DataStore, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    sql(data, |c| {
+        let tx = c.unchecked_transaction()?;
+        let out = f(&tx);
+        if out.is_ok() {
+            tx.commit()?;
+        }
+        Ok(out)
+    })?
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn held(c: &Connection, ws: &str, id: i64) -> Result<Head, String> {
+    head(c, ws, id).and_then(|h| match h.status.as_str() {
+        "held" => Ok(h),
+        _ => Err("this statement is already in your ledger".to_string()),
+    })
+}
 
-    fn table(rows: &[&[&str]]) -> Vec<Vec<String>> {
-        rows.iter().map(|r| r.iter().map(|c| c.to_string()).collect()).collect()
+/// Direction from `args`, if given.
+fn direction_arg(args: &Value) -> Result<Option<&str>, String> {
+    match text(args, "direction") {
+        None => Ok(None),
+        Some(d @ ("in" | "out")) => Ok(Some(d)),
+        Some(d) => Err(format!("\"{d}\" is not \"in\" or \"out\"")),
     }
+}
 
-    #[test]
-    fn maps_debit_credit_and_signed_amount() {
-        let rows = table(&[
-            &["Date", "Description", "Debit", "Credit"],
-            &["13/06/2026", "Cafe", "12.50", ""],
-            &["02/06/2026", "Payroll", "0.00", "2,000.00"],
-            &["04/06/2026", "Opening balance", "", ""],
-            &["05/06/2026", "Broken", "abc", ""],
-            &["someday", "No date", "1.00", ""],
-            &["06/06/2026", "Both", "1.00", "1.00"],
-        ]);
-        let mapping = json!({ "date": "date", "merchant": "Description", "debit": "Debit", "credit": "Credit" });
-        let (good, errors) = read_rows(&rows[0], &rows[1..], &mapping, 2).unwrap();
-        let got: Vec<_> = good.iter().map(|r| (r.kind, r.amount, r.date.as_str(), r.merchant.as_str())).collect();
-        assert_eq!(got, [
-            (TxnKind::Expense, 1250, "2026-06-13", "Cafe"),
-            (TxnKind::Income, 200000, "2026-06-02", "Payroll"),
-        ]);
-        let failed: Vec<_> = errors.iter().map(|e| e["row"].as_i64().unwrap()).collect();
-        assert_eq!(failed, [2, 3, 4, 5]);
+/// Correct or ignore one row of a held statement. What was printed is kept.
+pub(super) fn fix_row(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    let statement_id = with(data, |c| {
+        let statement_id: i64 = c
+            .query_row("SELECT statement_id FROM fin_statement_rows WHERE id = ?1", [id], |r| r.get(0))
+            .map_err(|_| format!("no statement row with id {id}"))?;
+        let h = held(c, &ws, statement_id)?;
+        let date = text(args, "date").map(valid_date).transpose()?;
+        let amount = match args.get("amount") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(positive_amount(args, "amount", &h.currency)?),
+        };
+        c.execute(
+            "UPDATE fin_statement_rows SET
+               fixed_date = COALESCE(?2, fixed_date), fixed_description = COALESCE(?3, fixed_description),
+               fixed_amount_minor = COALESCE(?4, fixed_amount_minor), fixed_direction = COALESCE(?5, fixed_direction),
+               ignored = COALESCE(?6, ignored)
+             WHERE id = ?1",
+            params![id, date, args["description"].as_str(), amount, direction_arg(args)?, args["ignored"].as_bool()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(statement_id)
+    })?;
+    get_statement(data, &json!({ "id": statement_id }))
+}
 
-        // A single signed amount column: negative = expense.
-        let rows = table(&[&["Date", "Amount"], &["2026-06-03", "$-5"]]);
-        let (good, _) = read_rows(&rows[0], &rows[1..], &json!({ "date": "Date", "amount": "Amount" }), 2).unwrap();
-        assert_eq!((good[0].kind, good[0].amount), (TxnKind::Expense, 500));
+/// Add a row the file is missing, after the row `args.after` (or as the first one).
+pub(super) fn add_row(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    with(data, |c| {
+        let h = held(c, &ws, id)?;
+        let date = valid_date(text(args, "date").unwrap_or(""))?;
+        let amount = positive_amount(args, "amount", &h.currency)?;
+        let direction = direction_arg(args)?.ok_or("say if this is money in or out")?;
+        let run = || -> rusqlite::Result<()> {
+            let position: i64 = c
+                .query_row(
+                    "SELECT position + 1 FROM fin_statement_rows WHERE id = ?1 AND statement_id = ?2",
+                    params![args["after"].as_i64(), id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            c.execute(
+                "UPDATE fin_statement_rows SET position = position + 1 WHERE statement_id = ?1 AND position >= ?2",
+                params![id, position],
+            )?;
+            c.execute(
+                "INSERT INTO fin_statement_rows (statement_id, position, page, line, row_date, description, amount_minor, direction)
+                 VALUES (?1, ?2, 0, 0, ?3, ?4, ?5, ?6)",
+                params![id, position, date, text(args, "description").unwrap_or(""), amount, direction],
+            )?;
+            Ok(())
+        };
+        run().map_err(|e| e.to_string())
+    })?;
+    get_statement(data, &json!({ "id": id }))
+}
+
+/// Put a held statement into the ledger. If its balance still doesn't add up, only
+/// with `args.accept`.
+pub(super) fn finish(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    let question = with(data, |c| {
+        let h = held(c, &ws, id)?;
+        let rows = load_rows(c, id).map_err(|e| e.to_string())?;
+        if rows.iter().any(|r| !r.ignored && r.direction.is_none()) {
+            return Err("some rows don't say if money came in or went out".to_string());
+        }
+        let result = check_stored(&h, &rows);
+        let status = match result.status {
+            "held" if args["accept"] == json!(true) => "accepted",
+            "held" => return Err("the balance doesn't add up yet".to_string()),
+            status => status,
+        };
+        let run = || {
+            c.execute(
+                "UPDATE fin_statements SET status = ?2,
+                   period_start = MIN(period_start, (SELECT MIN(COALESCE(fixed_date, row_date)) FROM fin_statement_rows WHERE statement_id = ?1)),
+                   period_end   = MAX(period_end,   (SELECT MAX(COALESCE(fixed_date, row_date)) FROM fin_statement_rows WHERE statement_id = ?1))
+                 WHERE id = ?1",
+                params![id, status],
+            )?;
+            to_ledger(c, &ws, id, &result)
+        };
+        run().map_err(|e| e.to_string())
+    })?;
+    let mut out = get_statement(data, &json!({ "id": id }))?;
+    out["asks_opening"] = json!(question);
+    Ok(out)
+}
+
+/// Forget a held statement, so its file can be imported again.
+pub(super) fn discard(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    with(data, |c| {
+        held(c, &ws, id)?;
+        c.execute("DELETE FROM fin_statements WHERE id = ?1", [id]).map_err(|e| e.to_string())
+    })?;
+    list_statements(data)
+}
+
+/// Write a statement's rows to the ledger. Returns true if the user has to decide
+/// about the account's opening balance.
+fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Result<bool> {
+    let (_, h) = load_heads(c, ws, Some(id))?.pop().ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    let (categories, rules) = (category_names(c, ws)?, category_rules(c, ws)?);
+    for r in load_rows(c, id)?.into_iter().filter(|r| !r.ignored) {
+        let t = Txn {
+            id: 0,
+            kind: if r.direction.as_deref() == Some("in") { TxnKind::Income } else { TxnKind::Expense },
+            amount: r.amount,
+            currency: h.currency.clone(),
+            category: resolve_category_pure(&r.description, Some(&r.category), &categories, &rules),
+            date: r.date,
+            merchant: r.description,
+            note: String::new(),
+            account: h.account.clone(),
+            to_account: String::new(),
+            source: "import".to_string(),
+        };
+        let transaction_id = insert_txn(c, ws, h.account_id, &t, None)?;
+        c.execute("UPDATE fin_statement_rows SET transaction_id = ?2 WHERE id = ?1", params![r.id, transaction_id])?;
     }
+    // Later statements are compared with this balance.
+    c.execute(
+        "UPDATE fin_statements SET opening_minor = COALESCE(opening_minor, ?2), closing_minor = COALESCE(closing_minor, ?3)
+         WHERE id = ?1",
+        params![id, result.opening, result.end],
+    )?;
 
-    #[test]
-    fn unclear_day_order_refuses_the_file() {
-        let rows = table(&[&["Date", "Amount"], &["01/12/2026", "5"]]);
-        let mapping = json!({ "date": "Date", "amount": "Amount" });
-        assert!(read_rows(&rows[0], &rows[1..], &mapping, 2).is_err());
+    let Some(opening) = result.opening else { return Ok(false) };
+    let (typed, since): (i64, Option<String>) = c.query_row(
+        "SELECT opening_minor, opening_date FROM fin_accounts WHERE id = ?1",
+        [h.account_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let earliest: bool = c.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM fin_statements
+                           WHERE account_id = ?1 AND id != ?2 AND status != 'held' AND period_start <= ?3)",
+        params![h.account_id, id, h.start],
+        |r| r.get(0),
+    )?;
+    if !earliest {
+        return Ok(false);
     }
+    // Only a value the user typed, or a statement that didn't add up, needs a question.
+    let safe = h.status != "accepted" && (since.is_some() || typed == 0 || typed == opening);
+    if safe {
+        set_opening(c, h.account_id, opening, &h.start)?;
+    }
+    Ok(!safe)
+}
 
-    #[test]
-    fn suggest_mapping_detects_columns() {
-        let m = suggest_mapping(&[
-            "Transaction Date".into(),
-            "Details".into(),
-            "Debit".into(),
-            "Credit".into(),
-        ]);
-        assert_eq!(m["date"], json!("Transaction Date"));
-        assert_eq!(m["merchant"], json!("Details"));
-        assert_eq!(m["debit"], json!("Debit"));
-        assert_eq!(m["credit"], json!("Credit"));
-    }
+fn set_opening(c: &Connection, account_id: i64, opening: i64, date: &str) -> rusqlite::Result<usize> {
+    c.execute(
+        "UPDATE fin_accounts SET opening_minor = ?2, opening_date = ?3 WHERE id = ?1",
+        params![account_id, opening, date],
+    )
+}
 
-    #[test]
-    fn import_hash_stable_case_insensitive_and_account_scoped() {
-        let a = import_hash("2026-06-01", 1250, "Cafe", "Checking");
-        assert_eq!(a, import_hash("2026-06-01", 1250, "CAFE", "checking")); // same row → same hash
-        assert_ne!(a, import_hash("2026-06-02", 1250, "Cafe", "Checking")); // different date
-        assert_ne!(a, import_hash("2026-06-01", 1250, "Cafe", "Savings")); // same row, different account
+/// The user agreed: the account starts with this statement's opening balance.
+pub(super) fn use_opening(data: &DataStore, args: &Value) -> Result<Value, String> {
+    ensure(data)?;
+    let id = id_arg(args)?;
+    let ws = data.workspace().to_string();
+    with(data, |c| {
+        let h = head(c, &ws, id)?;
+        let opening = h.opening.filter(|_| h.status != "held").ok_or("this statement has no opening balance to use")?;
+        set_opening(c, h.account_id, opening, &h.start).map_err(|e| e.to_string())
+    })?;
+    Ok(json!({ "status": "saved" }))
+}
+
+/// For the private checker: how well a file is read, without any of its text, amounts
+/// or names.
+pub fn describe(name: &str, bytes: &[u8], password: Option<&str>, is_card: bool, currency: &str) -> String {
+    let table = match read_table(name, bytes, password) {
+        Ok(table) => table,
+        Err(e) => return format!("result: refused\nreason: {}", e.code()),
+    };
+    let pages = table.lines.iter().map(|l| l.page).max().unwrap_or(0);
+    let head = format!("pages: {pages}\nlines: {}", table.lines.len());
+    let s = match read(&table, &Choices::default(), is_card, decimals(currency)) {
+        Ok(s) => s,
+        Err(p) => return format!("result: refused\nreason: {}\n{head}", p.code),
+    };
+    let fields: Vec<String> = s.used.columns.keys().map(|f| format!("{f:?}").to_lowercase()).collect();
+    let head = format!("{head}\ncolumns: {} ({})", s.columns.len(), fields.join(", "));
+    if !s.asks.is_empty() {
+        return format!("result: needs answers\nreason: {}\n{head}", s.asks.join(", "));
     }
+    let c = check_rows(s.opening, s.closing, &s.rows);
+    let at = match (c.status, c.row) {
+        ("held", Some(i)) => format!("\nbreaks at: row {}", i + 1),
+        ("held", None) => "\nbreaks at: closing balance".to_string(),
+        _ => String::new(),
+    };
+    let printed = s.rows.iter().filter(|r| r.balance.is_some()).count();
+    format!(
+        "result: {}{at}\nrows: {} ({printed} with a balance)\nopening balance: {}\nclosing balance: {}\n{head}",
+        c.status,
+        s.rows.len(),
+        if s.opening.is_some() { "found" } else { "not found" },
+        if s.closing.is_some() { "found" } else { "not found" },
+    )
 }

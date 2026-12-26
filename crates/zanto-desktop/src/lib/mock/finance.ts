@@ -175,6 +175,103 @@ function overview() {
   };
 }
 
+// ── statements ───────────────────────────────────────────────────────────────
+// The file name picks the case: "locked" needs a password ("secret"), "unclear" asks
+// for the date order, "scan" is refused, "broken" is held. Anything else is fine.
+
+type MockRow = {
+  id: number; page: number; line: number; added: boolean; ignored: boolean; changed: boolean;
+  date: string; description: string; amount: number; direction: "in" | "out"; balance: number | null;
+  printed: { date: string; description: string; amount: number; direction: "in" | "out" };
+};
+type MockStatement = {
+  id: number; path: string; file: string; account: string; currency: string; status: string;
+  start: string; end: string; opening: number; closing: number | null; rows: MockRow[];
+};
+const statements: MockStatement[] = [];
+let nextRowId = 1;
+
+function statementRow(r: any): MockRow {
+  const { date, description, amount, direction } = r;
+  return {
+    id: nextRowId++, page: r.added ? 0 : 1, line: r.added ? 0 : nextRowId, added: false, ignored: false, changed: false,
+    printed: { date, description, amount, direction }, ...r,
+  };
+}
+
+/** The same balance walk as `statement::check`. */
+function checked(s: MockStatement) {
+  const { path: _path, ...rest } = s;
+  let running = s.opening;
+  const active = s.rows.filter((r) => !r.ignored);
+  for (const [row, r] of active.entries()) {
+    running = Math.round((running + (r.direction === "in" ? r.amount : -r.amount)) * 100) / 100;
+    if (r.balance !== null && r.balance !== running)
+      return { ...rest, check: "held", break: { row, row_id: r.id, line: r.line, expected: running, printed: r.balance } };
+  }
+  return { ...rest, check: "verified", break: null };
+}
+
+function toLedger(s: MockStatement) {
+  for (const r of s.rows.filter((r) => !r.ignored)) {
+    txns.push({
+      id: nextId++, account: s.account, category: categorize(r.description), amount: r.amount,
+      type: r.direction === "in" ? "income" : "expense", merchant: r.description, date: r.date, source: "import",
+    });
+  }
+}
+
+function draft(a: any): MockStatement {
+  const account = accounts.find((x) => x.id === a.accountId)!;
+  const broken = a.path.includes("broken");
+  return {
+    id: 0, path: a.path, file: a.path.split("/").pop(), account: account.name, currency: account.currency,
+    status: "", start: "2026-06-21", end: "2026-06-23", opening: 500, closing: broken ? null : 3680.5,
+    rows: [
+      statementRow({ date: "2026-06-21", description: "SALARY ACME CORP", amount: 3200, direction: "in", balance: 3700 }),
+      statementRow({ date: "2026-06-22", description: "UBER TRIP HELP.UBER.COM", amount: broken ? 9.5 : 19.5, direction: "out", balance: 3680.5 }),
+    ],
+  };
+}
+
+export async function readStatement(a: any): Promise<any> {
+  const problem = (code: string, text: string) => ({ problem: { code, text } });
+  if (statements.some((s) => s.path === a.path)) return problem("already_imported", "this file was already imported into Checking on 2026-06-28");
+  if (a.path.includes("scan")) return problem("no_text", "no text on page 1: scans are not supported yet");
+  if (a.path.includes("locked") && a.password !== "secret")
+    return a.password ? problem("wrong_password", "the password is not correct") : problem("password_needed", "this file needs a password");
+  const s = draft(a);
+  const unclear = a.path.includes("unclear") && a.choices.day_first === undefined;
+  const base = {
+    file: s.file, account: s.account, currency: s.currency, columns: ["Date", "Description", "Debit", "Credit", "Balance"],
+    sample: [["01/02/2026", "SALARY ACME CORP", "", "3,200.00", "3,700.00"]],
+    choices: { columns: { date: 0, description: 1, debit: 2, credit: 3, balance: 4 } },
+  };
+  if (unclear)
+    return {
+      ...base, asks: ["day_first"], status: null, columns: ["Date", "Description", "Amount", "Balance"],
+      sample: [["01/02/2026", "SALARY ACME CORP", "3,200.00", "3,700.00"]],
+      choices: { columns: { date: 0, description: 1, amount: 2, balance: 3 } },
+    };
+  const { check, break: at } = checked(s);
+  const sum = (d: string) => s.rows.filter((r) => r.direction === d).reduce((n, r) => n + r.amount, 0);
+  return {
+    ...base, asks: [], status: check, start: s.start, end: s.end, row_count: s.rows.length,
+    money_in: sum("in"), money_out: sum("out"), opening: s.opening, opening_confirmed: true, closing: s.closing,
+    break: at && { row: at.row, line: at.line, expected: at.expected, printed: at.printed },
+    rows: s.rows.map(({ date, description, amount, direction }) => ({ date, description, amount, direction })),
+  };
+}
+
+export async function importStatement(a: any): Promise<any> {
+  const result = await readStatement(a);
+  if (!result.status) return result;
+  const s = { ...draft(a), id: statements.length + 1, status: result.status };
+  statements.push(s);
+  if (s.status !== "held") toLedger(s);
+  return { ...result, statement_id: s.id, asks_opening: false };
+}
+
 // ── dispatch ────────────────────────────────────────────────────────────────
 export async function financeQuery(query: string, _args: any): Promise<any> {
   switch (query) {
@@ -187,6 +284,9 @@ export async function financeQuery(query: string, _args: any): Promise<any> {
       return { accounts: accounts.map((a) => ({ ...a, balance: accountBalance(a.name) })) };
     case "budgets": return { budgets };
     case "goals": return { goals: overview().goal_status };
+    case "statements":
+      return { statements: statements.map((s) => ({ id: s.id, file: s.file, account: s.account, status: s.status, start: s.start, end: s.end })) };
+    case "statement": return checked(statements.find((s) => s.id === _args.id)!);
     default: return {};
   }
 }
@@ -238,6 +338,31 @@ export async function financeAction(action: string, args: any): Promise<any> {
       if (txns.some((t) => t.account === accounts[i].name)) throw "this account has transactions or goals, so it can't be deleted";
       accounts.splice(i, 1);
       return financeQuery("accounts", {});
+    }
+    case "fix_statement_row": {
+      const s = statements.find((s) => s.rows.some((r) => r.id === args.id))!;
+      const r = s.rows.find((r) => r.id === args.id)!;
+      const { id: _id, ...fix } = args;
+      Object.assign(r, fix, { changed: true });
+      return checked(s);
+    }
+    case "add_statement_row": {
+      const s = statements.find((s) => s.id === args.id)!;
+      const { id: _id, after, ...row } = args;
+      s.rows.splice(s.rows.findIndex((r) => r.id === after) + 1, 0, statementRow({ ...row, balance: null, added: true }));
+      return checked(s);
+    }
+    case "finish_statement": {
+      const s = statements.find((s) => s.id === args.id)!;
+      const { check } = checked(s);
+      if (check === "held" && !args.accept) throw "the balance doesn't add up yet";
+      s.status = check === "held" ? "accepted" : check;
+      toLedger(s);
+      return { ...checked(s), asks_opening: false };
+    }
+    case "discard_statement": {
+      statements.splice(statements.findIndex((s) => s.id === args.id), 1);
+      return financeQuery("statements", {});
     }
     case "save_budgets": { budgets = args.budgets ?? []; return { budgets }; }
     case "save_goals": { goals = args.goals ?? []; return { goals }; }

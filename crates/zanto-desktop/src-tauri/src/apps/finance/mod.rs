@@ -21,9 +21,10 @@ mod aggregate;
 mod import;
 mod money;
 mod schema;
+mod statement;
 use aggregate::*;
-pub(crate) use import::suggest_mapping;
-use import::{import_hash, read_rows};
+pub use import::describe;
+pub(crate) use import::{import_statement, preview_statement, StatementFile};
 use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
 
 /// Dashboard widget layout — the one remaining JSON store. Widgets are pure UI
@@ -148,13 +149,7 @@ impl FinanceApp {
         if self.migrated.load(Ordering::Acquire) {
             return Ok(());
         }
-        let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            schema::ensure_schema(c)?;
-            schema::seed_default_categories(c, &ws)?;
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
+        ensure(data)?;
         self.migrated.store(true, Ordering::Release);
         Ok(())
     }
@@ -176,41 +171,21 @@ impl FinanceApp {
             category: self.resolve_category(data, &merchant, text(&args, "category")),
             date: date_or_today(&args)?,
             note: text(&args, "note").unwrap_or("").to_string(),
-            source: match text(&args, "source") {
-                Some("import") => "import",
-                _ => "manual",
-            }
-            .to_string(),
+            source: "manual".to_string(),
             to_account: String::new(),
             currency,
             merchant,
             account,
         };
 
-        // Import dedupe: an imported row carries a stable hash; if one already
-        // exists, skip (re-running an import is a no-op).
-        let hash = (t.source == "import").then(|| import_hash(&t.date, t.amount, &t.merchant, &t.account));
         let ws = data.workspace().to_string();
-        let added = sql(data, |c| {
+        t.id = sql(data, |c| {
             let tx = c.unchecked_transaction()?;
-            if let Some(h) = &hash {
-                let exists: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM fin_transactions WHERE workspace = ?1 AND import_hash = ?2)",
-                    params![ws, h],
-                    |r| r.get(0),
-                )?;
-                if exists {
-                    return Ok(false);
-                }
-            }
             let account_id = ensure_account_id(&tx, &ws, &t.account)?;
-            t.id = insert_txn(&tx, &ws, account_id, &t, None, hash.as_deref())?;
+            let id = insert_txn(&tx, &ws, account_id, &t, None)?;
             tx.commit()?;
-            Ok(true)
+            Ok(id)
         })?;
-        if !added {
-            return Ok(json!({ "status": "duplicate_skipped" }));
-        }
         Ok(json!({ "status": "added", "id": t.id, "record": t.to_json() }))
     }
 
@@ -293,23 +268,7 @@ impl FinanceApp {
     fn get_category_rules(&self, data: &DataStore) -> Result<Vec<Value>, String> {
         self.ensure_store(data)?;
         let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            let mut stmt = c.prepare(
-                "SELECT r.id, r.merchant_contains, cat.name
-                 FROM fin_category_rules r
-                 JOIN fin_categories cat ON cat.id = r.category_id
-                 WHERE r.workspace = ?1 ORDER BY r.id",
-            )?;
-            let rows = stmt.query_map(params![ws], |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?,
-                    "merchant_contains": r.get::<_, String>(1)?,
-                    "category": r.get::<_, String>(2)?,
-                }))
-            })?;
-            rows.collect::<rusqlite::Result<Vec<Value>>>()
-        })
-        .map_err(|e| e.to_string())
+        sql(data, |c| category_rules(c, &ws))
     }
 
     /// Resolve a category: a requested known category wins; else a matching merchant
@@ -721,74 +680,6 @@ impl FinanceApp {
         save_singleton(data, WIDGETS_STORE, "widgets", json!(widgets))
     }
 
-    /// Batch-import statement rows (already parsed + permission-checked in IPC).
-    /// args: `{ headers: [..], rows: [[..]], mapping, account }`.
-    fn do_import_transactions(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let cells = |v: &Value| -> Vec<String> {
-            v.as_array()
-                .map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect())
-                .unwrap_or_default()
-        };
-        let headers = cells(&args["headers"]);
-        let rows: Vec<Vec<String>> =
-            args["rows"].as_array().map(|a| a.iter().map(cells).collect()).unwrap_or_default();
-        let account = text(&args, "account").unwrap_or(DEFAULT_ACCOUNT).to_string();
-        let currency = self.account_currency(data, &account)?;
-        let (rows, errors) = read_rows(&headers, &rows, &args["mapping"], decimals(&currency))?;
-
-        let cats = self.profile_categories(data);
-        let rules = self.get_category_rules(data)?;
-        let ws = data.workspace().to_string();
-        let (inserted, skipped) = sql(data, |c| {
-            // All-or-nothing: one transaction wraps every insert.
-            let tx = c.unchecked_transaction()?;
-            // Dedupe against prior runs and earlier rows of this file.
-            let mut seen: std::collections::HashSet<String> = tx
-                .prepare(
-                    "SELECT import_hash FROM fin_transactions
-                     WHERE workspace = ?1 AND import_hash IS NOT NULL",
-                )?
-                .query_map(params![ws], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let account_id = ensure_account_id(&tx, &ws, &account)?;
-            let (mut inserted, mut skipped) = (0u64, 0u64);
-            for r in rows {
-                let hash = import_hash(&r.date, r.amount, &r.merchant, &account);
-                if !seen.insert(hash.clone()) {
-                    skipped += 1;
-                    continue;
-                }
-                let t = Txn {
-                    id: 0,
-                    kind: r.kind,
-                    amount: r.amount,
-                    currency: currency.clone(),
-                    category: resolve_category_pure(&r.merchant, r.category.as_deref(), &cats, &rules),
-                    date: r.date,
-                    merchant: r.merchant,
-                    note: String::new(),
-                    account: account.clone(),
-                    to_account: String::new(),
-                    source: "import".to_string(),
-                };
-                insert_txn(&tx, &ws, account_id, &t, None, Some(&hash))?;
-                inserted += 1;
-            }
-            tx.commit()?;
-            Ok((inserted, skipped))
-        })?;
-
-        let mut result = json!({ "inserted": inserted, "skipped": skipped, "errors": errors });
-        // Echo parse-level data loss so the import UI can warn the user.
-        for k in ["total_rows", "truncated", "malformed"] {
-            if let Some(v) = args.get(k) {
-                result[k] = v.clone();
-            }
-        }
-        Ok(result)
-    }
-
     /// Recurring/subscription detection over all transactions of one currency.
     fn compute_recurring(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
         let (view, txns) = self.load_view(data, args)?;
@@ -1004,7 +895,7 @@ impl FinanceApp {
         let changes_currency = existing.is_some_and(|a| a.currency != currency);
         if let Some(id) = id.filter(|_| changes_currency) {
             if sql(data, |c| account_in_use(c, id))? {
-                return Err("the currency can't change: this account has transactions or goals".to_string());
+                return Err("the currency can't change: this account has transactions, statements or goals".to_string());
             }
         }
         let opening = match (args.get("opening_balance"), existing) {
@@ -1018,7 +909,10 @@ impl FinanceApp {
 
         sql(data, |c| match id {
             Some(id) => c.execute(
-                "UPDATE fin_accounts SET name = ?1, type = ?2, currency = ?3, opening_minor = ?4 WHERE id = ?5",
+                // A typed opening balance no longer comes from a statement, so it has no date.
+                "UPDATE fin_accounts SET name = ?1, type = ?2, currency = ?3, opening_minor = ?4,
+                        opening_date = CASE WHEN opening_minor = ?4 THEN opening_date END
+                 WHERE id = ?5",
                 params![name, kind, currency, opening, id],
             ),
             None => c.execute(
@@ -1030,13 +924,13 @@ impl FinanceApp {
         self.get_accounts(data)
     }
 
-    /// Delete an account that has no transactions, transfers or goals.
+    /// Delete an account that has no transactions, transfers, statements or goals.
     fn do_delete_account(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
         let id = id_arg(&args)?;
         let ws = data.workspace().to_string();
         if sql(data, |c| account_in_use(c, id))? {
-            return Err("this account has transactions or goals, so it can't be deleted".to_string());
+            return Err("this account has transactions, statements or goals, so it can't be deleted".to_string());
         }
         let n = sql(data, |c| {
             c.execute("DELETE FROM fin_accounts WHERE id = ?1 AND workspace = ?2", params![id, ws])
@@ -1086,7 +980,7 @@ impl FinanceApp {
             let id = tx.last_insert_rowid();
             for (account_id, kind) in [(from_id, TxnKind::Expense), (to_id, TxnKind::Income)] {
                 let side = Txn { kind, category: String::new(), ..t.clone() };
-                insert_txn(&tx, &ws, account_id, &side, Some(id), None)?;
+                insert_txn(&tx, &ws, account_id, &side, Some(id))?;
             }
             tx.commit()?;
             Ok(id)
@@ -1235,6 +1129,24 @@ fn category_names(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<String>> 
     rows.collect()
 }
 
+/// All merchant→category rules, oldest first.
+fn category_rules(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Value>> {
+    conn.prepare(
+        "SELECT r.id, r.merchant_contains, cat.name
+         FROM fin_category_rules r
+         JOIN fin_categories cat ON cat.id = r.category_id
+         WHERE r.workspace = ?1 ORDER BY r.id",
+    )?
+    .query_map(params![ws], |r| {
+        Ok(json!({
+            "id": r.get::<_, i64>(0)?,
+            "merchant_contains": r.get::<_, String>(1)?,
+            "category": r.get::<_, String>(2)?,
+        }))
+    })?
+    .collect()
+}
+
 /// Regular transactions (no transfers) of a workspace, or just the one with `id`.
 fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<Txn>> {
     conn.prepare(
@@ -1306,17 +1218,16 @@ fn insert_txn(
     account_id: i64,
     t: &Txn,
     transfer_id: Option<i64>,
-    import_hash: Option<&str>,
 ) -> rusqlite::Result<i64> {
     let category_id = category_id_for(conn, ws, &t.category)?;
     conn.execute(
         "INSERT INTO fin_transactions
            (workspace, account_id, category_id, transfer_id, amount_minor, direction,
-            merchant, notes, transaction_date, source, import_hash, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            merchant, notes, transaction_date, source, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         params![
             ws, account_id, category_id, transfer_id, t.amount, direction(t.kind),
-            t.merchant, t.note, t.date, t.source, import_hash, unix_now_pub() as i64
+            t.merchant, t.note, t.date, t.source, unix_now_pub() as i64
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1324,10 +1235,17 @@ fn insert_txn(
 
 fn load_accounts(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Account>> {
     conn.prepare(
-        "SELECT id, name, type, currency, opening_minor FROM fin_accounts WHERE workspace = ?1 ORDER BY id",
+        "SELECT id, name, type, currency, opening_minor, opening_date FROM fin_accounts WHERE workspace = ?1 ORDER BY id",
     )?
     .query_map(params![ws], |r| {
-        Ok(Account { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, currency: r.get(3)?, opening: r.get(4)? })
+        Ok(Account {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            kind: r.get(2)?,
+            currency: r.get(3)?,
+            opening: r.get(4)?,
+            opening_date: r.get(5)?,
+        })
     })?
     .collect()
 }
@@ -1335,7 +1253,8 @@ fn load_accounts(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Account>> 
 fn account_in_use(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM fin_transactions WHERE account_id = ?1)
-             OR EXISTS(SELECT 1 FROM fin_goals WHERE account_id = ?1)",
+             OR EXISTS(SELECT 1 FROM fin_goals WHERE account_id = ?1)
+             OR EXISTS(SELECT 1 FROM fin_statements WHERE account_id = ?1)",
         params![id],
         |r| r.get(0),
     )
@@ -1461,9 +1380,8 @@ impl App for FinanceApp {
          otherwise omit it (defaults to inline).\n\n\
          Inbuilt multi-step workflows — run the whole sequence in one turn (don't stop after \
          the first tool):\n\
-         - Import & categorize a statement: for each line item call add_transaction with an \
-         inferred category, then query_transactions and monthly_summary for the month so the \
-         user can review; offer to add_category_rule for any merchant you had to guess.\n\
+         - Statement files: never type their rows in with add_transaction. Ask the user to \
+         import the file in the Import tab, which checks it; you can then help categorize.\n\
          - Monthly review: monthly_summary for the month, then query_transactions for it, and \
          finish with a short written takeaway."
             .to_string()
@@ -1482,8 +1400,7 @@ impl App for FinanceApp {
                         "category": { "type": "string" },
                         "date": { "type": "string", "description": "YYYY-MM-DD; defaults to today" },
                         "note": { "type": "string" },
-                        "account": { "type": "string", "description": "Which of the user's accounts; defaults to Cash" },
-                        "source": { "type": "string", "enum": ["manual", "import"], "description": "Use 'import' for statement rows; duplicates are skipped" }
+                        "account": { "type": "string", "description": "Which of the user's accounts; defaults to Cash" }
                     },
                     "required": ["amount"]
                 })),
@@ -1665,6 +1582,8 @@ impl App for FinanceApp {
             "forecast" => self.compute_forecast(data, &args),
             "accounts" => self.get_accounts(data),
             "goals" => self.get_goals(data),
+            "statements" => import::list_statements(data),
+            "statement" => import::get_statement(data, &args),
             "category_rules" => self
                 .get_category_rules(data)
                 .map(|rules| json!({ "rules": rules })),
@@ -1690,7 +1609,11 @@ impl App for FinanceApp {
             "save_category_rule" => self.do_save_category_rule(data, args),
             "delete_category_rule" => self.do_delete_category_rule(data, args),
             "save_budgets" => self.do_save_budgets(data, args),
-            "import_transactions" => self.do_import_transactions(data, args),
+            "fix_statement_row" => import::fix_row(data, &args),
+            "add_statement_row" => import::add_row(data, &args),
+            "finish_statement" => import::finish(data, &args),
+            "discard_statement" => import::discard(data, &args),
+            "use_statement_opening" => import::use_opening(data, &args),
             "save_account" => self.do_save_account(data, args),
             "delete_account" => self.do_delete_account(data, args),
             "add_transfer" => self.do_add_transfer(data, args),
@@ -1707,6 +1630,15 @@ impl App for FinanceApp {
             other => Err(format!("unknown action: {other}")),
         }
     }
+}
+
+/// Create the tables and default categories if missing.
+fn ensure(data: &DataStore) -> Result<(), String> {
+    let ws = data.workspace().to_string();
+    sql(data, |c| {
+        schema::ensure_schema(c)?;
+        schema::seed_default_categories(c, &ws)
+    })
 }
 
 /// Run SQL on the shared connection, with the error as text.

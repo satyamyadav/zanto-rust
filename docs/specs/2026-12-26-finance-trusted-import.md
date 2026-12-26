@@ -1,7 +1,7 @@
 # Finance: trusted statement import and matching (release 1)
 
 - **Date:** 2026-12-26
-- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. Phase 1 is written and waiting for review; phases 2-4 not started.
+- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. Phase 1 is done. Phase 2 is written and waiting for review; phases 3-4 not started.
 
 ## Summary
 
@@ -199,6 +199,25 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 9. **Import commands** (`ipc/finance.rs`) — `finance_read_statement` (preview) and `finance_import_statement`. Both read the file on the Rust side and check permission. Statement, rows and transactions are written in one transaction.
 10. **Import tab** (`ImportTab.svelte`) — several files at once, one status each; column, date and direction choices only when needed; the held view with correct, add, ignore, re-check and "accept anyway".
 
+**Differences from the plan**
+- **Passwords work.** `pdf-extract` 0.12.1 opens protected PDFs if the password is given while loading. Protected spreadsheets are still refused.
+- `pdf-extract` 0.12.1 misreads one of the two ways a PDF lists letter widths. `list_every_width` in `pdf_table.rs` corrects the list first. Without it, 5 of 9 realistic layouts failed.
+- Layouts are remembered per account, not per workspace: two banks can use the same column names with different date orders.
+- A header needs a date column, may span three lines, and may be centred.
+- A row that can't be read refuses the file, unless the balances add up without it.
+- Opening balances (R9) moved here from step 13: the first import sets one, and asks first if you typed a different one. Transactions before that date don't change the balance.
+- Correcting a row checks again at once, so there is no "re-check" button. A held statement can also be discarded.
+- `source` and duplicate skipping are gone from the AI's `add_transaction`, and its instructions now send users to the Import tab. The import tool itself is still phase 4.
+- `Import.svelte`, an old screen that could not be opened, is deleted because the commands it called are gone.
+- Undoing an import has to wait for phase 4.
+
+**Known limits**
+- A description that wraps across a page break goes to the first row of the next page. Amounts are not affected. Some banks print text above its row, so the reader can't tell which row it belongs to.
+- Without a closing balance, a missing last row can't be noticed.
+- Rows of 0.00 are not kept.
+- A statement whose dates have no year is assumed to cover less than a year.
+- The opening and closing balance of a held statement can't be corrected; the choices are fixing rows, accepting anyway or discarding.
+
 ### Phase 3: matching
 
 11. **Matcher** (`matching.rs`) — R7 and R8 as pure functions over rows, called inside the import transaction. Look up candidates by account and amount through an index, not by comparing every pair.
@@ -214,8 +233,7 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 
 ## Edge cases & risks
 
-- **Password-protected PDFs do not work today.** With `pdf-extract` 0.10, a test file with the correct password returned 0 pages and no error. Start step 6 by testing 0.12.1, the newest version seen on crates.io. If it works, upgrade. If not, release 1 says "remove the password first". Never treat 0 pages as an empty statement.
-- **No PDFium needed so far.** Positions worked on one made-up PDF. Real bank fonts may not; the checker shows this early. If many fail, stop and revisit the library choice.
+- **No PDFium needed so far.** Positions work on ten made-up PDFs. Real bank fonts may not; the checker shows this early. If many fail, stop and revisit the library choice.
 - **New direct dependency:** `sha2`, already in `Cargo.lock` through other crates. No others planned.
 - **Going back to an older app version:** v1.0.0-beta.3 cannot read the new tables. Put this in the release notes.
 - **Totals can be too high** while matches wait, as decided. The count is always next to the total.

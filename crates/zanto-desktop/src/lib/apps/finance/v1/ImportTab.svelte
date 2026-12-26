@@ -1,229 +1,254 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { ipc } from "$lib/ipc";
+  import { formatCurrency } from "../format";
   import { Button } from "$lib/components/ui/button";
   import Upload from "@lucide/svelte/icons/upload";
-  import CheckCircle2 from "@lucide/svelte/icons/check-circle-2";
-  import Info from "@lucide/svelte/icons/info";
-  import FileText from "@lucide/svelte/icons/file-text";
+  import StatementChoices from "./StatementChoices.svelte";
+  import HeldStatement from "./HeldStatement.svelte";
+  import { inputClass, STATUS, type Choices, type ReadResult, type Statement, type StatementInfo } from "./statements";
 
-  // Real import flow: pick a file → finance_parse_statement → map columns →
-  // preview → finance_import_statement (re-reads + imports server-side, dedups,
-  // auto-categorizes via rules). Stays walkable in dev:mock via mock handlers.
-
-  type Parsed = {
-    headers: string[];
-    preview: string[][];
-    total_rows: number;
-    truncated: boolean;
-    malformed: number;
-    suggested_mapping: { date?: string; merchant?: string; amount?: string; debit?: string; credit?: string; category?: string };
+  type Account = { id: number; name: string; currency: string };
+  type Item = {
+    path: string;
+    account: number;
+    choices: Choices;
+    password: string;
+    result: ReadResult | null;
+    error: string | null;
+    busy: boolean;
+    done: boolean;
   };
-  type ImportResult = { inserted: number; skipped: number; errors: any[]; total_rows?: number; truncated?: boolean; malformed?: number };
-  type Account = { name: string; type?: string };
-
-  let stage = $state<"choose" | "preview" | "done">("choose");
-  let path = $state<string | null>(null);
-  let parsed = $state<Parsed | null>(null);
-  let error = $state<string | null>(null);
-  let busy = $state(false);
-
-  // Column mapping (target field → header name, or "" = unmapped).
-  let mapDate = $state("");
-  let mapMerchant = $state("");
-  let mapAmount = $state("");
-  let mapDebit = $state("");
-  let mapCredit = $state("");
 
   let accounts = $state<Account[]>([]);
-  let account = $state("");
-  let result = $state<ImportResult | null>(null);
+  let statements = $state<StatementInfo[]>([]);
+  let items = $state<Item[]>([]);
+  let account = $state<number | null>(null);
+  let reviewing = $state<number | null>(null);
+  let error = $state<string | null>(null);
+  let importing = $state(false);
+  // Statements whose opening balance differs from the one the user typed.
+  let openings = $state<{ id: number; account: string; opening: number | null; currency: string }[]>([]);
 
-  const NONE = "—";
-  const headerOpts = $derived([NONE, ...(parsed?.headers ?? [])]);
+  const ready = $derived(items.filter((i) => !i.done && !i.busy && i.result?.status));
+  const reading = $derived(items.some((i) => i.busy));
+  const name = (path: string) => path.split(/[\\/]/).pop();
 
-  async function pickFile() {
+  async function load() {
+    try {
+      accounts = (await ipc.queryApp("finance", "accounts"))?.accounts ?? [];
+      statements = (await ipc.queryApp("finance", "statements"))?.statements ?? [];
+      account ??= accounts[0]?.id ?? null;
+    } catch (e) {
+      error = `${e}`;
+    }
+  }
+  onMount(load);
+
+  async function run(item: Item, command: typeof ipc.financeReadStatement) {
+    item.busy = true;
+    item.error = null;
+    try {
+      item.result = await command(item.path, item.account, $state.snapshot(item.choices), item.password || null);
+    } catch (e) {
+      item.error = `${e}`;
+    } finally {
+      item.busy = false;
+    }
+  }
+
+  async function pick() {
     error = null;
     try {
       const paths = await ipc.pickFiles();
-      if (!paths || paths.length === 0) return;
-      await loadPath(paths[0]);
+      const first = items.length;
+      for (const path of paths) {
+        if (items.some((i) => i.path === path && !i.done)) continue;
+        items.push({ path, account: account!, choices: {}, password: "", result: null, error: null, busy: false, done: false });
+      }
+      for (const item of items.slice(first)) await run(item, ipc.financeReadStatement);
     } catch (e) {
       error = `${e}`;
     }
   }
 
-  async function loadPath(p: string) {
-    busy = true;
-    error = null;
+  function askOpening(s: { id: number; asks_opening?: boolean; account: string; opening: number | null; currency: string }) {
+    if (s.asks_opening) openings.push({ id: s.id, account: s.account, opening: s.opening, currency: s.currency });
+  }
+
+  async function importAll() {
+    importing = true;
+    // Oldest first: each statement is compared with the one before it.
+    const list = [...ready].sort((a, b) => a.result!.start.localeCompare(b.result!.start));
+    for (const item of list) {
+      await run(item, ipc.financeImportStatement);
+      const r = item.result;
+      if (item.error || !r?.statement_id) continue;
+      item.done = true;
+      item.password = "";
+      askOpening({ ...r, id: r.statement_id });
+    }
+    importing = false;
+    await load();
+  }
+
+  async function useOpening(id: number, use: boolean) {
     try {
-      const res: Parsed = await ipc.financeParseStatement(p);
-      path = p;
-      parsed = res;
-      const sm = res.suggested_mapping ?? {};
-      mapDate = sm.date ?? "";
-      mapMerchant = sm.merchant ?? "";
-      mapAmount = sm.amount ?? "";
-      mapDebit = sm.debit ?? "";
-      mapCredit = sm.credit ?? "";
-      // Load accounts for the destination picker.
-      const ar = (await ipc.queryApp("finance", "accounts")) as { accounts: Account[] };
-      accounts = ar?.accounts ?? [];
-      account = accounts[0]?.name ?? "";
-      stage = "preview";
+      if (use) await ipc.runAppAction("finance", "use_statement_opening", { id });
+      openings = openings.filter((o) => o.id !== id);
     } catch (e) {
       error = `${e}`;
-    } finally {
-      busy = false;
     }
   }
 
-  const canImport = $derived(
-    !!path && !!account && !!mapDate && (!!mapAmount || !!mapDebit || !!mapCredit),
-  );
-
-  async function doImport() {
-    if (!path || !canImport) return;
-    busy = true;
-    error = null;
-    try {
-      const mapping: Record<string, string> = {};
-      if (mapDate) mapping.date = mapDate;
-      if (mapMerchant) mapping.merchant = mapMerchant;
-      if (mapAmount) mapping.amount = mapAmount;
-      if (mapDebit) mapping.debit = mapDebit;
-      if (mapCredit) mapping.credit = mapCredit;
-      result = await ipc.financeImportStatement(path, mapping, account);
-      stage = "done";
-    } catch (e) {
-      error = `${e}`;
-    } finally {
-      busy = false;
-    }
+  async function closeReview(finished?: Statement) {
+    const id = reviewing;
+    reviewing = null;
+    if (finished) askOpening(finished);
+    items = items.filter((i) => i.result?.statement_id !== id);
+    await load();
   }
-
-  function reset() {
-    stage = "choose";
-    path = null;
-    parsed = null;
-    result = null;
-    error = null;
-  }
-
-  const selectClass =
-    "h-8 rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 </script>
 
-<div class="space-y-4">
-  {#if error}
-    <div class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
-  {/if}
-
-  {#if stage === "choose"}
-    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border p-10 text-center">
-      <div class="rounded-full bg-accent p-3"><Upload class="size-6 text-accent-foreground" /></div>
-      <div class="space-y-1">
-        <div class="font-display text-base font-semibold">Import a statement</div>
-        <div class="max-w-xs text-sm text-muted-foreground">
-          Choose a CSV or spreadsheet (xlsx/ods) export from your bank. It's read on
-          your machine — nothing is uploaded.
-        </div>
-      </div>
-      <Button onclick={pickFile} disabled={busy}>
-        <Upload class="size-4" /> {busy ? "Reading…" : "Choose a file"}
-      </Button>
-    </div>
-  {:else if stage === "preview" && parsed}
-    <!-- Source file -->
-    <div class="flex items-center gap-2 text-sm text-muted-foreground">
-      <FileText class="size-4 shrink-0" />
-      <span class="min-w-0 flex-1 truncate font-mono">{path}</span>
-      <Button variant="ghost" size="sm" onclick={reset}>Change</Button>
-    </div>
-
-    <!-- Column mapping (real headers) + destination account -->
-    <div class="rounded-lg border border-border bg-card p-4">
-      <div class="mb-3 text-sm font-medium">Map columns</div>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {#each [["Date →", () => mapDate, (v: string) => (mapDate = v)], ["Merchant →", () => mapMerchant, (v: string) => (mapMerchant = v)], ["Amount →", () => mapAmount, (v: string) => (mapAmount = v)]] as [label, get, set] (label)}
-          <label class="block space-y-1">
-            <span class="text-xs font-medium text-muted-foreground">{label}</span>
-            <select class={`${selectClass} w-full`} value={(get as () => string)() || NONE} onchange={(e) => (set as (v: string) => void)(e.currentTarget.value === NONE ? "" : e.currentTarget.value)}>
-              {#each headerOpts as h (h)}<option value={h}>{h}</option>{/each}
-            </select>
-          </label>
-        {/each}
-        <label class="block space-y-1">
-          <span class="text-xs font-medium text-muted-foreground">Account</span>
-          {#if accounts.length}
-            <select class={`${selectClass} w-full`} bind:value={account}>
-              {#each accounts as a (a.name)}<option value={a.name}>{a.name}</option>{/each}
-            </select>
-          {:else}
-            <div class="text-xs text-destructive">Create an account first (Accounts tab).</div>
-          {/if}
-        </label>
-      </div>
-      <div class="mt-2 text-[11px] text-muted-foreground">
-        No single amount column? Map the bank's separate <em>debit</em>/<em>credit</em> columns instead — pick Amount = — and use those.
-      </div>
-    </div>
-
-    <!-- Preview table (first rows, real data) -->
-    <div class="overflow-x-auto rounded-lg border border-border bg-card">
-      <table class="w-full border-collapse text-sm">
-        <thead>
-          <tr class="border-b border-border text-left">
-            {#each parsed.headers as h (h)}
-              <th class="px-3 py-1.5 font-medium text-muted-foreground">{h}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each parsed.preview.slice(0, 8) as row, i (i)}
-            <tr class="border-b border-border/50">
-              {#each parsed.headers as _h, c (c)}
-                <td class="px-3 py-1.5 font-mono tabular-nums text-foreground">{row[c] ?? ""}</td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-
-    <div class="text-sm text-muted-foreground">
-      {parsed.total_rows} row{parsed.total_rows === 1 ? "" : "s"} will be imported and auto-categorized using your rules.
-    </div>
-
-    <!-- Honest import-trust surface -->
-    {#if parsed.truncated || parsed.malformed > 0}
-      <div class="flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-        <Info class="size-3.5 shrink-0" />
-        {#if parsed.truncated}Capped at the first {parsed.preview.length}+ rows.{/if}
-        {#if parsed.malformed > 0}{parsed.malformed} malformed row{parsed.malformed === 1 ? "" : "s"} were skipped.{/if}
-      </div>
-    {:else}
-      <div class="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-        <Info class="size-3.5 shrink-0" />
-        Duplicates are detected and skipped on import.
-      </div>
+{#if reviewing !== null}
+  <HeldStatement id={reviewing} onClose={closeReview} />
+{:else}
+  <div class="space-y-4">
+    {#if error}
+      <div role="alert" class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
     {/if}
 
-    <div class="flex items-center gap-2">
-      <Button onclick={doImport} disabled={busy || !canImport}>
-        {busy ? "Importing…" : "Import"}
-      </Button>
-      <Button variant="ghost" size="sm" onclick={reset}>Cancel</Button>
+    <div class="space-y-3 rounded-xl border-2 border-dashed border-border p-6">
+      <div class="font-display text-base font-semibold">Import statements</div>
+      <p class="text-sm text-muted-foreground">
+        PDF, CSV or Excel files from your bank or card. They are read on this computer and kept in its database, which is
+        not encrypted. If you chat with an online AI model, the transactions it looks up are sent to that provider.
+      </p>
+      {#if accounts.length}
+        <div class="flex items-end gap-2">
+          <label class="block flex-1 space-y-1">
+            <span class="text-xs font-medium text-muted-foreground">Account of these files</span>
+            <select class={inputClass} bind:value={account}>
+              {#each accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
+            </select>
+          </label>
+          <Button size="sm" onclick={pick} disabled={reading || importing}><Upload class="size-4" /> Choose files</Button>
+        </div>
+      {:else}
+        <p class="text-sm text-destructive">Create an account first, in the Accounts tab.</p>
+      {/if}
     </div>
-  {:else if stage === "done" && result}
-    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-10 text-center">
-      <div class="rounded-full bg-success/15 p-3"><CheckCircle2 class="size-6 text-success" /></div>
-      <div class="font-display text-base font-semibold">Imported &amp; categorized ✓</div>
-      <div class="max-w-sm text-sm text-muted-foreground">
-        {result.inserted} transaction{result.inserted === 1 ? "" : "s"} imported{result.skipped ? `, ${result.skipped} duplicate${result.skipped === 1 ? "" : "s"} skipped` : ""}.
-        {#if (result.errors?.length ?? 0) > 0}{result.errors.length} row{result.errors.length === 1 ? "" : "s"} couldn't be read.{/if}
-        Your dashboard is up to date.
+
+    {#each openings as o (o.id)}
+      <div class="space-y-2 rounded-md border border-border p-3 text-sm">
+        <div>
+          {o.account}: this statement starts with {formatCurrency(o.opening ?? undefined, o.currency)}, which is not the opening
+          balance you have now. Use the statement's?
+        </div>
+        <div class="flex gap-2">
+          <Button size="sm" onclick={() => useOpening(o.id, true)}>Use the statement's</Button>
+          <Button size="sm" variant="ghost" onclick={() => useOpening(o.id, false)}>Keep mine</Button>
+        </div>
       </div>
-      <Button variant="outline" size="sm" onclick={reset}>Import another</Button>
-    </div>
-  {/if}
-</div>
+    {/each}
+
+    {#each items as item (item.path + item.account)}
+      {@const r = item.result}
+      <section class="space-y-3 rounded-lg border border-border bg-card p-4" aria-label={name(item.path)}>
+        <div class="flex items-center gap-2 text-sm">
+          <span class="min-w-0 flex-1 truncate font-medium">{name(item.path)}</span>
+          {#if item.busy}
+            <span class="text-muted-foreground">Reading…</span>
+          {:else if r?.status}
+            <span class="text-muted-foreground">{STATUS[r.status]}</span>
+          {/if}
+          {#if !item.busy && !importing}
+            <Button variant="ghost" size="sm" onclick={() => (items = items.filter((i) => i !== item))}>{item.done ? "Hide" : "Remove"}</Button>
+          {/if}
+        </div>
+
+        {#if item.error}
+          <div role="alert" class="text-sm text-destructive">{item.error}</div>
+        {:else if r?.problem}
+          <div role="alert" class="text-sm text-destructive">Not imported: {r.problem.text}.</div>
+          {#if r.problem.code === "password_needed" || r.problem.code === "wrong_password"}
+            <form class="flex items-end gap-2" onsubmit={(e) => { e.preventDefault(); run(item, ipc.financeReadStatement); }}>
+              <label class="block flex-1 space-y-1">
+                <span class="text-xs font-medium text-muted-foreground">Password (used once, not saved)</span>
+                <input class={inputClass} type="password" autocomplete="off" bind:value={item.password} />
+              </label>
+              <Button size="sm" type="submit" disabled={!item.password || item.busy}>Open</Button>
+            </form>
+          {/if}
+        {:else if r && r.asks.length}
+          {#key r}
+            <StatementChoices
+              result={r}
+              given={item.choices}
+              busy={item.busy}
+              onAnswer={(c) => { item.choices = c; run(item, ipc.financeReadStatement); }}
+            />
+          {/key}
+        {:else if r?.status}
+          <div class="text-sm text-muted-foreground">
+            {r.row_count} transactions, {r.start} to {r.end}. In {formatCurrency(r.money_in, r.currency)}, out {formatCurrency(r.money_out, r.currency)}.
+            {#if r.closing !== null}Balance at the end: {formatCurrency(r.closing, r.currency)}.{/if}
+          </div>
+          {#if r.status === "held"}
+            <div class="text-sm">
+              {item.done ? "Kept out of your totals until you review it." : "The balance doesn't add up. It will be kept out of your totals until you review it."}
+            </div>
+            {#if item.done}
+              <Button size="sm" onclick={() => (reviewing = r.statement_id!)}>Review</Button>
+            {/if}
+          {:else if item.done}
+            <div class="text-sm">Added to {r.account}.</div>
+          {:else}
+            {#if r.status === "unverified"}
+              <div class="text-sm">There is no balance to compare with, so check these rows yourself.</div>
+            {:else if !r.opening_confirmed}
+              <div class="text-sm">The file has no opening balance, so an error in the first row can't be noticed.</div>
+            {/if}
+            <table class="w-full text-xs">
+              <tbody>
+                {#each r.rows as row, i (i)}
+                  <tr class="border-b border-border/50">
+                    <td class="whitespace-nowrap py-1 pr-2 tabular-nums">{row.date}</td>
+                    <td class="py-1 pr-2">{row.description}</td>
+                    <td class="whitespace-nowrap py-1 text-right tabular-nums">{row.direction === "out" ? "−" : "+"}{formatCurrency(row.amount, r.currency)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+        {/if}
+      </section>
+    {/each}
+
+    {#if ready.length}
+      <Button onclick={importAll} disabled={importing || reading}>
+        {importing ? "Importing…" : ready.length === 1 ? "Import" : `Import ${ready.length} files`}
+      </Button>
+    {/if}
+
+    {#if statements.length}
+      <div class="rounded-lg border border-border bg-card">
+        <div class="border-b border-border px-4 py-2 text-sm font-medium">Imported statements</div>
+        {#each statements as s (s.id)}
+          <div class="flex items-center gap-3 border-b border-border/50 px-4 py-2 text-sm last:border-0">
+            <div class="min-w-0 flex-1">
+              <div class="truncate">{s.file}</div>
+              <div class="text-xs text-muted-foreground">{s.account} · {s.start} to {s.end} · {STATUS[s.status]}</div>
+            </div>
+            {#if s.status === "held"}
+              <Button variant="outline" size="sm" onclick={() => (reviewing = s.id)}>Review</Button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      <p class="text-xs text-muted-foreground">
+        The balance check can't notice a wrong date or description, or two errors that cancel out.
+      </p>
+    {/if}
+  </div>
+{/if}

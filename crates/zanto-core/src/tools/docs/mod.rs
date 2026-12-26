@@ -1,4 +1,5 @@
 pub mod parse_table;
+pub mod pdf_table;
 pub mod read_document;
 
 use crate::permissions::PermissionGuard;

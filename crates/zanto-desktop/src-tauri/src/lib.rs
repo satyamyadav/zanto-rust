@@ -4,6 +4,9 @@ pub mod catalogue;
 mod interaction;
 pub mod ipc;
 
+/// For `examples/statement_check.rs`.
+pub use apps::finance::describe as describe_statement;
+
 use crate::app::AppRegistry;
 use crate::interaction::TauriInteractor;
 use crate::ipc::DesktopState;
@@ -99,6 +102,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ipc::finance::finance_read_statement,
+            ipc::finance::finance_import_statement,
             ipc::chat::send_message,
             ipc::chat::interrupt_turn,
             ipc::apps::list_apps,
@@ -108,8 +113,6 @@ pub fn run() {
             ipc::apps::query_app,
             ipc::apps::run_app_action,
             ipc::apps::notify,
-            ipc::finance::finance_parse_statement,
-            ipc::finance::finance_import_statement,
             ipc::session::list_sessions,
             ipc::session::list_sessions_page,
             ipc::session::load_session,
