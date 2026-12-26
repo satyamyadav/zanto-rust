@@ -20,6 +20,8 @@ forbid "personal folder or e-mail address in test data" \
 forbid "third-party action not pinned to a commit" \
   'uses: +[^./][^@]*@([^0-9a-f]|[0-9a-f]{0,39}([^0-9a-f]|$))' .github/workflows
 
+scripts/make-testdata.py --check || failed=1
+
 # One version everywhere, and equal to the tag when there is one.
 versions=$(
   sed -n 's/^version = "\(.*\)"/\1/p' crates/zanto-{core,cli}/Cargo.toml crates/zanto-desktop/src-tauri/Cargo.toml
