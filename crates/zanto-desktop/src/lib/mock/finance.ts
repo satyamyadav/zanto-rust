@@ -89,7 +89,8 @@ seed([
   ["2026-06-25", "MYSTERY MERCHANT LLC", 43.0, "expense"], // stays uncategorized → review nudge
 ]);
 
-const MONTH = "2026-06";
+const THIS_MONTH = "2026-06";
+let MONTH = THIS_MONTH; // the month the dashboard shows
 const signed = (t: MockTxn) => (t.type === "income" ? t.amount : -t.amount);
 const inMonth = (t: MockTxn) => t.date.startsWith(MONTH);
 
@@ -148,6 +149,8 @@ function overview() {
     currencies: [currency],
     trend_months: trendMonths,
     month: MONTH,
+    is_this_month: MONTH === THIS_MONTH,
+    month_choices: [...new Set([THIS_MONTH, MONTH, ...txns.map((t) => t.date.slice(0, 7))])].sort().reverse(),
     latest_date: txns.map((t) => t.date).sort().at(-1) ?? null,
     income, spent, net: income - spent,
     safe_to_spend,
@@ -306,7 +309,7 @@ const inStatement = (t: MockTxn, id?: number) =>
 
 export async function financeQuery(query: string, _args: any): Promise<any> {
   switch (query) {
-    case "overview": return overview();
+    case "overview": MONTH = _args?.month ?? THIS_MONTH; return overview();
     case "profile": return { setup: true, currency, monthly_income: 3200, categories: CATEGORIES };
     case "categories": return CATEGORIES;
     case "list_transactions":

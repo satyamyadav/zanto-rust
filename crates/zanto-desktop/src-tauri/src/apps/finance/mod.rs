@@ -9,7 +9,7 @@
 
 use crate::app::{App, AppManifest, ComponentDecl, StartAction};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use zanto_core::chat::{AppResult, GenaiTool, Target};
@@ -409,7 +409,8 @@ impl FinanceApp {
     }
 
     /// Dashboard overview for one currency (`args.currency`, else the main one):
-    /// this month, the last 6 months, account balances, budgets and goals.
+    /// one month (`args.month`, else this one), the 6 months up to it, account balances,
+    /// budgets and goals. Balances, `safe_to_spend` and the forecast are always as of today.
     /// `empty: true` when that currency has no transactions yet.
     fn compute_overview(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
         let (view, all) = self.load_view(data, args)?;
@@ -431,13 +432,17 @@ impl FinanceApp {
 
         let now = today();
         let this_month = now[..7].to_string(); // YYYY-MM
-        // Last 6 months (oldest → newest) ending at the current month.
-        let months = last_n_months(&this_month, 6);
+        let shown = match text(args, "month") {
+            Some(m) => valid_date(&format!("{m}-01"))?[..7].to_string(),
+            None => this_month.clone(),
+        };
+        // 6 months (oldest → newest) ending at the shown month.
+        let months = last_n_months(&shown, 6);
         let income_by_month = total_by_month(&all, TxnKind::Income);
         let spend_by_month = total_by_month(&all, TxnKind::Expense);
         let month_of = |totals: &HashMap<&str, i64>, m: &str| *totals.get(m).unwrap_or(&0);
-        let income = month_of(&income_by_month, &this_month);
-        let spent = month_of(&spend_by_month, &this_month);
+        let income = month_of(&income_by_month, &shown);
+        let spent = month_of(&spend_by_month, &shown);
         let lifetime: i64 = income_by_month.values().sum::<i64>() - spend_by_month.values().sum::<i64>();
         let uncategorized_count = all
             .iter()
@@ -446,18 +451,22 @@ impl FinanceApp {
 
         // Budget vs actual. `f` = fraction of the month elapsed, for the pace warning.
         let spend = spend_by_month_category(&all);
-        let by_category: HashMap<&str, i64> = spend
-            .iter()
-            .filter(|((month, _), _)| *month == this_month)
-            .map(|((_, category), total)| (*category, *total))
-            .collect();
+        let categories_of = |m: &str| -> HashMap<&str, i64> {
+            spend.iter().filter(|((month, _), _)| *month == m).map(|((_, category), total)| (*category, *total)).collect()
+        };
+        let by_category = categories_of(&shown);
         let part = |range: std::ops::Range<usize>| now[range].parse::<u32>().unwrap_or(1);
-        let f = part(8..10) as f64 / days_in_month(part(0..4) as i64, part(5..7)) as f64;
+        let f = if shown == this_month {
+            part(8..10) as f64 / days_in_month(part(0..4) as i64, part(5..7)) as f64
+        } else {
+            1.0 // complete, so there is no pace to warn about
+        };
         let (budget_status, over_budget, pace_warnings) =
             compute_budget_status(&budgets, &by_category, f, dec);
+        let spent_now = categories_of(&this_month);
         let unspent_budgets: i64 = budgets
             .iter()
-            .map(|b| (b.limit - by_category.get(b.category.as_str()).unwrap_or(&0).max(&0)).max(0))
+            .map(|b| (b.limit - spent_now.get(b.category.as_str()).unwrap_or(&0).max(&0)).max(0))
             .sum();
 
         let top_categories: Vec<Value> = ranked(by_category)
@@ -477,7 +486,7 @@ impl FinanceApp {
         let mom_pct = if previous > 0 { (spent - previous) as f64 / previous as f64 } else { 0.0 };
 
         // The 3 complete months before this one are the run-rate baseline.
-        let forecast = compute_forecast_data(&all, net_worth, &this_month, &months[2..5], dec);
+        let forecast = compute_forecast_data(&all, net_worth, &this_month, &last_n_months(&this_month, 4)[..3], dec);
 
         // Safe-to-spend: the monthly_income setting (or this month's income) minus
         // what's spent and what's still budgeted but unspent. Never negative.
@@ -486,8 +495,12 @@ impl FinanceApp {
             .filter(|p| p.currency == view.currency)
             .and_then(|p| p.monthly_income)
             .filter(|v| *v > 0)
-            .unwrap_or(income);
-        let safe_to_spend = (base_income - spent - unspent_budgets).max(0);
+            .unwrap_or(month_of(&income_by_month, &this_month));
+        let safe_to_spend = (base_income - month_of(&spend_by_month, &this_month) - unspent_budgets).max(0);
+
+        // Months to choose from, newest first.
+        let choices: BTreeSet<&str> = all.iter().map(Txn::month).chain([this_month.as_str(), shown.as_str()]).collect();
+        let month_choices: Vec<&str> = choices.into_iter().rev().collect();
 
         const MON: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -514,7 +527,9 @@ impl FinanceApp {
             "currency": view.currency,
             "currencies": view.currencies,
             "balance": major(lifetime),
-            "month": this_month,
+            "month": shown,
+            "is_this_month": shown == this_month,
+            "month_choices": month_choices,
             "income": major(income),
             "month_total": major(spent),
             "spent": major(spent),

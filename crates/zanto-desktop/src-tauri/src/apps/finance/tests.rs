@@ -647,6 +647,38 @@ fn overview_emits_financev1_fields() {
     assert!(ov["subscriptions"].is_array());
 }
 
+#[test]
+fn an_earlier_month_changes_only_what_belongs_to_that_month() {
+    let (app, ds, _dir) = app_and_store();
+    save_account(&app, &ds, json!({ "name": "Bank", "opening_balance": 100 }));
+    let months = last_n_months(&today_month(), 8);
+    let (old, now) = (&months[0], &months[7]);
+    let add = |kind: &str, amount: i64, category: &str, month: &str| {
+        app.action(&ds, "add_transaction", json!({ "type": kind, "amount": amount, "category": category, "merchant": "x", "account": "Bank", "date": format!("{month}-01") })).unwrap();
+    };
+    add("income", 1000, "income", now);
+    add("expense", 200, "dining", now);
+    add("income", 500, "income", old);
+    add("expense", 90, "rent", old);
+    app.action(&ds, "save_budgets", json!({ "budgets": [{ "category": "rent", "limit": 80 }, { "category": "dining", "limit": 300 }] })).unwrap();
+
+    let today = app.query(&ds, "overview", json!({})).unwrap();
+    let past = app.query(&ds, "overview", json!({ "month": old })).unwrap();
+    assert_eq!((&today["spent"], &today["income"], &today["is_this_month"]), (&json!(200.0), &json!(1000.0), &json!(true)));
+    assert_eq!((&past["spent"], &past["income"], &past["is_this_month"]), (&json!(90.0), &json!(500.0), &json!(false)));
+    assert_eq!(today["safe_to_spend"], json!(620.0)); // 1000 - 200 - 80 - 100
+    for same in ["safe_to_spend", "net_worth", "projected_net_worth", "month_choices", "goal_status"] {
+        assert_eq!(past[same], today[same], "{same}");
+    }
+    assert_eq!(past["month_choices"], json!([now, old]));
+    assert_eq!(past["monthly"][5]["spend"], json!(90.0));
+    assert_eq!(past["over_budget"].as_array().unwrap().len(), 1);
+    assert_eq!(past["pace_warnings"], json!([]));
+    for bad in ["2026-13", "june", "2026-1"] {
+        assert!(app.query(&ds, "overview", json!({ "month": bad })).is_err(), "{bad}");
+    }
+}
+
 // ---- review fixes: subscriptions key, categorize honesty, transfer id safety ----
 
 #[test]

@@ -255,6 +255,11 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 - The AI import works only for files that need no answer and no password. Otherwise the AI opens the Import tab, and the user finishes there. The password is typed only there.
 - The AI gets the status, dates, counts and totals of an import, but no text from the file. `list_reviews` and `query_transactions` do show it descriptions, as before.
 
+**Added after the first try in the app**
+- The dashboard has a month picker. Net worth, "Safe to spend" and subscriptions stay as of today. An empty month says where the latest transactions are.
+- Each imported statement has a "View transactions" button.
+- A subscription is no longer listed 70 days after its last charge.
+
 **Known limits**
 - Only the last 50 changes can be undone. The list shows 20.
 - There is no redo.

@@ -156,6 +156,14 @@ test("a month without transactions says where the latest are", async ({ page }) 
   });
   await page.getByRole("tab", { name: "Dashboard" }).click();
   await expect(page.getByText("No transactions in June 2026 yet. Your latest are from April 2026.")).toBeVisible();
-  await page.getByRole("button", { name: "View transactions" }).click();
-  await expect(page.getByText("NETFLIX.COM")).toBeVisible();
+  await expect(page.getByText("AED 3,200.00")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show April 2026" }).click();
+  await expect(page.getByLabel("Month", { exact: true })).toHaveValue("2026-04");
+  await expect(page.getByText("AED 3,200.00").first()).toBeVisible();
+  await expect(page.getByText("Safe to spend today")).toBeVisible();
+  await expect(page.getByText("April 2026 by category")).toBeVisible();
+
+  await page.getByLabel("Month", { exact: true }).selectOption("2026-06");
+  await expect(page.getByText("No transactions in June 2026 yet.")).toBeVisible();
 });

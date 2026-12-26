@@ -41,7 +41,7 @@ test("R-6: monthly_summary renders inline as a block, no tool-call card", async 
 
   // 3. Assert the monthly_summary component rendered inline.
   //    monthly_summary.svelte renders data.month in a <div class="text-sm font-medium">.
-  await expect(page.getByText("June 2026")).toBeVisible();
+  await expect(page.locator("div").getByText("June 2026", { exact: true }).and(page.locator("div"))).toBeVisible();
   //    by_category rows render each c.category verbatim ("Dining", capital D). The
   //    FinanceV1 dashboard in the canvas lists lowercase "dining" (capitalized via
   //    CSS only — DOM text stays "dining"), so an exact-case match selects just the

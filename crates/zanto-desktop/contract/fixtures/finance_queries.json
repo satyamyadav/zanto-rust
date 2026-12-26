@@ -352,7 +352,11 @@
         "Dec"
       ],
       "uncategorized_count": 3,
-      "latest_date": "2026-12-01"
+      "latest_date": "2026-12-01",
+      "is_this_month": true,
+      "month_choices": [
+        "2026-12"
+      ]
     },
     "import_asks": {
       "account": "Bank",

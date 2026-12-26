@@ -37,6 +37,8 @@
     currency?: string;
     currencies?: string[];
     month?: string;
+    is_this_month?: boolean;
+    month_choices?: string[]; // newest first
     latest_date?: string | null;
     income?: number;
     spent?: number;
@@ -55,7 +57,7 @@
     quality?: Quality;
   };
 
-  let { onReviewUncategorized, onReviewImports, onViewTransactions }: { onReviewUncategorized?: () => void; onReviewImports?: () => void; onViewTransactions?: () => void } =
+  let { onReviewUncategorized, onReviewImports }: { onReviewUncategorized?: () => void; onReviewImports?: () => void } =
     $props();
 
   let overview = $state<Overview | null>(null);
@@ -110,11 +112,11 @@
       : "conic-gradient(var(--muted) 0% 100%)",
   );
 
-  // One currency at a time; undefined = the backend's main one.
-  async function load(currency: string | undefined = overview?.currency) {
+  // One currency and one month at a time; undefined = the main currency, this month.
+  async function load(currency: string | undefined = overview?.currency, month: string | undefined = overview?.month) {
     error = null;
     try {
-      overview = await ipc.queryApp("finance", "overview", currency ? { currency } : {});
+      overview = await ipc.queryApp("finance", "overview", { currency, month });
     } catch (e) {
       error = `${e}`;
     }
@@ -186,13 +188,24 @@
     <div class="rounded-xl border border-border bg-card p-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div class="text-xs uppercase tracking-wide text-muted-foreground">{overview.month}</div>
-          <div class="mt-1 text-sm text-muted-foreground">Safe to spend</div>
+          <div class="text-sm text-muted-foreground">Safe to spend{overview.is_this_month ? "" : " today"}</div>
           <div class="font-display text-4xl font-semibold tabular-nums text-foreground">
             {money(overview.safe_to_spend)}
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          {#if overview.month}
+            <select
+              class="h-8 rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={overview.month}
+              onchange={(e) => load(undefined, e.currentTarget.value)}
+              aria-label="Month"
+            >
+              {#each overview.month_choices ?? [overview.month] as m (m)}
+                <option value={m}>{monthName(m)}</option>
+              {/each}
+            </select>
+          {/if}
           {#if (overview.currencies ?? []).length > 1}
             <select
               class="h-8 rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -208,22 +221,22 @@
           <Button
             variant="outline"
             size="sm"
-            onclick={() => send("How's my month going?")}
+            onclick={() => send(overview?.is_this_month ? "How's my month going?" : `How was my ${monthName(overview!.month!)}?`)}
           >
-            <MessageCircle class="size-4" /> How's my month?
+            <MessageCircle class="size-4" /> {overview.is_this_month ? "How's my month?" : "How was it?"}
           </Button>
         </div>
       </div>
     </div>
 
     <!-- Without this, importing an older statement looks as if nothing happened. -->
-    {#if overview.latest_date && overview.month && overview.latest_date.slice(0, 7) < overview.month}
+    {#if overview.is_this_month && overview.latest_date && overview.month && overview.latest_date.slice(0, 7) < overview.month}
       <div class="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
         <span class="min-w-0 flex-1">
           No transactions in {monthName(overview.month)} yet. Your latest are from {monthName(overview.latest_date)}.
         </span>
-        <Button variant="outline" size="sm" class="h-7 shrink-0 px-2 text-xs" onclick={() => onViewTransactions?.()}>
-          View transactions
+        <Button variant="outline" size="sm" class="h-7 shrink-0 px-2 text-xs" onclick={() => load(undefined, overview?.latest_date?.slice(0, 7))}>
+          Show {monthName(overview.latest_date)}
         </Button>
       </div>
     {/if}
@@ -319,7 +332,7 @@
       <!-- Net worth (neutral; masked) -->
       <div class="rounded-lg border border-border bg-card p-3">
         <div class="flex items-center justify-between text-xs text-muted-foreground">
-          <span class="flex items-center gap-1.5"><Landmark class="size-3.5" /> Net worth</span>
+          <span class="flex items-center gap-1.5"><Landmark class="size-3.5" /> Net worth{overview.is_this_month ? "" : " today"}</span>
           <button
             type="button"
             onclick={() => (revealed = !revealed)}
@@ -344,7 +357,7 @@
       {#if monthly.length}
         {@const stackMax = Math.max(1, ...monthly.map((m) => m.income + Math.max(0, m.spend) + m.savings))}
         <div class="rounded-lg border border-border bg-card p-4 lg:col-span-3">
-          <div class="mb-1 text-sm font-medium">Cashflow — last 6 months</div>
+          <div class="mb-1 text-sm font-medium">Cashflow — {overview.is_this_month ? "last 6 months" : `6 months to ${monthName(overview.month ?? "")}`}</div>
           <div class="mb-3 flex items-center gap-3 text-[11px] text-muted-foreground">
             <span class="flex items-center gap-1"><span class="size-2 rounded-sm bg-emerald-500"></span>Income</span>
             <span class="flex items-center gap-1"><span class="size-2 rounded-sm bg-rose-400"></span>Spend</span>
@@ -382,7 +395,7 @@
       <!-- This-month category donut (2 of 5 cols) -->
       {#if donut.items.length}
         <div class="rounded-lg border border-border bg-card p-4 lg:col-span-2">
-          <div class="mb-3 text-sm font-medium">This month by category</div>
+          <div class="mb-3 text-sm font-medium">{overview.is_this_month ? "This month" : monthName(overview.month ?? "")} by category</div>
           <div class="flex items-center gap-4">
             <div class="relative size-28 shrink-0">
               <div class="size-28 rounded-full" style={`background: ${donutGradient}`}></div>
@@ -530,7 +543,7 @@
     {@const tmax = Math.max(1, ...(drillData.trend ?? [drillData.total]))}
     <div class="space-y-4">
       <div>
-        <div class="text-xs text-muted-foreground">This month</div>
+        <div class="text-xs text-muted-foreground">{overview?.is_this_month ? "This month" : monthName(overview?.month ?? "")}</div>
         <div class="font-display text-3xl font-semibold tabular-nums">{money(drillData.total)}</div>
       </div>
       <div class="flex h-44 items-end gap-1.5">

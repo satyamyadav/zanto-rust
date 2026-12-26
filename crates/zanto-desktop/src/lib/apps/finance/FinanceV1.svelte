@@ -75,7 +75,7 @@
 
   {#key version}
     {#if tab === "dashboard"}
-      <DashboardTab onReviewUncategorized={reviewUncategorized} onReviewImports={() => (tab = "import")} onViewTransactions={() => (tab = "transactions")} />
+      <DashboardTab onReviewUncategorized={reviewUncategorized} onReviewImports={() => (tab = "import")} />
     {:else if tab === "transactions"}
       {#key `${txFilter} ${statement?.id}`}
         <TransactionsTab initialFilter={txFilter} {statement} onShowAll={() => (statement = null)} />
