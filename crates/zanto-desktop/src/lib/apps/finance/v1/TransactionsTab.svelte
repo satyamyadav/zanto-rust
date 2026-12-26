@@ -18,6 +18,7 @@
     merchant: string;
     category: string;
     amount: number;
+    currency: string;
     type: "income" | "expense" | "transfer";
     account: string;
     source: string;
@@ -31,7 +32,6 @@
   let rows = $state<Row[]>([]);
   let categories = $state<string[]>([]);
   let accounts = $state<string[]>([]);
-  let currency = $state<string | undefined>(undefined);
   let error = $state<string | null>(null);
   let loading = $state(false);
 
@@ -47,15 +47,14 @@
     loading = true;
     error = null;
     try {
-      const [tx, cats, ov] = await Promise.all([
+      const [tx, cats, acc] = await Promise.all([
         ipc.queryApp("finance", "list_transactions"),
         ipc.queryApp("finance", "categories"),
-        ipc.queryApp("finance", "overview"),
+        ipc.queryApp("finance", "accounts"),
       ]);
       rows = (tx?.rows ?? []) as Row[];
       categories = (cats ?? []) as string[];
-      currency = ov?.currency;
-      accounts = (ov?.accounts ?? []).map((a: { name: string }) => a.name);
+      accounts = (acc?.accounts ?? []).map((a: { name: string }) => a.name);
       bulkCategory = categories[0] ?? "";
     } catch (e) {
       error = `${e}`;
@@ -120,7 +119,8 @@
   let fAmount = $state("");
   let fType = $state<"income" | "expense">("expense");
   let fCategory = $state("");
-  let fDate = $state("2026-06-28");
+  let fDate = $state("");
+  let addError = $state<string | null>(null);
   let fAccount = $state("");
 
   function openAdd() {
@@ -128,7 +128,8 @@
     fAmount = "";
     fType = "expense";
     fCategory = categories[0] ?? "";
-    fDate = "2026-06-28";
+    fDate = new Date().toLocaleDateString("en-CA"); // today as YYYY-MM-DD, local time
+    addError = null;
     fAccount = accounts[0] ?? "Checking";
     addOpen = true;
   }
@@ -138,6 +139,7 @@
   async function addTransaction() {
     if (!canAdd) return;
     saving = true;
+    addError = null;
     try {
       await ipc.runAppAction("finance", "add_transaction", {
         merchant: fMerchant.trim(),
@@ -149,6 +151,8 @@
       });
       addOpen = false;
       await load();
+    } catch (e) {
+      addError = `${e}`;
     } finally {
       saving = false;
     }
@@ -297,7 +301,7 @@
                       : "text-destructive",
                 ].join(" ")}
               >
-                {r.type === "income" ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, currency)}
+                {r.type === "income" ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, r.currency)}
               </td>
               {#if editing}
                 <td class="px-3 py-1.5 text-right">
@@ -322,6 +326,7 @@
   title="Add transaction"
   onSave={addTransaction}
   canSave={canAdd}
+  error={addError}
   {saving}
 >
   <div class="space-y-4">

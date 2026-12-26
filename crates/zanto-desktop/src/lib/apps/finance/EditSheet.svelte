@@ -13,6 +13,7 @@
     canSave = true,
     saving = false,
     footer = true,
+    error = null,
   }: {
     open?: boolean;
     title: string;
@@ -26,6 +27,8 @@
     saving?: boolean;
     /** Hide the Cancel/Save footer entirely (read-only panels). */
     footer?: boolean;
+    /** Why the last save failed. */
+    error?: string | null;
   } = $props();
 
   function close() {
@@ -63,6 +66,9 @@
 
     <div class="min-h-0 flex-1 overflow-y-auto p-4">
       {@render children()}
+      {#if error}
+        <div role="alert" class="mt-4 text-sm text-destructive">{error}</div>
+      {/if}
     </div>
 
     {#if footer}

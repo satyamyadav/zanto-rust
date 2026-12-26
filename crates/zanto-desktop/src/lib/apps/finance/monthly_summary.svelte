@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { formatCurrency } from "./format";
+
   let {
     data,
   }: {
     data: {
       month: string;
+      currency?: string;
       income?: number;
       total: number;
       net?: number;
@@ -13,7 +16,7 @@
   const cats = $derived(data?.by_category ?? []);
 
   function money(v: number | undefined): string {
-    return (v ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return formatCurrency(v, data?.currency);
   }
 </script>
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatCurrency } from "./format";
+
   let { data }: { data: { rows: any[] } } = $props();
   const rows = $derived(data?.rows ?? []);
 </script>
@@ -27,7 +29,7 @@
               r.type === "income" ? "text-success" : "text-destructive",
             ].join(" ")}
           >
-            {r.type === "income" ? "+" : "−"}{r.amount}
+            {r.type === "income" ? "+" : "−"}{formatCurrency(r.amount, r.currency)}
           </td>
         </tr>
       {/each}

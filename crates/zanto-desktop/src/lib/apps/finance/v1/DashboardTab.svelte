@@ -34,6 +34,7 @@
   type Subscription = { merchant: string; amount: number; cadence?: string };
   type Overview = {
     currency?: string;
+    currencies?: string[];
     month?: string;
     income?: number;
     spent?: number;
@@ -101,21 +102,23 @@
       : "conic-gradient(var(--muted) 0% 100%)",
   );
 
-  async function load() {
+  // One currency at a time; undefined = the backend's main one.
+  async function load(currency: string | undefined = overview?.currency) {
     error = null;
     try {
-      overview = await ipc.queryApp("finance", "overview");
+      overview = await ipc.queryApp("finance", "overview", currency ? { currency } : {});
     } catch (e) {
       error = `${e}`;
     }
   }
-  onMount(load);
+  onMount(() => load());
 
   // ── Budget editor (overlay) ────────────────────────────────────────────────
   let budgetOpen = $state(false);
   let budgetCategory = $state("");
   let budgetLimit = $state("");
   let savingBudget = $state(false);
+  let budgetError = $state<string | null>(null);
   let categories = $state<string[]>([]);
 
   async function openBudget() {
@@ -128,6 +131,7 @@
     }
     budgetCategory = categories[0] ?? "";
     budgetLimit = "";
+    budgetError = null;
     budgetOpen = true;
   }
 
@@ -136,6 +140,7 @@
   async function saveBudget() {
     if (!canSaveBudget) return;
     savingBudget = true;
+    budgetError = null;
     try {
       // Append to the existing budgets (mock save_budgets replaces wholesale).
       const existing = (overview?.budget_status ?? []).map((b) => ({
@@ -144,9 +149,11 @@
       }));
       const merged = existing.filter((b) => b.category !== budgetCategory);
       merged.push({ category: budgetCategory, limit: Number(budgetLimit) });
-      await ipc.runAppAction("finance", "save_budgets", { budgets: merged });
+      await ipc.runAppAction("finance", "save_budgets", { budgets: merged, currency });
       budgetOpen = false;
       await load();
+    } catch (e) {
+      budgetError = `${e}`;
     } finally {
       savingBudget = false;
     }
@@ -177,13 +184,27 @@
             {money(overview.safe_to_spend)}
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => send("How's my month going?")}
-        >
-          <MessageCircle class="size-4" /> How's my month?
-        </Button>
+        <div class="flex items-center gap-2">
+          {#if (overview.currencies ?? []).length > 1}
+            <select
+              class="h-8 rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={currency}
+              onchange={(e) => load(e.currentTarget.value)}
+              aria-label="Currency"
+            >
+              {#each overview.currencies ?? [] as c (c)}
+                <option value={c}>{c}</option>
+              {/each}
+            </select>
+          {/if}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => send("How's my month going?")}
+          >
+            <MessageCircle class="size-4" /> How's my month?
+          </Button>
+        </div>
       </div>
     </div>
 
@@ -549,6 +570,7 @@
   onSave={saveBudget}
   canSave={canSaveBudget}
   saving={savingBudget}
+  error={budgetError}
 >
   <div class="space-y-4">
     <div class="flex items-center justify-between">

@@ -1,16 +1,12 @@
-//! Deterministic finance aggregation: the pure functions that turn stored
-//! transactions/accounts/budgets/goals into the numbers the dashboard shows
-//! (balances, net worth, budget status, goal progress, forecast, trends,
-//! recurring detection). No DataStore, no I/O — all unit-testable in isolation.
+//! Deterministic finance aggregation: the pure functions that turn transactions,
+//! accounts, budgets and goals into the numbers the dashboard shows. No DataStore,
+//! no I/O. Every function takes ONE currency's data; sums are whole minor units and
+//! become ordinary numbers only in the JSON they return.
 
-use super::import::coerce_amount;
-use super::DEFAULT_ACCOUNT;
+use super::money::{decimals, to_major};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use zanto_core::data::Record;
+use std::collections::{HashMap, HashSet};
 
-/// Income vs expense. Missing/unknown `type` defaults to Expense so legacy
-/// transactions (pre-v2, no `type` field) still aggregate correctly.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(super) enum TxnKind {
     Income,
@@ -19,45 +15,75 @@ pub(super) enum TxnKind {
     Transfer,
 }
 
-/// Normalize the `type` arg/field to a stored string ("income" | "expense").
-pub(super) fn txn_kind_str(v: Option<&Value>) -> &'static str {
-    match v.and_then(|v| v.as_str()) {
-        Some("income") => "income",
-        _ => "expense",
+impl TxnKind {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            TxnKind::Income => "income",
+            TxnKind::Expense => "expense",
+            TxnKind::Transfer => "transfer",
+        }
     }
 }
 
-/// A normalized view of a stored transaction, defaulting legacy/missing fields.
+/// A stored transaction, or a transfer (`account` → `to_account`) as one item.
+#[derive(Debug, Clone)]
 pub(super) struct Txn {
+    pub(super) id: i64,
     pub(super) kind: TxnKind,
-    pub(super) amount: f64, // always positive; sign comes from `kind`
+    pub(super) amount: i64, // minor units, always positive; the sign comes from `kind`
+    pub(super) currency: String,
     pub(super) category: String,
-    pub(super) date: String,
+    pub(super) date: String, // always a valid YYYY-MM-DD (CHECK in schema.rs)
+    pub(super) merchant: String,
+    pub(super) note: String,
+    pub(super) account: String,
+    pub(super) to_account: String,
+    pub(super) source: String,
 }
 
-pub(super) fn normalize_txn(v: &Value) -> Txn {
-    let kind = match v.get("type").and_then(|t| t.as_str()) {
-        Some("income") => TxnKind::Income,
-        Some("transfer") => TxnKind::Transfer,
-        _ => TxnKind::Expense, // missing/expense/unknown → expense
-    };
-    let category = v
-        .get("category")
-        .and_then(|c| c.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("uncategorized")
-        .to_string();
-    let date = v
-        .get("date")
-        .and_then(|d| d.as_str())
-        .unwrap_or("")
-        .to_string();
-    Txn {
-        kind,
-        amount: coerce_amount(v.get("amount")).abs(),
-        category,
-        date,
+impl Txn {
+    pub(super) fn month(&self) -> &str {
+        &self.date[..7]
     }
+
+    /// The record shape the UI and the AI read.
+    pub(super) fn to_json(&self) -> Value {
+        let mut v = json!({
+            "type": self.kind.as_str(), "date": self.date,
+            "amount": to_major(self.amount, decimals(&self.currency)), "currency": self.currency,
+            "category": self.category, "note": self.note, "source": self.source,
+            "account": self.account,
+        });
+        if self.kind == TxnKind::Transfer {
+            v["to_account"] = json!(self.to_account);
+        } else {
+            v["merchant"] = json!(self.merchant);
+        }
+        v
+    }
+}
+
+pub(super) struct Account {
+    pub(super) id: i64,
+    pub(super) name: String,
+    pub(super) kind: String,
+    pub(super) currency: String,
+    pub(super) opening: i64,
+}
+
+pub(super) struct Budget {
+    pub(super) category: String,
+    pub(super) currency: String,
+    pub(super) limit: i64,
+}
+
+pub(super) struct Goal {
+    pub(super) name: String,
+    pub(super) kind: String, // savings | debt
+    pub(super) account: String,
+    pub(super) currency: String,
+    pub(super) target: i64,
+    pub(super) target_date: Option<String>,
 }
 
 // Recurring-charge detection thresholds (named so they're tunable).
@@ -79,128 +105,117 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 
 /// Parse a `YYYY-MM-DD` date into a day ordinal, or None if malformed.
 fn date_ordinal(date: &str) -> Option<i64> {
-    let mut parts = date.split('-');
-    let y: i64 = parts.next()?.parse().ok()?;
-    let m: i64 = parts.next()?.parse().ok()?;
-    let d: i64 = parts.next()?.parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    Some(days_from_civil(y, m, d))
+    let mut parts = date.split('-').map(|p| p.parse::<i64>().ok());
+    Some(days_from_civil(parts.next()??, parts.next()??, parts.next()??))
 }
 
 /// Detect recurring expenses: same merchant + ~amount, ≥3 occurrences across ≥3
-/// distinct months with a ~monthly median gap. Returns merchant/amount/count/
-/// last_date/monthly_total, sorted by monthly_total desc.
-pub(super) fn detect_recurring(records: &[Record], _now_month: &str) -> Vec<Value> {
-    // (merchant_lower, amount rounded to whole unit) → [(ordinal, amount, date)]
-    #[allow(clippy::type_complexity)]
-    // reason: local variable, extracting a type alias would be over-engineering
-    let mut groups: HashMap<(String, i64), Vec<(i64, f64, String)>> = HashMap::new();
-    let mut display: HashMap<String, String> = HashMap::new();
-    for r in records {
-        let t = normalize_txn(&r.data);
-        if !matches!(t.kind, TxnKind::Expense) {
+/// distinct months with a ~monthly median gap. Sorted by monthly_total desc.
+pub(super) fn detect_recurring(txns: &[Txn], dec: u32) -> Vec<Value> {
+    // (merchant_lower, amount rounded to whole unit) → its charges
+    let mut groups: HashMap<(String, i64), Vec<(i64, &Txn)>> = HashMap::new();
+    for t in txns {
+        if t.kind != TxnKind::Expense || t.merchant.trim().is_empty() {
             continue;
         }
-        let merchant = r
-            .data
-            .get("merchant")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if merchant.trim().is_empty() {
-            continue;
-        }
-        let ord = match date_ordinal(&t.date) {
-            Some(o) => o,
-            None => continue,
-        };
-        let mlow = merchant.to_lowercase();
-        display
-            .entry(mlow.clone())
-            .or_insert_with(|| merchant.clone());
-        groups
-            .entry((mlow, t.amount.round() as i64))
-            .or_default()
-            .push((ord, t.amount, t.date.clone()));
+        let Some(ord) = date_ordinal(&t.date) else { continue };
+        let whole = to_major(t.amount, dec).round() as i64;
+        groups.entry((t.merchant.to_lowercase(), whole)).or_default().push((ord, t));
     }
 
-    let mut out = Vec::new();
-    for ((mlow, _), mut occ) in groups {
-        if occ.len() < RECUR_MIN_OCCURRENCES {
+    let mut found: Vec<(i64, Value)> = Vec::new();
+    for mut charges in groups.into_values() {
+        let months: HashSet<&str> = charges.iter().map(|(_, t)| t.month()).collect();
+        if charges.len() < RECUR_MIN_OCCURRENCES || months.len() < RECUR_MIN_MONTHS {
             continue;
         }
-        occ.sort_by_key(|(o, _, _)| *o);
-        let months: std::collections::HashSet<&str> =
-            occ.iter().map(|(_, _, d)| &d[..7.min(d.len())]).collect();
-        if months.len() < RECUR_MIN_MONTHS {
-            continue;
-        }
-        let mut gaps: Vec<i64> = occ.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        charges.sort_by_key(|(ord, _)| *ord);
+        let mut gaps: Vec<i64> = charges.windows(2).map(|w| w[1].0 - w[0].0).collect();
         gaps.sort_unstable();
-        let median = gaps[gaps.len() / 2];
-        if !(RECUR_MIN_GAP_DAYS..=RECUR_MAX_GAP_DAYS).contains(&median) {
+        if !(RECUR_MIN_GAP_DAYS..=RECUR_MAX_GAP_DAYS).contains(&gaps[gaps.len() / 2]) {
             continue;
         }
-        let count = occ.len();
-        let avg = occ.iter().map(|(_, a, _)| *a).sum::<f64>() / count as f64;
-        let amount = (avg * 100.0).round() / 100.0;
-        let last_date = occ
-            .iter()
-            .map(|(_, _, d)| d.clone())
-            .max()
-            .unwrap_or_default();
-        let merchant = display.get(&mlow).cloned().unwrap_or(mlow);
-        out.push(json!({
-            "merchant": merchant, "amount": amount, "count": count,
-            "last_date": last_date, "monthly_total": amount,
-        }));
+        let count = charges.len();
+        let average = divide(charges.iter().map(|(_, t)| t.amount).sum(), count as f64);
+        found.push((
+            average,
+            json!({
+                "merchant": charges[0].1.merchant, "amount": to_major(average, dec), "count": count,
+                "last_date": charges[count - 1].1.date, "monthly_total": to_major(average, dec),
+            }),
+        ));
     }
-    out.sort_by(|a, b| {
-        b["monthly_total"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .partial_cmp(&a["monthly_total"].as_f64().unwrap_or(0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    found.sort_by_key(|(amount, _)| std::cmp::Reverse(*amount));
+    found.into_iter().map(|(_, v)| v).collect()
+}
+
+/// Divide and round once, to the nearest minor unit.
+fn divide(minor: i64, by: f64) -> i64 {
+    (minor as f64 / by).round() as i64
+}
+
+/// Expense totals keyed by (month, category).
+pub(super) fn spend_by_month_category(txns: &[Txn]) -> HashMap<(&str, &str), i64> {
+    let mut out = HashMap::new();
+    for t in txns.iter().filter(|t| t.kind == TxnKind::Expense) {
+        *out.entry((t.month(), t.category.as_str())).or_insert(0) += t.amount;
+    }
     out
+}
+
+pub(super) fn spend_by_category(txns: &[Txn]) -> HashMap<&str, i64> {
+    let mut out = HashMap::new();
+    for t in txns.iter().filter(|t| t.kind == TxnKind::Expense) {
+        *out.entry(t.category.as_str()).or_insert(0) += t.amount;
+    }
+    out
+}
+
+/// Total of one kind per month.
+pub(super) fn total_by_month(txns: &[Txn], kind: TxnKind) -> HashMap<&str, i64> {
+    let mut out = HashMap::new();
+    for t in txns.iter().filter(|t| t.kind == kind) {
+        *out.entry(t.month()).or_insert(0) += t.amount;
+    }
+    out
+}
+
+/// Per-category totals, highest first (ties by name, so the order is stable).
+pub(super) fn ranked(totals: HashMap<&str, i64>) -> Vec<(&str, i64)> {
+    let mut v: Vec<_> = totals.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    v
 }
 
 /// Per-category expense series over the given months (top ~5 categories by total).
 /// Returns `{ months, categories: [{ category, data: [..per month..] }] }`.
-pub(super) fn compute_trends_data(records: &[Record], months: &[String]) -> Value {
-    let mset: std::collections::HashSet<&str> = months.iter().map(|s| s.as_str()).collect();
-    let mut by_mc: HashMap<(String, String), f64> = HashMap::new();
-    let mut totals: HashMap<String, f64> = HashMap::new();
-    for r in records {
-        let t = normalize_txn(&r.data);
-        if !matches!(t.kind, TxnKind::Expense) || t.date.len() < 7 {
-            continue;
+pub(super) fn compute_trends_data(txns: &[Txn], months: &[String], dec: u32) -> Value {
+    let spend = spend_by_month_category(txns);
+    let mut totals: HashMap<&str, i64> = HashMap::new();
+    for ((month, category), amount) in &spend {
+        if months.iter().any(|m| m == month) {
+            *totals.entry(category).or_insert(0) += amount;
         }
-        let m = &t.date[..7];
-        if !mset.contains(m) {
-            continue;
-        }
-        *by_mc
-            .entry((m.to_string(), t.category.clone()))
-            .or_insert(0.0) += t.amount;
-        *totals.entry(t.category).or_insert(0.0) += t.amount;
     }
-    let mut tv: Vec<(String, f64)> = totals.into_iter().collect();
-    tv.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    let categories: Vec<Value> = tv
+    let categories: Vec<Value> = ranked(totals)
         .into_iter()
         .take(5)
-        .map(|(c, _)| {
-            let data: Vec<f64> = months
-                .iter()
-                .map(|m| *by_mc.get(&(m.clone(), c.clone())).unwrap_or(&0.0))
-                .collect();
-            json!({ "category": c, "data": data })
-        })
+        .map(|(c, _)| json!({ "category": c, "data": category_series(&spend, months, c, dec) }))
         .collect();
     json!({ "months": months, "categories": categories })
+}
+
+/// One category's spend for each month.
+pub(super) fn category_series(
+    spend: &HashMap<(&str, &str), i64>,
+    months: &[String],
+    category: &str,
+    dec: u32,
+) -> Vec<f64> {
+    months
+        .iter()
+        .map(|m| to_major(*spend.get(&(m.as_str(), category)).unwrap_or(&0), dec))
+        .collect()
 }
 
 /// Rest-of-month run-rate forecast. `prev_months` are the complete months used
@@ -208,212 +223,92 @@ pub(super) fn compute_trends_data(records: &[Record], months: &[String]) -> Valu
 /// the *remaining* expected income/expense to the (month-to-date-inclusive) net
 /// worth. Expected = max(month-to-date, 3-month average).
 pub(super) fn compute_forecast_data(
-    records: &[Record],
-    net_worth: f64,
+    txns: &[Txn],
+    net_worth: i64,
     this_month: &str,
     prev_months: &[String],
+    dec: u32,
 ) -> Value {
-    let (mut mtd_exp, mut mtd_inc) = (0.0_f64, 0.0_f64);
-    let mut by_month_exp: HashMap<String, f64> = HashMap::new();
-    let mut by_month_inc: HashMap<String, f64> = HashMap::new();
-    for r in records {
-        let t = normalize_txn(&r.data);
-        if t.date.len() < 7 {
-            continue;
-        }
-        let m = t.date[..7].to_string();
-        match t.kind {
-            TxnKind::Expense => {
-                if m == this_month {
-                    mtd_exp += t.amount;
-                }
-                *by_month_exp.entry(m).or_insert(0.0) += t.amount;
-            }
-            TxnKind::Income => {
-                if m == this_month {
-                    mtd_inc += t.amount;
-                }
-                *by_month_inc.entry(m).or_insert(0.0) += t.amount;
-            }
-            TxnKind::Transfer => {}
-        }
-    }
-    let avg = |map: &HashMap<String, f64>| -> f64 {
-        if prev_months.is_empty() {
-            return 0.0;
-        }
-        let sum: f64 = prev_months
-            .iter()
-            .map(|m| *map.get(m).unwrap_or(&0.0))
-            .sum();
-        sum / prev_months.len() as f64
+    let month_and_average = |kind| {
+        let by_month = total_by_month(txns, kind);
+        let get = |m: &str| *by_month.get(m).unwrap_or(&0);
+        let sum = prev_months.iter().map(|m| get(m)).sum();
+        (get(this_month), divide(sum, prev_months.len().max(1) as f64))
     };
-    let avg_exp = avg(&by_month_exp);
-    let avg_inc = avg(&by_month_inc);
+    let (mtd_exp, avg_exp) = month_and_average(TxnKind::Expense);
+    let (mtd_inc, avg_inc) = month_and_average(TxnKind::Income);
     let expected_expense = mtd_exp.max(avg_exp);
     let expected_income = mtd_inc.max(avg_inc);
     let projected = net_worth + (expected_income - mtd_inc) - (expected_expense - mtd_exp);
     json!({
         "month": this_month,
-        "projected_net_worth": projected,
-        "expected_income": expected_income,
-        "expected_expense": expected_expense,
-        "avg_monthly_expense": avg_exp,
-        "month_to_date_income": mtd_inc,
-        "month_to_date_expense": mtd_exp,
+        "projected_net_worth": to_major(projected, dec),
+        "expected_income": to_major(expected_income, dec),
+        "expected_expense": to_major(expected_expense, dec),
+        "avg_monthly_expense": to_major(avg_exp, dec),
+        "month_to_date_income": to_major(mtd_inc, dec),
+        "month_to_date_expense": to_major(mtd_exp, dec),
     })
 }
 
 /// Goal progress derived from the linked account's balance. Savings: current vs
 /// target; debt: amount still owed (a liability account's negative balance).
-pub(super) fn compute_goal_status(goals: &[Value], accounts: &[Value]) -> Vec<Value> {
-    let balance_of = |name: &str| -> f64 {
-        accounts
-            .iter()
-            .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(name))
-            .and_then(|a| a.get("balance").and_then(|v| v.as_f64()))
-            .unwrap_or(0.0)
-    };
+pub(super) fn compute_goal_status(goals: &[Goal], balances: &HashMap<&str, i64>, dec: u32) -> Vec<Value> {
     goals
         .iter()
-        .filter_map(|g| {
-            let name = g
-                .get("name")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())?
-                .to_string();
-            let kind = match g.get("kind").and_then(|v| v.as_str()) {
-                Some("debt") => "debt",
-                _ => "savings",
-            };
-            let account = g
-                .get("account")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let target = g.get("target").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            // A goal whose account isn't present at all is "unlinked" — it must
-            // never claim complete just because a missing balance reads as 0.
-            let linked = accounts
-                .iter()
-                .any(|a| a.get("name").and_then(|v| v.as_str()) == Some(account.as_str()));
-            let b = balance_of(&account);
+        .map(|g| {
+            // A goal without an account must never claim complete just because a
+            // missing balance reads as 0.
+            let linked = balances.get(g.account.as_str());
+            let balance = *linked.unwrap_or(&0);
+            let linked = linked.is_some();
+            let share = |part: i64| (part as f64 / g.target as f64).clamp(0.0, 1.0);
             let mut out = json!({
-                "name": name, "kind": kind, "account": account, "target": target, "linked": linked,
-                "target_date": g.get("target_date").cloned().unwrap_or(Value::Null),
+                "name": g.name, "kind": g.kind, "account": g.account, "linked": linked,
+                "target": to_major(g.target, dec), "target_date": g.target_date,
             });
-            if kind == "debt" {
-                let owed = (-b).max(0.0);
-                let progress = if target > 0.0 {
-                    (1.0 - owed / target).clamp(0.0, 1.0)
-                } else if owed == 0.0 {
-                    1.0
-                } else {
-                    0.0
-                };
-                out["owed"] = json!(owed);
-                out["progress"] = json!(progress);
-                out["complete"] = json!(linked && owed <= 0.0);
+            if g.kind == "debt" {
+                let owed = (-balance).max(0);
+                out["owed"] = json!(to_major(owed, dec));
+                out["progress"] = json!(match (g.target > 0, owed) {
+                    (true, _) => 1.0 - share(owed),
+                    (false, 0) => 1.0,
+                    (false, _) => 0.0,
+                });
+                out["complete"] = json!(linked && owed == 0);
             } else {
-                let current = b.max(0.0);
-                let progress = if target > 0.0 {
-                    (current / target).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                out["current"] = json!(current);
-                out["progress"] = json!(progress);
-                out["remaining"] = json!((target - current).max(0.0));
-                out["complete"] = json!(linked && target > 0.0 && current >= target);
+                let current = balance.max(0);
+                out["current"] = json!(to_major(current, dec));
+                out["progress"] = json!(if g.target > 0 { share(current) } else { 0.0 });
+                out["remaining"] = json!(to_major((g.target - current).max(0), dec));
+                out["complete"] = json!(linked && g.target > 0 && current >= g.target);
             }
-            Some(out)
+            out
         })
         .collect()
 }
 
-/// The seeded default account list (one cash account).
-pub(super) fn default_accounts() -> Value {
-    json!([{ "name": DEFAULT_ACCOUNT, "type": "cash", "opening_balance": 0.0 }])
-}
-
-/// Per-account balances + net worth. Each account = opening_balance + income −
-/// expense + transfers_in − transfers_out for that account. Transfers move money
-/// between accounts but leave net worth unchanged. Returns (accounts, net_worth).
-pub(super) fn compute_account_balances(
-    accounts: &[Value],
-    records: &[Record],
-) -> (Vec<Value>, f64) {
-    let mut bal: HashMap<String, f64> = HashMap::new();
-    let mut order: Vec<(String, String)> = Vec::new(); // declared (name, type) — preserve order
-    let mut declared: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for a in accounts {
-        let name = a
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if name.is_empty() {
-            continue;
+/// Balance per account name: opening + income − expense, with transfers moving
+/// money from one account to the other.
+pub(super) fn compute_balances<'a>(accounts: &'a [Account], txns: &[Txn]) -> HashMap<&'a str, i64> {
+    let mut balances: HashMap<&str, i64> =
+        accounts.iter().map(|a| (a.name.as_str(), a.opening)).collect();
+    let mut add = |name: &str, amount: i64| {
+        if let Some(b) = balances.get_mut(name) {
+            *b += amount;
         }
-        let typ = a
-            .get("type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("cash")
-            .to_string();
-        bal.insert(
-            name.clone(),
-            a.get("opening_balance")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-        );
-        declared.insert(name.clone());
-        order.push((name, typ));
-    }
-    // Apply every transaction to its account, creating a bucket for any account
-    // a transaction references that ISN'T declared (renamed/deleted account) —
-    // so money is never silently dropped from net worth.
-    for r in records {
-        let t = normalize_txn(&r.data);
-        let acct = r
-            .data
-            .get("account")
-            .and_then(|v| v.as_str())
-            .unwrap_or(DEFAULT_ACCOUNT)
-            .to_string();
+    };
+    for t in txns {
         match t.kind {
-            TxnKind::Income => *bal.entry(acct).or_insert(0.0) += t.amount,
-            TxnKind::Expense => *bal.entry(acct).or_insert(0.0) -= t.amount,
+            TxnKind::Income => add(&t.account, t.amount),
+            TxnKind::Expense => add(&t.account, -t.amount),
             TxnKind::Transfer => {
-                *bal.entry(acct).or_insert(0.0) -= t.amount;
-                let to = r
-                    .data
-                    .get("to_account")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if !to.is_empty() {
-                    *bal.entry(to).or_insert(0.0) += t.amount;
-                }
+                add(&t.account, -t.amount);
+                add(&t.to_account, t.amount);
             }
         }
     }
-    let mut net = 0.0;
-    let mut out: Vec<Value> = Vec::new();
-    for (name, typ) in &order {
-        let b = *bal.get(name).unwrap_or(&0.0);
-        net += b;
-        out.push(json!({ "name": name, "type": typ, "balance": b }));
-    }
-    // Orphaned accounts (referenced by transactions but not declared) surface as
-    // "unlinked" rather than vanishing. Sorted for stable output.
-    let mut orphans: Vec<(&String, &f64)> =
-        bal.iter().filter(|(n, _)| !declared.contains(*n)).collect();
-    orphans.sort_by(|a, b| a.0.cmp(b.0));
-    for (name, b) in orphans {
-        net += *b;
-        out.push(json!({ "name": name, "type": "unlinked", "balance": *b }));
-    }
-    (out, net)
+    balances
 }
 
 /// Budget vs actual for the current month. `f` is the fraction of the month
@@ -422,31 +317,28 @@ pub(super) fn compute_account_balances(
 /// budgeted category (with `projected` + `on_track_to_exceed`); `over_budget` is
 /// already over; `pace_warnings` is projected-to-exceed but not yet over.
 pub(super) fn compute_budget_status(
-    budgets: &[Value],
-    spent_by_cat: &HashMap<String, f64>,
+    budgets: &[Budget],
+    spent_by_cat: &HashMap<&str, i64>,
     f: f64,
+    dec: u32,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
-    let mut status = Vec::new();
-    let mut over = Vec::new();
-    let mut pace = Vec::new();
+    let major = |minor| to_major(minor, dec);
+    let (mut status, mut over, mut pace) = (Vec::new(), Vec::new(), Vec::new());
     for b in budgets {
-        let category = b.get("category").and_then(|v| v.as_str()).unwrap_or("");
-        let limit = b.get("limit").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        if category.is_empty() || limit <= 0.0 {
-            continue;
-        }
-        let spent = *spent_by_cat.get(category).unwrap_or(&0.0);
+        let (category, limit) = (&b.category, b.limit);
+        let spent = *spent_by_cat.get(category.as_str()).unwrap_or(&0);
         let is_over = spent > limit;
-        let projected = if f > 0.0 { spent / f } else { spent };
+        let projected = if f > 0.0 { divide(spent, f) } else { spent };
         let on_track = !is_over && projected > limit;
         status.push(json!({
-            "category": category, "limit": limit, "spent": spent, "pct": spent / limit,
-            "over": is_over, "projected": projected, "on_track_to_exceed": on_track,
+            "category": category, "limit": major(limit), "spent": major(spent),
+            "pct": spent as f64 / limit as f64, "over": is_over,
+            "projected": major(projected), "on_track_to_exceed": on_track,
         }));
         if is_over {
-            over.push(json!({ "category": category, "limit": limit, "spent": spent, "by": spent - limit }));
+            over.push(json!({ "category": category, "limit": major(limit), "spent": major(spent), "by": major(spent - limit) }));
         } else if on_track {
-            pace.push(json!({ "category": category, "limit": limit, "spent": spent, "projected": projected }));
+            pace.push(json!({ "category": category, "limit": major(limit), "spent": major(spent), "projected": major(projected) }));
         }
     }
     (status, over, pace)
@@ -466,21 +358,6 @@ pub(super) fn days_in_month(year: i64, month: u32) -> u32 {
         }
         _ => 30,
     }
-}
-
-/// Lifetime balance = sum(income) − sum(expense) over normalized records.
-pub(super) fn lifetime_balance(records: &[Record]) -> f64 {
-    records
-        .iter()
-        .map(|r| {
-            let t = normalize_txn(&r.data);
-            match t.kind {
-                TxnKind::Income => t.amount,
-                TxnKind::Expense => -t.amount,
-                TxnKind::Transfer => 0.0, // internal move — neutral to balance
-            }
-        })
-        .sum()
 }
 
 /// The `n` months ending at `end` (inclusive), oldest → newest, as `YYYY-MM`.

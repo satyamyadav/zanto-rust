@@ -47,6 +47,7 @@ const summaryBlock = {
   // net, and by_category as an array of { category, total } objects.
   data: {
     month: "June 2026",
+    currency: "USD",
     income: 2000,
     total: 12.5,
     net: 1987.5,

@@ -101,3 +101,29 @@ test("adding an account leaves other opening balances unchanged", async ({ page 
   await page.getByRole("button", { name: "Edit account" }).first().click();
   await expect(page.getByLabel("Opening balance")).toHaveValue("1200");
 });
+
+test("accounts: currencies are totalled apart, renaming leaves no copy, errors show", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Finance" }).click();
+  await page.getByRole("tab", { name: "Accounts" }).click();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Visa");
+  await page.getByLabel("Currency").selectOption("INR");
+  await page.getByLabel("Opening balance").fill("50");
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("already exists");
+  await page.getByLabel("Name", { exact: true }).fill("Mumbai");
+  await save.click();
+
+  // Once on the account's card, once as its own net worth line.
+  await expect(page.getByText("₹50.00")).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit account" }).first().click();
+  await page.getByLabel("Name", { exact: true }).fill("Main bank");
+  await save.click();
+  await expect(page.getByText("Main bank", { exact: true })).toBeVisible();
+  await expect(page.getByText("Checking", { exact: true })).toHaveCount(0);
+});

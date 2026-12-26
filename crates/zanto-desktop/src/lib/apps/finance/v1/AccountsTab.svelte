@@ -9,33 +9,32 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
 
-  type Account = { name: string; type: string; opening_balance: number; balance: number };
+  type Account = {
+    id: number;
+    name: string;
+    type: string;
+    currency: string;
+    opening_balance: number;
+    balance: number;
+  };
 
   let accounts = $state<Account[]>([]);
-  let currency = $state<string | undefined>(undefined);
   let error = $state<string | null>(null);
   let loading = $state(false);
   let editing = $state(false);
 
-  const netWorth = $derived(accounts.reduce((s, a) => s + a.balance, 0));
+  // One total per currency: different currencies are never added together.
+  const netWorth = $derived.by(() => {
+    const totals = new Map<string, number>();
+    for (const a of accounts) totals.set(a.currency, (totals.get(a.currency) ?? 0) + a.balance);
+    return [...totals];
+  });
 
   async function load() {
     loading = true;
     error = null;
     try {
-      const [res, ov] = await Promise.all([
-        ipc.queryApp("finance", "accounts"),
-        ipc.queryApp("finance", "overview"),
-      ]);
-      // `accounts` has only opening balances; current balances come from `overview`.
-      const balances = new Map<string, number>(
-        (ov?.accounts ?? []).map((a: Account) => [a.name, a.balance]),
-      );
-      accounts = ((res?.accounts ?? []) as Account[]).map((a) => ({
-        ...a,
-        balance: balances.get(a.name) ?? a.opening_balance,
-      }));
-      currency = ov?.currency;
+      accounts = (await ipc.queryApp("finance", "accounts"))?.accounts ?? [];
     } catch (e) {
       error = `${e}`;
     } finally {
@@ -46,60 +45,51 @@
 
   // ── Account editor overlay ──────────────────────────────────────────────────
   let sheetOpen = $state(false);
-  let sheetTitle = $state("Add account");
-  let editIndex = $state<number | null>(null); // null = new
+  let sheetError = $state<string | null>(null);
+  let editId = $state<number | null>(null); // null = new
   let fName = $state("");
   let fType = $state("checking");
-  let fOpening = $state("");
+  let fCurrency = $state("");
+  let fOpening = $state<string | number>("");
   let saving = $state(false);
 
   const ACCOUNT_TYPES = ["checking", "savings", "credit", "cash", "investment"];
+  const CURRENCIES = Intl.supportedValuesOf("currency");
 
-  function openNew() {
-    editIndex = null;
-    sheetTitle = "Add account";
-    fName = "";
-    fType = "checking";
-    fOpening = "";
-    sheetOpen = true;
-  }
-
-  function openEdit(i: number) {
-    const a = accounts[i];
-    editIndex = i;
-    sheetTitle = "Edit account";
-    fName = a.name;
-    fType = a.type;
-    fOpening = String(a.opening_balance);
+  function openSheet(a?: Account) {
+    editId = a?.id ?? null;
+    fName = a?.name ?? "";
+    fType = a?.type ?? "checking";
+    fCurrency = a?.currency ?? accounts[0]?.currency ?? "USD";
+    fOpening = a?.opening_balance ?? "";
+    sheetError = null;
     sheetOpen = true;
   }
 
   const canSave = $derived(!!fName.trim());
 
-  async function save() {
-    if (!canSave) return;
+  async function run(action: string, args: Record<string, unknown>) {
     saving = true;
+    sheetError = null;
     try {
-      // Rebuild the full account list (mock save_accounts replaces wholesale).
-      const list = accounts.map((a) => ({
-        name: a.name,
-        type: a.type,
-        opening_balance: a.opening_balance,
-      }));
-      const entry = {
-        name: fName.trim(),
-        type: fType,
-        opening_balance: Number(fOpening) || 0,
-      };
-      if (editIndex === null) list.push(entry);
-      else list[editIndex] = entry;
-      await ipc.runAppAction("finance", "save_accounts", { accounts: list });
+      await ipc.runAppAction("finance", action, args);
       sheetOpen = false;
       await load();
+    } catch (e) {
+      sheetError = `${e}`;
     } finally {
       saving = false;
     }
   }
+
+  const save = () =>
+    run("save_account", {
+      id: editId,
+      name: fName.trim(),
+      type: fType,
+      currency: fCurrency,
+      opening_balance: Number(fOpening) || 0,
+    });
 </script>
 
 <div class="space-y-4">
@@ -107,9 +97,11 @@
   <div class="flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-4">
     <div>
       <div class="text-xs text-muted-foreground">Net worth</div>
-      <div class="mt-1 font-display text-3xl font-semibold tabular-nums">
-        {formatCurrency(netWorth, currency)}
-      </div>
+      {#each netWorth as [currency, total] (currency)}
+        <div class="mt-1 font-display text-3xl font-semibold tabular-nums">
+          {formatCurrency(total, currency)}
+        </div>
+      {/each}
     </div>
     <div class="flex items-center gap-2">
       <Button
@@ -119,7 +111,7 @@
       >
         <Pencil class="size-3.5" /> Edit
       </Button>
-      <Button size="sm" onclick={openNew}>
+      <Button size="sm" onclick={() => openSheet()}>
         <Plus class="size-3.5" /> Account
       </Button>
     </div>
@@ -141,7 +133,7 @@
     </div>
   {:else}
     <div class="grid grid-cols-2 gap-3">
-      {#each accounts as a, i (a.name)}
+      {#each accounts as a (a.id)}
         <div class="rounded-lg border border-border bg-card p-3">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -153,7 +145,7 @@
                 <button
                   type="button"
                   class="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  onclick={() => openEdit(i)}
+                  onclick={() => openSheet(a)}
                   aria-label="Edit account"
                 >
                   <Pencil class="size-3.5" />
@@ -168,7 +160,7 @@
               a.balance < 0 ? "text-destructive" : "",
             ].join(" ")}
           >
-            {formatCurrency(a.balance, currency)}
+            {formatCurrency(a.balance, a.currency)}
           </div>
         </div>
       {/each}
@@ -177,10 +169,10 @@
 </div>
 
 <!-- Account editor overlay -->
-<EditSheet bind:open={sheetOpen} title={sheetTitle} onSave={save} {canSave} {saving}>
+<EditSheet bind:open={sheetOpen} title={editId === null ? "Add account" : "Edit account"} onSave={save} {canSave} {saving} error={sheetError}>
   <div class="space-y-4">
     <div class="flex items-center justify-between">
-      <div class="text-xs text-muted-foreground">Name, type and opening balance.</div>
+      <div class="text-xs text-muted-foreground">Name, type, currency and opening balance.</div>
       <AiEditButton prompt="Add a new account" size="md" />
     </div>
     <label class="block space-y-1">
@@ -199,8 +191,24 @@
       </select>
     </label>
     <label class="block space-y-1">
+      <span class="text-xs font-medium text-muted-foreground">Currency</span>
+      <select
+        class="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        bind:value={fCurrency}
+      >
+        {#each CURRENCIES as c (c)}
+          <option value={c}>{c}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="block space-y-1">
       <span class="text-xs font-medium text-muted-foreground">Opening balance</span>
       <Input type="number" step="0.01" bind:value={fOpening} placeholder="0" />
     </label>
+    {#if editId !== null}
+      <Button variant="outline" size="sm" disabled={saving} onclick={() => run("delete_account", { id: editId })}>
+        Delete account
+      </Button>
+    {/if}
   </div>
 </EditSheet>

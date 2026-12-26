@@ -3,10 +3,9 @@
 //! Aggregation is deterministic Rust (never the LLM).
 //!
 //! Storage (W5): typed SQLite `fin_*` tables (see `schema.rs`), not the schemaless
-//! JSON `DataStore`. Handlers read/write typed rows but RECONSTRUCT each
-//! transaction as a legacy-shaped `Record` before feeding the unchanged aggregate
-//! functions in `aggregate.rs`, so the business logic and JSON output shapes are
-//! byte-identical to the JSON-store era.
+//! JSON `DataStore`. Money is exact: whole minor units everywhere, turned into
+//! ordinary numbers only in the JSON sent to the UI and the AI (see `money.rs`).
+//! Every total is for one currency.
 
 use crate::app::{App, AppManifest, ComponentDecl, StartAction};
 use serde_json::{json, Value};
@@ -14,16 +13,18 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use zanto_core::chat::{AppResult, GenaiTool, Target};
-use zanto_core::data::{DataStore, Record};
+use zanto_core::data::DataStore;
 use zanto_core::rusqlite::{self, params, Connection, OptionalExtension};
 use zanto_core::session::{format_ts_display, unix_now_pub};
 
 mod aggregate;
 mod import;
+mod money;
 mod schema;
 use aggregate::*;
 pub(crate) use import::suggest_mapping;
-use import::{coerce_amount, import_hash, import_row_to_args};
+use import::{import_hash, read_rows};
+use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
 
 /// Dashboard widget layout — the one remaining JSON store. Widgets are pure UI
 /// layout (no integrity to enforce, no `fin_*` table), so they stay in the
@@ -57,6 +58,21 @@ const DEFAULT_CATEGORIES: &[&str] = &[
     "entertainment",
     "other",
 ];
+
+/// Used until the user has an account or a profile.
+const FALLBACK_CURRENCY: &str = "USD";
+
+struct Profile {
+    currency: String,
+    monthly_income: Option<i64>,
+}
+
+/// Which currency a total is for, and which others the user has.
+struct View {
+    currency: String,
+    currencies: Vec<String>,
+    dec: u32,
+}
 
 pub struct FinanceApp {
     manifest: AppManifest,
@@ -147,172 +163,93 @@ impl FinanceApp {
 
     fn do_add_transaction(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        // Amount is stored POSITIVE; the sign is carried by `type` so aggregation
-        // is unambiguous regardless of how the model phrased the value.
-        let kind = txn_kind_str(args.get("type"));
-        let amount = coerce_amount(args.get("amount")).abs();
-        let merchant = args
-            .get("merchant")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        // Enforce categories: keep a requested category only if it's known; else try
-        // merchant rules; else "uncategorized" (review queue).
-        let category = self.resolve_category(
-            data,
-            &merchant,
-            args.get("category").and_then(|v| v.as_str()),
-        );
-        let note = args
-            .get("note")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let date = args
-            .get("date")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(today);
-        let source = match args.get("source").and_then(|v| v.as_str()) {
-            Some("import") => "import",
-            _ => "manual",
+        // Which of the user's own accounts this belongs to. Defaults to Cash.
+        let account = text(&args, "account").unwrap_or(DEFAULT_ACCOUNT).to_string();
+        let currency = self.account_currency(data, &account)?;
+        let merchant = text(&args, "merchant").unwrap_or("").to_string();
+        let mut t = Txn {
+            id: 0,
+            kind: txn_kind(args.get("type")),
+            amount: positive_amount(&args, "amount", &currency)?,
+            // Keep a requested category only if it's known; else try merchant rules;
+            // else "uncategorized" (review queue).
+            category: self.resolve_category(data, &merchant, text(&args, "category")),
+            date: date_or_today(&args)?,
+            note: text(&args, "note").unwrap_or("").to_string(),
+            source: match text(&args, "source") {
+                Some("import") => "import",
+                _ => "manual",
+            }
+            .to_string(),
+            to_account: String::new(),
+            currency,
+            merchant,
+            account,
         };
-        // Which of the user's own accounts this belongs to (v0.4). Defaults to Cash.
-        let account = args
-            .get("account")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_ACCOUNT)
-            .to_string();
 
-        // Import dedupe: an imported row carries a stable hash of date+amount+
-        // merchant; if one already exists, skip (re-running an import is a no-op).
-        let import_h =
-            (source == "import").then(|| import_hash(&date, amount, &merchant, &account));
-
+        // Import dedupe: an imported row carries a stable hash; if one already
+        // exists, skip (re-running an import is a no-op).
+        let hash = (t.source == "import").then(|| import_hash(&t.date, t.amount, &t.merchant, &t.account));
         let ws = data.workspace().to_string();
-        let result = data
-            .with_conn(|c| {
-                if let Some(h) = &import_h {
-                    let exists: bool = c
-                        .query_row(
-                            "SELECT 1 FROM fin_transactions WHERE workspace = ?1 AND import_hash = ?2 LIMIT 1",
-                            params![ws, h],
-                            |_| Ok(()),
-                        )
-                        .optional()?
-                        .is_some();
-                    if exists {
-                        return Ok(json!({ "status": "duplicate_skipped", "import_hash": h }));
-                    }
-                }
-                let account_id = ensure_account_id(c, &ws, &account)?;
-                let category_id = category_id_for(c, &ws, &category)?;
-                let now = unix_now_pub() as i64;
-                c.execute(
-                    "INSERT INTO fin_transactions
-                       (workspace, account_id, category_id, amount, transaction_type,
-                        merchant, notes, transaction_date, source, import_hash, created_at)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                    params![
-                        ws,
-                        account_id,
-                        category_id,
-                        amount,
-                        kind,
-                        merchant,
-                        note,
-                        date,
-                        source,
-                        import_h,
-                        now
-                    ],
+        let added = sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            if let Some(h) = &hash {
+                let exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM fin_transactions WHERE workspace = ?1 AND import_hash = ?2)",
+                    params![ws, h],
+                    |r| r.get(0),
                 )?;
-                let id = c.last_insert_rowid();
-                // Reconstruct the SAME JSON record the JSON store returned.
-                let mut record = json!({
-                    "type": kind, "date": date, "amount": amount, "merchant": merchant,
-                    "category": category, "note": note, "source": source, "account": account,
-                });
-                if let Some(h) = &import_h {
-                    record["import_hash"] = json!(h);
+                if exists {
+                    return Ok(false);
                 }
-                Ok(json!({ "status": "added", "id": id, "record": record }))
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(result)
+            }
+            let account_id = ensure_account_id(&tx, &ws, &t.account)?;
+            t.id = insert_txn(&tx, &ws, account_id, &t, None, hash.as_deref())?;
+            tx.commit()?;
+            Ok(true)
+        })?;
+        if !added {
+            return Ok(json!({ "status": "duplicate_skipped" }));
+        }
+        Ok(json!({ "status": "added", "id": t.id, "record": t.to_json() }))
     }
 
-    /// Edit a transaction by id. Only the provided fields are changed; amount is
-    /// re-coerced to a positive number, type is normalized.
+    /// Edit a transaction by id. Only the provided fields are changed.
     fn do_update_transaction(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let id = args
-            .get("id")
-            .and_then(|v| v.as_i64())
-            .ok_or_else(|| "update_transaction requires an integer `id`".to_string())?;
-
-        // Load the current record (legacy shape) so we apply the SAME field-merge +
-        // category re-resolution the JSON path did.
+        let id = id_arg(&args)?;
         let ws = data.workspace().to_string();
-        let existing = data
-            .with_conn(|c| load_one_txn_record(c, &ws, id))
-            .map_err(|e| e.to_string())?
+        let mut t = sql(data, |c| load_txns(c, &ws, Some(id)))?
+            .pop()
             .ok_or_else(|| format!("no transaction with id {id}"))?;
-        let mut rec = existing.data;
-        {
-            let obj = rec
-                .as_object_mut()
-                .ok_or_else(|| "transaction record is not an object".to_string())?;
-            if args.get("type").is_some() {
-                obj.insert("type".into(), json!(txn_kind_str(args.get("type"))));
-            }
-            if args.get("amount").is_some() {
-                obj.insert(
-                    "amount".into(),
-                    json!(coerce_amount(args.get("amount")).abs()),
-                );
-            }
-            for field in ["merchant", "category", "date", "note"] {
-                if let Some(s) = args.get(field).and_then(|v| v.as_str()) {
-                    obj.insert(field.into(), json!(s));
-                }
-            }
+
+        if args.get("type").is_some() {
+            t.kind = txn_kind(args.get("type"));
         }
-        // Re-resolve the category when merchant or category changed, so edits go
-        // through the same enforcement as adds.
+        if args.get("amount").is_some() {
+            t.amount = positive_amount(&args, "amount", &t.currency)?;
+        }
+        if let Some(date) = args.get("date").and_then(|v| v.as_str()) {
+            t.date = valid_date(date)?;
+        }
+        let given = |key: &str| args.get(key).and_then(|v| v.as_str()).map(str::to_string);
+        t.merchant = given("merchant").unwrap_or(t.merchant);
+        t.note = given("note").unwrap_or(t.note);
+        // Edits go through the same category enforcement as adds.
         if args.get("category").is_some() || args.get("merchant").is_some() {
-            let merchant = rec
-                .get("merchant")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let requested = rec
-                .get("category")
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            let resolved = self.resolve_category(data, &merchant, requested.as_deref());
-            rec["category"] = json!(resolved);
+            let requested = given("category").unwrap_or(t.category);
+            t.category = self.resolve_category(data, &t.merchant, Some(&requested));
         }
 
-        // Write the merged fields back to the typed row.
-        let kind = txn_kind_str(rec.get("type"));
-        let amount = coerce_amount(rec.get("amount")).abs();
-        let merchant = rec.get("merchant").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let note = rec.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let date = rec.get("date").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let category = rec.get("category").and_then(|v| v.as_str()).unwrap_or("uncategorized").to_string();
-        data.with_conn(|c| {
-            let category_id = category_id_for(c, &ws, &category)?;
+        sql(data, |c| {
+            let category_id = category_id_for(c, &ws, &t.category)?;
             c.execute(
-                "UPDATE fin_transactions SET transaction_type=?1, amount=?2, merchant=?3,
+                "UPDATE fin_transactions SET direction=?1, amount_minor=?2, merchant=?3,
                    notes=?4, transaction_date=?5, category_id=?6 WHERE id=?7 AND workspace=?8",
-                params![kind, amount, merchant, note, date, category_id, id, ws],
-            )?;
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(json!({ "status": "updated", "id": id, "record": rec }))
+                params![direction(t.kind), t.amount, t.merchant, t.note, t.date, category_id, id, ws],
+            )
+        })?;
+        Ok(json!({ "status": "updated", "id": id, "record": t.to_json() }))
     }
 
     /// Delete a transaction by id. Idempotent at the store layer.
@@ -325,7 +262,7 @@ impl FinanceApp {
         let ws = data.workspace().to_string();
         data.with_conn(|c| {
             c.execute(
-                "DELETE FROM fin_transactions WHERE id = ?1 AND workspace = ?2",
+                "DELETE FROM fin_transactions WHERE id = ?1 AND workspace = ?2 AND transfer_id IS NULL",
                 params![id, ws],
             )?;
             Ok(())
@@ -441,330 +378,249 @@ impl FinanceApp {
     }
 
     fn compute_transactions(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let cat_filter = args.get("category").and_then(|v| v.as_str()).map(str::to_string);
-        let month_filter = args.get("month").and_then(|v| v.as_str()).map(str::to_string);
-        let all = self.load_txn_records(data)?;
-        // Include each row's `id` so the UI can edit/delete a specific transaction.
-        // Filter in Rust over the legacy-shaped records to match the JSON-store
-        // semantics exactly (category Eq; month substring-of-date).
-        let rows: Vec<Value> = all
-            .into_iter()
-            .filter(|r| {
-                cat_filter
-                    .as_deref()
-                    .map(|c| r.data.get("category").and_then(|v| v.as_str()) == Some(c))
-                    .unwrap_or(true)
-            })
-            .filter(|r| {
-                month_filter
-                    .as_deref()
-                    .map(|m| {
-                        r.data
-                            .get("date")
-                            .and_then(|v| v.as_str())
-                            .map(|d| d.contains(m))
-                            .unwrap_or(false)
-                    })
-                    .unwrap_or(true)
-            })
-            .map(|r| {
-                let mut o = r.data;
-                // Transfers live in a separate AUTOINCREMENT table (`fin_transfers`)
-                // whose ids overlap `fin_transactions` ids. Namespace transfer ids
-                // as a string so they can never be fed back to update/delete_transaction
-                // (which take an integer id and run against `fin_transactions`) — a bare
-                // numeric id would otherwise hit a same-numbered, unrelated transaction.
-                let is_transfer = o.get("type").and_then(|v| v.as_str()) == Some("transfer");
-                o["id"] = if is_transfer {
-                    json!(format!("tr:{}", r.id))
-                } else {
-                    json!(r.id)
+        let category = args.get("category").and_then(|v| v.as_str());
+        let month = args.get("month").and_then(|v| v.as_str());
+        let rows: Vec<Value> = self
+            .load_all(data)?
+            .iter()
+            .filter(|t| category.is_none_or(|c| t.category == c))
+            .filter(|t| month.is_none_or(|m| t.date.contains(m)))
+            .map(|t| {
+                let mut row = t.to_json();
+                // Transfer ids come from their own table and can equal a transaction's
+                // id. As text they can never reach update/delete_transaction.
+                row["id"] = match t.kind {
+                    TxnKind::Transfer => json!(format!("tr:{}", t.id)),
+                    _ => json!(t.id),
                 };
-                o
+                row
             })
             .collect();
         Ok(json!({ "rows": rows }))
     }
 
     fn compute_monthly_summary(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let month = args
-            .get("month")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| today()[..7].to_string()); // YYYY-MM
+        let month = text(&args, "month").map_or_else(|| today()[..7].to_string(), String::from);
+        let (view, txns) = self.load_view(data, &args)?;
+        let major = |minor| to_major(minor, view.dec);
 
-        let all = self.load_txn_records(data)?;
-        let mut income = 0.0_f64;
-        let mut total = 0.0_f64; // expenses
-        let mut by_cat: HashMap<String, f64> = HashMap::new();
-        for r in &all {
-            let t = normalize_txn(&r.data);
-            if !t.date.starts_with(&month) {
-                continue;
-            }
-            match t.kind {
-                TxnKind::Income => income += t.amount,
-                TxnKind::Expense => {
-                    total += t.amount;
-                    *by_cat.entry(t.category).or_insert(0.0) += t.amount;
-                }
-                TxnKind::Transfer => {} // neutral to a month's income/expense
-            }
-        }
-        let by_category: Vec<Value> = by_cat
+        let in_month: Vec<Txn> = txns.into_iter().filter(|t| t.date.starts_with(&month)).collect();
+        let sum = |kind| in_month.iter().filter(|t| t.kind == kind).map(|t| t.amount).sum::<i64>();
+        let (income, total) = (sum(TxnKind::Income), sum(TxnKind::Expense));
+        let by_category: Vec<Value> = ranked(spend_by_category(&in_month))
             .into_iter()
-            .map(|(c, t)| json!({ "category": c, "total": t }))
+            .map(|(c, t)| json!({ "category": c, "total": major(t) }))
             .collect();
-        Ok(
-            json!({ "month": month, "income": income, "total": total, "net": income - total, "by_category": by_category }),
-        )
+        Ok(json!({
+            "month": month, "currency": view.currency, "currencies": view.currencies,
+            "income": major(income), "total": major(total), "net": major(income - total),
+            "by_category": by_category,
+        }))
     }
 
-    /// Dashboard overview: lifetime balance, this-month spend, top categories
-    /// (this month), and a 6-month spend series. `empty: true` when no
-    /// transactions exist. All aggregation is deterministic Rust.
-    fn compute_overview(&self, data: &DataStore) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let all = self.load_txn_records(data)?;
-        if all.is_empty() {
-            return Ok(json!({ "empty": true }));
-        }
-
-        let this_month = today()[..7].to_string(); // YYYY-MM
-        let balance = lifetime_balance(&all); // lifetime income − expense
-        let mut income = 0.0_f64; // this month
-        let mut month_total = 0.0_f64; // this month expense
-        let mut uncategorized_count: u64 = 0; // lifetime uncategorized expenses (review queue)
-        let mut by_cat: HashMap<String, f64> = HashMap::new(); // this month, expenses
-                                                               // Per-month EXPENSE, keyed by YYYY-MM (the 6-month spend series).
-        let mut by_month: HashMap<String, f64> = HashMap::new();
-        // Per-month INCOME (for the stacked cashflow chart's income/savings).
-        let mut income_by_month: HashMap<String, f64> = HashMap::new();
-
-        for r in &all {
-            let t = normalize_txn(&r.data);
-            if matches!(t.kind, TxnKind::Expense) {
-                if t.date.len() >= 7 {
-                    *by_month.entry(t.date[..7].to_string()).or_insert(0.0) += t.amount;
-                }
-                if t.category == "uncategorized" {
-                    uncategorized_count += 1;
-                }
-            }
-            if matches!(t.kind, TxnKind::Income) && t.date.len() >= 7 {
-                *income_by_month.entry(t.date[..7].to_string()).or_insert(0.0) += t.amount;
-            }
-            if t.date.starts_with(&this_month) {
-                match t.kind {
-                    TxnKind::Income => income += t.amount,
-                    TxnKind::Expense => {
-                        month_total += t.amount;
-                        *by_cat.entry(t.category).or_insert(0.0) += t.amount;
-                    }
-                    TxnKind::Transfer => {} // neutral to income/expense
-                }
-            }
-        }
-
-        // Budget vs actual for this month (uses the per-category spend above).
-        // `f` = fraction of the month elapsed, for the run-rate pace warning.
-        let day_of_month: f64 = today()
-            .get(8..10)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1.0);
-        let year: i64 = this_month
-            .get(..4)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(2000);
-        let month_n: u32 = this_month
-            .get(5..7)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1);
-        let f = (day_of_month / days_in_month(year, month_n) as f64).clamp(0.0, 1.0);
-        let (budget_status, over_budget, pace_warnings) =
-            compute_budget_status(&self.budgets_vec(data), &by_cat, f);
-
-        // Per-account balances + net worth (v0.4).
-        let (accounts, net_worth) = compute_account_balances(&self.accounts_vec(data), &all);
-
-        // Goal progress against the linked account balances (v0.5).
-        let goal_status = compute_goal_status(&self.goals_vec(data), &accounts);
-
-        // Top categories this month, descending by total.
-        let mut top: Vec<(String, f64)> = by_cat.into_iter().collect();
-        top.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        let top_categories: Vec<Value> = top
+    /// Dashboard overview for one currency (`args.currency`, else the main one):
+    /// this month, the last 6 months, account balances, budgets and goals.
+    /// `empty: true` when that currency has no transactions yet.
+    fn compute_overview(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
+        let (view, all) = self.load_view(data, args)?;
+        let dec = view.dec;
+        let major = |minor| to_major(minor, dec);
+        let ws = data.workspace().to_string();
+        let accounts: Vec<Account> = sql(data, |c| load_accounts(c, &ws))?
             .into_iter()
-            .take(5)
-            .map(|(c, t)| json!({ "category": c, "total": t }))
+            .filter(|a| a.currency == view.currency)
+            .collect();
+        let budgets: Vec<Budget> = sql(data, |c| load_budgets(c, &ws))?
+            .into_iter()
+            .filter(|b| b.currency == view.currency)
+            .collect();
+        let goals: Vec<Goal> = sql(data, |c| load_goals(c, &ws))?
+            .into_iter()
+            .filter(|g| g.currency == view.currency)
             .collect();
 
+        let now = today();
+        let this_month = now[..7].to_string(); // YYYY-MM
         // Last 6 months (oldest → newest) ending at the current month.
         let months = last_n_months(&this_month, 6);
-        let series: Vec<f64> = months
+        let income_by_month = total_by_month(&all, TxnKind::Income);
+        let spend_by_month = total_by_month(&all, TxnKind::Expense);
+        let month_of = |totals: &HashMap<&str, i64>, m: &str| *totals.get(m).unwrap_or(&0);
+        let income = month_of(&income_by_month, &this_month);
+        let spent = month_of(&spend_by_month, &this_month);
+        let lifetime: i64 = income_by_month.values().sum::<i64>() - spend_by_month.values().sum::<i64>();
+        let uncategorized_count = all
             .iter()
-            .map(|m| *by_month.get(m).unwrap_or(&0.0))
+            .filter(|t| t.kind == TxnKind::Expense && t.category == "uncategorized")
+            .count();
+
+        // Budget vs actual. `f` = fraction of the month elapsed, for the pace warning.
+        let spend = spend_by_month_category(&all);
+        let by_category: HashMap<&str, i64> = spend
+            .iter()
+            .filter(|((month, _), _)| *month == this_month)
+            .map(|((_, category), total)| (*category, *total))
+            .collect();
+        let part = |range: std::ops::Range<usize>| now[range].parse::<u32>().unwrap_or(1);
+        let f = part(8..10) as f64 / days_in_month(part(0..4) as i64, part(5..7)) as f64;
+        let (budget_status, over_budget, pace_warnings) =
+            compute_budget_status(&budgets, &by_category, f, dec);
+        let unspent_budgets: i64 = budgets
+            .iter()
+            .map(|b| (b.limit - by_category.get(b.category.as_str()).unwrap_or(&0)).max(0))
+            .sum();
+
+        let top_categories: Vec<Value> = ranked(by_category)
+            .into_iter()
+            .take(5)
+            .map(|(c, total)| {
+                json!({ "category": c, "total": major(total), "trend": category_series(&spend, &months, c, dec) })
+            })
             .collect();
 
-        // Month-over-month change in spend (this vs previous month).
-        let n = series.len();
-        let mom_delta = if n >= 2 {
-            series[n - 1] - series[n - 2]
-        } else {
-            0.0
-        };
-        let mom_prev = if n >= 2 { series[n - 2] } else { 0.0 };
-        let mom_pct = if mom_prev > 0.0 {
-            mom_delta / mom_prev
-        } else {
-            0.0
-        };
+        let balances = compute_balances(&accounts, &all);
+        let net_worth: i64 = balances.values().sum();
+        let goal_status = compute_goal_status(&goals, &balances, dec);
 
-        // Rest-of-month run-rate forecast (v0.5): projected end-of-month net worth,
-        // using the 3 complete months before this one as the run-rate baseline.
-        let prev3 = &months[months.len().saturating_sub(4)..months.len().saturating_sub(1)];
-        let projected_net_worth = compute_forecast_data(&all, net_worth, &this_month, prev3)
-            .get("projected_net_worth")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(net_worth);
+        // Month-over-month change in spend.
+        let previous = month_of(&spend_by_month, &months[4]);
+        let mom_pct = if previous > 0 { (spent - previous) as f64 / previous as f64 } else { 0.0 };
 
-        // ── FinanceV1 (4-tab dashboard) additive fields. The legacy keys above
-        //    stay for the old Dashboard; these power the new UI. ──
-        // Currency from the profile (single-currency view).
-        let profile = self.get_profile(data).unwrap_or_else(|_| json!({}));
-        let currency = profile
-            .get("currency")
-            .and_then(|v| v.as_str())
-            .unwrap_or("USD")
-            .to_string();
-        let monthly_income_setting = profile.get("monthly_income").and_then(|v| v.as_f64());
+        // The 3 complete months before this one are the run-rate baseline.
+        let forecast = compute_forecast_data(&all, net_worth, &this_month, &months[2..5], dec);
 
-        // Short month labels (Jan…) aligned to the 6-month `months` window.
+        // Safe-to-spend: the monthly_income setting (or this month's income) minus
+        // what's spent and what's still budgeted but unspent. Never negative.
+        let base_income = self
+            .load_profile(data)?
+            .filter(|p| p.currency == view.currency)
+            .and_then(|p| p.monthly_income)
+            .filter(|v| *v > 0)
+            .unwrap_or(income);
+        let safe_to_spend = (base_income - spent - unspent_budgets).max(0);
+
         const MON: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
-        let trend_months: Vec<String> = months
-            .iter()
-            .map(|m| {
-                m.get(5..7)
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .and_then(|n| MON.get(n.saturating_sub(1)))
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| m.clone())
-            })
-            .collect();
-
-        // Stacked cashflow per month: income / spend / savings(=income−spend, ≥0).
+        let trend_months: Vec<&str> =
+            months.iter().map(|m| MON[m[5..7].parse::<usize>().unwrap_or(1) - 1]).collect();
+        // Cashflow per month: income / spend / savings (= income − spend, ≥ 0).
         let monthly: Vec<Value> = months
             .iter()
-            .zip(trend_months.iter())
-            .map(|(ym, label)| {
-                let inc = *income_by_month.get(ym).unwrap_or(&0.0);
-                let sp = *by_month.get(ym).unwrap_or(&0.0);
-                json!({ "month": label, "income": inc, "spend": sp, "savings": (inc - sp).max(0.0) })
+            .zip(&trend_months)
+            .map(|(m, label)| {
+                let (inc, sp) = (month_of(&income_by_month, m), month_of(&spend_by_month, m));
+                json!({ "month": label, "income": major(inc), "spend": major(sp), "savings": major((inc - sp).max(0)) })
             })
             .collect();
-
-        // Safe-to-spend (W3): income this month (or the monthly_income setting if
-        // larger/known) minus what's already spent minus what's still budgeted but
-        // unspent. Deterministic; never negative.
-        let base_income = monthly_income_setting.filter(|v| *v > 0.0).unwrap_or(income);
-        let budget_remaining: f64 = budget_status
+        let series: Vec<f64> = months.iter().map(|m| major(month_of(&spend_by_month, m))).collect();
+        let accounts: Vec<Value> = accounts
             .iter()
-            .filter_map(|b| {
-                let lim = b.get("limit").and_then(|v| v.as_f64())?;
-                let sp = b.get("spent").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                Some((lim - sp).max(0.0))
-            })
-            .sum();
-        let safe_to_spend = (base_income - month_total - budget_remaining).max(0.0);
-
-        // This-month category breakdown (donut). Detected subscriptions.
-        let category_breakdown = top_categories.clone();
-        let subscriptions = self
-            .compute_recurring(data)
-            .ok()
-            .and_then(|v| v.get("items").cloned())
-            .unwrap_or_else(|| json!([]));
+            .map(|a| json!({ "name": a.name, "type": a.kind, "balance": major(balances[a.name.as_str()]) }))
+            .collect();
 
         Ok(json!({
-            "empty": false,
-            "balance": balance,
+            "empty": all.is_empty(),
+            "currency": view.currency,
+            "currencies": view.currencies,
+            "balance": major(lifetime),
             "month": this_month,
-            "income": income,
-            "month_total": month_total,
-            "net_cash_flow": income - month_total,
+            "income": major(income),
+            "month_total": major(spent),
+            "spent": major(spent),
+            "net_cash_flow": major(income - spent),
+            "net": major(income - spent),
             "transaction_count": all.len(),
+            "category_breakdown": top_categories,
             "top_categories": top_categories,
             "uncategorized_count": uncategorized_count,
             "budget_status": budget_status,
             "over_budget": over_budget,
-            "mom_delta": mom_delta,
+            "pace_warnings": pace_warnings,
+            "mom_delta": major(spent - previous),
             "mom_pct": mom_pct,
             "accounts": accounts,
-            "net_worth": net_worth,
+            "net_worth": major(net_worth),
             "goal_status": goal_status,
-            "projected_net_worth": projected_net_worth,
-            "pace_warnings": pace_warnings,
+            "projected_net_worth": forecast["projected_net_worth"],
             "series": { "labels": months, "data": series },
-            // FinanceV1 additive fields:
-            "currency": currency,
-            "spent": month_total,
-            "net": income - month_total,
-            "safe_to_spend": safe_to_spend,
+            "safe_to_spend": major(safe_to_spend),
             "trend_months": trend_months,
             "monthly": monthly,
-            "category_breakdown": category_breakdown,
-            "subscriptions": subscriptions,
+            "subscriptions": detect_recurring(&all, dec),
         }))
     }
 
-    // ---- transaction loading (typed → legacy `Record` shape) ----
+    // ---- loading, one currency at a time ----
 
-    /// Load every transaction (and transfer) for this workspace, reconstructing the
-    /// EXACT legacy JSON `Record` shape the aggregate functions consume:
-    /// `{ type, amount, category, date, merchant, account, source, import_hash, .. }`.
-    /// Transfers are emitted as `type:"transfer"` rows carrying `account` (from) and
-    /// `to_account` (to), matching what `compute_account_balances` reads. category_id
-    /// NULL → "uncategorized".
-    fn load_txn_records(&self, data: &DataStore) -> Result<Vec<Record>, String> {
+    /// Every transaction and transfer of this workspace, in all currencies.
+    fn load_all(&self, data: &DataStore) -> Result<Vec<Txn>, String> {
+        self.ensure_store(data)?;
         let ws = data.workspace().to_string();
-        data.with_conn(|c| load_txn_records_conn(c, &ws))
-            .map_err(|e| e.to_string())
+        sql(data, |c| {
+            let mut txns = load_txns(c, &ws, None)?;
+            txns.extend(load_transfers(c, &ws)?);
+            Ok(txns)
+        })
+    }
+
+    /// The transactions of one currency: `args.currency`, else the main one.
+    fn load_view(&self, data: &DataStore, args: &Value) -> Result<(View, Vec<Txn>), String> {
+        self.ensure_store(data)?;
+        let ws = data.workspace().to_string();
+        let (main, mut currencies) = sql(data, |c| Ok((main_currency(c, &ws)?, account_currencies(c, &ws)?)))?;
+        let currency = match text(args, "currency") {
+            Some(c) => currency_code(c)?,
+            None => main,
+        };
+        if currencies.is_empty() {
+            currencies.push(currency.clone());
+        }
+        let mut txns = self.load_all(data)?;
+        txns.retain(|t| t.currency == currency);
+        Ok((View { dec: decimals(&currency), currency, currencies }, txns))
+    }
+
+    /// The currency of an account, or the main one if the account is new.
+    fn account_currency(&self, data: &DataStore, name: &str) -> Result<String, String> {
+        let ws = data.workspace().to_string();
+        sql(data, |c| {
+            c.query_row(
+                "SELECT currency FROM fin_accounts WHERE workspace = ?1 AND name = ?2",
+                params![ws, name],
+                |r| r.get(0),
+            )
+            .optional()?
+            .map_or_else(|| main_currency(c, &ws), Ok)
+        })
     }
 
     // ---- onboarding / profile (F2) ----
 
-    /// The saved onboarding profile, or `{ "setup": false }` when none exists.
-    /// Reconstructs the SAME shape the JSON store returned (setup/currency/
-    /// monthly_income/categories), reading the typed `fin_profile` + `fin_categories`.
+    /// The saved profile, or `{ "setup": false }` when none exists.
     fn get_profile(&self, data: &DataStore) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            let row: Option<(String, Option<f64>, i64)> = c
-                .query_row(
-                    "SELECT currency, monthly_income, setup FROM fin_profile WHERE workspace = ?1",
-                    params![ws],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?;
-            match row {
-                None => Ok(json!({ "setup": false })),
-                Some((currency, monthly_income, setup)) => {
-                    let categories = category_names(c, &ws)?;
-                    Ok(json!({
-                        "setup": setup != 0,
-                        "currency": currency,
-                        "monthly_income": monthly_income,
-                        "categories": categories,
-                    }))
-                }
-            }
+        Ok(match self.load_profile(data)? {
+            None => json!({ "setup": false }),
+            Some(p) => json!({
+                "setup": true,
+                "monthly_income": p.monthly_income.map(|m| to_major(m, decimals(&p.currency))),
+                "currency": p.currency,
+                "categories": self.profile_categories(data),
+            }),
         })
-        .map_err(|e| e.to_string())
+    }
+
+    fn load_profile(&self, data: &DataStore) -> Result<Option<Profile>, String> {
+        let ws = data.workspace().to_string();
+        sql(data, |c| {
+            c.query_row(
+                "SELECT currency, monthly_income_minor FROM fin_profile WHERE workspace = ?1",
+                params![ws],
+                |r| Ok(Profile { currency: r.get(0)?, monthly_income: r.get(1)? }),
+            )
+            .optional()
+        })
     }
 
     /// Persist the onboarding profile into `fin_profile` (one row per workspace) and
@@ -773,14 +629,11 @@ impl FinanceApp {
     fn do_save_profile(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
 
-        let currency = args
-            .get("currency")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("USD")
-            .to_string();
-
-        let monthly_income = args.get("monthly_income").and_then(|v| v.as_f64());
+        let currency = currency_code(text(&args, "currency").unwrap_or(FALLBACK_CURRENCY))?;
+        let monthly_income = match args.get("monthly_income") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(amount_from_json(v, decimals(&currency))?),
+        };
 
         let categories: Vec<String> = match args.get("categories").and_then(|v| v.as_array()) {
             Some(arr) => {
@@ -805,12 +658,11 @@ impl FinanceApp {
                 ensure_category_id(c, &ws, name)?;
             }
             c.execute(
-                "INSERT INTO fin_profile (workspace, currency, monthly_income, setup)
-                 VALUES (?1, ?2, ?3, 1)
+                "INSERT INTO fin_profile (workspace, currency, monthly_income_minor)
+                 VALUES (?1, ?2, ?3)
                  ON CONFLICT(workspace) DO UPDATE SET
                    currency = excluded.currency,
-                   monthly_income = excluded.monthly_income,
-                   setup = 1",
+                   monthly_income_minor = excluded.monthly_income_minor",
                 params![ws, currency, monthly_income],
             )?;
             Ok(())
@@ -820,7 +672,7 @@ impl FinanceApp {
         Ok(json!({
             "setup": true,
             "currency": currency,
-            "monthly_income": monthly_income,
+            "monthly_income": monthly_income.map(|m| to_major(m, decimals(&currency))),
             "categories": categories,
             "saved_at": unix_now_pub(),
         }))
@@ -870,279 +722,148 @@ impl FinanceApp {
     }
 
     /// Batch-import statement rows (already parsed + permission-checked in IPC).
-    /// args: `{ headers: [..], rows: [[..]], mapping, account }`. Same parse/map/
-    /// dedup/category-resolution as the JSON era; rows are inserted typed.
+    /// args: `{ headers: [..], rows: [[..]], mapping, account }`.
     fn do_import_transactions(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let headers: Vec<String> = args
-            .get("headers")
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let rows = args
-            .get("rows")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let mapping = args.get("mapping").cloned().unwrap_or_else(|| json!({}));
-        let account = args
-            .get("account")
-            .and_then(|v| v.as_str())
-            .unwrap_or(DEFAULT_ACCOUNT)
-            .to_string();
+        let cells = |v: &Value| -> Vec<String> {
+            v.as_array()
+                .map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect())
+                .unwrap_or_default()
+        };
+        let headers = cells(&args["headers"]);
+        let rows: Vec<Vec<String>> =
+            args["rows"].as_array().map(|a| a.iter().map(cells).collect()).unwrap_or_default();
+        let account = text(&args, "account").unwrap_or(DEFAULT_ACCOUNT).to_string();
+        let currency = self.account_currency(data, &account)?;
+        let (rows, errors) = read_rows(&headers, &rows, &args["mapping"], decimals(&currency))?;
 
-        // Resolve category-enforcement inputs ONCE (not per row).
         let cats = self.profile_categories(data);
-        let rules = self.get_category_rules(data).unwrap_or_default();
-
-        // Parsed rows ready to insert, plus their resolved category names.
-        struct Pending {
-            kind: &'static str,
-            amount: f64,
-            merchant: String,
-            category: String,
-            date: String,
-            hash: String,
-        }
-
-        let mut pending: Vec<Pending> = Vec::new();
-        let mut errors = Vec::new();
-        for (i, row_v) in rows.iter().enumerate() {
-            let row: Vec<String> = row_v
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .map(|x| x.as_str().unwrap_or("").to_string())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let targs = match import_row_to_args(&headers, &row, &mapping, &account) {
-                Some(t) => t,
-                None => {
-                    errors.push(json!({ "row": i, "reason": "no amount — map a debit/credit or amount column" }));
+        let rules = self.get_category_rules(data)?;
+        let ws = data.workspace().to_string();
+        let (inserted, skipped) = sql(data, |c| {
+            // All-or-nothing: one transaction wraps every insert.
+            let tx = c.unchecked_transaction()?;
+            // Dedupe against prior runs and earlier rows of this file.
+            let mut seen: std::collections::HashSet<String> = tx
+                .prepare(
+                    "SELECT import_hash FROM fin_transactions
+                     WHERE workspace = ?1 AND import_hash IS NOT NULL",
+                )?
+                .query_map(params![ws], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let account_id = ensure_account_id(&tx, &ws, &account)?;
+            let (mut inserted, mut skipped) = (0u64, 0u64);
+            for r in rows {
+                let hash = import_hash(&r.date, r.amount, &r.merchant, &account);
+                if !seen.insert(hash.clone()) {
+                    skipped += 1;
                     continue;
                 }
-            };
-            let kind = txn_kind_str(targs.get("type"));
-            let amount = coerce_amount(targs.get("amount")).abs();
-            let merchant = targs
-                .get("merchant")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let category = resolve_category_pure(
-                &merchant,
-                targs.get("category").and_then(|v| v.as_str()),
-                &cats,
-                &rules,
-            );
-            let date = targs
-                .get("date")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_else(today);
-            let hash = import_hash(&date, amount, &merchant, &account);
-            pending.push(Pending {
-                kind,
-                amount,
-                merchant,
-                category,
-                date,
-                hash,
-            });
-        }
-
-        let ws = data.workspace().to_string();
-        let (inserted, skipped) = data
-            .with_conn(|c| {
-                // Existing import hashes for this workspace (dedupe against prior runs).
-                let mut seen: std::collections::HashSet<String> = {
-                    let mut stmt = c.prepare(
-                        "SELECT import_hash FROM fin_transactions
-                         WHERE workspace = ?1 AND import_hash IS NOT NULL",
-                    )?;
-                    let rows = stmt.query_map(params![ws], |r| r.get::<_, String>(0))?;
-                    rows.collect::<rusqlite::Result<std::collections::HashSet<String>>>()?
+                let t = Txn {
+                    id: 0,
+                    kind: r.kind,
+                    amount: r.amount,
+                    currency: currency.clone(),
+                    category: resolve_category_pure(&r.merchant, r.category.as_deref(), &cats, &rules),
+                    date: r.date,
+                    merchant: r.merchant,
+                    note: String::new(),
+                    account: account.clone(),
+                    to_account: String::new(),
+                    source: "import".to_string(),
                 };
-                let account_id = ensure_account_id(c, &ws, &account)?;
-                let now = unix_now_pub() as i64;
-                // All-or-nothing batch (B3-4): one transaction wraps every insert.
-                let tx = c.unchecked_transaction()?;
-                let mut inserted = 0u64;
-                let mut skipped = 0u64;
-                {
-                    let mut ins = tx.prepare(
-                        "INSERT INTO fin_transactions
-                           (workspace, account_id, category_id, amount, transaction_type,
-                            merchant, notes, transaction_date, source, import_hash, created_at)
-                         VALUES (?1,?2,?3,?4,?5,?6,'',?7,'import',?8,?9)",
-                    )?;
-                    for p in &pending {
-                        // Dedupe against existing rows AND earlier rows in this batch.
-                        if !seen.insert(p.hash.clone()) {
-                            skipped += 1;
-                            continue;
-                        }
-                        let category_id = category_id_for(&tx, &ws, &p.category)?;
-                        ins.execute(params![
-                            ws,
-                            account_id,
-                            category_id,
-                            p.amount,
-                            p.kind,
-                            p.merchant,
-                            p.date,
-                            p.hash,
-                            now
-                        ])?;
-                        inserted += 1;
-                    }
-                }
-                tx.commit()?;
-                Ok((inserted, skipped))
-            })
-            .map_err(|e| e.to_string())?;
+                insert_txn(&tx, &ws, account_id, &t, None, Some(&hash))?;
+                inserted += 1;
+            }
+            tx.commit()?;
+            Ok((inserted, skipped))
+        })?;
 
         let mut result = json!({ "inserted": inserted, "skipped": skipped, "errors": errors });
-        // Echo parse-level data loss (B3-3) so the import UI can warn the user.
-        if let Value::Object(o) = &mut result {
-            for k in ["total_rows", "truncated", "malformed"] {
-                if let Some(v) = args.get(k) {
-                    o.insert(k.to_string(), v.clone());
-                }
+        // Echo parse-level data loss so the import UI can warn the user.
+        for k in ["total_rows", "truncated", "malformed"] {
+            if let Some(v) = args.get(k) {
+                result[k] = v.clone();
             }
         }
         Ok(result)
     }
 
-    /// Recurring/subscription detection over all transactions.
-    fn compute_recurring(&self, data: &DataStore) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let all = self.load_txn_records(data)?;
-        Ok(json!({ "items": detect_recurring(&all, &today()[..7]) }))
+    /// Recurring/subscription detection over all transactions of one currency.
+    fn compute_recurring(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
+        let (view, txns) = self.load_view(data, args)?;
+        Ok(json!({ "currency": view.currency, "items": detect_recurring(&txns, view.dec) }))
     }
 
     /// Rest-of-this-month cash-flow forecast (run-rate + 3-month averages).
-    fn compute_forecast(&self, data: &DataStore) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let all = self.load_txn_records(data)?;
-        let (_, net_worth) = compute_account_balances(&self.accounts_vec(data), &all);
-        let this_month = today()[..7].to_string();
-        let months = last_n_months(&this_month, 4);
-        let prev: Vec<String> = months.iter().take(3).cloned().collect();
-        Ok(compute_forecast_data(&all, net_worth, &this_month, &prev))
+    fn compute_forecast(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
+        let (view, txns) = self.load_view(data, args)?;
+        let ws = data.workspace().to_string();
+        let mut accounts = sql(data, |c| load_accounts(c, &ws))?;
+        accounts.retain(|a| a.currency == view.currency);
+        let net_worth = compute_balances(&accounts, &txns).values().sum();
+        let months = last_n_months(&today()[..7], 4);
+        let mut out = compute_forecast_data(&txns, net_worth, &months[3], &months[..3], view.dec);
+        out["currency"] = json!(view.currency);
+        Ok(out)
     }
 
     /// Per-category 6-month expense trends + overall month-over-month change.
-    fn compute_trends(&self, data: &DataStore) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let all = self.load_txn_records(data)?;
+    fn compute_trends(&self, data: &DataStore, args: &Value) -> Result<Value, String> {
+        let (view, txns) = self.load_view(data, args)?;
         let months = last_n_months(&today()[..7], 6);
-        let mut trends = compute_trends_data(&all, &months);
-
-        // Overall MoM (this vs previous month).
-        let mut by_month: HashMap<String, f64> = HashMap::new();
-        for r in &all {
-            let t = normalize_txn(&r.data);
-            if matches!(t.kind, TxnKind::Expense) && t.date.len() >= 7 {
-                *by_month.entry(t.date[..7].to_string()).or_insert(0.0) += t.amount;
-            }
-        }
-        let this = *by_month.get(&months[months.len() - 1]).unwrap_or(&0.0);
-        let last = if months.len() >= 2 {
-            *by_month.get(&months[months.len() - 2]).unwrap_or(&0.0)
-        } else {
-            0.0
-        };
-        let mom_delta = this - last;
-        let mom_pct = if last > 0.0 { mom_delta / last } else { 0.0 };
-        if let Value::Object(o) = &mut trends {
-            o.insert("mom_delta".into(), json!(mom_delta));
-            o.insert("mom_pct".into(), json!(mom_pct));
-        }
+        let mut trends = compute_trends_data(&txns, &months, view.dec);
+        let by_month = total_by_month(&txns, TxnKind::Expense);
+        let get = |m: &String| *by_month.get(m.as_str()).unwrap_or(&0);
+        let (this, last) = (get(&months[5]), get(&months[4]));
+        trends["currency"] = json!(view.currency);
+        trends["mom_delta"] = json!(to_major(this - last, view.dec));
+        trends["mom_pct"] = json!(if last > 0 { (this - last) as f64 / last as f64 } else { 0.0 });
         Ok(trends)
     }
 
     // ---- budgets (v0.3) ----
 
-    /// The saved per-category budgets as `{ budgets: [{category, limit}] }`, joining
-    /// the category name. Empty list when none.
+    /// The saved per-category budgets as `{ budgets: [{category, currency, limit}] }`.
     fn get_budgets(&self, data: &DataStore) -> Result<Value, String> {
         self.ensure_store(data)?;
         let ws = data.workspace().to_string();
-        let budgets = data
-            .with_conn(|c| {
-                let mut stmt = c.prepare(
-                    "SELECT cat.name, b.amount
-                     FROM fin_budgets b
-                     JOIN fin_categories cat ON cat.id = b.category_id
-                     WHERE b.workspace = ?1 ORDER BY b.id",
-                )?;
-                let rows = stmt.query_map(params![ws], |r| {
-                    Ok(json!({ "category": r.get::<_, String>(0)?, "limit": r.get::<_, f64>(1)? }))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<Value>>>()
-            })
-            .map_err(|e| e.to_string())?;
+        let budgets: Vec<Value> = sql(data, |c| load_budgets(c, &ws))?
+            .iter()
+            .map(|b| json!({ "category": b.category, "currency": b.currency, "limit": to_major(b.limit, decimals(&b.currency)) }))
+            .collect();
         Ok(json!({ "budgets": budgets }))
     }
 
-    /// The budget list as a plain array (for aggregation).
-    fn budgets_vec(&self, data: &DataStore) -> Vec<Value> {
-        self.get_budgets(data)
-            .ok()
-            .and_then(|b| b.get("budgets").and_then(|v| v.as_array()).cloned())
-            .unwrap_or_default()
-    }
-
-    // ── W2 agent-friendly wrappers: single-item upserts over the existing typed
-    //    save handlers (which take the full list). They read current state, merge,
-    //    and save — so "budget groceries at 400" works from chat. ──
+    // ── W2 agent-friendly wrappers: single-item upserts, so "budget groceries at
+    //    400" works from chat. ──
 
     fn agent_set_budget(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        let category = args
-            .get("category")
-            .and_then(|v| v.as_str())
-            .ok_or("category is required")?
-            .to_string();
-        let limit = coerce_amount(args.get("limit")).abs();
-        let current = self.get_budgets(data)?;
-        let mut budgets: Vec<Value> = current
-            .get("budgets")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|b| b.get("category").and_then(|c| c.as_str()) != Some(category.as_str()))
-            .collect();
-        budgets.push(json!({ "category": category, "limit": limit }));
-        self.do_save_budgets(data, json!({ "budgets": budgets }))
+        self.ensure_store(data)?;
+        let ws = data.workspace().to_string();
+        let currency = self.currency_arg(data, &args)?;
+        let budget = read_budget(&args, &currency)?;
+        sql(data, |c| save_budget(c, &ws, &budget))?;
+        self.get_budgets(data)
     }
 
-    fn agent_add_account(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        let name = args
-            .get("name")
-            .and_then(|v| v.as_str())
-            .ok_or("name is required")?
-            .to_string();
-        let typ = args.get("type").and_then(|v| v.as_str()).unwrap_or("cash");
-        let current = self.get_accounts(data)?;
-        let mut accounts: Vec<Value> = current
-            .get("accounts")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|a| a.get("name").and_then(|n| n.as_str()) != Some(name.as_str()))
-            .collect();
-        accounts.push(json!({
-            "name": name, "type": typ, "opening_balance": args.get("opening_balance")
-        }));
-        self.do_save_accounts(data, json!({ "accounts": accounts }))
+    /// `args.currency`, else the main currency.
+    fn currency_arg(&self, data: &DataStore, args: &Value) -> Result<String, String> {
+        let ws = data.workspace().to_string();
+        match text(args, "currency") {
+            Some(c) => currency_code(c),
+            None => sql(data, |c| main_currency(c, &ws)),
+        }
+    }
+
+    /// Add an account, or change the one that already has this name.
+    fn agent_add_account(&self, data: &DataStore, mut args: Value) -> Result<Value, String> {
+        self.ensure_store(data)?;
+        let name = text(&args, "name").ok_or("name is required")?.to_string();
+        let ws = data.workspace().to_string();
+        let existing = sql(data, |c| load_accounts(c, &ws))?.into_iter().find(|a| a.name == name);
+        args["id"] = json!(existing.map(|a| a.id));
+        self.do_save_account(data, args)
     }
 
     fn agent_set_goal(&self, data: &DataStore, args: Value) -> Result<Value, String> {
@@ -1153,7 +874,6 @@ impl FinanceApp {
             .to_string();
         let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("savings");
         let account = args.get("account").and_then(|v| v.as_str()).unwrap_or("");
-        let target = coerce_amount(args.get("target")).abs();
         let target_date = args.get("target_date").and_then(|v| v.as_str()).unwrap_or("");
         let current = self.get_goals(data)?;
         let mut goals: Vec<Value> = current
@@ -1166,7 +886,7 @@ impl FinanceApp {
             .collect();
         goals.push(json!({
             "name": name, "kind": kind, "account": account,
-            "target": target, "target_date": target_date
+            "target": args["target"], "target_date": target_date
         }));
         self.do_save_goals(data, json!({ "goals": goals }))
     }
@@ -1203,306 +923,235 @@ impl FinanceApp {
         Ok(json!({ "updated": resolved, "touched": updated, "category": category }))
     }
 
-    /// Persist per-category budgets (replace-set). Keeps only entries with a
-    /// non-empty `category` and a positive `limit` (coerced from number/string).
+    /// Replace the budgets of one currency (`args.currency`, else the main one). A
+    /// limit of 0 removes the budget. All or nothing.
     fn do_save_budgets(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let budgets: Vec<Value> = match args.get("budgets").and_then(|v| v.as_array()) {
-            Some(arr) => arr
-                .iter()
-                .filter_map(|b| {
-                    let category = b
-                        .get("category")
-                        .and_then(|v| v.as_str())?
-                        .trim()
-                        .to_string();
-                    let limit = coerce_amount(b.get("limit")).abs();
-                    if category.is_empty() || limit <= 0.0 {
-                        return None;
-                    }
-                    Some(json!({ "category": category, "limit": limit }))
-                })
-                .collect(),
-            None => Vec::new(),
-        };
+        let currency = self.currency_arg(data, &args)?;
+        let budgets: Vec<Budget> = list(&args, "budgets")?
+            .iter()
+            .map(|b| read_budget(b, &currency))
+            .collect::<Result<_, _>>()?;
         let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            // Replace-set semantics: clear this workspace's budgets, then insert.
-            c.execute("DELETE FROM fin_budgets WHERE workspace = ?1", params![ws])?;
+        sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute(
+                "DELETE FROM fin_budgets WHERE workspace = ?1 AND currency = ?2",
+                params![ws, currency],
+            )?;
             for b in &budgets {
-                let category = b["category"].as_str().unwrap_or("");
-                let limit = b["limit"].as_f64().unwrap_or(0.0);
-                let category_id = ensure_category_id(c, &ws, category)?;
-                c.execute(
-                    "INSERT INTO fin_budgets (workspace, category_id, amount) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(workspace, category_id) DO UPDATE SET amount = excluded.amount",
-                    params![ws, category_id, limit],
-                )?;
+                save_budget(&tx, &ws, b)?;
             }
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(json!({ "budgets": budgets, "saved_at": unix_now_pub() }))
+            tx.commit()
+        })?;
+        self.get_budgets(data)
     }
 
     // ---- accounts + transfers (v0.4) ----
 
-    /// The user's accounts (`{ accounts: [{name, type, opening_balance}] }`),
-    /// defaulting to a single seeded "Cash" when none are saved.
+    /// The user's accounts with their current balances:
+    /// `{ accounts: [{id, name, type, currency, opening_balance, balance}] }`.
     fn get_accounts(&self, data: &DataStore) -> Result<Value, String> {
-        self.ensure_store(data)?;
+        let txns = self.load_all(data)?;
         let ws = data.workspace().to_string();
-        let accounts = data
-            .with_conn(|c| {
-                let mut stmt = c.prepare(
-                    "SELECT name, type, opening_balance FROM fin_accounts
-                     WHERE workspace = ?1 ORDER BY id",
-                )?;
-                let rows = stmt.query_map(params![ws], |r| {
-                    Ok(json!({
-                        "name": r.get::<_, String>(0)?,
-                        "type": r.get::<_, String>(1)?,
-                        "opening_balance": r.get::<_, f64>(2)?,
-                    }))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<Value>>>()
-            })
-            .map_err(|e| e.to_string())?;
-        if accounts.is_empty() {
-            Ok(json!({ "accounts": default_accounts() }))
-        } else {
-            Ok(json!({ "accounts": accounts }))
-        }
-    }
-
-    fn accounts_vec(&self, data: &DataStore) -> Vec<Value> {
-        self.get_accounts(data)
-            .ok()
-            .and_then(|a| a.get("accounts").and_then(|v| v.as_array()).cloned())
-            .unwrap_or_default()
-    }
-
-    /// Persist the account list (replace-set). Keeps entries with a non-empty name;
-    /// type defaults to "cash". A missing opening_balance keeps the stored one (0 if new).
-    fn do_save_accounts(&self, data: &DataStore, args: Value) -> Result<Value, String> {
-        self.ensure_store(data)?;
-        let accounts: Vec<Value> = match args.get("accounts").and_then(|v| v.as_array()) {
-            Some(arr) => arr
-                .iter()
-                .filter_map(|a| {
-                    let name = a.get("name").and_then(|v| v.as_str())?.trim().to_string();
-                    if name.is_empty() {
-                        return None;
-                    }
-                    let typ = a
-                        .get("type")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("cash")
-                        .to_string();
-                    let opening = a
-                        .get("opening_balance")
-                        .filter(|v| !v.is_null())
-                        .map(|v| coerce_amount(Some(v)));
-                    Some(json!({ "name": name, "type": typ, "opening_balance": opening }))
+        let accounts = sql(data, |c| load_accounts(c, &ws))?;
+        let balances = compute_balances(&accounts, &txns);
+        let accounts: Vec<Value> = accounts
+            .iter()
+            .map(|a| {
+                let dec = decimals(&a.currency);
+                json!({
+                    "id": a.id, "name": a.name, "type": a.kind, "currency": a.currency,
+                    "opening_balance": to_major(a.opening, dec),
+                    "balance": to_major(balances[a.name.as_str()], dec),
                 })
-                .collect(),
-            None => Vec::new(),
-        };
-        let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            // Replace-set: upsert each supplied account, then drop accounts no longer
-            // listed BUT only when they have no transactions/transfers referencing
-            // them (FK safety) — orphaned-but-referenced accounts are kept so their
-            // money still aggregates.
-            let kept: std::collections::HashSet<String> = accounts
-                .iter()
-                .filter_map(|a| a["name"].as_str().map(str::to_string))
-                .collect();
-            for a in &accounts {
-                let name = a["name"].as_str().unwrap_or("");
-                let typ = normalize_account_type(a["type"].as_str().unwrap_or("cash"));
-                let opening = a["opening_balance"].as_f64();
-                c.execute(
-                    "INSERT INTO fin_accounts (workspace, name, type, opening_balance)
-                     VALUES (?1, ?2, ?3, COALESCE(?4, 0))
-                     ON CONFLICT(workspace, name) DO UPDATE SET
-                       type = excluded.type, opening_balance = COALESCE(?4, opening_balance)",
-                    params![ws, name, typ, opening],
-                )?;
-            }
-            // Remove accounts no longer in the set, skipping any still referenced.
-            let mut stmt = c.prepare(
-                "SELECT id, name FROM fin_accounts WHERE workspace = ?1",
-            )?;
-            let existing: Vec<(i64, String)> = stmt
-                .query_map(params![ws], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            for (id, name) in existing {
-                if kept.contains(&name) {
-                    continue;
-                }
-                let referenced: bool = c
-                    .query_row(
-                        "SELECT 1 FROM fin_transactions WHERE account_id = ?1
-                         UNION SELECT 1 FROM fin_transfers
-                           WHERE from_account_id = ?1 OR to_account_id = ?1 LIMIT 1",
-                        params![id],
-                        |_| Ok(()),
-                    )
-                    .optional()?
-                    .is_some();
-                if !referenced {
-                    c.execute("DELETE FROM fin_accounts WHERE id = ?1", params![id])?;
-                }
-            }
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-        let mut saved = self.get_accounts(data)?;
-        saved["saved_at"] = json!(unix_now_pub());
-        Ok(saved)
+            })
+            .collect();
+        Ok(json!({ "accounts": accounts }))
     }
 
-    /// Record a transfer between two of the user's accounts. Stored in
-    /// `fin_transfers`; surfaced to aggregation as a single legacy `type:transfer`
-    /// record (neutral to income/expense; moved in `compute_account_balances`).
+    /// Create an account, or change the one with `args.id`. Fields left out keep
+    /// their stored value.
+    fn do_save_account(&self, data: &DataStore, args: Value) -> Result<Value, String> {
+        self.ensure_store(data)?;
+        let ws = data.workspace().to_string();
+        let accounts = sql(data, |c| load_accounts(c, &ws))?;
+        let existing = match args.get("id") {
+            None | Some(Value::Null) => None,
+            Some(id) => Some(
+                accounts
+                    .iter()
+                    .find(|a| Some(a.id) == id.as_i64())
+                    .ok_or_else(|| format!("no account with id {id}"))?,
+            ),
+        };
+        let id = existing.map(|a| a.id);
+
+        let name = text(&args, "name")
+            .or(existing.map(|a| a.name.as_str()))
+            .ok_or("an account needs a name")?;
+        if accounts.iter().any(|a| a.name == name && Some(a.id) != id) {
+            return Err(format!("an account named \"{name}\" already exists"));
+        }
+        let kind = normalize_account_type(
+            text(&args, "type").or(existing.map(|a| a.kind.as_str())).unwrap_or("cash"),
+        );
+        let currency = match (text(&args, "currency"), existing) {
+            (Some(c), _) => currency_code(c)?,
+            (None, Some(a)) => a.currency.clone(),
+            (None, None) => self.currency_arg(data, &args)?,
+        };
+        let changes_currency = existing.is_some_and(|a| a.currency != currency);
+        if let Some(id) = id.filter(|_| changes_currency) {
+            if sql(data, |c| account_in_use(c, id))? {
+                return Err("the currency can't change: this account has transactions or goals".to_string());
+            }
+        }
+        let opening = match (args.get("opening_balance"), existing) {
+            (Some(v), _) if !v.is_null() => amount_from_json(v, decimals(&currency))?,
+            (_, Some(a)) if a.opening != 0 && changes_currency => {
+                return Err("give the opening balance in the new currency".to_string())
+            }
+            (_, Some(a)) => a.opening,
+            (_, None) => 0,
+        };
+
+        sql(data, |c| match id {
+            Some(id) => c.execute(
+                "UPDATE fin_accounts SET name = ?1, type = ?2, currency = ?3, opening_minor = ?4 WHERE id = ?5",
+                params![name, kind, currency, opening, id],
+            ),
+            None => c.execute(
+                "INSERT INTO fin_accounts (workspace, name, type, currency, opening_minor)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![ws, name, kind, currency, opening],
+            ),
+        })?;
+        self.get_accounts(data)
+    }
+
+    /// Delete an account that has no transactions, transfers or goals.
+    fn do_delete_account(&self, data: &DataStore, args: Value) -> Result<Value, String> {
+        self.ensure_store(data)?;
+        let id = id_arg(&args)?;
+        let ws = data.workspace().to_string();
+        if sql(data, |c| account_in_use(c, id))? {
+            return Err("this account has transactions or goals, so it can't be deleted".to_string());
+        }
+        let n = sql(data, |c| {
+            c.execute("DELETE FROM fin_accounts WHERE id = ?1 AND workspace = ?2", params![id, ws])
+        })?;
+        if n == 0 {
+            return Err(format!("no account with id {id}"));
+        }
+        self.get_accounts(data)
+    }
+
+    /// Record a transfer between two of the user's accounts: one transaction out,
+    /// one in, linked. Neutral to income/expense.
     fn do_add_transfer(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let amount = coerce_amount(args.get("amount")).abs();
-        let from = args
-            .get("from_account")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_ACCOUNT)
-            .to_string();
-        let to = args
-            .get("to_account")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let from = text(&args, "from_account").unwrap_or(DEFAULT_ACCOUNT).to_string();
+        let to = text(&args, "to_account").unwrap_or("").to_string();
         if to.is_empty() || from == to {
             return Err("a transfer needs distinct from/to accounts".to_string());
         }
-        let date = args
-            .get("date")
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .unwrap_or_else(today);
-        let note = args
-            .get("note")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let currency = self.account_currency(data, &from)?;
+        if self.account_currency(data, &to)? != currency {
+            return Err("transfers between accounts in different currencies aren't supported yet".to_string());
+        }
+        let mut t = Txn {
+            id: 0,
+            kind: TxnKind::Transfer,
+            amount: positive_amount(&args, "amount", &currency)?,
+            currency,
+            category: "transfer".to_string(),
+            date: date_or_today(&args)?,
+            merchant: String::new(),
+            note: text(&args, "note").unwrap_or("").to_string(),
+            account: from,
+            to_account: to,
+            source: "manual".to_string(),
+        };
 
         let ws = data.workspace().to_string();
-        let id = data
-            .with_conn(|c| {
-                let from_id = ensure_account_id(c, &ws, &from)?;
-                let to_id = ensure_account_id(c, &ws, &to)?;
-                c.execute(
-                    "INSERT INTO fin_transfers (workspace, from_account_id, to_account_id, amount, transfer_date)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![ws, from_id, to_id, amount, date],
-                )?;
-                Ok(c.last_insert_rowid())
-            })
-            .map_err(|e| e.to_string())?;
-        // Same record shape as before (the JSON store inserted exactly this).
-        let record = json!({
-            "type": "transfer", "amount": amount, "account": from, "to_account": to,
-            "category": "transfer", "date": date, "note": note, "source": "manual",
-        });
-        Ok(json!({ "status": "added", "id": id, "record": record }))
+        t.id = sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            let from_id = ensure_account_id(&tx, &ws, &t.account)?;
+            let to_id = ensure_account_id(&tx, &ws, &t.to_account)?;
+            tx.execute(
+                "INSERT INTO fin_transfers (workspace, transfer_date) VALUES (?1, ?2)",
+                params![ws, t.date],
+            )?;
+            let id = tx.last_insert_rowid();
+            for (account_id, kind) in [(from_id, TxnKind::Expense), (to_id, TxnKind::Income)] {
+                let side = Txn { kind, category: String::new(), ..t.clone() };
+                insert_txn(&tx, &ws, account_id, &side, Some(id), None)?;
+            }
+            tx.commit()?;
+            Ok(id)
+        })?;
+        Ok(json!({ "status": "added", "id": t.id, "record": t.to_json() }))
     }
 
     // ---- goals (v0.5) ----
 
-    /// The user's savings/debt goals (`{ goals: [{name, kind, account, target,
-    /// target_date}] }`), default empty.
+    /// The user's savings/debt goals (`{ goals: [{name, kind, account, currency,
+    /// target, target_date}] }`).
     fn get_goals(&self, data: &DataStore) -> Result<Value, String> {
         self.ensure_store(data)?;
         let ws = data.workspace().to_string();
-        let goals = data
-            .with_conn(|c| {
-                let mut stmt = c.prepare(
-                    "SELECT g.name, g.kind, COALESCE(a.name, ''), g.target_amount, g.target_date
-                     FROM fin_goals g
-                     LEFT JOIN fin_accounts a ON a.id = g.account_id
-                     WHERE g.workspace = ?1 ORDER BY g.id",
-                )?;
-                let rows = stmt.query_map(params![ws], |r| {
-                    let target_date: Option<String> = r.get(4)?;
-                    Ok(json!({
-                        "name": r.get::<_, String>(0)?,
-                        "kind": r.get::<_, String>(1)?,
-                        "account": r.get::<_, String>(2)?,
-                        "target": r.get::<_, f64>(3)?,
-                        "target_date": target_date.map(Value::String).unwrap_or(Value::Null),
-                    }))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<Value>>>()
+        let goals: Vec<Value> = sql(data, |c| load_goals(c, &ws))?
+            .iter()
+            .map(|g| {
+                json!({
+                    "name": g.name, "kind": g.kind, "account": g.account, "currency": g.currency,
+                    "target": to_major(g.target, decimals(&g.currency)), "target_date": g.target_date,
+                })
             })
-            .map_err(|e| e.to_string())?;
+            .collect();
         Ok(json!({ "goals": goals }))
     }
 
-    fn goals_vec(&self, data: &DataStore) -> Vec<Value> {
-        self.get_goals(data)
-            .ok()
-            .and_then(|g| g.get("goals").and_then(|v| v.as_array()).cloned())
-            .unwrap_or_default()
-    }
-
-    /// Persist goals (replace-set). Keeps entries with a non-empty name; kind
-    /// defaults to savings, target coerced to a number.
+    /// Persist goals (replace-set, all or nothing). A goal uses its account's
+    /// currency; without an account, its own `currency` or the main one.
     fn do_save_goals(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         self.ensure_store(data)?;
-        let goals: Vec<Value> = match args.get("goals").and_then(|v| v.as_array()) {
-            Some(arr) => arr
-                .iter()
-                .filter_map(|g| {
-                    let name = g.get("name").and_then(|v| v.as_str())?.trim().to_string();
-                    if name.is_empty() {
-                        return None;
-                    }
-                    let kind = match g.get("kind").and_then(|v| v.as_str()) {
-                        Some("debt") => "debt",
-                        _ => "savings",
-                    };
-                    let account = g.get("account").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let target = coerce_amount(g.get("target")).abs();
-                    let target_date = g.get("target_date").cloned().unwrap_or(Value::Null);
-                    Some(json!({ "name": name, "kind": kind, "account": account, "target": target, "target_date": target_date }))
-                })
-                .collect(),
-            None => Vec::new(),
-        };
+        let mut goals: Vec<Goal> = Vec::new();
+        for g in list(&args, "goals")? {
+            let account = text(g, "account").unwrap_or("").to_string();
+            let currency = if account.is_empty() {
+                self.currency_arg(data, g)?
+            } else {
+                self.account_currency(data, &account)?
+            };
+            goals.push(Goal {
+                name: text(g, "name").ok_or("a goal needs a name")?.to_string(),
+                kind: if text(g, "kind") == Some("debt") { "debt" } else { "savings" }.to_string(),
+                target: amount_from_json(&g["target"], decimals(&currency))?.abs(),
+                target_date: text(g, "target_date").map(valid_date).transpose()?,
+                account,
+                currency,
+            });
+        }
         let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            c.execute("DELETE FROM fin_goals WHERE workspace = ?1", params![ws])?;
+        sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute("DELETE FROM fin_goals WHERE workspace = ?1", params![ws])?;
             for g in &goals {
-                let name = g["name"].as_str().unwrap_or("");
-                let kind = g["kind"].as_str().unwrap_or("savings");
-                let account = g["account"].as_str().unwrap_or("");
-                let target = g["target"].as_f64().unwrap_or(0.0);
-                let target_date = g["target_date"].as_str();
-                // Account is optional; link by name if it exists (else NULL).
-                let account_id: Option<i64> = if account.is_empty() {
-                    None
-                } else {
-                    Some(ensure_account_id(c, &ws, account)?)
+                let account_id = match g.account.as_str() {
+                    "" => None,
+                    name => Some(ensure_account_id(&tx, &ws, name)?),
                 };
-                c.execute(
-                    "INSERT INTO fin_goals (workspace, name, kind, account_id, target_amount, target_date)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![ws, name, kind, account_id, target, target_date],
+                tx.execute(
+                    "INSERT INTO fin_goals (workspace, name, kind, account_id, currency, target_minor, target_date)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![ws, g.name, g.kind, account_id, g.currency, g.target, g.target_date],
                 )?;
             }
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(json!({ "goals": goals, "saved_at": unix_now_pub() }))
+            tx.commit()
+        })?;
+        self.get_goals(data)
     }
 }
 
@@ -1541,8 +1190,8 @@ fn ensure_account_id(conn: &Connection, ws: &str, name: &str) -> rusqlite::Resul
     }
     let typ = if name == DEFAULT_ACCOUNT { "cash" } else { "checking" };
     conn.execute(
-        "INSERT INTO fin_accounts (workspace, name, type) VALUES (?1, ?2, ?3)",
-        params![ws, name, typ],
+        "INSERT INTO fin_accounts (workspace, name, type, currency) VALUES (?1, ?2, ?3, ?4)",
+        params![ws, name, typ, main_currency(conn, ws)?],
     )?;
     Ok(conn.last_insert_rowid())
 }
@@ -1586,117 +1235,192 @@ fn category_names(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<String>> 
     rows.collect()
 }
 
-/// Build the legacy-shaped `Record` set for all transactions + transfers in a
-/// workspace (see `load_txn_records`).
-fn load_txn_records_conn(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Record>> {
-    let mut out: Vec<Record> = Vec::new();
-
-    let mut stmt = conn.prepare(
-        "SELECT t.id, t.transaction_type, t.amount, COALESCE(cat.name, 'uncategorized'),
-                t.transaction_date, COALESCE(t.merchant, ''), acc.name,
-                t.source, t.import_hash, t.notes, t.created_at
+/// Regular transactions (no transfers) of a workspace, or just the one with `id`.
+fn load_txns(conn: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<Txn>> {
+    conn.prepare(
+        "SELECT t.id, t.direction, t.amount_minor, acc.currency,
+                COALESCE(cat.name, 'uncategorized'), t.transaction_date, t.merchant, t.notes,
+                acc.name, t.source
          FROM fin_transactions t
          JOIN fin_accounts acc ON acc.id = t.account_id
          LEFT JOIN fin_categories cat ON cat.id = t.category_id
-         WHERE t.workspace = ?1
+         WHERE t.workspace = ?1 AND t.transfer_id IS NULL AND (?2 IS NULL OR t.id = ?2)
          ORDER BY t.id",
-    )?;
-    let rows = stmt.query_map(params![ws], |r| {
-        let id: i64 = r.get(0)?;
-        let kind: String = r.get(1)?;
-        let amount: f64 = r.get(2)?;
-        let category: String = r.get(3)?;
-        let date: String = r.get(4)?;
-        let merchant: String = r.get(5)?;
-        let account: String = r.get(6)?;
-        let source: String = r.get(7)?;
-        let import_hash: Option<String> = r.get(8)?;
-        let note: String = r.get(9)?;
-        let created_at: i64 = r.get(10)?;
-        let mut data = json!({
-            "type": kind, "amount": amount, "category": category, "date": date,
-            "merchant": merchant, "account": account, "source": source, "note": note,
-        });
-        if let Some(h) = import_hash {
-            data["import_hash"] = json!(h);
-        }
-        Ok(Record {
-            id,
-            data,
-            created_at: created_at as u64,
+    )?
+    .query_map(params![ws, id], |r| {
+        Ok(Txn {
+            id: r.get(0)?,
+            kind: if r.get::<_, String>(1)? == "in" { TxnKind::Income } else { TxnKind::Expense },
+            amount: r.get(2)?,
+            currency: r.get(3)?,
+            category: r.get(4)?,
+            date: r.get(5)?,
+            merchant: r.get(6)?,
+            note: r.get(7)?,
+            account: r.get(8)?,
+            to_account: String::new(),
+            source: r.get(9)?,
         })
-    })?;
-    for r in rows {
-        out.push(r?);
-    }
-
-    // Transfers become legacy `type:transfer` records carrying from→to account
-    // names, exactly as `do_add_transfer` once inserted into the JSON store.
-    let mut tstmt = conn.prepare(
-        "SELECT tr.id, fa.name, ta.name, tr.amount, tr.transfer_date
-         FROM fin_transfers tr
-         JOIN fin_accounts fa ON fa.id = tr.from_account_id
-         JOIN fin_accounts ta ON ta.id = tr.to_account_id
-         WHERE tr.workspace = ?1
-         ORDER BY tr.id",
-    )?;
-    let trows = tstmt.query_map(params![ws], |r| {
-        let id: i64 = r.get(0)?;
-        let from: String = r.get(1)?;
-        let to: String = r.get(2)?;
-        let amount: f64 = r.get(3)?;
-        let date: String = r.get(4)?;
-        Ok(Record {
-            id,
-            data: json!({
-                "type": "transfer", "amount": amount, "account": from, "to_account": to,
-                "category": "transfer", "date": date, "note": "", "source": "manual",
-            }),
-            created_at: 0,
-        })
-    })?;
-    for r in trows {
-        out.push(r?);
-    }
-
-    Ok(out)
+    })?
+    .collect()
 }
 
-/// Load a single transaction by id as a legacy-shaped `Record` (transfers excluded —
-/// updates only touch regular transactions).
-fn load_one_txn_record(conn: &Connection, ws: &str, id: i64) -> rusqlite::Result<Option<Record>> {
+/// Transfers of a workspace, each pair of linked rows as one item.
+fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Txn>> {
+    conn.prepare(
+        "SELECT tr.id, o.amount_minor, fa.currency, tr.transfer_date, o.notes, fa.name, ta.name, o.source
+         FROM fin_transfers tr
+         JOIN fin_transactions o ON o.transfer_id = tr.id AND o.direction = 'out'
+         JOIN fin_transactions i ON i.transfer_id = tr.id AND i.direction = 'in'
+         JOIN fin_accounts fa ON fa.id = o.account_id
+         JOIN fin_accounts ta ON ta.id = i.account_id
+         WHERE tr.workspace = ?1
+         ORDER BY tr.id",
+    )?
+    .query_map(params![ws], |r| {
+        Ok(Txn {
+            id: r.get(0)?,
+            kind: TxnKind::Transfer,
+            amount: r.get(1)?,
+            currency: r.get(2)?,
+            category: "transfer".to_string(),
+            date: r.get(3)?,
+            merchant: String::new(),
+            note: r.get(4)?,
+            account: r.get(5)?,
+            to_account: r.get(6)?,
+            source: r.get(7)?,
+        })
+    })?
+    .collect()
+}
+
+/// How a transaction is stored: money `in` or `out` of its account.
+fn direction(kind: TxnKind) -> &'static str {
+    if kind == TxnKind::Income { "in" } else { "out" }
+}
+
+fn insert_txn(
+    conn: &Connection,
+    ws: &str,
+    account_id: i64,
+    t: &Txn,
+    transfer_id: Option<i64>,
+    import_hash: Option<&str>,
+) -> rusqlite::Result<i64> {
+    let category_id = category_id_for(conn, ws, &t.category)?;
+    conn.execute(
+        "INSERT INTO fin_transactions
+           (workspace, account_id, category_id, transfer_id, amount_minor, direction,
+            merchant, notes, transaction_date, source, import_hash, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+        params![
+            ws, account_id, category_id, transfer_id, t.amount, direction(t.kind),
+            t.merchant, t.note, t.date, t.source, import_hash, unix_now_pub() as i64
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn load_accounts(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Account>> {
+    conn.prepare(
+        "SELECT id, name, type, currency, opening_minor FROM fin_accounts WHERE workspace = ?1 ORDER BY id",
+    )?
+    .query_map(params![ws], |r| {
+        Ok(Account { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, currency: r.get(3)?, opening: r.get(4)? })
+    })?
+    .collect()
+}
+
+fn account_in_use(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT t.id, t.transaction_type, t.amount, COALESCE(cat.name, 'uncategorized'),
-                t.transaction_date, COALESCE(t.merchant, ''), acc.name,
-                t.source, t.import_hash, t.notes, t.created_at
-         FROM fin_transactions t
-         JOIN fin_accounts acc ON acc.id = t.account_id
-         LEFT JOIN fin_categories cat ON cat.id = t.category_id
-         WHERE t.workspace = ?1 AND t.id = ?2",
-        params![ws, id],
-        |r| {
-            let id: i64 = r.get(0)?;
-            let kind: String = r.get(1)?;
-            let amount: f64 = r.get(2)?;
-            let category: String = r.get(3)?;
-            let date: String = r.get(4)?;
-            let merchant: String = r.get(5)?;
-            let account: String = r.get(6)?;
-            let source: String = r.get(7)?;
-            let import_hash: Option<String> = r.get(8)?;
-            let note: String = r.get(9)?;
-            let created_at: i64 = r.get(10)?;
-            let mut data = json!({
-                "type": kind, "amount": amount, "category": category, "date": date,
-                "merchant": merchant, "account": account, "source": source, "note": note,
-            });
-            if let Some(h) = import_hash {
-                data["import_hash"] = json!(h);
-            }
-            Ok(Record { id, data, created_at: created_at as u64 })
-        },
+        "SELECT EXISTS(SELECT 1 FROM fin_transactions WHERE account_id = ?1)
+             OR EXISTS(SELECT 1 FROM fin_goals WHERE account_id = ?1)",
+        params![id],
+        |r| r.get(0),
     )
-    .optional()
+}
+
+/// The currencies the user's accounts use, oldest account first.
+fn account_currencies(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT currency FROM fin_accounts WHERE workspace = ?1 GROUP BY currency ORDER BY MIN(id)")?
+        .query_map(params![ws], |r| r.get(0))?
+        .collect()
+}
+
+/// The currency to use when none is named: the profile's, unless no account uses
+/// it; else the first account's.
+fn main_currency(conn: &Connection, ws: &str) -> rusqlite::Result<String> {
+    let used = account_currencies(conn, ws)?;
+    let profile: Option<String> = conn
+        .query_row("SELECT currency FROM fin_profile WHERE workspace = ?1", params![ws], |r| r.get(0))
+        .optional()?;
+    Ok(profile
+        .filter(|p| used.is_empty() || used.contains(p))
+        .or(used.into_iter().next())
+        .unwrap_or_else(|| FALLBACK_CURRENCY.to_string()))
+}
+
+fn load_budgets(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Budget>> {
+    conn.prepare(
+        "SELECT cat.name, b.currency, b.amount_minor
+         FROM fin_budgets b
+         JOIN fin_categories cat ON cat.id = b.category_id
+         WHERE b.workspace = ?1 ORDER BY b.id",
+    )?
+    .query_map(params![ws], |r| {
+        Ok(Budget { category: r.get(0)?, currency: r.get(1)?, limit: r.get(2)? })
+    })?
+    .collect()
+}
+
+fn read_budget(v: &Value, currency: &str) -> Result<Budget, String> {
+    let category = text(v, "category")
+        .filter(|c| !c.eq_ignore_ascii_case("uncategorized"))
+        .ok_or("a budget needs a category")?;
+    Ok(Budget {
+        category: category.to_string(),
+        currency: currency.to_string(),
+        limit: amount_from_json(&v["limit"], decimals(currency))?.abs(),
+    })
+}
+
+/// Set one category's budget; a limit of 0 removes it.
+fn save_budget(conn: &Connection, ws: &str, b: &Budget) -> rusqlite::Result<()> {
+    let category_id = ensure_category_id(conn, ws, &b.category)?;
+    if b.limit == 0 {
+        conn.execute(
+            "DELETE FROM fin_budgets WHERE workspace = ?1 AND category_id = ?2 AND currency = ?3",
+            params![ws, category_id, b.currency],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO fin_budgets (workspace, category_id, currency, amount_minor) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(workspace, category_id, currency) DO UPDATE SET amount_minor = excluded.amount_minor",
+            params![ws, category_id, b.currency, b.limit],
+        )?;
+    }
+    Ok(())
+}
+
+fn load_goals(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Goal>> {
+    conn.prepare(
+        "SELECT g.name, g.kind, COALESCE(a.name, ''), g.currency, g.target_minor, g.target_date
+         FROM fin_goals g
+         LEFT JOIN fin_accounts a ON a.id = g.account_id
+         WHERE g.workspace = ?1 ORDER BY g.id",
+    )?
+    .query_map(params![ws], |r| {
+        Ok(Goal {
+            name: r.get(0)?,
+            kind: r.get(1)?,
+            account: r.get(2)?,
+            currency: r.get(3)?,
+            target: r.get(4)?,
+            target_date: r.get(5)?,
+        })
+    })?
+    .collect()
 }
 
 /// Default dashboard widgets mirroring the fixed F1 layout. Each `source`
@@ -1779,6 +1503,7 @@ impl App for FinanceApp {
                     "type": "object",
                     "properties": {
                         "month": { "type": "string", "description": "YYYY-MM; defaults to current month" },
+                        "currency": { "type": "string", "description": "Currency code like USD; defaults to the main one. Totals never mix currencies: if `currencies` in the result lists more, ask for each" },
                         "target": { "type": "string", "enum": ["inline", "canvas"] }
                     }
                 })),
@@ -1824,7 +1549,8 @@ impl App for FinanceApp {
                     "type": "object",
                     "properties": {
                         "category": { "type": "string", "description": "An existing expense category" },
-                        "limit": { "type": "number", "description": "Monthly limit, a positive number" }
+                        "limit": { "type": "number", "description": "Monthly limit; 0 removes the budget" },
+                        "currency": { "type": "string", "description": "Currency code like USD; defaults to the main one" }
                     },
                     "required": ["category", "limit"]
                 })),
@@ -1835,7 +1561,8 @@ impl App for FinanceApp {
                     "properties": {
                         "name": { "type": "string" },
                         "type": { "type": "string", "enum": ["checking", "savings", "credit", "cash", "investment"], "description": "Defaults to cash" },
-                        "opening_balance": { "type": "number", "description": "Current/opening balance; defaults to 0" }
+                        "opening_balance": { "type": "number", "description": "Current/opening balance; defaults to 0" },
+                        "currency": { "type": "string", "description": "Currency code like USD; defaults to the main one" }
                     },
                     "required": ["name"]
                 })),
@@ -1929,13 +1656,13 @@ impl App for FinanceApp {
         match name {
             "list_transactions" => self.compute_transactions(data, args),
             "monthly_summary" => self.compute_monthly_summary(data, args),
-            "overview" => self.compute_overview(data),
+            "overview" => self.compute_overview(data, &args),
             "profile" => self.get_profile(data),
             "widgets" => self.get_widgets(data),
             "budgets" => self.get_budgets(data),
-            "recurring" => self.compute_recurring(data),
-            "trends" => self.compute_trends(data),
-            "forecast" => self.compute_forecast(data),
+            "recurring" => self.compute_recurring(data, &args),
+            "trends" => self.compute_trends(data, &args),
+            "forecast" => self.compute_forecast(data, &args),
             "accounts" => self.get_accounts(data),
             "goals" => self.get_goals(data),
             "category_rules" => self
@@ -1964,7 +1691,8 @@ impl App for FinanceApp {
             "delete_category_rule" => self.do_delete_category_rule(data, args),
             "save_budgets" => self.do_save_budgets(data, args),
             "import_transactions" => self.do_import_transactions(data, args),
-            "save_accounts" => self.do_save_accounts(data, args),
+            "save_account" => self.do_save_account(data, args),
+            "delete_account" => self.do_delete_account(data, args),
             "add_transfer" => self.do_add_transfer(data, args),
             "save_goals" => self.do_save_goals(data, args),
             // FinanceV1's bulk-recategorize calls this via runAppAction (the UI
@@ -1979,6 +1707,43 @@ impl App for FinanceApp {
             other => Err(format!("unknown action: {other}")),
         }
     }
+}
+
+/// Run SQL on the shared connection, with the error as text.
+fn sql<T>(data: &DataStore, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    data.with_conn(f).map_err(|e| e.to_string())
+}
+
+/// A non-empty text argument, trimmed.
+fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn list<'a>(args: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
+    args.get(key).and_then(|v| v.as_array()).ok_or_else(|| format!("`{key}` must be a list"))
+}
+
+fn id_arg(args: &Value) -> Result<i64, String> {
+    args.get("id").and_then(|v| v.as_i64()).ok_or_else(|| "an integer `id` is required".to_string())
+}
+
+fn txn_kind(v: Option<&Value>) -> TxnKind {
+    match v.and_then(|v| v.as_str()) {
+        Some("income") => TxnKind::Income,
+        _ => TxnKind::Expense,
+    }
+}
+
+/// An amount whose sign doesn't matter (the type carries it), but which can't be 0.
+fn positive_amount(args: &Value, key: &str, currency: &str) -> Result<i64, String> {
+    match amount_from_json(&args[key], decimals(currency))?.abs() {
+        0 => Err("the amount must be more than 0".to_string()),
+        minor => Ok(minor),
+    }
+}
+
+fn date_or_today(args: &Value) -> Result<String, String> {
+    text(args, "date").map_or_else(|| Ok(today()), valid_date)
 }
 
 fn target_of(args: &Value) -> Target {

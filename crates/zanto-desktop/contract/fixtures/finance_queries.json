@@ -1,0 +1,279 @@
+{
+  "command": "query_app",
+  "response": {
+    "accounts": {
+      "accounts": [
+        {
+          "balance": -310.0,
+          "currency": "USD",
+          "id": 1,
+          "name": "Bank",
+          "opening_balance": 100.0,
+          "type": "checking"
+        }
+      ]
+    },
+    "list_transactions": {
+      "rows": [
+        {
+          "account": "Bank",
+          "amount": 90.0,
+          "category": "dining",
+          "currency": "USD",
+          "date": "2026-09-01",
+          "id": 1,
+          "merchant": "Netflix",
+          "note": "",
+          "source": "manual",
+          "type": "expense"
+        },
+        {
+          "account": "Bank",
+          "amount": 1.0,
+          "category": "transfer",
+          "currency": "USD",
+          "date": "2026-09-01",
+          "id": "tr:1",
+          "note": "",
+          "source": "manual",
+          "type": "transfer",
+          "to_account": "Cash"
+        }
+      ]
+    },
+    "monthly_summary": {
+      "by_category": [
+        {
+          "category": "dining",
+          "total": 90.0
+        },
+        {
+          "category": "rent",
+          "total": 50.0
+        }
+      ],
+      "currencies": [
+        "USD"
+      ],
+      "currency": "USD",
+      "income": 0.0,
+      "month": "2026-12",
+      "net": -140.0,
+      "total": 140.0
+    },
+    "overview": {
+      "accounts": [
+        {
+          "balance": -310.0,
+          "name": "Bank",
+          "type": "checking"
+        }
+      ],
+      "balance": -410.0,
+      "budget_status": [
+        {
+          "category": "dining",
+          "limit": 90.01,
+          "on_track_to_exceed": true,
+          "over": false,
+          "pct": 0.9998889012331963,
+          "projected": 107.31,
+          "spent": 90.0
+        },
+        {
+          "category": "rent",
+          "limit": 10.0,
+          "on_track_to_exceed": false,
+          "over": true,
+          "pct": 5.0,
+          "projected": 59.62,
+          "spent": 50.0
+        }
+      ],
+      "category_breakdown": [
+        {
+          "category": "dining",
+          "total": 90.0,
+          "trend": [
+            0.0,
+            0.0,
+            90.0,
+            90.0,
+            90.0,
+            90.0
+          ]
+        },
+        {
+          "category": "rent",
+          "total": 50.0,
+          "trend": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            50.0
+          ]
+        }
+      ],
+      "currencies": [
+        "USD"
+      ],
+      "currency": "USD",
+      "empty": false,
+      "goal_status": [
+        {
+          "account": "Bank",
+          "complete": false,
+          "current": 0.0,
+          "kind": "savings",
+          "linked": true,
+          "name": "Trip",
+          "progress": 0.0,
+          "remaining": 10.0,
+          "target": 10.0,
+          "target_date": "2027-01-01"
+        },
+        {
+          "account": "Bank",
+          "complete": false,
+          "kind": "debt",
+          "linked": true,
+          "name": "Card",
+          "progress": 0.0,
+          "target": 10.0,
+          "target_date": "2027-01-01",
+          "owed": 310.0
+        }
+      ],
+      "income": 0.0,
+      "mom_delta": 50.0,
+      "mom_pct": 0.5555555555555556,
+      "month": "2026-12",
+      "month_total": 140.0,
+      "monthly": [
+        {
+          "income": 0.0,
+          "month": "Jul",
+          "savings": 0.0,
+          "spend": 0.0
+        },
+        {
+          "income": 0.0,
+          "month": "Aug",
+          "savings": 0.0,
+          "spend": 0.0
+        },
+        {
+          "income": 0.0,
+          "month": "Sep",
+          "savings": 0.0,
+          "spend": 90.0
+        },
+        {
+          "income": 0.0,
+          "month": "Oct",
+          "savings": 0.0,
+          "spend": 90.0
+        },
+        {
+          "income": 0.0,
+          "month": "Nov",
+          "savings": 0.0,
+          "spend": 90.0
+        },
+        {
+          "income": 0.0,
+          "month": "Dec",
+          "savings": 0.0,
+          "spend": 140.0
+        }
+      ],
+      "net": -140.0,
+      "net_cash_flow": -140.0,
+      "net_worth": -310.0,
+      "over_budget": [
+        {
+          "by": 40.0,
+          "category": "rent",
+          "limit": 10.0,
+          "spent": 50.0
+        }
+      ],
+      "pace_warnings": [
+        {
+          "category": "dining",
+          "limit": 90.01,
+          "projected": 107.31,
+          "spent": 90.0
+        }
+      ],
+      "projected_net_worth": -310.0,
+      "safe_to_spend": 0.0,
+      "series": {
+        "data": [
+          0.0,
+          0.0,
+          90.0,
+          90.0,
+          90.0,
+          140.0
+        ],
+        "labels": [
+          "2026-07",
+          "2026-08",
+          "2026-09",
+          "2026-10",
+          "2026-11",
+          "2026-12"
+        ]
+      },
+      "spent": 140.0,
+      "subscriptions": [
+        {
+          "amount": 90.0,
+          "count": 4,
+          "last_date": "2026-12-01",
+          "merchant": "Netflix",
+          "monthly_total": 90.0
+        }
+      ],
+      "top_categories": [
+        {
+          "category": "dining",
+          "total": 90.0,
+          "trend": [
+            0.0,
+            0.0,
+            90.0,
+            90.0,
+            90.0,
+            90.0
+          ]
+        },
+        {
+          "category": "rent",
+          "total": 50.0,
+          "trend": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            50.0
+          ]
+        }
+      ],
+      "transaction_count": 5,
+      "trend_months": [
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ],
+      "uncategorized_count": 0
+    }
+  }
+}

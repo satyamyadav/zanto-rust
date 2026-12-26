@@ -16,7 +16,7 @@ export type MockTxn = {
   date: string; // YYYY-MM-DD
   source: "manual" | "import";
 };
-export type MockAccount = { name: string; type: string; opening_balance: number };
+export type MockAccount = { id: number; name: string; type: string; currency: string; opening_balance: number };
 export type MockBudget = { category: string; limit: number };
 export type MockGoal = { name: string; kind: "savings" | "debt"; account: string; target: number; target_date?: string };
 
@@ -50,8 +50,8 @@ function categorize(merchant: string, requested?: string): string {
 
 let nextId = 1;
 const accounts: MockAccount[] = [
-  { name: "Checking", type: "checking", opening_balance: 1200 },
-  { name: "Visa", type: "credit", opening_balance: -650 }, // exercises the debt goal + credit type
+  { id: 1, name: "Checking", type: "checking", currency: "AED", opening_balance: 1200 },
+  { id: 2, name: "Visa", type: "credit", currency: "AED", opening_balance: -650 }, // exercises the debt goal + credit type
 ];
 const txns: MockTxn[] = [];
 let budgets: MockBudget[] = [
@@ -145,6 +145,7 @@ function overview() {
   return {
     empty: txns.length === 0,
     currency,
+    currencies: [currency],
     trend_months: trendMonths,
     month: MONTH,
     income, spent, net: income - spent,
@@ -168,8 +169,8 @@ function overview() {
     // Insights (folded in): a 6-month spend series + detected subscriptions.
     series: { labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], data: [0, 0, 0, 0, 0, spent] },
     subscriptions: [
-      { merchant: "Netflix", amount: 15.49, cadence: "monthly" },
-      { merchant: "Spotify", amount: 11.99, cadence: "monthly" },
+      { merchant: "Netflix", amount: 15.49 },
+      { merchant: "Spotify", amount: 11.99 },
     ],
   };
 }
@@ -181,9 +182,9 @@ export async function financeQuery(query: string, _args: any): Promise<any> {
     case "profile": return { setup: true, currency, monthly_income: 3200, categories: CATEGORIES };
     case "categories": return CATEGORIES;
     case "list_transactions":
-      return { rows: [...txns].sort((a, b) => b.date.localeCompare(a.date)) };
+      return { rows: txns.map((t) => ({ ...t, currency })).sort((a, b) => b.date.localeCompare(a.date)) };
     case "accounts":
-      return { accounts: accounts.map((a) => ({ ...a })) }; // no `balance`, like the real backend
+      return { accounts: accounts.map((a) => ({ ...a, balance: accountBalance(a.name) })) };
     case "budgets": return { budgets };
     case "goals": return { goals: overview().goal_status };
     default: return {};
@@ -221,7 +222,23 @@ export async function financeAction(action: string, args: any): Promise<any> {
       return { updated: (args.ids ?? []).length };
     }
     case "save_profile": { if (args.currency) currency = String(args.currency).toUpperCase(); return { currency }; }
-    case "save_accounts": { accounts.length = 0; accounts.push(...(args.accounts ?? [])); return { accounts }; }
+    case "save_account": {
+      if (accounts.some((a) => a.name === args.name && a.id !== args.id)) throw `an account named "${args.name}" already exists`;
+      const a = accounts.find((x) => x.id === args.id);
+      if (a) {
+        for (const t of txns) if (t.account === a.name) t.account = args.name;
+        Object.assign(a, args);
+      } else {
+        accounts.push({ ...args, id: Math.max(0, ...accounts.map((x) => x.id)) + 1 });
+      }
+      return financeQuery("accounts", {});
+    }
+    case "delete_account": {
+      const i = accounts.findIndex((a) => a.id === args.id);
+      if (txns.some((t) => t.account === accounts[i].name)) throw "this account has transactions or goals, so it can't be deleted";
+      accounts.splice(i, 1);
+      return financeQuery("accounts", {});
+    }
     case "save_budgets": { budgets = args.budgets ?? []; return { budgets }; }
     case "save_goals": { goals = args.goals ?? []; return { goals }; }
     default: return {};
