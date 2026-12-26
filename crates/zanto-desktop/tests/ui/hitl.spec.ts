@@ -132,3 +132,35 @@ test("H-focus-back: clicking Back moves keyboard focus to the previous step's fi
   await expect(nameInput).toBeVisible();
   await expect(nameInput).toBeFocused();
 });
+
+test("a yes/no question: Enter and Escape mean no, only Yes means yes", async ({ page }) => {
+  await page.goto("/");
+  const answer = () => page.evaluate(() => (window as any).__mockAnswer);
+  for (const [act, expected] of [
+    [() => page.keyboard.press("Enter"), "no"],
+    [() => page.keyboard.press("Escape"), "no"],
+    [() => page.getByRole("button", { name: "Yes", exact: true }).click(), "yes"],
+  ] as const) {
+    await page.evaluate(() => delete (window as any).__mockAnswer);
+    const composer = page.getByRole("textbox").first();
+    await composer.fill("hitl confirm");
+    await composer.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Please confirm" });
+    await expect(dialog).toContainText("Delete Tea, 5 USD, 2026-12-01?");
+    await expect(dialog.getByRole("button", { name: "No", exact: true })).toBeFocused();
+    await act();
+    await expect(dialog).toHaveCount(0);
+    expect(await answer()).toBe(expected);
+  }
+});
+
+test("Stop closes an open question", async ({ page }) => {
+  await page.goto("/");
+  const composer = page.getByRole("textbox").first();
+  await composer.fill("unanswered question");
+  await composer.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Please confirm" });
+  await expect(dialog).toBeVisible();
+  await page.getByRole("button", { name: /stop/i }).click();
+  await expect(dialog).toHaveCount(0);
+});

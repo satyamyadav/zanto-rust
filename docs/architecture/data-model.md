@@ -109,10 +109,28 @@ resolves a partial id (exact match wins; multiple non-exact matches →
 
 The full history stays in the DB; only what's *sent* is trimmed.
 
+## Finance tables
+
+The Finance app keeps typed tables in the same database, created by
+[schema.rs](../../crates/zanto-desktop/src-tauri/src/apps/finance/schema.rs). Amounts are
+whole numbers of the smallest unit (cents), and every account has one currency.
+
+| Table | Holds |
+|---|---|
+| `fin_accounts`, `fin_categories`, `fin_category_rules`, `fin_budgets`, `fin_goals`, `fin_profile` | What the user sets up |
+| `fin_transactions`, `fin_transfers` | The ledger; two transactions with one `transfer_id` are a transfer |
+| `fin_statements`, `fin_statement_rows` | Each imported file and its rows as printed; a row links to its transaction, and rows of two statements may share one |
+| `fin_layouts` | How an account's files are laid out, once confirmed |
+| `fin_matches` | Pairs waiting for the user, and pairs the user rejected |
+| `fin_rates` | Exchange rates the user typed |
+| `fin_operations`, `fin_changes` | The last 50 changes, row by row, for undo |
+
+Tables from v1.0.0-beta.3 and older are replaced once; if they had rows, the database is
+first copied to `zanto-before-finance-v2.db` next to it. Older app versions can't read the
+new tables.
+
 ## What is NOT in the data model (current state)
 
-- No tool-created data tables. Tools read/write the filesystem only; nothing
-  writes app data rows. (The "data store tools" idea is parked, not built.)
 - No memory/distillation tables.
 - No per-message token counts or timestamps (only session-level `created_at` /
   `updated_at`).

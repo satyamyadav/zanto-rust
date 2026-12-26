@@ -345,7 +345,7 @@ pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value
     let args = json!({ "account_id": account_id, "choices": choices });
     // The preview must promise exactly what the import does.
     let preview = preview_statement(ds, &file, &args).unwrap();
-    let mut done = import_statement(ds, &file, &args).unwrap();
+    let mut done = import_statement(ds, &file, &args, "user").unwrap();
     let full = done.clone();
     if let Some(o) = done.as_object_mut() {
         o.remove("statement_id");
@@ -357,10 +357,10 @@ pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value
     full
 }
 
-const NOVEMBER: &str = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n13/11/2026,Netflix,10.00,,90.00\n30/11/2026,Pay,,50.00,140.00\n";
-const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/2026,Coffee,4.50,,135.50\n01/12/2026,Coffee,4.50,,131.00\n31/12/2026,Rent,31.00,,100.00\n";
+pub(super) const NOVEMBER: &str = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n13/11/2026,Netflix,10.00,,90.00\n30/11/2026,Pay,,50.00,140.00\n";
+pub(super) const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/2026,Coffee,4.50,,135.50\n01/12/2026,Coffee,4.50,,131.00\n31/12/2026,Rent,31.00,,100.00\n";
 /// The coffee on line 3 was misread as 4.00.
-const BROKEN: &str = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n13/12/2026,Coffee,4.50,,135.50\n14/12/2026,Coffee,4.00,,131.00\n";
+pub(super) const BROKEN: &str = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n13/12/2026,Coffee,4.50,,135.50\n14/12/2026,Coffee,4.00,,131.00\n";
 
 pub(super) fn balance(app: &Arc<dyn App>, ds: &DataStore, name: &str) -> f64 {
     let accounts = app.query(ds, "accounts", json!({})).unwrap();
@@ -538,11 +538,11 @@ fn refused_files_change_nothing() {
     for (name, bytes, code) in [("a.docx", "x", "unsupported"), ("a.pdf", "x", "damaged"), ("a.csv", "", "damaged"),
         ("a.csv", "Date,Description,Amount\n13/12/2026,Tea,abc\n", "unreadable_rows")] {
         let file = StatementFile::read(name, bytes.as_bytes(), None);
-        let r = import_statement(&ds, &file, &json!({ "account_id": bank })).unwrap();
+        let r = import_statement(&ds, &file, &json!({ "account_id": bank }), "user").unwrap();
         assert_eq!(r["problem"]["code"], json!(code), "{name}");
     }
     let file = StatementFile::read("a.csv", NOVEMBER.as_bytes(), None);
-    assert!(import_statement(&ds, &file, &json!({ "account_id": 99 })).is_err());
+    assert!(import_statement(&ds, &file, &json!({ "account_id": 99 }), "user").is_err());
     assert_eq!(app.query(&ds, "statements", json!({})).unwrap(), json!({ "statements": [] }));
 }
 
@@ -980,6 +980,8 @@ fn responses_match_the_fixture_the_mock_is_checked_against() {
         "import_held": held,
         "import_asks": asks,
         "import_refused": import(&ds, bank, "", json!({})),
+        "changes": app.query(&ds, "changes", json!({})).unwrap(),
+        "undone": app.action(&ds, "undo", json!({ "id": app.query(&ds, "changes", json!({})).unwrap()["changes"][0]["id"] })).unwrap(),
     });
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../contract/fixtures/finance_queries.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

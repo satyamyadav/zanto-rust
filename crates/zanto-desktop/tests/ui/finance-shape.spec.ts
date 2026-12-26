@@ -41,4 +41,7 @@ test("mock statements match the real backend", async () => {
   same(await financeQuery("reviews", {}), "reviews");
   await financeAction("save_rate", { from: "INR", rate: 0.04 });
   same(await financeQuery("accounts", {}), "accounts");
+  const changes = await financeQuery("changes", {});
+  same(changes, "changes");
+  same(await financeAction("undo", { id: changes.changes[0].id }), "undone");
 });

@@ -4,10 +4,10 @@ use super::super::tests::{app_and_store, balance, find, import, save_account};
 use super::*;
 use crate::app::App;
 
-type Finance = (Arc<dyn App>, DataStore, tempfile::TempDir);
+pub(in super::super) type Finance = (Arc<dyn App>, DataStore, tempfile::TempDir);
 
 /// What the ledger says, in an order that doesn't depend on the imports.
-fn ledger(f: &Finance) -> Vec<String> {
+pub(in super::super) fn ledger(f: &Finance) -> Vec<String> {
     let rows = f.0.query(&f.1, "list_transactions", json!({})).unwrap();
     let mut out: Vec<String> = rows["rows"]
         .as_array()
@@ -19,11 +19,11 @@ fn ledger(f: &Finance) -> Vec<String> {
     out
 }
 
-fn reviews(f: &Finance) -> Vec<Value> {
+pub(in super::super) fn reviews(f: &Finance) -> Vec<Value> {
     f.0.query(&f.1, "reviews", json!({})).unwrap()["matches"].as_array().unwrap().clone()
 }
 
-fn act(f: &Finance, action: &str, args: Value) -> Value {
+pub(in super::super) fn act(f: &Finance, action: &str, args: Value) -> Value {
     f.0.action(&f.1, action, args).unwrap()
 }
 
@@ -32,7 +32,7 @@ fn overview(f: &Finance, currency: &str) -> Value {
 }
 
 /// A statement with a running balance over `rows` of (day in December, text, minor units).
-fn with_balance(opening: i64, rows: &[(u32, &str, i64)]) -> String {
+pub(in super::super) fn with_balance(opening: i64, rows: &[(u32, &str, i64)]) -> String {
     let mut out = format!("Opening balance,{:.2}\nDate,Description,Debit,Credit,Balance\n", opening as f64 / 100.0);
     let mut balance = opening;
     for (day, text, amount) in rows {
@@ -44,7 +44,7 @@ fn with_balance(opening: i64, rows: &[(u32, &str, i64)]) -> String {
     out
 }
 
-const LONG: &[(u32, &str, i64)] = &[
+pub(in super::super) const LONG: &[(u32, &str, i64)] = &[
     (1, "Pay", 50000),
     (3, "Coffee", -450),
     (3, "Coffee", -450), // two equal purchases on one day

@@ -81,6 +81,16 @@ impl TauriInteractor {
         rx.await.unwrap_or(Value::Null)
     }
 
+    /// Ask a yes/no question. No answer, Stop or a closed window means no.
+    pub async fn ask_yes(&self, text: String) -> bool {
+        self.request("confirm", json!({ "text": text })).await == json!("yes")
+    }
+
+    /// Show one of the active app's screens.
+    pub fn open_view(&self, view: &str) {
+        let _ = self.inner.app.emit("open_view", json!({ "view": view }));
+    }
+
     pub fn resolve(&self, id: &str, value: Value) {
         if let Some(tx) = self.inner.pending.lock().unwrap().remove(id) {
             let _ = tx.send(value);

@@ -22,20 +22,20 @@ const count = async (page: Page, text: string) => {
 
 test("several files at once: each gets its own result", async ({ page }) => {
   await choose(page, "june.pdf", "scan.pdf");
-  await expect(page.getByLabel("june.pdf")).toContainText("Balance checked");
-  await expect(page.getByLabel("scan.pdf")).toContainText("scans are not supported yet");
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("Balance checked");
+  await expect(page.getByLabel("scan.pdf", { exact: true })).toContainText("scans are not supported yet");
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(page.getByLabel("june.pdf")).toContainText("Added to Checking");
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("Added to Checking");
   expect(await count(page, "UBER TRIP HELP.UBER.COM")).toBe(1);
 
   await choose(page, "june.pdf");
-  await expect(page.getByLabel("june.pdf")).toContainText("already imported");
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("already imported");
   await expect(page.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
 });
 
 test("a password is asked for, and a wrong one can be corrected", async ({ page }) => {
   await choose(page, "locked.pdf");
-  const file = page.getByLabel("locked.pdf");
+  const file = page.getByLabel("locked.pdf", { exact: true });
   await file.getByLabel(/^Password/).fill("nope");
   await file.getByRole("button", { name: "Open" }).click();
   await expect(file.getByRole("alert")).toContainText("not correct");
@@ -46,7 +46,7 @@ test("a password is asked for, and a wrong one can be corrected", async ({ page 
 
 test("an unclear date order is asked, not guessed", async ({ page }) => {
   await choose(page, "unclear.csv");
-  const file = page.getByLabel("unclear.csv");
+  const file = page.getByLabel("unclear.csv", { exact: true });
   await expect(file.getByRole("button", { name: "Continue" })).toBeDisabled();
   await file.getByLabel(/which comes first/).selectOption("day");
   await file.getByRole("button", { name: "Continue" }).click();
@@ -56,7 +56,7 @@ test("an unclear date order is asked, not guessed", async ({ page }) => {
 test("a held statement stays out of the totals until it is corrected", async ({ page }) => {
   await choose(page, "broken.csv");
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(page.getByLabel("broken.csv")).toContainText("Kept out of your totals");
+  await expect(page.getByLabel("broken.csv", { exact: true })).toContainText("Kept out of your totals");
   expect(await count(page, "UBER TRIP HELP.UBER.COM")).toBe(0);
 
   // Still there after leaving the tab.
@@ -80,7 +80,7 @@ test("a held statement stays out of the totals until it is corrected", async ({ 
 test("a balance that doesn't add up is only accepted after a second question", async ({ page }) => {
   await choose(page, "broken.csv");
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  await page.getByLabel("broken.csv").getByRole("button", { name: "Review" }).click();
+  await page.getByLabel("broken.csv", { exact: true }).getByRole("button", { name: "Review" }).click();
   await expect(page.getByRole("button", { name: "Add to my transactions" })).toHaveCount(0);
   await page.getByRole("button", { name: "Accept anyway" }).click();
   await page.getByRole("button", { name: "Add anyway" }).click();
@@ -90,7 +90,7 @@ test("a balance that doesn't add up is only accepted after a second question", a
 test("a possible duplicate counts twice until the user decides", async ({ page }) => {
   await choose(page, "overlap.csv");
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(page.getByLabel("overlap.csv")).toContainText("1 pair needs your review");
+  await expect(page.getByLabel("overlap.csv", { exact: true })).toContainText("1 pair needs your review");
   await page.getByRole("tab", { name: "Dashboard" }).click();
   await expect(page.getByText("1 pair needs review; both entries count until then.")).toBeVisible();
   await page.getByRole("button", { name: "Open imports" }).click();
@@ -100,4 +100,35 @@ test("a possible duplicate counts twice until the user decides", async ({ page }
   await pair.getByRole("button", { name: "Same, count once" }).click();
   await expect(page.getByLabel("Needs review")).toHaveCount(0);
   expect(await count(page, "WHOLE FOODS #123")).toBe(0);
+});
+
+test("an import can be undone, and the open tab follows", async ({ page }) => {
+  await choose(page, "june.pdf");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const changes = page.getByRole("region", { name: "Recent changes" });
+  await expect(changes).toContainText("Imported june.pdf");
+  expect(await count(page, "UBER TRIP HELP.UBER.COM")).toBe(1);
+  await page.getByRole("tab", { name: "Transactions" }).click();
+  await changes.getByRole("button", { name: "Undo: Imported june.pdf" }).click();
+  await expect(page.getByText("UBER TRIP HELP.UBER.COM")).toHaveCount(0);
+  await expect(changes).toHaveCount(0);
+});
+
+test("the AI can open a tab, and what it changed shows up", async ({ page }) => {
+  await page.getByRole("tab", { name: "Transactions" }).click();
+  await expect(page.getByText("NETFLIX.COM").first()).toBeVisible();
+  const say = async (text: string) => {
+    const composer = page.getByPlaceholder(/message|ask/i).first();
+    await composer.fill(text);
+    await composer.press("Enter");
+  };
+  await page.evaluate(async () => {
+    const mock = await import(/* @vite-ignore */ "/src/lib/mock/finance.ts" as string);
+    await mock.financeAction("add_transaction", { amount: 5, merchant: "TEA BY AI" }, "ai");
+  });
+  await say("hello");
+  await expect(page.getByText("TEA BY AI").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent changes" })).toContainText("by the AI");
+  await say("open import");
+  await expect(page.getByRole("tab", { name: "Import" })).toHaveAttribute("aria-selected", "true");
 });

@@ -341,10 +341,8 @@ fn insert_match(
     second: i64,
     reason: &str,
 ) -> rusqlite::Result<usize> {
-    c.execute(
-        "INSERT INTO fin_matches (workspace, kind, status, first_id, second_id, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(kind, first_id, second_id) DO UPDATE SET status = 'rejected' WHERE excluded.status = 'rejected'",
-        params![ws, kind, status, first, second, reason],
+    c.prepare_cached("INSERT INTO fin_matches (workspace, kind, status, first_id, second_id, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(kind, first_id, second_id) DO UPDATE SET status = 'rejected' WHERE excluded.status = 'rejected'")?.execute(params![ws, kind, status, first, second, reason],
     )
 }
 
@@ -396,30 +394,29 @@ fn link_transfers(
 /// Two entries are one transaction: keep the first with its category, date and text, and
 /// let it stand for the rows of both.
 fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
-    c.execute("UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2", [keep, extra])?;
-    c.execute(
-        "UPDATE fin_transactions SET category_id = COALESCE(category_id, (SELECT category_id FROM fin_transactions WHERE id = ?2))
-         WHERE id = ?1",
-        [keep, extra],
+    c.prepare_cached("UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2")?.execute([keep, extra])?;
+    c.prepare_cached("UPDATE fin_transactions SET category_id = COALESCE(category_id, (SELECT category_id FROM fin_transactions WHERE id = ?2))
+         WHERE id = ?1")?.execute([keep, extra],
     )?;
 
     let transfer_of = |id: i64| {
-        c.query_row("SELECT transfer_id FROM fin_transactions WHERE id = ?1", [id], |r| r.get::<_, Option<i64>>(0))
+        c.prepare_cached("SELECT transfer_id FROM fin_transactions WHERE id = ?1")?
+            .query_row([id], |r| r.get::<_, Option<i64>>(0))
     };
     if let Some(transfer) = transfer_of(extra)? {
-        c.execute("UPDATE fin_transactions SET transfer_id = NULL WHERE id = ?1", [extra])?;
+        c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE id = ?1")?.execute([extra])?;
         if transfer_of(keep)?.is_none() {
-            c.execute("UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1", [keep, transfer])?;
+            c.prepare_cached("UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1")?.execute([keep, transfer])?;
         } else {
             // Both were transfers: the other end is a duplicate too, and is asked about on its own.
-            c.execute("UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1", [transfer])?;
-            c.execute("DELETE FROM fin_transfers WHERE id = ?1", [transfer])?;
+            c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1")?.execute([transfer])?;
+            c.prepare_cached("DELETE FROM fin_transfers WHERE id = ?1")?.execute([transfer])?;
         }
     }
 
     // Open questions and earlier answers about the removed entry now concern the kept one.
     let moved: Vec<(String, String, String, i64, i64, String)> = c
-        .prepare("SELECT workspace, kind, status, first_id, second_id, reason FROM fin_matches WHERE ?1 IN (first_id, second_id)")?
+        .prepare_cached("SELECT workspace, kind, status, first_id, second_id, reason FROM fin_matches WHERE ?1 IN (first_id, second_id)")?
         .query_map([extra], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (ws, kind, status, a, b, reason) in moved {
@@ -432,7 +429,7 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
             insert_match(c, &ws, &kind, &status, first, second, &reason)?;
         }
     }
-    c.execute("DELETE FROM fin_transactions WHERE id = ?1", [extra])?;
+    c.prepare_cached("DELETE FROM fin_transactions WHERE id = ?1")?.execute([extra])?;
     tidy(c, keep)
 }
 
@@ -450,13 +447,11 @@ fn make_transfer(c: &Connection, ws: &str, from: i64, to: i64) -> rusqlite::Resu
 /// Drop suggestions about `txn` that can no longer be true: it is in a transfer already,
 /// or both entries are rows of one statement.
 fn tidy(c: &Connection, txn: i64) -> rusqlite::Result<()> {
-    c.execute(
-        "DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id) AND CASE kind
+    c.prepare_cached("DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id) AND CASE kind
            WHEN 'transfer' THEN EXISTS(SELECT 1 FROM fin_transactions
                                        WHERE id IN (first_id, second_id) AND transfer_id IS NOT NULL)
            ELSE EXISTS(SELECT 1 FROM fin_statement_rows x JOIN fin_statement_rows y ON x.statement_id = y.statement_id
-                       WHERE x.transaction_id = first_id AND y.transaction_id = second_id) END",
-        [txn],
+                       WHERE x.transaction_id = first_id AND y.transaction_id = second_id) END")?.execute([txn],
     )?;
     Ok(())
 }
@@ -501,6 +496,18 @@ pub(super) fn list_reviews(data: &DataStore) -> Result<Value, String> {
             .collect::<rusqlite::Result<_>>()?;
         Ok(json!({ "matches": matches, "quality": quality(c, &ws, None)? }))
     })
+}
+
+/// The question to ask before the AI confirms the match `id`.
+pub(super) fn question(data: &DataStore, id: i64) -> Option<String> {
+    let open = list_reviews(data).ok()?;
+    let m = open["matches"].as_array()?.iter().find(|m| m["id"] == json!(id))?.clone();
+    let side = |s: &Value| {
+        let text = |k: &str| s[k].as_str().unwrap_or_default().to_string();
+        format!("{} {}, {} {} ({})", text("date"), text("description"), s["amount"], text("currency"), text("account"))
+    };
+    let ask = if m["kind"] == json!("same") { "Count these as one transaction?" } else { "Is this a transfer between your accounts?" };
+    Some(format!("{ask}\n{}\n{}", side(&m["first"]), side(&m["second"])))
 }
 
 /// Confirm the matches `args.ids`. One that an earlier one in the list settled is skipped.
@@ -600,4 +607,4 @@ pub(super) fn quality(c: &Connection, ws: &str, currency: Option<&str>) -> rusql
 
 #[cfg(test)]
 #[path = "matching_tests.rs"]
-mod tests;
+pub(super) mod tests;

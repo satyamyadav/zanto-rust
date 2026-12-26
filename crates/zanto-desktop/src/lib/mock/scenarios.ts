@@ -138,6 +138,20 @@ export const scenarios: Scenario[] = [
         } },
       { event: "chat_done", payload: null },
     ], response: { blocks: [] } },
+  // hitl confirm: the question an app asks before a risky tool.
+  { trigger: "hitl confirm", events: [
+      { event: "interaction_request", payload: { id: "req-2", kind: "confirm", text: "Delete Tea, 5 USD, 2026-12-01?" } },
+      { event: "chat_done", payload: null },
+    ], response: { blocks: [] } },
+  // unanswered question: the turn waits for the answer until Stop.
+  { trigger: "unanswered question", blocking: true, events: [
+      { event: "interaction_request", payload: { id: "req-3", kind: "confirm", text: "Delete Tea?" } },
+    ], response: { blocks: [] } },
+  // open import: the agent opens a finance screen.
+  { trigger: "open import", events: [
+      { event: "open_view", payload: { view: "import" } },
+      { event: "chat_done", payload: null },
+    ], response: { blocks: [] } },
 ];
 
 /** Pick the first scenario whose trigger is a case-insensitive substring of the message, else default. */

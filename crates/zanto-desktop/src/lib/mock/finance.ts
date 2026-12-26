@@ -291,6 +291,7 @@ export async function importStatement(a: any): Promise<any> {
   const result = await readStatement(a);
   if (!result.status) return result;
   const s = { ...draft(a), id: statements.length + 1, status: result.status };
+  remember(`Imported ${s.file}`, copy());
   statements.push(s);
   if (s.status !== "held") toLedger(s);
   const twin = a.path.includes("overlap") && txns.find((t) => t.amount === 77.8);
@@ -321,11 +322,36 @@ export async function financeQuery(query: string, _args: any): Promise<any> {
     case "statements":
       return { statements: statements.map((s) => ({ id: s.id, file: s.file, account: s.account, status: s.status, start: s.start, end: s.end })) };
     case "statement": return checked(statements.find((s) => s.id === _args.id)!);
+    case "changes": return { changes: changes.map(({ before: _before, ...c }) => c) };
     default: return {};
   }
 }
 
-export async function financeAction(action: string, args: any): Promise<any> {
+// Undo: a copy of everything before each action. The real app compares rows instead.
+const copy = () => structuredClone({ txns, accounts, statements, matches, budgets, goals, rate });
+const changes: { id: number; label: string; by: "user" | "ai"; time: string; before: ReturnType<typeof copy> }[] = [];
+
+function remember(label: string, before: ReturnType<typeof copy>, by: "user" | "ai" = "user") {
+  changes.unshift({ id: (changes[0]?.id ?? 0) + 1, label, by, time: "2026-06-28 10:00", before });
+}
+
+export async function financeAction(action: string, args: any, by: "user" | "ai" = "user"): Promise<any> {
+  if (action === "undo") {
+    if (changes[0]?.id !== args.id) throw "this can't be undone: something it changed was changed or used again later";
+    const { before, label } = changes.shift()!;
+    txns.splice(0, txns.length, ...before.txns);
+    accounts.splice(0, accounts.length, ...before.accounts);
+    statements.splice(0, statements.length, ...before.statements);
+    ({ matches, budgets, goals, rate } = before);
+    return { status: "undone", label };
+  }
+  const before = copy();
+  const result = await act(action, args);
+  remember(action.replaceAll("_", " "), before, by);
+  return result;
+}
+
+async function act(action: string, args: any): Promise<any> {
   switch (action) {
     case "add_transaction": {
       const t: MockTxn = {

@@ -256,7 +256,9 @@ export const backend: Record<string, (args: any) => Promise<unknown>> = {
     mockSkills.set(toKey, { name: a.new.trim(), body: s.body, scope: a.scope });
     if (activeSkill === a.old.trim()) activeSkill = a.new.trim();
   },
-  respond: async (_a: { requestId: string; value: unknown }): Promise<void> => {},
+  respond: async (a: { requestId: string; value: unknown }): Promise<void> => {
+    (window as any).__mockAnswer = a.value; // read by the tests
+  },
 };
 
 // Note: mock state (interrupted/errorArmed/pinned/nextPinId) resets naturally — each Playwright test loads a fresh page, re-evaluating this module.

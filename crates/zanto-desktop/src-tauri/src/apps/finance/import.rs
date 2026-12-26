@@ -37,9 +37,21 @@ pub(crate) fn preview_statement(data: &DataStore, file: &StatementFile, args: &V
     run(data, file, args, false)
 }
 
-/// Import `file`. A held statement is stored, but its rows stay out of the ledger.
-pub(crate) fn import_statement(data: &DataStore, file: &StatementFile, args: &Value) -> Result<Value, String> {
-    run(data, file, args, true)
+/// Import `file`. A held statement is stored, but its rows stay out of the ledger. `by`
+/// is "user" or "ai".
+pub(crate) fn import_statement(data: &DataStore, file: &StatementFile, args: &Value, by: &str) -> Result<Value, String> {
+    undo::recorded(data, by, &format!("Imported {}", file.name), || run(data, file, args, true))?
+}
+
+/// The id of the account called `name`, or an error that lists the names.
+pub(crate) fn account_named(data: &DataStore, name: &str) -> Result<i64, String> {
+    ensure(data)?;
+    let ws = data.workspace().to_string();
+    let accounts = sql(data, |c| load_accounts(c, &ws))?;
+    accounts.iter().find(|a| a.name.eq_ignore_ascii_case(name.trim())).map(|a| a.id).ok_or_else(|| {
+        let names: Vec<&str> = accounts.iter().map(|a| a.name.as_str()).collect();
+        format!("no account named \"{name}\". The accounts are: {}", names.join(", "))
+    })
 }
 
 fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Result<Value, String> {
@@ -189,11 +201,9 @@ fn closing_the_day_before(c: &Connection, account_id: i64, start: &str) -> rusql
 }
 
 fn insert_row(c: &Connection, statement_id: i64, position: i64, r: &Row) -> rusqlite::Result<()> {
-    c.execute(
-        "INSERT INTO fin_statement_rows (statement_id, position, page, line, raw_json, row_date, description,
+    c.prepare_cached("INSERT INTO fin_statement_rows (statement_id, position, page, line, raw_json, row_date, description,
                                          reference, category, amount_minor, direction, balance_minor)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-        params![
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)")?.execute(params![
             statement_id, position, r.page, r.line, json!(r.cells).to_string(), r.date, r.description, r.reference,
             r.category, r.amount, r.direction, r.balance
         ],
@@ -536,13 +546,11 @@ fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Res
             source: "import".to_string(),
         };
         let transaction_id = insert_txn(c, ws, h.account_id, &t, None)?;
-        c.execute("UPDATE fin_statement_rows SET transaction_id = ?2 WHERE id = ?1", params![r.id, transaction_id])?;
+        c.prepare_cached("UPDATE fin_statement_rows SET transaction_id = ?2 WHERE id = ?1")?.execute(params![r.id, transaction_id])?;
     }
     // Later statements are compared with this balance.
-    c.execute(
-        "UPDATE fin_statements SET opening_minor = COALESCE(opening_minor, ?2), closing_minor = COALESCE(closing_minor, ?3)
-         WHERE id = ?1",
-        params![id, result.opening, result.end],
+    c.prepare_cached("UPDATE fin_statements SET opening_minor = COALESCE(opening_minor, ?2), closing_minor = COALESCE(closing_minor, ?3)
+         WHERE id = ?1")?.execute(params![id, result.opening, result.end],
     )?;
 
     let asks_opening = file_opening(c, id, &h, result.opening)?;
@@ -580,6 +588,25 @@ fn set_opening(c: &Connection, account_id: i64, opening: i64, date: &str) -> rus
         "UPDATE fin_accounts SET opening_minor = ?2, opening_date = ?3 WHERE id = ?1",
         params![account_id, opening, date],
     )
+}
+
+/// After an undone import: an account left without an opening balance takes the one of its
+/// earliest remaining statement.
+pub(super) fn restore_opening(c: &Connection, account_id: i64) -> rusqlite::Result<()> {
+    let first: Option<(i64, String)> = c
+        .query_row(
+            "SELECT s.opening_minor, s.period_start FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
+             WHERE a.id = ?1 AND a.opening_date IS NULL AND a.opening_minor = 0
+               AND s.status IN ('verified','unverified') AND s.opening_minor IS NOT NULL
+             ORDER BY s.period_start, s.id LIMIT 1",
+            [account_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((opening, start)) = first {
+        set_opening(c, account_id, opening, &start)?;
+    }
+    Ok(())
 }
 
 /// The user agreed: the account starts with this statement's opening balance.

@@ -54,6 +54,7 @@ export const sessionStore = $state({
   canvas: null as ChatBlock | null, // right-panel view (agent component block)
   promotedLink: null as string | null, // a link promoted to the canvas panel
   panelMode: null as "browser" | null, // non-block panel view (artifact browser)
+  appView: null as string | null, // app screen the agent asked to open; the app clears it
   artifactsTick: 0, // bump to make an open ArtifactHub reload its lists
   queue: [] as string[], // messages typed while busy, dispatched FIFO when free
   busy: false,
@@ -204,6 +205,14 @@ export function initStreaming() {
     }
     segs.push({ kind: "block", block });
     setSegments(idx, segs);
+  });
+
+  ipc.onOpenView((view) => {
+    // The app's own screen is only visible when nothing else has the panel.
+    sessionStore.promotedLink = null;
+    sessionStore.panelMode = null;
+    sessionStore.canvas = null;
+    sessionStore.appView = view;
   });
 
   ipc.onChatStopped(() => {

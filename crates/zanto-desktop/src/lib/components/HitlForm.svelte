@@ -7,7 +7,7 @@
   import { ipc, type InteractionRequest } from "$lib/ipc";
   import CopyIcon from "@lucide/svelte/icons/copy";
 
-  // The single HITL surface above the composer: permission approvals and agent forms.
+  // The single HITL surface above the composer: permission approvals, yes/no questions and agent forms.
   let req = $state<InteractionRequest | null>(null);
   let stepIdx = $state(0);
   let answers = $state<Record<string, any>>({});
@@ -25,7 +25,12 @@
       await tick();
       focusFirst();
     });
-    return () => un.then((f) => f());
+    // Stop already answered for the user, so the question must not stay open.
+    const stopped = ipc.onChatStopped(() => (req = null));
+    return () => {
+      void un.then((f) => f());
+      void stopped.then((f) => f());
+    };
   });
 
   function focusFirst() {
@@ -68,7 +73,7 @@
     if (e.key === "Escape") {
       if (e.defaultPrevented) return;
       e.preventDefault();
-      close(req, req.kind === "approval" ? "deny" : null);
+      close(req, { approval: "deny", confirm: "no", form: null }[req.kind]);
       return;
     }
     // Enter in a text field: advance step or submit.
@@ -146,7 +151,7 @@
     bind:this={panel}
     role="dialog"
     aria-modal="true"
-    aria-label={req.kind === "approval" ? "Permission request" : (req.title ?? "Agent form")}
+    aria-label={req.kind === "approval" ? "Permission request" : req.kind === "confirm" ? "Please confirm" : (req.title ?? "Agent form")}
     class="absolute bottom-full left-0 right-0 mb-2 mx-3 rounded-lg border border-border bg-popover text-popover-foreground shadow-lg p-3 z-20"
   >
     {#if req.kind === "approval"}
@@ -173,6 +178,13 @@
         <Button size="sm" variant="secondary" onclick={() => approve("session")}>Allow this session</Button>
         <Button size="sm" variant="secondary" onclick={() => approve("forever")}>Always allow</Button>
         <Button size="sm" variant="destructive" class="ml-auto" onclick={() => approve("deny")}>Deny</Button>
+      </div>
+    {:else if req.kind === "confirm"}
+      <p class="mb-3 max-h-60 overflow-y-auto whitespace-pre-line break-words text-sm">{req.text}</p>
+      <!-- "No" is first, so it has the focus and a stray Enter changes nothing. -->
+      <div class="flex gap-2">
+        <Button size="sm" variant="secondary" onclick={() => close(req, "no")}>No</Button>
+        <Button size="sm" onclick={() => close(req, "yes")}>Yes</Button>
       </div>
     {:else}
       <div class="mb-2 flex items-center justify-between gap-2">

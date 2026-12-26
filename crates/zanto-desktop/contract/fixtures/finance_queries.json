@@ -588,6 +588,20 @@
         "matches_waiting": 1,
         "unverified_statements": 0
       }
+    },
+    "changes": {
+      "changes": [
+        {
+          "id": 1,
+          "label": "Added Tea 5",
+          "by": "user",
+          "time": "2026-12-26 10:00"
+        }
+      ]
+    },
+    "undone": {
+      "status": "undone",
+      "label": "Added Tea 5"
     }
   }
 }

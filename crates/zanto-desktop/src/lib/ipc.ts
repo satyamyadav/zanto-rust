@@ -37,7 +37,9 @@ export type InteractionField = {
 export type InteractionStep = { fields: InteractionField[] };
 export type InteractionRequest = {
   id: string;
-  kind: "approval" | "form";
+  kind: "approval" | "form" | "confirm";
+  // confirm: a yes/no question, answered with "yes" or "no"
+  text?: string;
   // approval
   op?: string;
   path?: string;
@@ -228,6 +230,13 @@ export type PinnedArtifact = {
   data: any;
 };
 
+/** Fired on `window` after each action that may have changed an app's data. */
+export const APP_CHANGED = "app-changed";
+function changed<T>(result: T): T {
+  window.dispatchEvent(new Event(APP_CHANGED));
+  return result;
+}
+
 // Thin typed wrappers over the Tauri IPC surface (commands + events).
 export const ipc = {
   sendMessage: (text: string, imagePaths: string[] = []) =>
@@ -240,13 +249,13 @@ export const ipc = {
   queryApp: (id: string, query: string, args: any = {}) =>
     invoke<any>("query_app", { id, query, args }),
   runAppAction: (id: string, action: string, args: any = {}) =>
-    invoke<any>("run_app_action", { id, action, args }),
+    invoke<any>("run_app_action", { id, action, args }).then(changed),
   notify: (title: string, body: string) => invoke<void>("notify", { title, body }),
   // `choices` are the user's answers for this file; the password is never stored.
   financeReadStatement: (path: string, accountId: number, choices: object, password: string | null) =>
     invoke<any>("finance_read_statement", { path, accountId, choices, password }),
   financeImportStatement: (path: string, accountId: number, choices: object, password: string | null) =>
-    invoke<any>("finance_import_statement", { path, accountId, choices, password }),
+    invoke<any>("finance_import_statement", { path, accountId, choices, password }).then(changed),
   // Sessions (scoped to the active app)
   listSessions: () => invoke<SessionMeta[]>("list_sessions"),
   listSessionsPage: (offset: number, limit: number) =>
@@ -333,6 +342,10 @@ export const ipc = {
   respond: (requestId: string, value: unknown) => invoke<void>("respond", { requestId, value }),
   onInteractionRequest: (cb: (r: InteractionRequest) => void): Promise<UnlistenFn> =>
     listen<InteractionRequest>("interaction_request", (e) => cb(e.payload)),
+
+  // The agent opens one of the active app's screens.
+  onOpenView: (cb: (view: string) => void): Promise<UnlistenFn> =>
+    listen<{ view: string }>("open_view", (e) => cb(e.payload.view)),
 
   // Streaming turn events: text deltas, reasoning deltas, tool calls/results,
   // component blocks, then a final `done`.

@@ -416,6 +416,10 @@ Notes:
 
 ## 7. Explicitly parked (not v1)
 
+> **Update 2026-12-26:** several currencies, checking statements against their balance, and
+> matching are built and no longer parked. See
+> [the spec](../specs/2026-12-26-finance-trusted-import.md).
+
 Per "simple yet powerful — not too much load": multi-currency/FX (G11),
 reconciliation/cleared balances (G11), goal pacing + contribution math (G9),
 smarter recurring (weekly/annual/trials, upcoming-charge surfacing) (G8),

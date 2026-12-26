@@ -135,6 +135,24 @@ CREATE TABLE IF NOT EXISTS fin_rates (
     PRIMARY KEY(workspace, from_currency, to_currency)
 );
 
+-- What the user or the AI did, and each row it changed, for undo (`undo.rs`).
+CREATE TABLE IF NOT EXISTS fin_operations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace  TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    made_by    TEXT NOT NULL CHECK(made_by IN ('user','ai')),
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fin_changes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id INTEGER NOT NULL REFERENCES fin_operations(id) ON DELETE CASCADE,
+    table_name   TEXT NOT NULL,
+    row_id       INTEGER NOT NULL,
+    before_json  TEXT, -- NULL: the row was added
+    after_json   TEXT  -- NULL: the row was deleted
+);
+CREATE INDEX IF NOT EXISTS idx_fin_change_operation ON fin_changes(operation_id);
+
 CREATE TABLE IF NOT EXISTS fin_budgets (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace    TEXT NOT NULL,

@@ -1,7 +1,7 @@
 # Finance: trusted statement import and matching (release 1)
 
 - **Date:** 2026-12-26
-- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. Phases 1 and 2 are done. Phase 3 is written and waiting for review; phase 4 not started.
+- **Status:** Approved 2026-12-26, including both open decisions. Finding 33 is fixed. All four phases are done. Not yet tried in the real app or with a real statement.
 
 ## Summary
 
@@ -235,7 +235,6 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 - A `quality` object goes with every total: matches waiting, held and unverified (or accepted) statements, and gaps between statements.
 
 **Known limits**
-- **A match can't be undone before phase 4**, also one the app made by itself. Release after phase 4, or add undo first.
 - Confirming keeps the older entry's date, text and amount.
 - An imported transaction that was deleted comes back with an overlapping statement.
 - Payments on a card are recognised by English words only, until they are linked.
@@ -246,6 +245,21 @@ Four phases. Each one builds, passes its tests and is reviewed before the next. 
 15. **Confirmation** (`app.rs`, `catalogue.rs`, `HitlForm.svelte`) — new `App::confirmation(data, name, args) -> Option<String>`. The dispatcher asks before running the tool. No answer, Stop or a closed window means no. Asks for: any delete, more than one transaction at once, replacing an opening balance, confirming a match.
 16. **AI tools** (`mod.rs`, `ipc/chat.rs`) — add `import_statement(path, account)`, `list_reviews`, `confirm_match`, `undo_last` and `open_view(view)`. Remove `source` from `add_transaction`. Rewrite the instructions: use `import_statement`, never type rows in.
 17. **Docs** — the files listed above; note in `finance-v1-plan.md` that matching and currencies are no longer parked.
+
+**Differences from the plan**
+- Undo lives in `undo.rs`. Temporary database triggers record each changed row, so no handler can forget to. Two tables: `fin_operations` (label, time, user or AI) and `fin_changes` (the rows).
+- An import or a transfer is one operation, so it is undone as one. A match the app made during an import is undone with that import.
+- If the undone import had set the opening balance, the account takes the one of its earliest remaining statement.
+- The AI import and `undo_last` also ask first, because one import adds many transactions. So does removing a budget.
+- If what the question showed has changed by the time the user says yes, the tool is refused.
+- The AI import works only for files that need no answer and no password. Otherwise the AI opens the Import tab, and the user finishes there. The password is typed only there.
+- The AI gets the status, dates, counts and totals of an import, but no text from the file. `list_reviews` and `query_transactions` do show it descriptions, as before.
+
+**Known limits**
+- Only the last 50 changes can be undone. The list shows 20.
+- There is no redo.
+- A change can't be undone while a later one builds on it; undo the later one first.
+- After the AI changes something, the open Finance tab reloads, so a half-filled form there is lost.
 
 ## Edge cases & risks
 

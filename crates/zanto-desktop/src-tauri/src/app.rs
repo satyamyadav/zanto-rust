@@ -51,6 +51,10 @@ pub trait App: Send + Sync {
         name: &str,
         args: Value,
     ) -> Option<Result<AppResult, String>>;
+    /// The question the user must say yes to before the AI may run this tool, if any.
+    fn confirmation(&self, _data: &DataStore, _name: &str, _args: &Value) -> Option<String> {
+        None
+    }
     /// Manual read-only query (ungated backend path).
     fn query(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String>;
     /// Manual action / flow (ungated backend path).
