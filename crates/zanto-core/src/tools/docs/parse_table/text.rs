@@ -9,6 +9,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Rows, ReadError> {
     let text = decode(bytes).ok_or_else(|| {
         ReadError::Damaged("This is not a table that zanto can read.".to_string())
     })?;
+    // One bank separates its cells with "~|~".
+    let text = text.replace("~|~", "|");
     let start = text.trim_start();
     if !start.starts_with('<') {
         return read_delimited(&text);

@@ -127,7 +127,7 @@
         </div>
       {:else if waits}
         <Line warn>
-          {s.status === "accepted" ? "You added this although its balance didn't add up." : "This file has no balance, so zanto can't check it."} Compare the payments with your statement.
+          {s.status === "accepted" ? "You added this although its balance didn't add up." : "zanto didn't find both the start and the end balance."} Compare the payments with your statement.
         </Line>
       {/if}
 

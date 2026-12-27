@@ -414,6 +414,7 @@ test("a file is refused, asks, or is read, by its name", async () => {
   };
   const answers = {
     unclear: { dayFirst: true }, amounts: { columns: { amount: 2 } }, foreign: { otherCurrency: "skip" }, totals: { totalRows: "skip" },
+    refunded: { takenBack: "skip" }, unsigned: { unsignedIs: "out" }, thousands: { decimal: "." },
   };
   for (const [name, choices] of Object.entries(answers)) {
     const asked = await read(`${name}.csv`);

@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "fee of 4.00 belongs to the cash line (or is its own line); reverted line must not count; completed dates also fine",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "Copper Kettle", "cents": -730, "currency": "GBP"},
+  {"date": "2026-09-05", "description": "Cash at Banco Lume", "cents": -20400, "currency": "GBP"},
+  {"date": "2026-09-09", "description": "From Theo Lindqvist", "cents": 15000, "currency": "GBP"},
+  {"date": "2026-09-13", "description": "Night Owl Taxis", "cents": -1645, "currency": "GBP"}
+ ]
+}

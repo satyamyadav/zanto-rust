@@ -1,0 +1,22 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked"
+ ],
+ "answer": {
+  "dayFirst": false
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "asking for the date order is sensible; US dollars suggest month first",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "Gingko Tea House", "cents": -825, "currency": "USD"},
+  {"date": "2026-09-04", "description": "Wren Robotics Payroll", "cents": 145000, "currency": "USD"},
+  {"date": "2026-09-09", "description": "Union Hardware", "cents": -7730, "currency": "USD"},
+  {"date": "2026-09-11", "description": "Union Hardware", "cents": -773, "currency": "USD"}
+ ]
+}

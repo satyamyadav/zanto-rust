@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 220000,
+ "closing_cents": 331596,
+ "rows": [
+  {"date": "2026-09-01", "description": "ACH Deposit HERON SCHOOL DIST PAYROLL", "cents": 174025, "currency": "USD"},
+  {"date": "2026-09-04", "description": "Draft 2041", "cents": -31000, "currency": "USD"},
+  {"date": "2026-09-11", "description": "Withdrawal Debit Card SAGE & SALT MARKET", "cents": -6438, "currency": "USD"},
+  {"date": "2026-09-11", "description": "Withdrawal Transfer To Share 01", "cents": -25000, "currency": "USD"},
+  {"date": "2026-09-30", "description": "Dividend 0.050%", "cents": 9, "currency": "USD"}
+ ]
+}

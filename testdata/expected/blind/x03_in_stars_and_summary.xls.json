@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 9031210,
+ "closing_cents": 19556210,
+ "rows": [
+  {"date": "2026-09-01", "description": "IMPS-624409112200-NISHA RAO-KOVE-XXXXXX1190-RENT SEP", "cents": -2750000, "currency": "INR"},
+  {"date": "2026-09-04", "description": "UPI-GREEN BASKET-GB@OKBANK-6247", "cents": -84250, "currency": "INR"},
+  {"date": "2026-09-15", "description": "CHQ PAID-CTS S2-VERMA CLINIC", "cents": -300000, "currency": "INR"},
+  {"date": "2026-09-30", "description": "SALARY SEP26-MERIDIAN TOOLS", "cents": 13575000, "currency": "INR"},
+  {"date": "2026-09-30", "description": "REV-UPI-GREEN BASKET-GB@OKBANK-6247", "cents": 84250, "currency": "INR"}
+ ]
+}

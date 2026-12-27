@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "MAPLE COURT APTS WEB PMT 260901", "cents": -145000, "currency": "USD"},
+  {"date": "2026-09-03", "description": "HARBOR ROASTERS #0412 SEATTLE WA 09/02", "cents": -675, "currency": "USD"},
+  {"date": "2026-09-03", "description": "HARBOR ROASTERS #0412 SEATTLE WA 09/02", "cents": -675, "currency": "USD"},
+  {"date": "2026-09-08", "description": "CHECK 1182", "cents": -22000, "currency": "USD"},
+  {"date": "2026-09-15", "description": "NORTHGATE LOGISTICS PAYROLL PPD ID: 9111038", "cents": 231748, "currency": "USD"},
+  {"date": "2026-09-18", "description": "Zelle payment to Dana Whitlock 21877", "cents": -8500, "currency": "USD"},
+  {"date": "2026-09-24", "description": "ATM WITHDRAWAL 004417 09/24 5TH AVE", "cents": -20000, "currency": "USD"},
+  {"date": "2026-09-30", "description": "MONTHLY SERVICE FEE", "cents": -1200, "currency": "USD"}
+ ]
+}

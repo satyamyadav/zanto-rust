@@ -1,0 +1,17 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "fee table is not a list of payments; current balance 988.22, right is 989.22",
+ "opening_cents": -198000,
+ "closing_cents": -98822,
+ "rows": [
+  {"date": "2026-08-26", "description": "LULWA SUPERMARKET ABU DHABI AE", "cents": -34210, "currency": "AED"},
+  {"date": "2026-09-04", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 198000, "currency": "AED"},
+  {"date": "2026-09-08", "description": "ORBIT CLOUD SAN JOSE US 20.00 USD", "cents": -7561, "currency": "AED"},
+  {"date": "2026-09-08", "description": "FOREIGN TRANSACTION FEE", "cents": -151, "currency": "AED"},
+  {"date": "2026-09-10", "description": "ZORBLAND TICKETS DUBAI AE", "cents": -42000, "currency": "AED"},
+  {"date": "2026-09-12", "description": "DUNE FUEL STATION 12", "cents": -15000, "currency": "AED"}
+ ]
+}

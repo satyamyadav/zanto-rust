@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": -51260,
+ "closing_cents": -27398,
+ "rows": [
+  {"date": "2026-08-16", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 51260, "currency": "GBP"},
+  {"date": "2026-08-19", "description": "WREN & CO KITCHENS LEEDS", "cents": -24000, "currency": "GBP"},
+  {"date": "2026-08-23", "description": "TROPIC AIR LONDON", "cents": -12999, "currency": "GBP"},
+  {"date": "2026-08-30", "description": "TROPIC AIR LONDON", "cents": 12999, "currency": "GBP"},
+  {"date": "2026-09-04", "description": "BISTRO LUZ LISBOA EUR 38.00 @ 1.1515", "cents": -3300, "currency": "GBP"},
+  {"date": "2026-09-04", "description": "NON-STERLING TRANSACTION FEE", "cents": -98, "currency": "GBP"}
+ ]
+}

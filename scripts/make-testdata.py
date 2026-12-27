@@ -57,7 +57,7 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Except for the public files, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+Except for `public/` and `blind/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
 `scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
@@ -65,6 +65,8 @@ Except for the public files, `scripts/make-testdata.py` writes everything: don't
 - `edge/`: one small file for each difficult case. They have nothing to do with the ledger.
 - `banks/`: files in the styles of banks in the US, the UK, India and the Gulf, typed by hand.
 - `public/`: invented statements by other people, see `public/SOURCES.md`. Expected files made by hand.
+- `blind/`: files by a tester who had never seen the reader. The expected results are as the tester wrote them
+  before the first run; where zanto differs, the test names it and says why. Never fit them to the reader.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
 Amounts are whole cents (in yen: whole yen). Negative means money out, and on a card money owed.
@@ -76,6 +78,9 @@ no English line for them, even if it has a balance in each row. `outcome` is one
 - `refused:<why>`: zanto can't read it. No rows.
 - `ask:<what>`: zanto must ask. `answer` is the right answer and `then` the outcome after it.
   The rows are those after the answer. Rows in another currency don't belong in the account.
+
+In `blind/` a file can have more than one good outcome (`or`), `ask` and `refused` stand for any reason,
+and `"spaces_count": false` means that only the letters of a name are compared.
 
 Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
 For `ask:` files add `--choices <json>` to give the answer; without it the rows aren't compared and
@@ -565,8 +570,8 @@ BANKS = {
         ("2026-11-01", "INTEREST PAID", 125), ("2026-11-05", "TRANSFER FROM CHECKING", 150000),
         ("2026-11-20", "TRANSFER TO CHECKING", -30000)]),
     "uk-type-codes.csv": ("checking", "GBP", "checked", None, None, [
-        ("2026-11-03", "'ZORBLAT MARKET , 02NOV", -4250), ("2026-11-05", "'ZIBBLE WORKS , SALARY", 150000),
-        ("2026-11-17", "'GLUGALOT FUEL", -3600), ("2026-11-30", "'30NOV GRS 0000", 35)]),
+        ("2026-11-03", "ZORBLAT MARKET , 02NOV", -4250), ("2026-11-05", "ZIBBLE WORKS , SALARY", 150000),
+        ("2026-11-17", "GLUGALOT FUEL", -3600), ("2026-11-30", "30NOV GRS 0000", 35)]),
     "uk-app-bank.csv": ("checking", "GBP", "checked", 100000, None, [
         ("2026-11-03", "Zorblat Market", -4250), ("2026-11-05", "Zibble Works", 150000), ("2026-11-17", "Fizzwock Cafe", -875)]),
     "uk-card.csv": ("credit", "GBP", "ask:direction", None, None, [
@@ -584,7 +589,7 @@ BANKS = {
     "in-history.xlsx": ("checking", "INR", "checked", None, None, [
         ("2026-11-03", "UPI/ZORBLAT MARKET", -125000), ("2026-11-05", "NEFT-ZIBBLE WORKS", 7500000),
         ("2026-11-17", "BIL/ELECTRICITY", -234075)]),
-    "in-two-line-headings.pdf": ("checking", "INR", "checked", None, None, [
+    "in-two-line-headings.pdf": ("checking", "INR", "checked", 10000000, None, [
         ("2026-11-03", "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", -425050),
         ("2026-11-05", "BY TRANSFER-NEFT*ZIBBLE WORKS*SALARY", 8500000), ("2026-11-17", "ATM WDL-ATM CASH 9999 TESTVILLE", -1000000)]),
     "in-card-points.pdf": ("credit", "INR", "not_checked", -600000, None, [

@@ -1,0 +1,27 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "amount": 1,
+   "description": 4
+  }
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "no header, but a person sees date, amount and text",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "PURCHASE AUTHORIZED ON 09/01 WILLOW BAKERY OAKLAND CA S306244 CARD 5120", "cents": -1460, "currency": "USD"},
+  {"date": "2026-09-05", "description": "ONLINE TRANSFER FROM PELL M REF #IB0K7 SAVINGS", "cents": 40000, "currency": "USD"},
+  {"date": "2026-09-09", "description": "CITY OF OAKFIELD WATER 260909 00012 M PELL", "cents": -7133, "currency": "USD"},
+  {"date": "2026-09-16", "description": "TALLOW & CO PAYROLL 260915 88121 MORGAN PELL", "cents": 188002, "currency": "USD"},
+  {"date": "2026-09-25", "description": "RECURRING PAYMENT AUTHORIZED ON 09/24 FITBARN GYM CARD 5120", "cents": -3999, "currency": "USD"}
+ ]
+}

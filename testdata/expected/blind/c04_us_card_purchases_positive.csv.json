@@ -1,0 +1,24 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "purchases are +, the payment -; asking which way is sensible",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-19", "description": "QUILL BOOKSHOP      PORTLAND            OR", "cents": -4218, "currency": "USD"},
+  {"date": "2026-08-21", "description": "MOBILE PAYMENT - THANK YOU", "cents": 61205, "currency": "USD"},
+  {"date": "2026-08-25", "description": "GREENLEAF MARKET #221 PORTLAND          OR", "cents": -9761, "currency": "USD"},
+  {"date": "2026-09-01", "description": "TRAILHEAD OUTFITTERS PORTLAND           OR", "cents": -21000, "currency": "USD"},
+  {"date": "2026-09-03", "description": "TRAILHEAD OUTFITTERS PORTLAND           OR", "cents": 3500, "currency": "USD"},
+  {"date": "2026-09-12", "description": "ANNUAL MEMBERSHIP FEE", "cents": -9500, "currency": "USD"}
+ ]
+}

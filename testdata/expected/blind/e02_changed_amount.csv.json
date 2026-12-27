@@ -1,0 +1,17 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "31.05 became 30.15 on 20/09",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "CORNER BODEGA 11", "cents": -1240, "currency": "GBP"},
+  {"date": "2026-09-04", "description": "CITY TRANSIT RELOAD", "cents": -4000, "currency": "GBP"},
+  {"date": "2026-09-09", "description": "ATLAS PAYROLL", "cents": 160000, "currency": "GBP"},
+  {"date": "2026-09-13", "description": "BEACON RENTALS", "cents": -98000, "currency": "GBP"},
+  {"date": "2026-09-20", "description": "FARMSTAND", "cents": -3015, "currency": "GBP"},
+  {"date": "2026-09-28", "description": "STREAMBOX", "cents": -1199, "currency": "GBP"}
+ ]
+}

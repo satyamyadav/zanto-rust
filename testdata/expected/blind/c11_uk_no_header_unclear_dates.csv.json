@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "not_checked"
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2
+  },
+  "dayFirst": true
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "day first; asking for the date order is sensible",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "MARLOWE & SONS PAYROLL CR", "cents": 195210, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "TESSERACT BROADBAND DD", "cents": -3100, "currency": "GBP"},
+  {"date": "2026-09-07", "description": "THE CROOKED BILLET LONDON VIS", "cents": -2785, "currency": "GBP"},
+  {"date": "2026-09-10", "description": "HARGREAVE LETTINGS SO", "cents": -115000, "currency": "GBP"},
+  {"date": "2026-09-12", "description": "PEBBLE PHARMACY LONDON )))", "cents": -849, "currency": "GBP"}
+ ]
+}

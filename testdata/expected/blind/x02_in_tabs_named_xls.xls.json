@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "opening line reads \"Balance as on 1 Sep 2026\"; null is fine",
+ "opening_cents": 845000,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "TO TRANSFER-UPI/DR/624411/KAVITHA /YESB/q88@ybl/Payment--", "cents": -35000, "currency": "INR"},
+  {"date": "2026-09-04", "description": "BY TRANSFER-NEFT*KOVE0000001*N2476*ORBIT INDIA--", "cents": 4200000, "currency": "INR"},
+  {"date": "2026-09-10", "description": "CASH WITHDRAWAL-ATM CASH 6253 STATION ROAD--", "cents": -500000, "currency": "INR"},
+  {"date": "2026-09-10", "description": "CASH WITHDRAWAL-ATM CASH 6253 STATION ROAD--", "cents": -500000, "currency": "INR"},
+  {"date": "2026-09-25", "description": "CREDIT INTEREST--", "cents": 6100, "currency": "INR"}
+ ]
+}

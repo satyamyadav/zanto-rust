@@ -117,6 +117,9 @@
           imported.toReview && `${some(imported.toReview, "pair")} to decide`,
         ].filter(Boolean).join(", ")}{account ? `, in ${account.name}` : ""}.
       </p>
+      {#if imported.sameEndAs}
+        <p>Very probably these are the same payments as in {imported.sameEndAs}: both files end with the same balance. They count twice until you decide.</p>
+      {/if}
       <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "transactions", filter: { statementId: imported.statementId } })}>View payments</Button>
     {/if}
   {:else if read && (read.asks.length || changing)}
@@ -149,16 +152,17 @@
     {#if result.status === "held"}
       <p>The balance doesn't add up. You can import the file and correct it then. Until that is done, it doesn't count.</p>
     {:else if result.status === "verified" && !result.openingConfirmed}
-      <p>The file has no balance at its start, so a mistake in the first payment can't be noticed.</p>
+      <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
     {/if}
     {#if result.pending}<p>{some(result.pending, "pending payment")} left out. They come with your next file.</p>{/if}
+    {#each result.notes as note (note)}<p>{note}</p>{/each}
     {#if result.beforeBalance}
       <p>{some(result.beforeBalance, "payment")} {result.beforeBalance === 1 ? "is" : "are"} from before your balance date, so the balance stays as it is.</p>
     {/if}
     {#if result.status === "unverified" || item.balances}
       <form class="space-y-3 rounded-lg bg-muted/60 p-4" onsubmit={check}>
         <p>
-          {item.balances ? "Checked with the balances you typed." : "This file has no balance, so zanto can't check it. Type the start and end balance from your statement, if you have them."}
+          {item.balances ? "Checked with the balances you typed." : "zanto didn't find both the start and the end balance. Type them from your statement, if you have them."}
           {#if card && !item.name.toLowerCase().endsWith(".pdf")}For a card, use the PDF if you can. It usually has balances.{/if}
         </p>
         <div class="flex flex-wrap items-start gap-3">

@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "debit": 2,
+   "credit": 3,
+   "balance": 4
+  }
+ },
+ "then": "checked",
+ "spaces_count": false,
+ "why": "Arabic headers: date, description, debit, credit, balance",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-03", "description": "نقاط بيع مخبز الواحة", "cents": -2450, "currency": "SAR"},
+  {"date": "2026-09-05", "description": "حوالة واردة شركة النخيل", "cents": 820000, "currency": "SAR"},
+  {"date": "2026-09-08", "description": "سداد فاتورة الكهرباء", "cents": -31175, "currency": "SAR"},
+  {"date": "2026-09-20", "description": "سحب نقدي صراف", "cents": -100000, "currency": "SAR"}
+ ]
+}

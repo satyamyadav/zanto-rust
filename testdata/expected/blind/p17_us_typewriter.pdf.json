@@ -1,0 +1,14 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 101000,
+ "closing_cents": 143324,
+ "rows": [
+  {"date": "2026-09-03", "description": "CHECK 5512", "cents": -12500, "currency": "USD"},
+  {"date": "2026-09-10", "description": "DEPOSIT", "cents": 64000, "currency": "USD"},
+  {"date": "2026-09-17", "description": "POS PURCHASE GRANGE FEED STORE 00917", "cents": -8876, "currency": "USD"},
+  {"date": "2026-09-24", "description": "SERVICE CHARGE", "cents": -300, "currency": "USD"}
+ ]
+}

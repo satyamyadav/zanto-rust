@@ -1,0 +1,19 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "amount stands on the last line of a payment; 11 Sep pharmacy 8.49 is there twice; balances are for one",
+ "opening_cents": 27790,
+ "closing_cents": 96502,
+ "rows": [
+  {"date": "2026-09-07", "description": "VIS INT'L 0041772911 ORBIT CLOUD SAN JOSE USD 20.00 @ 1.3298 Visa Rate", "cents": -1504, "currency": "GBP"},
+  {"date": "2026-09-07", "description": "DR Non-Sterling Transaction Fee", "cents": -45, "currency": "GBP"},
+  {"date": "2026-09-09", "description": "CR MARLOWE & SONS SEPT PAYROLL", "cents": 195210, "currency": "GBP"},
+  {"date": "2026-09-11", "description": "))) PEBBLE PHARMACY LONDON", "cents": -849, "currency": "GBP"},
+  {"date": "2026-09-11", "description": "))) PEBBLE PHARMACY LONDON", "cents": -849, "currency": "GBP"},
+  {"date": "2026-09-14", "description": "DD TESSERACT BROADBAND", "cents": -3100, "currency": "GBP"},
+  {"date": "2026-09-22", "description": "SO HARGREAVE LETTINGS FLAT 9", "cents": -115000, "currency": "GBP"},
+  {"date": "2026-10-05", "description": "BP CORNISH SAILING CLUB MEMBERSHIP 4471", "cents": -6000, "currency": "GBP"}
+ ]
+}

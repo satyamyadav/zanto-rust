@@ -1,0 +1,20 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held"
+ ],
+ "spaces_count": false,
+ "why": "closing may be 339.63; the pot is another account: held or told is fine, adding its line silently is wrong",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "Dough & Co LONDON GBR", "cents": -460, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Trattoria Il Faro ROMA ITA Amount: EUR -36.50. Conversion rate: 1.171.", "cents": -3117, "currency": "GBP"},
+  {"date": "2026-09-05", "description": "Imogen Vale (Faster Payments) Reference: Gig 2", "cents": 12000, "currency": "GBP"},
+  {"date": "2026-09-05", "description": "Transfer to Pot", "cents": -5000, "currency": "GBP"},
+  {"date": "2026-09-14", "description": "Dough & Co LONDON GBR", "cents": -460, "currency": "GBP"}
+ ]
+}

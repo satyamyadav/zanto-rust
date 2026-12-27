@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "EURO lines belong to the Paris purchase; 01/.. is 2026",
+ "opening_cents": -31822,
+ "closing_cents": -16040,
+ "rows": [
+  {"date": "2025-12-19", "description": "Payment Thank You-Mobile", "cents": 31822, "currency": "USD"},
+  {"date": "2025-12-20", "description": "THE COPPER POT DAYTON OH", "cents": -4610, "currency": "USD"},
+  {"date": "2025-12-28", "description": "LIBRAIRIE DU PONT PARIS", "cents": -5271, "currency": "USD"},
+  {"date": "2026-01-02", "description": "STREAMBOX 888-555-0100 CA", "cents": -1549, "currency": "USD"},
+  {"date": "2026-01-09", "description": "THE COPPER POT DAYTON OH", "cents": -4610, "currency": "USD"}
+ ]
+}

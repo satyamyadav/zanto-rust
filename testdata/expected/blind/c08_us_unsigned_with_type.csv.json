@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "Debit Card Purchase - TIDEWATER TACOS NORFOLK VA", "cents": -1825, "currency": "USD"},
+  {"date": "2026-09-03", "description": "Deposit from OSPREY MARINE PAYROLL", "cents": 124410, "currency": "USD"},
+  {"date": "2026-09-06", "description": "Withdrawal from COASTAL MORTGAGE LLC", "cents": -110000, "currency": "USD"},
+  {"date": "2026-09-12", "description": "Zelle money received from ARI FENWICK", "cents": 6000, "currency": "USD"},
+  {"date": "2026-09-30", "description": "Monthly Interest Paid", "cents": 4, "currency": "USD"}
+ ]
+}

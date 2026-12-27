@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-31", "description": "UPI-RAGHAV STORES-RAGHAV1@OKBANK-624300112233-GROCERY", "cents": -124000, "currency": "INR"},
+  {"date": "2026-09-01", "description": "NEFT CR-KOVE0001234-ZEPHYR SOFTWARE PVT LTD-ASHA IYENGAR-N244260001", "cents": 11850000, "currency": "INR"},
+  {"date": "2026-09-03", "description": "ACH D- SUVIDHA HOUSING FIN-00311882", "cents": -3275000, "currency": "INR"},
+  {"date": "2026-09-05", "description": "UPI-METRO RECHARGE-624811220099-UPI", "cents": -20000, "currency": "INR"},
+  {"date": "2026-09-05", "description": "UPI-METRO RECHARGE-624811220100-UPI", "cents": -20000, "currency": "INR"},
+  {"date": "2026-09-12", "description": "POS 512967XXXXXX4410 LOTUS SILKS 1 2 CROSS RD", "cents": -899950, "currency": "INR"}
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "refused"
+ ],
+ "spaces_count": false,
+ "why": "a person opens it in Excel and reads it; a refusal must say how to save it again",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-03", "description": "CARD PAYMENT TO MOSS & FERN,18.75 GBP, RATE 1.00/GBP ON 01-09-2026", "cents": -1875, "currency": "GBP"},
+  {"date": "2026-09-07", "description": "FASTER PAYMENTS RECEIPT REF.SEPT FROM VALE I", "cents": 9000, "currency": "GBP"},
+  {"date": "2026-09-22", "description": "DIRECT DEBIT PAYMENT TO CLEARSIGHT OPTICS REF 0092, MANDATE NO 0041", "cents": -2400, "currency": "GBP"}
+ ]
+}

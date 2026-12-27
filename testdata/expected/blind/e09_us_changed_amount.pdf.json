@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "rows are in sections; daily balances are not payments; 71.33 shows as 33.71 in the list; totals and ending balance unchanged",
+ "opening_cents": 131208,
+ "closing_cents": 186524,
+ "rows": [
+  {"date": "2026-09-04", "description": "Tallow & Co Payroll PPD ID: 8812", "cents": 188002, "currency": "USD"},
+  {"date": "2026-09-15", "description": "Zelle Payment From Dana Whitlock 2188", "cents": 8500, "currency": "USD"},
+  {"date": "2026-09-02", "description": "Card Purchase 09/01 Willow Bakery Dayton OH Card 5120", "cents": -1460, "currency": "USD"},
+  {"date": "2026-09-10", "description": "Recurring Card Purchase 09/09 Streambox 888-555-0100 CA Card 5120", "cents": -1549, "currency": "USD"},
+  {"date": "2026-09-22", "description": "ATM Withdrawal 09/22 118 Main St Dayton OH Card 5120", "cents": -10000, "currency": "USD"},
+  {"date": "2026-09-08", "description": "Ohio Gas Autopay 260908 Web ID: 44100", "cents": -3371, "currency": "USD"},
+  {"date": "2026-09-15", "description": "Orig CO Name:Pinnacle Mortgage Orig ID:9000112 Desc Date:Sep 15 CO Entry Descr:Mtg Pymt Sec:PPD Trace#:0210000 Eed:260915", "cents": -121044, "currency": "USD"}
+ ]
+}

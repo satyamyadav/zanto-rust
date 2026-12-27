@@ -7,11 +7,11 @@ include!("../../../../../zanto-core/src/tools/docs/testdata/make_pdf.rs");
 
 type Got = (String, String, i64, Option<&'static str>);
 
-fn csv(text: &str) -> Table {
+pub(super) fn csv(text: &str) -> Table {
     read_table("s.csv", text.as_bytes(), None).unwrap()
 }
 
-fn pdf(pages: &[Vec<(f64, f64, &str)>]) -> Table {
+pub(super) fn pdf(pages: &[Vec<(f64, f64, &str)>]) -> Table {
     read_table("s.pdf", &make_pdf(pages), None).unwrap()
 }
 
@@ -25,7 +25,7 @@ fn read_card(table: &Table) -> Statement {
 
 fn status(s: &Statement) -> Check {
     assert_eq!(s.asks, Vec::<&str>::new());
-    check_rows(s.opening, s.closing, &s.rows)
+    s.check()
 }
 
 fn rows(s: &Statement) -> Vec<Got> {
@@ -352,16 +352,24 @@ fn number_styles() {
         (123_456_700, "verified")
     );
 
-    // Dinar have three decimals: 1.234 could be 1234.
+    // Dinar have three decimals: 1.234 is one dinar. Only 1,234 can be two things.
     let dinar = csv("Date,Description,Amount\n13/12/2026,Tea,-1.234\n");
     assert_eq!(
         read(&dinar, &Choices::default(), false, "KWD")
             .unwrap()
-            .asks,
-        ["decimal"]
+            .rows[0]
+            .amount,
+        1_234
+    );
+    let dinar =
+        csv("Date,Description,Amount\n13/12/2026,Tea,\"-1,234\"\n14/12/2026,Rent,\"-640,000\"\n");
+    let s = read(&dinar, &Choices::default(), false, "KWD").unwrap();
+    assert_eq!(
+        (s.asks, s.unclear_amount.as_deref()),
+        (vec!["decimal"], Some("-640,000"))
     );
     let choices = Choices {
-        decimal: Some('.'),
+        decimal: Some(','),
         ..Default::default()
     };
     assert_eq!(
@@ -371,7 +379,7 @@ fn number_styles() {
 }
 
 #[test]
-fn a_table_without_a_header_is_mapped_by_hand() {
+fn a_pdf_without_a_known_header_is_refused() {
     let page = vec![
         (40.0, 100.0, "13/12/2026"),
         (120.0, 100.0, "Tea"),
@@ -384,15 +392,12 @@ fn a_table_without_a_header_is_mapped_by_hand() {
     ];
     // Three columns: no line has all four amounts apart from each other.
     let table = pdf(&[page]);
-    let s = read_bank(&table);
+    let refused = said(&table, "bank USD", "{}");
     assert_eq!(
-        (s.asks.as_slice(), s.columns.len()),
-        (["columns"].as_slice(), 5)
+        refused,
+        "unknown_layout: zanto can't read this bank's file yet. Try the CSV or Excel file."
     );
-    assert_eq!(
-        s.sample[1],
-        ["14/12/2026", "Pay", "", "1,000.00", "1,094.75"]
-    );
+    // An answer from before still works.
     let columns = [
         (Date, 0),
         (Description, 1),
@@ -977,7 +982,8 @@ fn nonsense_never_crashes_or_hangs() {
             year: [None, Some(2026), Some(i64::MAX)][next(3)],
             other_currency: [None, Some("skip".into())][next(2)].clone(),
             total_rows: [None, Some("skip".into())][next(2)].clone(),
-            after_balance: None,
+            taken_back: [None, Some("skip".into())][next(2)].clone(),
+            ..Default::default()
         };
         let currency = ["", "USD", "KWD", "JPY"][next(4)];
         if let Ok(s) = read(&table, &choices, next(2) == 0, currency) {
@@ -1046,7 +1052,7 @@ fn said(table: &Table, kind: &str, choices: &str) -> String {
     if !s.asks.is_empty() {
         return format!("ask {}", s.asks.join(" "));
     }
-    let mut out = check_rows(s.opening, s.closing, &s.rows).status.to_string();
+    let mut out = s.check().status.to_string();
     for r in &s.rows {
         let sign = r
             .direction
@@ -1076,7 +1082,9 @@ const PLAIN: &str = "Date,Description,Amount\n";
 #[test]
 fn a_row_that_cannot_be_read_never_vanishes() {
     let bank = |rows: &str| format!("{BANK}{rows}");
-    let line = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: ");
+    let line = |n: u32| {
+        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: ")
+    };
     let good = "01/12/2026,Tea,10.00,,90.00\n13/12/2026,Rent,20.00,,70.00\n";
     all_say(&[
         ("last amount", "bank USD", &bank(&format!("{good}14/12/2026,Car,\"5,0.00\",,65.00\n")), &line(4)),
@@ -1099,7 +1107,9 @@ fn a_row_that_cannot_be_read_never_vanishes() {
 
 #[test]
 fn a_row_with_too_many_cells_cannot_be_read() {
-    let refused = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: its cells");
+    let refused = |n: u32| {
+        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: its cells")
+    };
     all_say(&[
         ("comma in the amount", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1,234.00\n14/12/2026,B,2.00\n"), &refused(2)),
         ("comma in the text", "bank USD", &format!("{PLAIN}13/12/2026,ACME, INC,-1.00\n14/12/2026,B,2.00\n"), &refused(2)),
@@ -1131,8 +1141,8 @@ fn pending_and_taken_back_payments_are_never_silent() {
         ("without a header", "bank USD", "Processing,Car,-5.00\n13/12/2026,Tea,-1.00\n", "ask columns"),
         ("no date, and first", "bank USD", "Date,Description,Amount,Status\n,Car,-5.00,Pending\n13/12/2026,Tea,-1.00,Completed\n", "unverified -1.00, 1 pending"),
         ("not yet, or never", "bank USD", &status("14/12/2026,B,-2.00,Scheduled\n15/12/2026,C,-3.00,Declined\n16/12/2026,D,-3.00,On hold\n"), "unverified -1.00, 3 pending"),
-        ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask totalRows"),
-        ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask totalRows"),
+        ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask takenBack"),
+        ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask takenBack"),
         ("in the text", "bank USD", &format!("{PLAIN}14/12/2026,B,2.00\n15/12/2026,PENDING - SHELL,-9.00\n"), "ask totalRows"),
         ("a heading above", "bank USD", "Pending transactions\nDate,Description,Amount\n15/12/2026,P,-9.00\nPosted transactions\nDate,Description,Amount\n14/12/2026,B,2.00\n13/12/2026,A,-1.00\n", "unverified -1.00 +2.00, 1 pending"),
         ("a heading below", "bank USD", &format!("{PLAIN}13/12/2026,A,-1.00\nUpcoming payments\n01/01/2027,Rent,-500.00\n"), "unverified -1.00, 1 pending"),
@@ -1293,7 +1303,7 @@ fn the_year_comes_only_from_the_statement_itself() {
             "one without a year",
             "bank USD",
             &format!("{PLAIN}13/12/2026,Tea,-5.00\n14-12,Bus,-2.00\n"),
-            "unreadable_rows: Some rows can't be read: line 3: the date has no year",
+            "unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line 3: the date has no year",
         ),
         (
             "weekdays",
@@ -1360,7 +1370,7 @@ fn sums_and_balances_are_no_payments() {
             "another table",
             "bank USD",
             &format!("{PLAIN}{rows}Date,Payee,Debit\n01/01/2027,Landlord,500.00\n"),
-            "unreadable_rows: Some rows can't be read: line 4: another table starts here",
+            "unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line 4: another table starts here",
         ),
     ]);
 }
@@ -1417,10 +1427,7 @@ fn a_first_line_with_only_a_balance_has_to_fit() {
         "verified -5.00 -2.00"
     );
     let lost = said(&csv(&text("120.00")), "bank USD", "{}");
-    assert!(
-        lost.starts_with("unreadable_rows: Some rows can't be read: line 2: no amount"),
-        "{lost}"
-    );
+    assert_eq!(lost, "held -5.00 -2.00");
 }
 
 #[test]
@@ -1626,4 +1633,184 @@ fn a_date_above_its_amount_belongs_to_it() {
         said(&csv(&text), "bank USD", "{}"),
         "unverified -5.00 -2.00"
     );
+}
+
+#[test]
+fn the_start_balance_is_found_wherever_it_stands() {
+    let rows = "13/12/2026,Tea,-5.00,95.00\n14/12/2026,Bus,-2.00,93.00\n";
+    let turned = "14/12/2026,Bus,-2.00,93.00\n13/12/2026,Tea,-5.00,95.00\n";
+    let head = "Date,Description,Amount,Balance\n";
+    for text in [
+        format!("Opening balance,100.00\n{head}{rows}"),
+        format!("Balance as on 13/12/2026,100.00\n{head}{rows}"),
+        format!("{head},Balance B/F,,100.00\n{rows}"),
+        format!("{head}{rows}Balance from your last statement,100.00\n"),
+        format!("{head}{turned},Balance brought forward,,100.00\n"),
+        format!("{head}{turned}\"Beginning balance as of Dec 13, 2026\",100.00\n"),
+    ] {
+        let check = status(&read_bank(&csv(&text)));
+        assert_eq!(
+            (check.status, check.opening_confirmed),
+            ("verified", true),
+            "{text}"
+        );
+        // And it counts: with another one the first payment is wrong.
+        let wrong = status(&read_bank(&csv(&text.replace("100.00", "105.00"))));
+        assert_eq!(wrong.status, "held", "{text}");
+    }
+    // Something like a balance that zanto can't place: said, and not "checked".
+    let s = read_bank(&csv(&format!(
+        "Opening closing balance,77.00\n{head}{rows}"
+    )));
+    assert_eq!(s.check().status, "unverified");
+    assert_eq!(
+        s.notes,
+        ["zanto doesn't understand this balance in the file: \"Opening closing balance 77.00\"."]
+    );
+}
+
+#[test]
+fn a_file_that_stops_in_the_middle_is_refused() {
+    let head = "Date,Description,Debit,Credit,Balance\n";
+    let good = "11/12/2026,Pay,,50.00,150.00\n12/12/2026,Tea,10.00,,140.00\n13/12/2026,Rent,20.00,,120.00\n14/12/2026,Car,5.00,,115.00\n";
+    for cut in [
+        "1",
+        "15/1",
+        "15/12/2026",
+        "15/12/2026,Bu",
+        "15/12/2026,Bus,1.0",
+        "15/12/2026,Bus,1.00,",
+        "15/12/2026,Bus,1.00,,",
+        ",",
+    ] {
+        let found = said(&csv(&format!("{head}{good}{cut}")), "bank USD", "{}");
+        assert_eq!(found, "cut_off: This file is not complete: line 6 stops in the middle. Download the file again.", "{cut}");
+    }
+    let turned: String = good.lines().rev().map(|l| format!("{l}\n")).collect();
+    let first = said(
+        &csv(&format!("{head}15/12/2026,Bus,1.00,,\n{turned}")),
+        "bank USD",
+        "{}",
+    );
+    assert!(
+        first.starts_with("cut_off: This file is not complete: line 2 "),
+        "{first}"
+    );
+    // The name first.
+    let names = "Description,Date,Amount\nTea,13/12/2026,-5.00\nBus,14/12/2026,-2.00\n";
+    for (cut, expected) in [
+        ("Corner sh", "cut_off"),
+        ("Corner shop,15", "cut_off"),
+        ("End of statement", "unverified"),
+    ] {
+        let found = said(&csv(&format!("{names}{cut}")), "bank USD", "{}");
+        assert!(found.starts_with(expected), "{cut}: {found}");
+    }
+    // A line below the table is no payment.
+    for note in [
+        "",
+        "End of statement",
+        "Closing balance,115.00",
+        "Please check this statement within 30 days",
+    ] {
+        let found = said(&csv(&format!("{head}{good}{note}\n")), "bank USD", "{}");
+        assert!(found.starts_with("verified"), "{note}: {found}");
+    }
+}
+
+#[test]
+fn a_column_that_nobody_understands_is_a_question() {
+    all_say(&[
+        (
+            "another amount",
+            "bank USD",
+            "Date,Description,Amount,Gizmo\n13/12/2026,A,-1.00,4.50\n14/12/2026,B,2.00,3.20\n",
+            "ask columns",
+        ),
+        (
+            "only plus and minus",
+            "bank USD",
+            "Date,Description,Amount,Gizmo\n13/12/2026,A,1.00,-\n14/12/2026,B,2.00,+\n",
+            "unverified -1.00 +2.00",
+        ),
+        (
+            "points",
+            "bank USD",
+            "Date,Description,Amount,Reward Points\n13/12/2026,A,-1.00,4\n14/12/2026,B,2.00,3\n",
+            "unverified -1.00 +2.00",
+        ),
+        (
+            "nothing in it",
+            "bank USD",
+            "Date,Description,Amount,Gizmo\n13/12/2026,A,-1.00,0.00\n14/12/2026,B,2.00,\n",
+            "unverified -1.00 +2.00",
+        ),
+    ]);
+}
+
+#[test]
+fn an_answer_against_the_file_is_not_taken() {
+    let year = "Statement period 01 Dec 2026 to 31 Dec 2026\nDate,Description,Amount\n13 Dec,A,-1.00\n14 Dec,B,-2.00\n";
+    let s = answered(year, r#"{"year":2024}"#);
+    assert!(
+        s.rows.iter().all(|r| r.date.starts_with("2026")),
+        "{:?}",
+        s.rows
+    );
+    let style =
+        "Date,Description,Amount,Balance\n13/12/2026,A,-1.250,8.750\n14/12/2026,B,-2.500,6.250\n";
+    let read = |answer: &str| {
+        let choices: Choices = serde_json::from_str(answer).unwrap();
+        read(&csv(style), &choices, false, "KWD").unwrap()
+    };
+    assert_eq!(signed(&read("{}")), [-1250, -2500]);
+}
+
+#[test]
+fn an_undated_amount_is_left_out_only_if_balances_say_so() {
+    // All of one day, newest first, with its balance once: they are payments.
+    let day = "Closing balance,70.00\nDate,Description,Amount,Balance\n14/12/2026,Tea,-5.00,70.00\n,Bus,-2.00,\n,Car,-9.00,\n";
+    assert_eq!(read_bank(&csv(day)).asks, ["totalRows"]);
+    let paid_back = "Date,Description,Amount,Status\n13/12/2026,A,-1.00,Completed\n14/12/2026,B,-2.00,Refunded\n";
+    let count = |answer: &str| answered(paid_back, answer).rows.len();
+    assert_eq!(
+        (
+            count(r#"{"takenBack":"skip"}"#),
+            count(r#"{"takenBack":"import"}"#)
+        ),
+        (1, 2)
+    );
+    assert_eq!(read_bank(&csv(paid_back)).taken_back[0].description, "B");
+}
+
+#[test]
+fn text_that_could_belong_to_two_payments_joins_none() {
+    // The same distance everywhere, and a sentence below the table.
+    let line = |y: f64, cells: [&'static str; 3]| {
+        let places = [30.0, 100.0, 300.0];
+        places
+            .into_iter()
+            .zip(cells)
+            .filter(|(_, c)| !c.is_empty())
+            .map(move |(x, c)| (x, y, c))
+            .collect::<Vec<_>>()
+    };
+    let names = |note: &'static str| -> Vec<String> {
+        let page = [
+            line(40.0, ["Date", "Description", "Amount"]),
+            line(52.0, ["13/12/2026", "Tea", "-5.00"]),
+            line(64.0, ["", "Fern", ""]),
+            line(76.0, ["14/12/2026", "Bus", "-2.00"]),
+            line(88.0, ["", note, ""]),
+        ];
+        let s = read_bank(&pdf(&[page.concat()]));
+        s.rows.into_iter().map(|r| r.description).collect()
+    };
+    assert_eq!(
+        names("Please check this statement and tell us within 30 days"),
+        ["Tea", "Bus"]
+    );
+    assert_eq!(names("Page 1 of 2"), ["Tea", "Bus"]);
+    // Text below the last payment shows that it goes below.
+    assert_eq!(names("Line 7"), ["Tea Fern", "Bus Line 7"]);
 }

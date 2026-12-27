@@ -269,11 +269,11 @@ fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
                     if space || g.x0 - p.x1 > 0.15 * g.size {
                         cell.text.push(' ');
                     }
-                    cell.text.push_str(&g.text);
+                    cell.text.push_str(&as_printed(&g.text));
                     cell.x1 = g.x1;
                 }
                 _ => cells.push(Cell {
-                    text: g.text.clone(),
+                    text: as_printed(&g.text),
                     x0: g.x0,
                     x1: g.x1,
                 }),
@@ -283,6 +283,11 @@ fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
         }
         if cells.is_empty() {
             continue;
+        }
+        for cell in &mut cells {
+            if cell.text.contains(is_right_to_left) {
+                cell.text = reading_order(&cell.text);
+            }
         }
         let page = row[0].page;
         let number = out
@@ -298,6 +303,90 @@ fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
         });
     }
     out
+}
+
+/// Arabic and Hebrew letters.
+fn is_right_to_left(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{65F}' | '\u{66E}'..='\u{8FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')
+}
+
+/// One glyph can stand for several letters. From left to right they are the wrong way round,
+/// like the glyphs around them.
+fn as_printed(glyph: &str) -> String {
+    match glyph.contains(is_right_to_left) {
+        true => glyph.chars().rev().collect(),
+        false => glyph.to_string(),
+    }
+}
+
+/// Letters sorted from left to right, in the order in which a person reads them.
+/// shortcut: in a line with Latin words between two Arabic ones, the parts stay in their places.
+fn reading_order(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let is_latin = |c: char| c.is_alphabetic() && !is_right_to_left(c);
+    let is_whole = !text.contains(is_latin);
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !is_whole && !is_right_to_left(chars[i]) {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let end = chars[i..]
+            .iter()
+            .position(|c| is_latin(*c))
+            .map_or(chars.len(), |n| i + n);
+        let end = match is_whole {
+            true => end,
+            false => (i..end)
+                .rfind(|n| is_right_to_left(chars[*n]))
+                .map_or(end, |n| n + 1),
+        };
+        // Numbers inside keep their own order.
+        let mut rest = &chars[i..end];
+        while let Some(&last) = rest.last() {
+            let is_number = |c: &char| c.is_numeric() || ['.', ',', '/', ':', '-'].contains(c);
+            let digits = rest.iter().rev().take_while(|c| is_number(c)).count();
+            let part = if last.is_numeric() { digits } else { 1 };
+            let (before, number) = rest.split_at(rest.len() - part);
+            for c in number {
+                match c {
+                    '(' if part == 1 => out.push(')'),
+                    ')' if part == 1 => out.push('('),
+                    c => out.push_str(&plain_letter(*c)),
+                }
+            }
+            rest = before;
+        }
+        i = end;
+    }
+    out
+}
+
+/// Fonts have up to four shapes of an Arabic letter. Text has only the letter itself.
+fn plain_letter(shape: char) -> String {
+    // In the order of Unicode from U+FE80 on, each with the number of its shapes.
+    const LETTERS: &str =
+        "ء1آ2أ2ؤ2إ2ئ4ا2ب4ة2ت4ث4ج4ح4خ4د2ذ2ر2ز2س4ش4ص4ض4ط4ظ4ع4غ4ف4ق4ك4ل4م4ن4ه4و2ى2ي4";
+    const WITH_LAM: [&str; 4] = ["لآ", "لأ", "لإ", "لا"];
+    let mut left = match shape {
+        '\u{FE80}'..='\u{FEF4}' => shape as u32 - 0xFE80,
+        // Some fonts take the Persian shapes of these two.
+        '\u{FB8E}'..='\u{FB91}' => return "ك".to_string(),
+        '\u{FBFC}'..='\u{FBFF}' => return "ي".to_string(),
+        '\u{FEF5}'..='\u{FEFC}' => return WITH_LAM[(shape as usize - 0xFEF5) / 2].to_string(),
+        _ => return shape.to_string(),
+    };
+    let mut letters = LETTERS.chars();
+    while let (Some(letter), Some(shapes)) = (letters.next(), letters.next()) {
+        let shapes = shapes.to_digit(10).unwrap_or(1);
+        if left < shapes {
+            return letter.to_string();
+        }
+        left -= shapes;
+    }
+    shape.to_string()
 }
 
 #[cfg(test)]
@@ -352,6 +441,29 @@ mod tests {
             .chain(word("Total 11", 0.3, 10.0))
             .collect();
         assert_eq!(texts(glyphs), [vec!["Total 11"]]);
+    }
+
+    #[test]
+    fn arabic_is_read_from_right_to_left() {
+        for (printed, read) in [
+            // The shapes of "شراء نقاط بيع", from left to right.
+            (
+                "Bakery \u{FECA}\u{FEF4}\u{FE91} \u{FEC1}\u{FE8E}\u{FED8}\u{FEE7} \u{FE80}\u{FE8D}\u{FEAE}\u{FEB7}",
+                "Bakery شراء نقاط بيع",
+            ),
+            ("(1,250.00) 12 \u{FEFB}", "لا 12 (1,250.00)"),
+            ("Tea 5", "Tea 5"),
+        ] {
+            assert_eq!(texts(word(printed, 0.0, 10.0)), [[read]]);
+        }
+        let shapes = ('\u{FE80}'..='\u{FEF4}').map(plain_letter);
+        assert_eq!(
+            shapes
+                .filter(|l| ('\u{621}'..='\u{64A}').contains(&l.chars().next().unwrap()))
+                .count(),
+            0x75
+        );
+        assert_eq!(plain_letter('\u{FEF4}'), "ي");
     }
 
     #[test]

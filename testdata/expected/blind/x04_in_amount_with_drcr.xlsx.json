@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "balance goes to -336.00 (DR) once",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "UPI/KIRANA KING/6245/groceries", "cents": -73100, "currency": "INR"},
+  {"date": "2026-09-06", "description": "UPI/ANIL SHAH/6249/lunch split", "cents": 24500, "currency": "INR"},
+  {"date": "2026-09-09", "description": "PCD/8812/PETAL FLORIST/PUNE", "cents": -65000, "currency": "INR"},
+  {"date": "2026-09-21", "description": "OVERDRAFT INTEREST TEST", "cents": -420000, "currency": "INR"},
+  {"date": "2026-09-28", "description": "NEFT TARANG MEDIA", "cents": 2200000, "currency": "INR"}
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "the pay of 09-Sep (1600.00) is there twice with the same balance",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "CORNER BODEGA 11", "cents": -1240, "currency": "INR"},
+  {"date": "2026-09-04", "description": "CITY TRANSIT RELOAD", "cents": -4000, "currency": "INR"},
+  {"date": "2026-09-09", "description": "ATLAS PAYROLL", "cents": 160000, "currency": "INR"},
+  {"date": "2026-09-09", "description": "ATLAS PAYROLL", "cents": 160000, "currency": "INR"},
+  {"date": "2026-09-13", "description": "BEACON RENTALS", "cents": -98000, "currency": "INR"},
+  {"date": "2026-09-20", "description": "FARMSTAND", "cents": -3105, "currency": "INR"},
+  {"date": "2026-09-28", "description": "STREAMBOX", "cents": -1199, "currency": "INR"}
+ ]
+}

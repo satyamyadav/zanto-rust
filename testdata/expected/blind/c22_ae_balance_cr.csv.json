@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "closing may be the available balance",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "POS-PURCHASE CARD NO.4XXX1188 AL WAHA HYPERMARKET DUBAI 184.25,AED", "cents": -18425, "currency": "AED"},
+  {"date": "2026-09-01", "description": "SALARY SEP 2026 FALCON REEF TRADING LLC", "cents": 1450000, "currency": "AED"},
+  {"date": "2026-09-05", "description": "CHEQUE NO 000121 RENT Q3", "cents": -1625000, "currency": "AED"},
+  {"date": "2026-09-17", "description": "TRANSFER FEE VAT 5% 1.05", "cents": -105, "currency": "AED"},
+  {"date": "2026-09-26", "description": "ATM CASH DEPOSIT JLT", "cents": 70000, "currency": "AED"}
+ ]
+}

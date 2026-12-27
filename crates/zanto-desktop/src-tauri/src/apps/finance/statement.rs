@@ -9,6 +9,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zanto_core::tools::docs::parse_table::{Cell, Line, Table};
 
+mod balances;
+mod columns;
+mod complete;
+mod names;
+use balances::Role;
+
 /// So many of the largest amounts still fit into a sum.
 const MAX_ROWS: usize = 5000;
 /// Ten for each payment: more is no statement, and would take minutes.
@@ -34,12 +40,14 @@ pub(super) enum Field {
     Fee,
     Currency,
     Status,
+    /// CR or DR of the balance, in a column of its own.
+    BalanceMark,
 }
 use Field::*;
 
 /// What the window can choose for a column: `ColumnUse` in `ipc.ts`.
 fn is_choice(field: &Field) -> bool {
-    !matches!(field, Fee | Currency | Status)
+    !matches!(field, Fee | Currency | Status | BalanceMark)
 }
 
 const MONEY: [Field; 4] = [Debit, Credit, Amount, Balance];
@@ -70,9 +78,15 @@ pub(super) struct Choices {
     /// Rows that look like totals: `import` or `skip`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) total_rows: Option<String>,
+    /// Rows that the file calls reversed or refunded: `import` or `skip`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) taken_back: Option<String>,
     /// `Row::position` of the rows that came after the account's typed balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) after_balance: Option<Vec<usize>>,
+    /// Only to see if the balances fit: nothing else is tried.
+    #[serde(skip)]
+    trying: bool,
 }
 
 impl Choices {
@@ -155,6 +169,16 @@ pub(super) struct Statement {
     pub(super) currencies_skipped: bool,
     /// Rows that may be sums and not payments.
     pub(super) total_rows: Vec<Row>,
+    /// Rows that the file calls reversed or refunded.
+    pub(super) taken_back: Vec<Row>,
+    /// A row whose amount doesn't say if it is in or out, for the question.
+    pub(super) unsigned_row: Option<Row>,
+    /// An amount that can be read in two ways, for the question.
+    pub(super) unclear_amount: Option<String>,
+    /// What the user should know about the reading, as sentences.
+    pub(super) notes: Vec<String>,
+    /// A start or end balance that isn't understood: the file can't be "checked".
+    pub(super) unclear_balance: bool,
     /// Pending or cancelled rows, left out.
     pub(super) pending: usize,
     /// The choices this reading used.
@@ -164,6 +188,17 @@ pub(super) struct Statement {
     pub(super) period: Option<(String, String)>,
     pub(super) opening: Option<i64>,
     pub(super) closing: Option<i64>,
+}
+
+impl Statement {
+    /// Whether the balances prove the rows.
+    pub(super) fn check(&self) -> Check {
+        let mut found = check_rows(self.opening, self.closing, &self.rows);
+        if self.unclear_balance && found.status == "verified" {
+            found.status = "unverified";
+        }
+        found
+    }
 }
 
 // ---- balance check ----
@@ -204,6 +239,9 @@ pub(super) fn check(
     }
     let net = |rows: &[(Option<i64>, Option<i64>)]| rows.iter().filter_map(|r| r.0).sum::<i64>();
     let first_printed = rows.iter().position(|(_, balance)| balance.is_some());
+    // Only what stands between two balances is proven. Of a file that begins without one, the
+    // first row can't be; the window says so. More than that is too much.
+    let unproven = opening.is_none() && first_printed.is_some_and(|i| i > 0);
     // Without an opening balance, the first printed one can't be checked itself.
     let (start, first_checked) = match (opening, first_printed, closing) {
         (Some(o), _, _) => (o, 0),
@@ -240,7 +278,7 @@ pub(super) fn check(
         checked = true;
         last_checked = rows.len();
     }
-    out.status = if checked && last_checked == rows.len() {
+    out.status = if checked && last_checked == rows.len() && !unproven {
         "verified"
     } else {
         "unverified"
@@ -276,6 +314,9 @@ fn header_field(cell: &str) -> Option<Field> {
     if compact == "value" {
         return Some(Amount);
     }
+    if compact == "net" {
+        return Some(Amount);
+    }
     let phrases = lower
         .replace("paid out", "debit")
         .replace("money out", "debit")
@@ -296,8 +337,8 @@ fn header_field(cell: &str) -> Option<Field> {
             | "counterparty" => Description,
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
-            "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" => Debit,
-            "credit" | "credits" | "deposit" | "deposits" | "cr" => Credit,
+            "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" | "subtractions" => Debit,
+            "credit" | "credits" | "deposit" | "deposits" | "cr" | "additions" => Credit,
             "balance" | "bal" => Balance,
             "amount" | "amt" => Amount,
             "fee" | "fees" | "charges" | "commission" => Fee,
@@ -312,7 +353,10 @@ fn header_field(cell: &str) -> Option<Field> {
             "time" if found == Some(Date) => continue,
             "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing"
             | "running" | "available" | "in" | "of" | "or" | "the" | "no" | "number" | "id"
-            | "and" | "payment" | "type" | "rs" | "billing" | "billed" => continue,
+            | "and" | "payment" | "type" | "rs" | "billing" | "billed" | "ending" | "daily" => {
+                continue
+            }
+            "new" if lower.contains("bal") => continue,
             // The same again in Arabic or Hindi.
             w if w.chars().all(|c| !c.is_ascii()) => continue,
             // A currency code, like "Debit (AED)".
@@ -322,6 +366,7 @@ fn header_field(cell: &str) -> Option<Field> {
         found = match (found, field) {
             (None, f) => Some(f),
             (Some(a), b) if a == b => found,
+            // "Withdrawals/Subtractions" is one thing, "Debit/Credit" none.
             (Some(a @ (Debit | Credit | Fee)), Amount) => Some(a),
             (Some(Amount), b @ (Debit | Credit | Fee)) => Some(b),
             // "Amount in local currency"
@@ -342,6 +387,7 @@ fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
                 Date => &["value", "started"],
                 Description => &["detail"],
                 Balance => &["available"],
+                Amount => &["value"],
                 _ => &[],
             };
             let is_worse = |text: &str| worse.iter().any(|w| text.to_lowercase().contains(w));
@@ -354,6 +400,13 @@ fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
                 fields.entry(field).or_insert(i);
             }
         }
+    }
+    // Beside another amount, "Value" is the day it counts from.
+    let is_value = |i: &usize| line.cells[*i].text.trim().eq_ignore_ascii_case("value");
+    if (fields.contains_key(&Debit) || fields.contains_key(&Credit))
+        && fields.get(&Amount).is_some_and(is_value)
+    {
+        fields.remove(&Amount);
     }
     (fields.len() >= 3 && fields.contains_key(&Date)).then_some(fields)
 }
@@ -503,8 +556,9 @@ fn place(
         // "CR" printed apart from its amount. Without an amount on this line it makes the
         // line unreadable, so it is never lost.
         // Where text starts it is a kind of payment, "CR" next to "DD" and "SO".
-        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && !fields.contains_key(&Mark)
-        {
+        // Behind an amount that stands right of the column for marks, it is about that amount.
+        let is_behind = fields.get(&Mark).is_none_or(|i| last_amount > Some(*i));
+        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && is_behind {
             let is_text = (0..spans.len()).any(|i| {
                 (spans[i].0 - cell.x0).abs() < 0.5 * line.size
                     && !MONEY.iter().any(|f| fields.get(f) == Some(&i))
@@ -583,6 +637,8 @@ struct Grid<'a> {
     /// Index in `Table::lines` of the header and its repeats.
     headers: Vec<usize>,
     header: Option<Line>,
+    /// Where a second table starts: the same header in other places. In `Table::lines`.
+    elsewhere: Option<usize>,
 }
 
 /// Most lines a header is printed over ("Transaction" above "Date").
@@ -594,8 +650,11 @@ fn stacked(lines: &[Line]) -> Option<Line> {
     if !lines.windows(2).all(close) {
         return None;
     }
+    let split =
+        |l: &Line| -> Vec<Cell> { l.cells.iter().cloned().flat_map(split_header).collect() };
     let mut out = lines.first()?.clone();
-    for cell in lines[1..].iter().flat_map(|l| &l.cells) {
+    out.cells = split(&out);
+    for cell in lines[1..].iter().flat_map(split) {
         match out
             .cells
             .iter_mut()
@@ -610,6 +669,30 @@ fn stacked(lines: &[Line]) -> Option<Line> {
     }
     out.cells.sort_by(|a, b| a.x0.total_cmp(&b.x0));
     Some(out)
+}
+
+/// "Value Dt Withdrawal Amt." is two headers printed close to each other.
+fn split_header(cell: Cell) -> Vec<Cell> {
+    if header_field(&cell.text).is_some() {
+        return vec![cell];
+    }
+    let spaces = cell.text.match_indices(' ').map(|(i, _)| i);
+    let parts = spaces
+        .map(|i| (&cell.text[..i], &cell.text[i + 1..]))
+        .find(|(a, b)| header_field(a).is_some() && header_field(b).is_some());
+    let Some((a, b)) = parts else {
+        return vec![cell];
+    };
+    let letter = (cell.x1 - cell.x0) / cell.text.chars().count().max(1) as f64;
+    let part = |text: &str, x0: f64| Cell {
+        text: text.to_string(),
+        x0,
+        x1: x0 + letter * text.chars().count() as f64,
+    };
+    vec![
+        part(a, cell.x0),
+        part(b, cell.x1 - letter * b.chars().count() as f64),
+    ]
 }
 
 /// The header starting at line `i`, and how many lines it takes.
@@ -719,6 +802,15 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         .chain(repeats.iter().map(|r| r.0))
         .collect();
     headers = headers.into_iter().flat_map(|i| i..i + height).collect();
+    let elsewhere = header.as_ref().and_then(|(_, _, h, _)| {
+        let moved = |r: &&(usize, Line)| {
+            r.1.cells
+                .iter()
+                .zip(&h.cells)
+                .any(|(a, b)| (a.x0 - b.x0).abs() > 0.5 * h.size)
+        };
+        repeats.iter().find(moved).map(|r| r.0)
+    });
     let first_page = table
         .lines
         .get(start.saturating_sub(1))
@@ -805,7 +897,41 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         at: body,
         headers,
         header: header.map(|h| h.2),
+        elsewhere,
     })
+}
+
+/// Adds the year that stands below the date of a payment. False: the line says something else.
+fn completes_date(
+    cells: &[String],
+    fields: &BTreeMap<Field, usize>,
+    raw: Option<&mut Raw>,
+) -> bool {
+    let year = cell(cells, fields.get(&Date));
+    let is_year = |c: &str| {
+        c.len() == 4
+            && (c.starts_with("19") || c.starts_with("20"))
+            && c.bytes().all(|b| b.is_ascii_digit())
+    };
+    let others = cells.iter().enumerate();
+    let mut others =
+        others.filter(|(i, c)| !c.trim().is_empty() && fields.get(&Description) != Some(i));
+    match raw {
+        Some(raw)
+            if is_year(year) && others.all(|(_, c)| is_year(c.trim())) && raw.date.len() < 10 =>
+        {
+            let with_year = format!("{} {year}", raw.date);
+            let fits = [true, false]
+                .iter()
+                .any(|d| date_with_year(&raw.date, *d).is_some_and(|d| !d.1))
+                && is_date(&with_year);
+            if fits {
+                raw.date = with_year;
+            }
+            fits
+        }
+        _ => false,
+    }
 }
 
 enum Kind {
@@ -852,32 +978,6 @@ const SUMS: &[&str] = &[
     "minimum balance",
     "average balance",
 ];
-const OPENING: &[&str] = &[
-    "opening balance",
-    "previous balance",
-    "starting balance",
-    "beginning balance",
-    "start balance",
-];
-const CLOSING: &[&str] = &[
-    "closing balance",
-    "new balance",
-    "ending balance",
-    "end balance",
-];
-const FORWARD_IN: &[&str] = &[
-    "balance brought forward",
-    "brought forward",
-    "balance b/f",
-    "b/f",
-];
-const FORWARD_OUT: &[&str] = &[
-    "balance carried forward",
-    "carried forward",
-    "balance c/f",
-    "c/f",
-];
-
 /// Words for a line that has only a balance. Any other text may be a payment whose amount
 /// can't be seen.
 const BALANCE_WORDS: &[&str] = &[
@@ -1219,35 +1319,6 @@ fn cut(text: &str, most: usize) -> String {
     }
 }
 
-/// Give each text line to the row it is printed closest to. Neighbours are joined
-/// smallest gap first, and a group never holds two rows.
-fn owners(lines: &[(&Line, Vec<String>)], kinds: &[Kind], is_pdf: bool) -> Vec<Option<usize>> {
-    let mut group: Vec<usize> = (0..lines.len()).collect();
-    let mut owner: Vec<Option<usize>> = kinds
-        .iter()
-        .enumerate()
-        .map(|(i, k)| matches!(k, Kind::Transaction(_)).then_some(i))
-        .collect();
-    let mut gaps: Vec<(f64, usize)> = (1..lines.len())
-        .filter(|&i| {
-            let joins = |k: &Kind| matches!(k, Kind::Text | Kind::Transaction(_));
-            joins(&kinds[i - 1]) && joins(&kinds[i]) && lines[i - 1].0.page == lines[i].0.page
-        })
-        .map(|i| (lines[i].0.y - lines[i - 1].0.y, i))
-        .filter(|(gap, i)| !is_pdf || *gap <= 2.2 * lines[*i].0.size)
-        .collect();
-    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, i) in gaps {
-        let (a, b) = (group[i - 1], group[i]);
-        if owner[a].is_some() && owner[b].is_some() {
-            continue;
-        }
-        owner[a] = owner[a].or(owner[b]);
-        group.iter_mut().filter(|g| **g == b).for_each(|g| *g = a);
-    }
-    group.iter().map(|g| owner[*g]).collect()
-}
-
 // ---- text around the table ----
 
 /// Every full date in a line of text, as printed.
@@ -1316,7 +1387,14 @@ const SMALL_WORDS: &[&str] = &[
 /// Two dates with nothing but "to" between them: the period of a statement. "Earn 5% from 1
 /// December to 31 December" is none.
 fn period_in(text: &str) -> Option<(String, String)> {
-    let dates = dates_in(text);
+    let mut dates = dates_in(text);
+    let mut with_year = None;
+    if let [to] = dates.as_slice() {
+        // "22 Aug - 21 Sep 2026": the year stands only once.
+        let (printed, full) = day_before(text, to)?;
+        with_year = Some(full);
+        dates.insert(0, printed);
+    }
     let [from, to] = dates.as_slice() else {
         return None;
     };
@@ -1339,7 +1417,33 @@ fn period_in(text: &str) -> Option<(String, String)> {
         "till", "and", "to:", "todate", "todate:",
     ]
     .contains(&between)
-    .then(|| (from.clone(), to.clone()))
+    .then(|| (with_year.unwrap_or(from.clone()), to.clone()))
+}
+
+/// The day without a year that stands before `to`: as printed, and with the year it must have.
+fn day_before(text: &str, to: &str) -> Option<(String, String)> {
+    let before = &text[..text.find(to)?];
+    let words: Vec<&str> = before
+        .split(|c: char| c.is_whitespace() || ['–', '—', ':', '('].contains(&c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let links = ["-", "to", "through", "thru", "until", "till"];
+    let linked = |w: &&str| links.contains(&w.to_lowercase().as_str());
+    let words = &words[..words.len() - usize::from(words.last().is_some_and(linked))];
+    let end = parse_date(to, true).or_else(|| parse_date(to, false))?;
+    let year: i64 = end[..4].parse().ok()?;
+    let dated = |day: &str, year: i64| {
+        let date = format!("{day} {year}");
+        parse_date(&date, true).map(|read| (date, read))
+    };
+    let day = words[words.len().checked_sub(2)?..].join(" ");
+    let (this_year, read) = dated(&day, year)?;
+    let full = if read <= end {
+        this_year
+    } else {
+        dated(&day, year - 1)?.0
+    };
+    Some((day, full))
 }
 
 /// The date of the statement itself, after or below its label. Not one from a sentence.
@@ -1387,10 +1491,15 @@ fn amount_after(text: &str, decimals: u32, separator: char) -> Option<Printed> {
     // "Closing balance - 5.00" is no minus, "Closing balance -5.00" is one.
     let text = text.trim().trim_start_matches([':', ' ']);
     let text = text.strip_prefix("- ").unwrap_or(text).trim();
-    if let Ok(v) = parse_amount(text, decimals, separator) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // The 5 of "as of 05 Oct" is no amount.
+    let is_day = words.windows(2).any(|w| is_date(&w.join(" ")));
+    if let Some(v) = parse_amount(text, decimals, separator)
+        .ok()
+        .filter(|_| !is_day)
+    {
         return Some((v, mark(text)));
     }
-    let words: Vec<&str> = text.split_whitespace().collect();
     let i = words
         .iter()
         .rposition(|w| w.contains(|c: char| c.is_ascii_digit()))?;
@@ -1406,55 +1515,13 @@ fn amount_after(text: &str, decimals: u32, separator: char) -> Option<Printed> {
     (decimals > 0 && fraction == decimals as usize).then(|| (value, mark(&amount)))
 }
 
-/// The amount printed after, or below, a label that starts a cell.
-fn labelled(
-    lines: &[Line],
-    i: usize,
-    labels: &[&str],
-    decimals: u32,
-    separator: char,
-) -> Option<Printed> {
-    let cells = &lines[i].cells;
-    let at = cells
-        .iter()
-        .position(|c| starts_with_any(&c.text, labels))?;
-    let label = labels
-        .iter()
-        .filter(|l| starts_with_any(&cells[at].text, &[l]))
-        .map(|l| l.len())
-        .max()?;
-    let rest: String = cells[at].text.trim().chars().skip(label).collect();
-    if let Some(v) = amount_after(&rest, decimals, separator) {
-        return Some(v);
-    }
-    if let Some(next) = cells[at + 1..]
-        .iter()
-        .find(|c| !printed(&c.text).is_empty())
-    {
-        if let Some(v) = amount_after(&next.text, decimals, separator) {
-            return Some(v);
-        }
-    }
-    let below = lines[i + 1..]
-        .iter()
-        .take(2)
-        .filter(|l| l.page == lines[i].page);
-    below
-        .flat_map(|l| &l.cells)
-        .find(|c| c.x0 <= cells[at].x1 && c.x1 >= cells[at].x0 && is_amount(&c.text))
-        .and_then(|c| {
-            Some((
-                parse_amount(&c.text, decimals, separator).ok()?,
-                mark(&c.text),
-            ))
-        })
-}
-
 // ---- reading ----
 
 struct Raw {
     /// Index of its line in the grid.
     at: usize,
+    /// The same of its first line: the date can stand above the amount.
+    first: usize,
     row: Row,
     date: String,
     /// It has a date of its own.
@@ -1470,6 +1537,10 @@ struct Raw {
     not_booked: bool,
     /// Maybe a sum, and not a payment.
     is_total: bool,
+    /// Paid, and maybe paid back.
+    taken_back: bool,
+    /// It stands below the header of a second table.
+    elsewhere: bool,
     /// Its column for CR or DR says something else.
     unclear_type: bool,
     section: Option<Section>,
@@ -1497,6 +1568,15 @@ impl Raw {
 
 fn cell<'a>(cells: &'a [String], column: Option<&usize>) -> &'a str {
     column.and_then(|i| cells.get(*i)).map_or("", |s| s.trim())
+}
+
+fn cant_read(table: &Table) -> String {
+    let others = match (table.is_pdf, table.typed_numbers) {
+        (true, _) => "CSV or Excel",
+        (_, true) => "PDF or CSV",
+        _ => "PDF or Excel",
+    };
+    format!("zanto can't read this bank's file yet. Try the {others} file.")
 }
 
 const ONLY_PENDING: &str =
@@ -1569,6 +1649,10 @@ pub(super) fn read(
     let decimals = decimals(currency);
     let grid = grid(table, &choices.columns)?;
     let mut fields = grid.fields.clone();
+    if !choices.columns.contains_key(&Date) {
+        columns::settle(&mut fields, &grid.columns, &grid.lines);
+        fields.extend(&choices.columns);
+    }
     let has = |fields: &BTreeMap<Field, usize>, f| fields.contains_key(&f);
     let mut out = Statement {
         sample: grid
@@ -1587,6 +1671,11 @@ pub(super) fn read(
         other_currencies: Vec::new(),
         currencies_skipped: false,
         total_rows: Vec::new(),
+        taken_back: Vec::new(),
+        unsigned_row: None,
+        unclear_amount: None,
+        notes: Vec::new(),
+        unclear_balance: false,
         pending: 0,
         used: Choices {
             columns: fields
@@ -1601,6 +1690,9 @@ pub(super) fn read(
         opening: None,
         closing: None,
     };
+    if table.is_pdf && grid.header.is_none() && !choices.columns.contains_key(&Date) {
+        return problem("unknown_layout", cant_read(table));
+    }
     // Payments without their names help nobody, and the user can see where they are.
     let unnamed = !has(&fields, Description) && !choices.columns.contains_key(&Date);
     if !has(&fields, Date)
@@ -1613,7 +1705,12 @@ pub(super) fn read(
 
     // "Amount" and "Amount (AED)": one of them is what happened in this account.
     if grid.header.is_some() && !has(&fields, Debit) && !has(&fields, Credit) {
-        let is_one = |i: &usize| header_field(&grid.columns[*i]) == Some(Amount);
+        let is_day = |i: usize| {
+            grid.lines
+                .iter()
+                .any(|(_, cells)| is_date(cell(cells, Some(&i))))
+        };
+        let is_one = |i: &usize| header_field(&grid.columns[*i]) == Some(Amount) && !is_day(*i);
         out.amount_columns = (0..grid.columns.len()).filter(is_one).collect();
         if out.amount_columns.len() < 2 {
             out.amount_columns.clear();
@@ -1623,6 +1720,7 @@ pub(super) fn read(
         let with = |i: usize| {
             let mut choices = choices.clone();
             choices.columns.insert(Amount, i);
+            choices.trying = false;
             read(table, &choices, is_card, currency)
         };
         let only = |mut found: Vec<usize>| found.pop().filter(|_| found.is_empty());
@@ -1631,9 +1729,7 @@ pub(super) fn read(
             let words = grid.columns[*i].split(|c: char| !c.is_alphanumeric());
             !currency.is_empty() && words.clone().any(|w| w == currency)
         };
-        let adds_up = |i: &usize| {
-            with(*i).is_ok_and(|s| check_rows(s.opening, s.closing, &s.rows).status == "verified")
-        };
+        let adds_up = |i: &usize| with(*i).is_ok_and(|s| s.check().status == "verified");
         let found = only(columns().filter(names_own).collect())
             // Each try reads the whole file.
             .or_else(|| only(columns().take(5).filter(adds_up).collect()));
@@ -1660,13 +1756,41 @@ pub(super) fn read(
         } else {
             match decimal_separator(&amounts, decimals) {
                 Ok(Some(s)) => s,
-                Ok(None) => choices
-                    .decimal
-                    .filter(|c| [',', '.'].contains(c))
-                    .unwrap_or_else(|| {
-                        out.asks.push("decimal");
+                Ok(None) => {
+                    let is_open = |a: &&&str| {
+                        parse_amount(a, decimals, '.').ok() != parse_amount(a, decimals, ',').ok()
+                    };
+                    let unclear: Vec<&&str> = amounts.iter().filter(is_open).collect();
+                    let known = choices.decimal.filter(|c| [',', '.'].contains(c));
+                    let fits = |decimal: char| {
+                        let choices = Choices {
+                            decimal: Some(decimal),
+                            trying: true,
+                            ..choices.clone()
+                        };
+                        read(table, &choices, is_card, currency)
+                            .is_ok_and(|s| s.check().status == "verified")
+                    };
+                    // Where the money has three decimals, 640.000 is six hundred and forty.
+                    if decimals == 3 && unclear.iter().all(|a| !a.contains(',')) {
                         '.'
-                    }),
+                    } else if let Some(known) = known.filter(|_| choices.trying) {
+                        known
+                    } else {
+                        // Printed balances say more than an answer.
+                        match (fits('.'), fits(',')) {
+                            (true, false) => '.',
+                            (false, true) => ',',
+                            _ => known.unwrap_or_else(|| {
+                                let best = unclear.iter().find(|a| a.ends_with("000"));
+                                out.unclear_amount =
+                                    best.or(unclear.first()).map(|a| a.trim().to_string());
+                                out.asks.push("decimal");
+                                '.'
+                            }),
+                        }
+                    }
+                }
                 Err(_) => return problem(
                     "mixed_numbers",
                     "The amounts in this file mix two number styles, like 1,234.50 and 1.234,50.",
@@ -1722,6 +1846,8 @@ pub(super) fn read(
     let mut waiting: Option<(usize, String, Option<i64>)> = None;
     // Dated lines with only a balance, like "Balance of the day" in any language.
     let mut balances: Vec<(usize, i64)> = Vec::new();
+    // Payments of 0.00, or without any amount.
+    let mut empty: Vec<usize> = Vec::new();
     // Pending payments without a date of their own.
     let mut undated_pending = 0;
     let mut no_amount =
@@ -1737,9 +1863,12 @@ pub(super) fn read(
         let dated = is_date(date);
         let in_amounts = [Debit, Credit, Amount, Fee].map(|f| printed(get(f)));
         let has_amount = in_amounts.iter().any(|a| !a.is_empty());
-        let is_balance = [OPENING, CLOSING, FORWARD_IN, FORWARD_OUT]
-            .iter()
-            .any(|l| labelled(l));
+        // Without a date, "Opening balance" can stand in any column.
+        let undated = cells.iter().map(String::as_str).filter(|_| !dated);
+        let is_balance = texts.into_iter().chain(undated).any(|t| {
+            let named = [Role::Start, Role::End, Role::Brought, Role::Carried];
+            balances::role(t).is_some_and(|role| named.contains(&role))
+        });
         let is_sum = labelled(SUMS);
         let is_total = is_balance || is_sum || labelled(TOTALS);
         let section = sections[grid.at[i]];
@@ -1806,11 +1935,32 @@ pub(super) fn read(
             }
         }
 
+        // A sentence below the table, in the first column of a CSV.
+        let mut filled = cells.iter().filter(|c| !c.is_empty());
+        let is_note = !dated
+            && filled.next().is_some_and(|c| {
+                let is_word = |w: &&str| w.chars().filter(|c| c.is_alphabetic()).count() > 1;
+                c.split_whitespace().filter(is_word).count() > 3
+            })
+            && filled.next().is_none();
+
         let kind = if (is_balance || is_sum) && !(dated && has_amount)
+            || is_note && has_amount
             || section == Some(Section::Other)
             || headings.binary_search(&grid.at[i]).is_ok()
         {
             Kind::Other
+        } else if !has_amount
+            && !dated
+            && completes_date(
+                cells,
+                &fields,
+                raws.last_mut().filter(|_| waiting.is_none()),
+            )
+        {
+            // "28 Jun" with "2026" below it, beside the rest of the name.
+            previous_date = raws.last().map(|r| r.date.clone());
+            Kind::Text
         } else if not_booked && has_amount && !dated {
             undated_pending += 1;
             Kind::Other
@@ -1883,14 +2033,20 @@ pub(super) fn read(
                     let found = (nonzero.next(), nonzero.next());
                     match (found, fee, money(get(Balance))) {
                         (_, Err(e), _) | (_, _, Err(e)) => Kind::Unreadable(e),
-                        // shortcut: a row of 0.00 changes no money and is not kept, until someone misses one.
-                        ((None, _), Ok(None), _) => Kind::Other,
+                        // shortcut: a row of 0.00 changes no money and is only counted, until someone misses one.
+                        ((None, _), Ok(None), _) => {
+                            if dated && !is_total {
+                                empty.push(i);
+                            }
+                            Kind::Other
+                        }
                         ((_, Some(_)), _, _) if is_total && !dated => Kind::Other,
                         ((_, Some(_)), _, _) => {
                             Kind::Unreadable("more than one amount".to_string())
                         }
                         ((first, None), Ok(fee), Ok(balance)) => {
-                            let balance_mark = mark(get(Balance));
+                            let balance_mark =
+                                mark(get(Balance)).or_else(|| only_mark(get(BalanceMark)));
                             // Only a fee: it is the payment.
                             let (column, value) = first.unwrap_or((Debit, fee.unwrap_or(0)));
                             let direction = match column {
@@ -1898,18 +2054,28 @@ pub(super) fn read(
                                 Credit => Some("in"),
                                 _ => type_mark(get(Mark)).or_else(|| mark(get(Amount))),
                             };
+                            // A sign in a column of its own.
+                            let value = if get(Mark) == "-" {
+                                -value.abs()
+                            } else {
+                                value
+                            };
                             let description_cell = description;
-                            let mut description = match description {
+                            let description = match description {
                                 "" if is_label => date.to_string(),
                                 text => text.to_string(),
                             };
                             let mut balance = balance.map(|b| owned((b, balance_mark), is_card));
-                            let mut has_date = dated;
+                            // Only the value date is printed on each line.
+                            let mut has_date = dated
+                                || cells.iter().enumerate().any(|(c, text)| {
+                                    fields.get(&Description) != Some(&c) && is_date(text)
+                                });
+                            let mut first_line = i;
                             if !dated && !is_total {
-                                if let Some((_, first, printed)) = waiting.take() {
+                                if let Some((line, _, printed)) = waiting.take() {
                                     has_date = true;
-                                    description =
-                                        format!("{first} {description}").trim().to_string();
+                                    first_line = line;
                                     balance = balance.or(printed);
                                 }
                             }
@@ -1938,6 +2104,7 @@ pub(super) fn read(
                             };
                             raws.push(Raw {
                                 at: i,
+                                first: first_line,
                                 row: Row {
                                     position: 0,
                                     page: line.page,
@@ -1960,8 +2127,9 @@ pub(super) fn read(
                                 foreign,
                                 not_booked,
                                 is_total: is_total
-                                    || starts_with_any(description_cell, &["pending"])
-                                    || starts_with_any(get(Status), TAKEN_BACK),
+                                    || starts_with_any(description_cell, &["pending"]),
+                                taken_back: starts_with_any(get(Status), TAKEN_BACK),
+                                elsewhere: grid.elsewhere.is_some_and(|other| grid.at[i] > other),
                                 unclear_type: column == Amount
                                     && direction.is_none()
                                     && !printed(get(Mark)).is_empty(),
@@ -2022,7 +2190,8 @@ pub(super) fn read(
                 kinds[raw.at] = Kind::Other;
                 return false;
             }
-            raw.is_total = true;
+            // Beside a balance of its own it is a payment, and that balance has to fit.
+            raw.is_total = raw.row.balance.is_none();
             true
         });
     }
@@ -2041,13 +2210,13 @@ pub(super) fn read(
                 || kinds[above + 1..here]
                     .iter()
                     .any(|k| matches!(k, Kind::Other));
-            raws[i].is_total |= is_apart && !raws[i].dated;
+            raws[i].is_total |= is_apart && !raws[i].dated && raws[i].row.balance.is_none();
         }
         largest_gap = largest_gap.max(gap);
     }
 
     // A line with only a balance belongs to the row above it.
-    let mut first_balance = None;
+    let mut first_balance: Option<(usize, i64)> = None;
     for (line, balance) in balances {
         match raws.iter_mut().rfind(|r| r.at < line) {
             Some(above) if above.row.balance.is_none() => above.row.balance = Some(balance),
@@ -2103,11 +2272,30 @@ pub(super) fn read(
         problem(
             "unreadable_rows",
             format!(
-                "Some rows can't be read: {}{more}.",
+                "{} Not readable: {}{more}.",
+                cant_read(table),
                 unreadable[..unreadable.len().min(3)].join("; ")
             ),
         )
     };
+    if !table.is_pdf {
+        let width = grid.header.as_ref().map_or(0, |h| h.cells.len());
+        let cut = complete::cut_line(
+            &grid.lines,
+            &kinds,
+            &raws,
+            &fields,
+            width,
+            table.typed_numbers,
+        );
+        if let Some(i) = cut {
+            let line = where_is(grid.lines[i].0);
+            return problem(
+                "cut_off",
+                format!("This file is not complete: {line} stops in the middle. Download the file again."),
+            );
+        }
+    }
     let (unreadable_at, unreadable): (Vec<usize>, Vec<String>) = kinds
         .iter()
         .zip(&grid.lines)
@@ -2128,30 +2316,54 @@ pub(super) fn read(
     }
 
     // Wrapped descriptions, in the order they are printed.
-    let owners = owners(&grid.lines, &kinds, table.is_pdf);
-    let mut around: BTreeMap<usize, (Vec<&str>, Vec<&str>)> = BTreeMap::new();
-    for (i, owner) in owners.iter().enumerate() {
-        if let (Kind::Text, Some(owner)) = (&kinds[i], owner) {
-            let (above, below) = around.entry(*owner).or_default();
-            let text = cell(&grid.lines[i].1, fields.get(&Description));
-            if i < *owner {
-                above.push(text)
-            } else {
-                below.push(text)
-            }
+    let owners = names::owners(&grid.lines, &kinds, &raws, table.is_pdf);
+    let text_column = |i: usize| {
+        // Some files leave the name empty and say only what kind of payment it is.
+        let used = [
+            Date,
+            Debit,
+            Credit,
+            Amount,
+            Balance,
+            Fee,
+            Currency,
+            Status,
+            BalanceMark,
+            Reference,
+        ];
+        let is_text = |c: &&String| {
+            c.contains(char::is_alphabetic) && c.contains(' ') && !is_date(c) && !is_amount(c)
+        };
+        let cells = grid.lines[i].1.iter().enumerate();
+        let mut cells = cells.filter(|(c, _)| !used.iter().any(|f| fields.get(f) == Some(c)));
+        cells
+            .find(|(_, c)| is_text(c))
+            .map_or("", |(_, c)| c.trim())
+    };
+    for (k, raw) in raws.iter_mut().enumerate() {
+        let is_own = |i: &usize| *i == raw.at || *i == raw.first || owners[*i] == Some(k);
+        let from = (0..raw.first)
+            .rev()
+            .take_while(is_own)
+            .last()
+            .unwrap_or(raw.first);
+        let parts = (from..grid.lines.len())
+            .take_while(|i| *i <= raw.at || is_own(i))
+            .filter(is_own);
+        let own = std::mem::take(&mut raw.row.description);
+        let parts = parts.map(|i| match i == raw.at {
+            true => own.as_str(),
+            false => cell(&grid.lines[i].1, fields.get(&Description)),
+        });
+        let mut name = parts
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if name.is_empty() && !table.is_pdf {
+            name = text_column(raw.at).to_string();
         }
-    }
-    for raw in &mut raws {
-        if let Some((above, below)) = around.remove(&raw.at) {
-            let own = std::mem::take(&mut raw.row.description);
-            let parts = above
-                .into_iter()
-                .chain([own.as_str()])
-                .chain(below)
-                .filter(|s| !s.is_empty());
-            raw.row.description = parts.collect::<Vec<_>>().join(" ");
-        }
-        raw.row.description = cut(&raw.row.description, 500);
+        // Excel files mark a text with a leading "'".
+        raw.row.description = cut(name.trim_start_matches('\''), 500);
     }
     // Without a name, or with an amount in its place, it may belong to another table.
     if table.is_pdf && raws.iter().any(|r| !r.row.description.is_empty()) {
@@ -2168,8 +2380,9 @@ pub(super) fn read(
     let last_row = row_lines.last().copied().unwrap_or(0);
     let mut period_text: Option<(String, String)> = None;
     let mut statement_date: Option<String> = None;
-    let mut forward: (Option<Printed>, Option<Printed>) = (None, None);
-    let (mut opening, mut closing): (Option<Printed>, Option<Printed>) = (None, None);
+    let mut claims: Vec<balances::Claim> = Vec::new();
+    // Years that the file prints itself.
+    let mut years: Vec<i64> = Vec::new();
     let mut accounts = Accounts::default();
     let mut file_currency: Option<String> = None;
     for (i, line) in table.lines.iter().enumerate() {
@@ -2188,30 +2401,40 @@ pub(super) fn read(
             .join(" ");
         let is_description = grid.at.binary_search(&i).is_ok_and(|n| owners[n].is_some());
         if !is_description {
-            period_text = period_text.or_else(|| period_in(&text));
+            period_text = period_text
+                .or_else(|| period_in(&text))
+                .or_else(|| line.cells.iter().find_map(|c| period_in(&c.text)));
+            years.extend(dates_in(&text).iter().filter_map(|d| {
+                parse_date(d, true).or_else(|| parse_date(d, false))?[..4]
+                    .parse::<i64>()
+                    .ok()
+            }));
             statement_date = statement_date.or_else(|| closing_date(&table.lines, i, &text));
         }
-        let find = |labels| labelled(&table.lines, i, labels, decimals, separator);
-        let (opens, closes) = (find(OPENING), find(CLOSING));
-        if !currency.is_empty() && !is_description {
+        if is_description {
+            continue;
+        }
+        let place = grid.at.binary_search(&i).ok();
+        let own = place.map_or("", |n| cell(&grid.lines[n].1, fields.get(&Balance)));
+        let found = balances::claims(&table.lines, i, own, decimals, separator);
+        let value = |is: &[Role]| {
+            found
+                .iter()
+                .find(|c| is.contains(&c.role))
+                .and_then(|c| c.value)
+        };
+        let (opens, closes) = (value(&[Role::Start]), value(&[Role::End]));
+        if !currency.is_empty() {
             let balance = (opens.is_some() || closes.is_some())
                 .then(|| other_currency(&text, currency))
                 .flatten();
             let named = stated_currency(&table.lines, i).filter(|c| *c != currency);
             file_currency = file_currency.or(named.map(String::from)).or(balance);
         }
-        if table.is_pdf && !is_description {
+        if table.is_pdf {
             accounts.line(&text, opens, closes);
         }
-        opening = opening.or(opens);
-        closing = closes.or(closing);
-        // Pages also carry balances over, so only the outermost ones count.
-        if i < first_row {
-            forward.0 = forward.0.or_else(|| find(FORWARD_IN));
-        }
-        if i > last_row {
-            forward.1 = find(FORWARD_OUT).or(forward.1);
-        }
+        claims.extend(found);
     }
     if accounts.several || (!table.is_pdf && names_several_accounts(&grid.columns, &raws)) {
         return problem(
@@ -2219,9 +2442,23 @@ pub(super) fn read(
             "This file has more than one account. zanto can't split it yet.",
         );
     }
-    opening = opening.or(forward.0);
-    closing = closing.or(forward.1);
-
+    // A line with only a balance above the first payment, whatever it says.
+    if let Some((line, _)) =
+        first_balance.filter(|b| !claims.iter().any(|c| c.line == grid.at[b.0]))
+    {
+        let text = grid.lines[line].1.join(" ");
+        claims.push(balances::Claim {
+            line: grid.at[line],
+            value_line: grid.at[line],
+            role: Role::Brought,
+            date: None,
+            value: money(cell(&grid.lines[line].1, fields.get(&Balance)))
+                .ok()
+                .flatten()
+                .map(|v| (v, mark(cell(&grid.lines[line].1, fields.get(&Balance))))),
+            text: cut(text.trim(), 80),
+        });
+    }
     // Day or month first, and the year if none is printed.
     let read_dates = |day_first: bool, year: Option<i64>| -> Option<Reading> {
         read_dates(
@@ -2232,9 +2469,21 @@ pub(super) fn read(
             year,
         )
     };
+    // An answer counts only for a year that the file doesn't print itself.
+    let year = choices.year.filter(|y| {
+        years
+            .iter()
+            .max()
+            .is_none_or(|newest| newest.abs_diff(*y) <= 1)
+    });
+    let reading_of = |day_first: bool| {
+        read_dates(day_first, None)
+            .filter(|r| !r.needs_year)
+            .or_else(|| read_dates(day_first, year))
+    };
     let readings: Vec<(bool, Reading)> = [true, false]
         .into_iter()
-        .filter_map(|d| Some((d, read_dates(d, choices.year)?)))
+        .filter_map(|d| Some((d, reading_of(d)?)))
         .collect();
     let mut fitting: Vec<&(bool, Reading)> = readings.iter().filter(|(_, r)| r.in_period).collect();
     if fitting.is_empty() {
@@ -2303,6 +2552,26 @@ pub(super) fn read(
         raw.row.date = date.clone();
     }
 
+    let around = balances::Around {
+        lines: (first_row, last_row),
+        days: raws
+            .first()
+            .zip(raws.last())
+            .map_or(("", ""), |(a, b)| (&a.row.date, &b.row.date)),
+    };
+    let day = |text: &str| {
+        // A day without a year is in one of the years of the payments.
+        let (first, last) = around.days;
+        let in_year = |of: &str| parse_date(&format!("{text} {}", of.get(..4)?), reading.0);
+        let own =
+            in_year(first).filter(|d| (first.min(last)..=first.max(last)).contains(&d.as_str()));
+        parse_date(text, reading.0)
+            .or(own)
+            .or_else(|| in_year(last))
+    };
+    let (start, end) = balances::settle(&claims, &around, &day);
+    let value = |i: Option<usize>| i.and_then(|i| claims[i].value);
+    let (opening, closing) = (value(start), value(end));
     // Some card exports print money owed as a negative balance.
     out.opening = opening.map(|p| owned(p, is_card));
     out.closing = closing.map(|p| owned(p, is_card));
@@ -2327,6 +2596,13 @@ pub(super) fn read(
         }
     }
 
+    // The numbers below "Opening balance", "Debits", "Closing balance" are no payment.
+    let is_value = |i: &usize| claims.iter().any(|c| c.value_line == grid.at[*i]);
+    let (unreadable_at, unreadable): (Vec<usize>, Vec<String>) = unreadable_at
+        .into_iter()
+        .zip(unreadable)
+        .filter(|(i, _)| !is_value(i))
+        .unzip();
     // A row that can't be read only does no harm if the balances before and after it show that
     // nothing is missing, and it is the only one between them.
     let mut around: Vec<(Option<usize>, Option<usize>)> = Vec::new();
@@ -2384,7 +2660,29 @@ pub(super) fn read(
     }
 
     // What belongs in the account. Where the balances add up, nobody has to be asked.
-    let (opening, closing) = (out.opening, out.closing);
+    let opening = out.opening;
+    let mut kept: Vec<&Raw> = raws.iter().filter(|r| !r.not_booked).collect();
+    // "Current balance" can be that of the end. It is, if it fits.
+    let owned = |claim: &balances::Claim| claim.value.map(|v| owned(v, is_card));
+    let closing = out.closing.or_else(|| {
+        let now = claims
+            .iter()
+            .filter(|c| [Role::Now, Role::Bare].contains(&c.role));
+        now.filter_map(owned).find(|closing| {
+            let fits =
+                |rows: &[Row]| check_rows(opening, Some(*closing), rows).status == "verified";
+            opening.is_some()
+                && in_order(
+                    &kept,
+                    choices.unsigned_is.as_deref(),
+                    is_card,
+                    opening,
+                    &fits,
+                )
+                .is_some_and(|(_, rows)| fits(&rows))
+        })
+    });
+    out.closing = closing;
     let verified = |rows: &[Row]| check_rows(opening, closing, rows).status == "verified";
     let result = |raws: &[&Raw]| {
         in_order(
@@ -2396,14 +2694,34 @@ pub(super) fn read(
         )
     };
     let adds_up = |raws: &[&Raw]| result(raws).map(|r| r.1).filter(|rows| verified(rows));
+    // Not only a row that no balance covers: these don't fit.
+    let contradicts = |raws: &[&Raw]| {
+        result(raws).is_some_and(|(_, rows)| check_rows(opening, closing, &rows).status == "held")
+    };
     // The balances show that the doubtful ones belong in the account.
     let proves = |raws: &[&Raw], doubtful: &dyn Fn(&Raw) -> bool| {
         adds_up(raws).is_some_and(|rows| covers(opening, &rows, raws, doubtful))
     };
+    // The others add up without the doubtful ones, with a balance above and below each of them.
+    let goes_without = |all: &[&Raw], rest: &[&Raw]| {
+        contradicts(all)
+            && adds_up(rest).is_some_and(|rows| leaves_out(opening, closing, &rows, all))
+    };
     out.pending = undated_pending + raws.iter().filter(|r| r.not_booked).count();
-    let mut kept: Vec<&Raw> = raws.iter().filter(|r| !r.not_booked).collect();
     if kept.is_empty() {
         return problem("no_rows", ONLY_PENDING);
+    }
+    // A second table is about another account, if only the first one adds up.
+    let here: Vec<&Raw> = kept.iter().copied().filter(|r| !r.elsewhere).collect();
+    if here.len() < kept.len() && here.len() > 1 && contradicts(&kept) && adds_up(&here).is_some() {
+        let n = kept.len() - here.len();
+        let line = where_is(grid.lines[kept[here.len()].at].0);
+        out.notes.push(format!(
+            "{} left out: {} in a second table, from {line} on.",
+            count(n, "payment"),
+            if n == 1 { "it is" } else { "they are" }
+        ));
+        kept = here;
     }
     // Balances only settle this if some payments, and so the balances, are in the account's currency.
     let is_mixed = kept.iter().any(|r| r.foreign.is_none());
@@ -2438,7 +2756,7 @@ pub(super) fn read(
     }
     if kept.iter().any(|r| r.is_total) && !proves(&kept, &|r| r.is_total) {
         let rest: Vec<&Raw> = kept.iter().copied().filter(|r| !r.is_total).collect();
-        if adds_up(&kept).is_none() && adds_up(&rest).is_some() {
+        if goes_without(&kept, &rest) {
             kept = rest;
         } else {
             let totals = kept.iter().filter(|r| r.is_total);
@@ -2447,6 +2765,23 @@ pub(super) fn read(
                 Some("import") => {}
                 Some("skip") => kept = rest,
                 _ => out.asks.push("totalRows"),
+            }
+        }
+    }
+    if kept.iter().any(|r| r.taken_back) && !proves(&kept, &|r| r.taken_back) {
+        let rest: Vec<&Raw> = kept.iter().copied().filter(|r| !r.taken_back).collect();
+        if goes_without(&kept, &rest) {
+            kept = rest;
+        } else {
+            out.taken_back = kept
+                .iter()
+                .filter(|r| r.taken_back)
+                .map(|r| r.row.clone())
+                .collect();
+            match choices.taken_back.as_deref() {
+                Some("import") => {}
+                Some("skip") => kept = rest,
+                _ => out.asks.push("takenBack"),
             }
         }
     }
@@ -2461,20 +2796,110 @@ pub(super) fn read(
                 return refuse_unreadable(&unreadable);
             }
             let found = check_rows(opening, closing, &rows);
-            if let Some((line, balance)) = first_balance {
-                let fits = |b: Option<i64>| b.is_none_or(|b| b.abs() == balance.abs());
-                if !fits(found.opening) && !fits(found.end) {
-                    let line = where_is(grid.lines[line].0);
-                    return refuse_unreadable(&[format!("{line}: no amount")]);
+            // Two columns printed so close to each other that they were read as one.
+            let is_glued = |i: &usize| {
+                let amounts = |r: &&Raw| {
+                    let cell = cell(&r.row.cells, Some(i));
+                    let words = cell.split_whitespace();
+                    let is_money = |w: &&str| w.contains(['.', ',']) && is_amount(w) && !is_date(w);
+                    words.filter(is_money).count()
+                };
+                kept.iter().any(|r| amounts(r) > 1)
+            };
+            if table.is_pdf
+                && found.status != "verified"
+                && !choices.trying
+                && out.unused_columns.iter().any(is_glued)
+            {
+                return problem("unknown_layout", cant_read(table));
+            }
+            // Every balance around the payments is one that they lead to, or it isn't understood.
+            let mut known: Vec<i64> = found.opening.into_iter().collect();
+            for row in &rows {
+                let before = known.last().copied().unwrap_or(0);
+                known.push(before + net(row.amount, row.direction).unwrap_or(0));
+            }
+            let is_known = |v: i64| known.iter().any(|k| k.abs() == v.abs());
+            let ends_proven = opening.is_some() && closing.is_some() && found.status == "verified";
+            let unclear = claims.iter().find(|c| {
+                let fits = c.value.is_some_and(|v| is_known(v.0));
+                let matters = match c.role {
+                    Role::Now | Role::Dated | Role::Bare | Role::Unclear => !ends_proven,
+                    // Another start or end than the one that was used.
+                    Role::Start | Role::End | Role::Brought | Role::Carried => true,
+                };
+                matters && !fits
+            });
+            if let Some(claim) = unclear.filter(|_| found.status != "held") {
+                out.unclear_balance = true;
+                out.notes.push(format!(
+                    "zanto doesn't understand this balance in the file: \"{}\".",
+                    claim.text
+                ));
+            }
+            // It says the start, without a word for it.
+            if opening.is_none() && found.status == "verified" {
+                let start = claims
+                    .iter()
+                    .filter(|c| c.role != Role::Now)
+                    .filter_map(owned);
+                out.opening = start.into_iter().find(|v| found.opening == Some(*v));
+            }
+            if found.status != "verified"
+                && !choices.trying
+                && out.asks.is_empty()
+                && !choices.columns.contains_key(&Date)
+            {
+                let unclear = columns::unclear(&grid.columns, &out.unused_columns, &kept, &money);
+                if !unclear.is_empty() {
+                    out.asks.push("columns");
                 }
+            }
+            let left_out = empty.iter().chain(&unreadable_at).copied();
+            let is_dated = |i: &usize| is_date(cell(&grid.lines[*i].1, fields.get(&Date)));
+            let left_out: Vec<usize> = left_out.filter(is_dated).collect();
+            if !left_out.is_empty() {
+                let names: Vec<String> = left_out
+                    .iter()
+                    .take(3)
+                    .map(|i| {
+                        let cells = &grid.lines[*i].1;
+                        let name = cell(cells, fields.get(&Description));
+                        cut(
+                            if name.is_empty() {
+                                cell(cells, fields.get(&Date))
+                            } else {
+                                name
+                            },
+                            60,
+                        )
+                    })
+                    .collect();
+                let more = if left_out.len() > 3 { ", …" } else { "" };
+                out.notes.push(format!(
+                    "{} without an amount left out: {}{more}.",
+                    count(left_out.len(), "line"),
+                    names.join(", ")
+                ));
             }
             if out.asks.is_empty() {
                 out.rows = rows;
             }
         }
-        None => out.asks.push("unsignedIs"),
+        None => {
+            let plain = kept
+                .iter()
+                .filter(|r| r.column == Amount && r.value > 0 && r.row.direction.is_none());
+            out.unsigned_row = plain.max_by_key(|r| r.value).map(|r| r.row.clone());
+            out.asks.push("unsignedIs");
+        }
     }
     Ok(out)
+}
+
+/// "1 line", "3 lines".
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Finds a second account in a PDF, from what is printed around the payments.
@@ -2580,6 +3005,31 @@ fn covers(
         || !raws
             .iter()
             .any(|raw| doubtful(raw) && unknown.iter().any(|r| r.position == raw.row.position))
+}
+
+/// Nothing but the balances above and below a line proves that it isn't a payment, or its own
+/// balance, if it is the one above it once more.
+fn leaves_out(opening: Option<i64>, closing: Option<i64>, rest: &[Row], all: &[&Raw]) -> bool {
+    let (first, last) = match rest {
+        [first, .., last] => (first.position, last.position),
+        _ => return opening.is_some() && closing.is_some(),
+    };
+    let (above, below) = match first > last {
+        true => (closing, opening),
+        false => (opening, closing),
+    };
+    let printed = || rest.iter().filter(|r| r.balance.is_some());
+    all.iter()
+        .map(|raw| &raw.row)
+        .filter(|row| rest.iter().all(|r| r.position != row.position))
+        .all(|row| {
+            let before = printed().filter(|r| r.position < row.position);
+            let last = before.max_by_key(|r| r.position);
+            let is_same = row.balance.is_some() && last.is_some_and(|r| r.balance == row.balance);
+            is_same
+                || (above.is_some() || last.is_some())
+                    && (below.is_some() || printed().any(|r| r.position > row.position))
+        })
 }
 
 /// The rows from old to new, each with its direction, and the direction that an amount
@@ -2691,7 +3141,14 @@ fn directions(
     };
     let guess = !unmarked.iter().any(|r| r.unclear_type);
     let side = if let Some(side) = unsigned_is.or(shown) {
-        side
+        // Printed balances say more than an answer.
+        let other = if side == "in" { "out" } else { "in" };
+        let fits = |side: &str| verified(&by_sign(side).1);
+        if !fits(side) && fits(other) {
+            other
+        } else {
+            side
+        }
     } else if negative && !is_card {
         "in"
     } else if negative {
@@ -2830,3 +3287,7 @@ fn month_before(date: &str) -> String {
 #[cfg(test)]
 #[path = "statement_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "statement_random_tests.rs"]
+mod random_tests;

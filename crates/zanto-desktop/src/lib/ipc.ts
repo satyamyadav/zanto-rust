@@ -224,6 +224,7 @@ export type Ask =
   | "amountColumn" // answered in `columns.amount`
   | "otherCurrency"
   | "totalRows"
+  | "takenBack"
   | "afterBalance";
 /** The user's answers for one file. */
 export type Choices = {
@@ -235,6 +236,8 @@ export type Choices = {
   /** Rows that name another currency: their amounts are in the account's currency, or leave them out. */
   otherCurrency?: "same" | "skip";
   totalRows?: "import" | "skip";
+  /** Rows that the file calls reversed or refunded. */
+  takenBack?: "import" | "skip";
   /** Positions of the rows that weren't in the typed balance yet, from `sameDay`. A position counts
    * all rows of the file from 0, before pending, foreign or total rows are left out. */
   afterBalance?: number[];
@@ -259,6 +262,11 @@ export type ReadFile = {
   amountColumns: number[];
   otherCurrencies: string[];
   totalRows: PrintedRow[];
+  takenBackRows: PrintedRow[];
+  /** With "unsignedIs": a row that says neither in nor out. */
+  unsignedRow: PrintedRow | null;
+  /** With "decimal": an amount as printed, "640.000". */
+  unclearAmount: string | null;
   /** `position`: as in `Choices.afterBalance`. */
   sameDay: { date: string; balance: number; rows: (PrintedRow & { position: number })[] } | null;
   /** null while `asks` has something. */
@@ -278,6 +286,8 @@ export type ReadFile = {
     pending: number;
     /** Rows that don't change the balance, because they are not after its day. */
     beforeBalance: number;
+    /** What else to know about the reading, as sentences. */
+    notes: string[];
   } | null;
 };
 export type Preview = Problem | ReadFile;
@@ -289,6 +299,9 @@ export type Imported = {
   alreadyThere: number;
   categorized: number;
   toReview: number;
+  /** Another file of these days that ends with the same balance, while the account doesn't agree with
+   * it: very probably the same payments. */
+  sameEndAs: string | null;
 };
 /** `imported` is null if the file still asks something: then nothing was stored. */
 export type ImportAnswer = Problem | (ReadFile & { imported: Imported | null });

@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "balance only on the last line of a day; descriptions wrap",
+ "opening_cents": 90517,
+ "closing_cents": 197080,
+ "rows": [
+  {"date": "2026-08-12", "description": "Purchase authorized on 08/10 Fern & Finch Boise ID S30622 Card 9041", "cents": -3325, "currency": "USD"},
+  {"date": "2026-08-12", "description": "Recurring Payment authorized on 08/11 Cloudpantry S4662 Card 9041", "cents": -999, "currency": "USD"},
+  {"date": "2026-08-14", "description": "Osprey Marine Payroll 260814 Casey Morrow", "cents": 124410, "currency": "USD"},
+  {"date": "2026-08-18", "description": "Zelle to Fenwick Ari on 08/17 Ref #Rp0Y7 Dinner", "cents": -4200, "currency": "USD"},
+  {"date": "2026-08-18", "description": "ATM Withdrawal authorized on 08/18 200 Bannock St Boise ID 0004412 ATM ID 0133A Card 9041", "cents": -6000, "currency": "USD"},
+  {"date": "2026-09-03", "description": "Purchase authorized on 09/02 Fern & Finch Boise ID S30655 Card 9041", "cents": -3325, "currency": "USD"},
+  {"date": "2026-09-09", "description": "Interest Payment", "cents": 2, "currency": "USD"}
+ ]
+}

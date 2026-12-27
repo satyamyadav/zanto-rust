@@ -1,0 +1,6 @@
+Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split,Money Out,Money In
+tx_0000A0,02/09/2026,08:14:02,Card payment,Dough & Co,🍕,Eating out,-4.60,GBP,-4.60,GBP,,,,DOUGH & CO LONDON GBR,,-4.60,
+tx_0000A1,03/09/2026,19:40:55,Card payment,Trattoria Il Faro,🍕,Eating out,-31.17,GBP,-36.50,EUR,,,,TRATTORIA IL FARO LONDON GBR,,-31.17,
+tx_0000A2,05/09/2026,09:00:00,Faster payment,Imogen Vale,🍕,Eating out,120.00,GBP,120.00,GBP,,,,IMOGEN VALE LONDON GBR,,,120.00
+tx_0000A3,05/09/2026,09:01:10,Pot transfer,Holiday,🍕,Eating out,-50.00,GBP,-50.00,GBP,,,,HOLIDAY LONDON GBR,,-50.00,
+tx_0000A4,14/09/2026,12:30:00,Card payment,Dough & Co,🍕,Eating out,-4.60,GBP,-4.60,GBP,,,,DOUGH & CO LONDON GBR,,-4.60,

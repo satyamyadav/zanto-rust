@@ -224,6 +224,10 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
         return None;
     };
     let named = |p: &str| p.starts_with(|c: char| c.is_ascii_alphabetic());
+    // "1,012.15" is an amount.
+    if [a, b, c].iter().any(|p| p.len() == 3 && !named(p)) {
+        return None;
+    }
     let (y, m, d) = if a.len() == 4 && !named(a) {
         (a, b, c)
     } else if named(a) || (!named(b) && !day_first) {
@@ -438,6 +442,7 @@ mod tests {
             "03 DEC",
             "20261201",
             "1/2/3/4",
+            "1,012.15",
         ] {
             assert_eq!(parse_date(text, true), None, "{text}");
         }

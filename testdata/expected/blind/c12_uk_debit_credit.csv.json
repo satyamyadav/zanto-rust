@@ -1,0 +1,17 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "one line has no amount at all (fee waived), balance unchanged; may be left out if told",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-14", "description": "GREENACRE NURSERY CD 7719", "cents": -4550, "currency": "GBP"},
+  {"date": "2026-09-15", "description": "HOLLOWAY PRINTWORKS LTD", "cents": 214000, "currency": "GBP"},
+  {"date": "2026-09-15", "description": "BLUEBELL RAIL CD 7719", "cents": -1280, "currency": "GBP"},
+  {"date": "2026-09-17", "description": "R OKORO", "cents": -20000, "currency": "GBP"},
+  {"date": "2026-09-21", "description": "CLUB THREE FEE WAIVED", "cents": 0, "currency": "GBP"},
+  {"date": "2026-09-29", "description": "NORTHERN WATER 0093812", "cents": -3641, "currency": "GBP"}
+ ]
+}

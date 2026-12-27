@@ -1,0 +1,17 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "4410 and 8821 are numbers, not amounts",
+ "opening_cents": -120400,
+ "closing_cents": -20173,
+ "rows": [
+  {"date": "2026-08-20", "description": "PAYMENT - THANK YOU", "cents": 120400, "currency": "USD"},
+  {"date": "2026-08-17", "description": "JUNIPER & RYE MARKET TACOMA WA", "cents": -8814, "currency": "USD"},
+  {"date": "2026-08-22", "description": "GLACIER PARKING 114 SEATTLE WA", "cents": -1800, "currency": "USD"},
+  {"date": "2026-08-22", "description": "GLACIER PARKING 114 SEATTLE WA", "cents": -1800, "currency": "USD"},
+  {"date": "2026-09-06", "description": "EMBER GRILL 2026 TACOMA WA", "cents": -7352, "currency": "USD"},
+  {"date": "2026-09-12", "description": "INTEREST CHARGED ON PURCHASES", "cents": -407, "currency": "USD"}
+ ]
+}

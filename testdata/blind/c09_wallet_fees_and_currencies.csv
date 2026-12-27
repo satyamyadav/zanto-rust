@@ -1,0 +1,7 @@
+﻿"Date","Time","TimeZone","Name","Type","Status","Currency","Gross","Fee","Net","From Email Address","Transaction ID","Balance"
+"09/03/2026","10:22:14","PDT","Lantern Games Ltd","PreApproved Payment Bill User Payment","Completed","USD","-19.99","0.00","-19.99","x-example.com","7XA0001","100.01"
+"09/08/2026","10:22:14","PDT","Marta Kowal","General Payment","Completed","EUR","-40.00","0.00","-40.00","x-example.com","7XA1001","-40.00"
+"09/08/2026","10:22:14","PDT","","General Currency Conversion","Completed","EUR","40.00","0.00","40.00","x-example.com","7XA2001","0.00"
+"09/08/2026","10:22:14","PDT","","General Currency Conversion","Completed","USD","-47.12","0.00","-47.12","x-example.com","7XA3001","52.89"
+"09/14/2026","10:22:14","PDT","Priya Nolan","Mobile Payment","Completed","USD","75.00","-2.48","72.52","x-example.com","7XA4001","125.41"
+"09/20/2026","10:22:14","PDT","","General Withdrawal","Completed","USD","-100.00","0.00","-100.00","x-example.com","7XA5001","25.41"

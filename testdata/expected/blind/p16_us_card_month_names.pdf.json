@@ -1,0 +1,14 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": -9510,
+ "closing_cents": -17890,
+ "rows": [
+  {"date": "2026-08-30", "description": "CAPSTONE MOBILE PYMT AuthDate 30-Aug", "cents": 9510, "currency": "USD"},
+  {"date": "2026-09-19", "description": "SUNDIAL VET CLINIC BOISE ID", "cents": 2400, "currency": "USD"},
+  {"date": "2026-09-03", "description": "SUNDIAL VET CLINIC BOISE ID", "cents": -16400, "currency": "USD"},
+  {"date": "2026-09-04", "description": "PAPER LANTERN RESTAURANT BOISE ID", "cents": -3890, "currency": "USD"}
+ ]
+}

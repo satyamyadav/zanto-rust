@@ -1,0 +1,14 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "Arabic text order may differ",
+ "opening_cents": 810000,
+ "closing_cents": 1774355,
+ "rows": [
+  {"date": "2026-09-02", "description": "POS Purchase Qasr Bakery شراء نقاط بيع", "cents": -3600, "currency": "SAR"},
+  {"date": "2026-09-10", "description": "SADAD Water Bill سداد فاتورة", "cents": -12045, "currency": "SAR"},
+  {"date": "2026-09-27", "description": "Salary Palm Horizon راتب", "cents": 980000, "currency": "SAR"}
+ ]
+}

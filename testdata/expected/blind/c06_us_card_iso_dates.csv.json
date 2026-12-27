@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "why": "one line of 0.00; it may be left out if told",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-03", "description": "SUNDIAL VET CLINIC", "cents": -16400, "currency": "USD"},
+  {"date": "2026-09-07", "description": "CAPSTONE MOBILE PYMT", "cents": 25000, "currency": "USD"},
+  {"date": "2026-09-07", "description": "PAPER LANTERN RESTAURANT", "cents": -3890, "currency": "USD"},
+  {"date": "2026-09-15", "description": "PAPER LANTERN RESTAURANT", "cents": -3890, "currency": "USD"},
+  {"date": "2026-09-22", "description": "FOREIGN TRANSACTION FEE", "cents": 0, "currency": "USD"}
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 3,
+   "amount": 9,
+   "balance": 12
+  },
+  "otherCurrency": "skip"
+ },
+ "then": "checked",
+ "spaces_count": false,
+ "why": "EUR lines do not belong in a USD account; 75.00 minus 2.48 fee = 72.52 net",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-03", "description": "Lantern Games Ltd", "cents": -1999, "currency": "USD"},
+  {"date": "2026-09-08", "description": "General Currency Conversion", "cents": -4712, "currency": "USD"},
+  {"date": "2026-09-14", "description": "Priya Nolan", "cents": 7252, "currency": "USD"},
+  {"date": "2026-09-20", "description": "General Withdrawal", "cents": -10000, "currency": "USD"}
+ ]
+}

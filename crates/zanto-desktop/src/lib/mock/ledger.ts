@@ -507,7 +507,7 @@ function file(s: StoredStatement, status: StoredStatement["status"], afterBalanc
   if (!a.anchor && status === "verified") a.anchor = { date: plusDays(s.start, -1), amount: s.opening!, typedToday: false };
   const before = state.rows.filter((r) => r.accountId === a.id);
   const near = (r: Row, date: string) => r.date >= plusDays(date, -3) && r.date <= plusDays(date, 3);
-  const out = { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0 };
+  const out = { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0, sameEndAs: s.file.includes("twin") ? "june.pdf" : null };
   for (const p of s.rows.filter((r) => !r.ignored)) {
     const ref = { id: s.id, file: s.file, page: p.page, line: p.line, text: p.added ? "" : `${p.printed.date} ${p.printed.description} ${signed(p.printed).toFixed(2)}` };
     const like = before.filter((r) => r.amount === p.amount && r.direction === p.direction && !r.statements.some((x) => x.id === s.id));
@@ -842,6 +842,9 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 // The file name picks the case:
 //   scan, locked (password "secret")   refused
 //   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
+//   refunded, unsigned, thousands      a question: a row that was paid back, in or out, "640.000"
+//   zero                               a line of 0.00 is left out, which a note says
+//   twin                               ends with the same balance as another file
 //   broken                             held
 //   nodirection                        held: one row doesn't say if money came in or went out
 //   nobalance                          no balances; with typed ones (1000 and 903.80) it is checked
@@ -853,7 +856,7 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 const FIRST_LINE = 2; // the header is line 1
 export type FileArgs = { path: string; accountId: number | null; choices: Choices; password: string | null; balances: Balances | null };
 
-type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" };
+type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" | "back" };
 
 /** All rows of the file. A row's place in here is its position, whatever is left out later. */
 function fileRows(path: string): FileRow[] {
@@ -865,6 +868,7 @@ function fileRows(path: string): FileRow[] {
     out("2026-12-18", "GREEN BASKET 1812", 31.2),
     { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), ...(path.includes("nodirection") && { direction: null }) },
     out("2026-12-19", "STREET PIANO", 5),
+    ...(path.includes("refunded") ? [out("2026-12-19", "LAMP SHOP", 12, "back")] : []),
     ...(path.includes("totals") ? [out("2026-12-19", "Total", 96.2, "total")] : []),
   ];
 }
@@ -881,7 +885,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
   const known = name.includes("known") && state.layouts.includes(1);
   const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
-  const left = { pending: true, foreign: a.choices.otherCurrency === "skip", total: a.choices.totalRows !== "import" };
+  const left = { pending: true, foreign: a.choices.otherCurrency === "skip", total: a.choices.totalRows !== "import", back: a.choices.takenBack === "skip" };
   const kept = all.filter((r) => !r.special || !left[r.special]);
   const rows = kept.map((r) => r.printed);
   const noBalance = name.includes("nobalance");
@@ -895,6 +899,9 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     ...(amounts && a.choices.columns?.amount === undefined ? ["amountColumn" as const] : []),
     ...(foreign && !a.choices.otherCurrency ? ["otherCurrency" as const] : []),
     ...(totals && !a.choices.totalRows ? ["totalRows" as const] : []),
+    ...(name.includes("refunded") && !a.choices.takenBack ? ["takenBack" as const] : []),
+    ...(name.includes("unsigned") && !a.choices.unsignedIs ? ["unsignedIs" as const] : []),
+    ...(name.includes("thousands") && !a.choices.decimal ? ["decimal" as const] : []),
     ...(sameDay && !a.choices.afterBalance ? ["afterBalance" as const] : []),
   ];
   const head: ReadFile = {
@@ -906,6 +913,9 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     choices: { columns: { date: 0, description: 1, amount: 2, ...(!amounts && { balance: 3 }) }, dayFirst: true, decimal: ".", ...a.choices },
     layoutId: known ? 1 : null, asks, amountColumns: amounts ? [2, 3] : [], otherCurrencies: foreign ? ["SEK"] : [],
     totalRows: all.filter((r) => r.special === "total").map((r) => r.printed), sameDay, result: null,
+    takenBackRows: all.filter((r) => r.special === "back").map((r) => r.printed),
+    unsignedRow: asks.includes("unsignedIs") ? { ...rows[0], direction: null } : null,
+    unclearAmount: asks.includes("decimal") ? "640.000" : null,
   };
   if (!mine || asks.length) return head;
 
@@ -929,6 +939,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
       status: result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
       moneyIn: sum("in"), moneyOut: sum("out"), opening: stored.opening, openingConfirmed: stored.opening !== null, closing: stored.closing,
       rows, pending: all.filter((r) => r.special === "pending").length,
+      notes: name.includes("zero") ? ["1 line without an amount left out: line 5."] : [],
       beforeBalance: until ? kept.filter((r) => r.printed.date <= until && !a.choices.afterBalance?.includes(r.position)).length : 0,
     },
   };
@@ -947,7 +958,7 @@ export async function importStatement(a: FileArgs): Promise<ImportAnswer> {
     state.statements.push(s);
     const { check: status } = check(s);
     return status === "held"
-      ? { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0 }
+      ? { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0, sameEndAs: null }
       : file(s, status, a.choices.afterBalance?.map((position) => position + FIRST_LINE));
   });
   return structuredClone({ ...answer, imported: { change, ...out } }) as ImportAnswer;

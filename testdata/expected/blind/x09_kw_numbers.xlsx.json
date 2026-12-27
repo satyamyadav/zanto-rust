@@ -1,0 +1,14 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-03", "description": "KNET DAR ALSHIFA PHARMACY", "cents": -7250, "currency": "KWD"},
+  {"date": "2026-09-10", "description": "WAMD TRANSFER TO NOURA A", "cents": -45000, "currency": "KWD"},
+  {"date": "2026-09-24", "description": "SALARY SEP", "cents": 980750, "currency": "KWD"},
+  {"date": "2026-09-25", "description": "KNET AL MESSILA COOP", "cents": -31905, "currency": "KWD"}
+ ]
+}

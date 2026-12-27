@@ -117,8 +117,12 @@ pub fn read_table(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Ta
     };
     let mut lines = Vec::new();
     for (sheet, rows) in (1..).zip(sheets) {
+        // Only separators, and fewer than above: the file is cut off there, which the reader has
+        // to see.
+        let is_cut = |last: &[(u32, Vec<String>)]| matches!(last, [.., a, b] if (2..a.1.len()).contains(&b.1.len()));
+        let cut = rows.last().filter(|_| is_cut(&rows)).map(|r| r.0);
         for (number, cells) in rows {
-            if cells.iter().all(String::is_empty) {
+            if cells.iter().all(String::is_empty) && cut != Some(number) {
                 continue;
             }
             let cells = cells.into_iter().enumerate().map(|(i, text)| Cell {
