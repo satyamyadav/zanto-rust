@@ -366,10 +366,14 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
         )?;
         import::restore_anchor(c, account)?;
     }
+    // Its old balance can be from a statement that was removed since.
+    for (account, _) in of("fin_accounts") {
+        import::restore_anchor(c, *account)?;
+    }
     Ok(true)
 }
 
-/// Payments of an import undone earlier, which only this operation's rows still had, go too. Returns
+/// Imported or deleted payments that only this operation's rows still had go too. Returns
 /// false if another operation touched one: that one has to be undone first.
 fn delete_orphans(c: &Connection, id: i64) -> rusqlite::Result<bool> {
     let orphans: Vec<(i64, bool)> = c
@@ -377,7 +381,8 @@ fn delete_orphans(c: &Connection, id: i64) -> rusqlite::Result<bool> {
             "SELECT DISTINCT t.id, EXISTS(SELECT 1 FROM fin_changes o WHERE o.table_name = 'fin_transactions'
                                           AND o.row_id = t.id AND o.operation_id != ?1)
              FROM fin_changes x JOIN fin_transactions t ON t.id = json_extract(x.after_json, '$.transaction_id')
-             WHERE x.operation_id = ?1 AND x.table_name = 'fin_statement_rows' AND t.source = 'import'
+             WHERE x.operation_id = ?1 AND x.table_name = 'fin_statement_rows'
+               AND (t.source = 'import' OR t.deleted_at IS NOT NULL)
                AND NOT EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = t.id)",
         )?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
