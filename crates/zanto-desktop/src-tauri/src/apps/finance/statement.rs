@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zanto_core::tools::docs::parse_table::{Cell, Line, Table};
 
+/// So many of the largest amounts still fit into a sum.
 const MAX_ROWS: usize = 5000;
 /// Ten for each payment: more is no statement, and would take minutes.
 const MAX_LINES: usize = 50_000;
@@ -1453,7 +1454,7 @@ pub(super) fn read(
     if let Some(w) = waiting.filter(|(_, text, _)| !text.is_empty()) {
         no_amount(&mut kinds, w);
     }
-    if raws.len() > MAX_ROWS {
+    if raws.len() + raws.iter().filter(|r| r.fee.is_some()).count() > MAX_ROWS {
         return too_many();
     }
 

@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "ZORBLAT MARKET", "cents": -4250, "currency": "GBP"},
+  {"date": "2026-11-05", "description": "ZIBBLE WORKS PAYROLL", "cents": 150000, "currency": "GBP"},
+  {"date": "2026-11-17", "description": "FIZZWOCK CAFE", "cents": -875, "currency": "GBP"},
+  {"date": "2026-11-30", "description": "GLUGALOT FUEL", "cents": -3600, "currency": "GBP"}
+ ]
+}

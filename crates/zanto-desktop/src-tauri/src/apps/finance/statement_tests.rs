@@ -998,6 +998,11 @@ fn a_huge_table_is_refused_quickly() {
         ",more,\n".repeat(MAX_LINES)
     );
     assert_eq!(refused(&text), "too_many_rows");
+    let largest = "2026-11-13,Tea,-9999999999999.99,9999999999999.99\n";
+    let text = |n: usize| format!("Date,Description,Amount,Fee\n{}", largest.repeat(n));
+    let s = read_bank(&csv(&text(MAX_ROWS / 2)));
+    assert_eq!((s.rows.len(), status(&s).status), (MAX_ROWS, "unverified"));
+    assert_eq!(refused(&text(MAX_ROWS / 2 + 1)), "too_many_rows");
     // As many columns that could be the amount as fit in a line.
     let wide = |cell: &str, columns: usize| format!(",{cell}").repeat(columns);
     let text = format!(
