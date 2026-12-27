@@ -231,6 +231,8 @@ test("Import it at a gap has the account chosen, and the focus goes on after I k
   await page.keyboard.press("ControlOrMeta+[");
   await button(why, "Show").focus();
   await page.keyboard.press("Enter");
+  // The dialog first takes the focus itself.
+  await expect(list.locator(":focus")).toHaveCount(1);
   await button(gap, "I know").focus();
   await page.keyboard.press("Enter");
   await expect(gap).toHaveCount(0);

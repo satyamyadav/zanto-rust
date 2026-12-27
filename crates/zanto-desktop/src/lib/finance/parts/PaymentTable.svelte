@@ -6,7 +6,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import CategorySelect from "./CategorySelect.svelte";
 
-  let { rows, categories, code, selected, closed, onselect, onpick, onopen, onend }: {
+  let { rows, categories, code, selected, closed, onselect, onpick, onopen }: {
     rows: Tx[];
     categories: Category[];
     /** Show the currency of each amount. */
@@ -18,8 +18,6 @@
     onselect?: (ids: Set<number>) => void;
     onpick: (t: Tx, category: string | null) => Promise<boolean>;
     onopen: (t: Tx) => void;
-    /** The end of the list is near. */
-    onend?: () => void;
   } = $props();
 
   const days = $derived.by(() => {
@@ -32,6 +30,12 @@
   });
   const all = $derived(rows.length > 0 && rows.every((r) => selected.has(r.id)));
 
+  /** The ones on this page. Those on other pages stay as they are. */
+  function toggleAll() {
+    const next = new Set(selected);
+    for (const { id } of rows) all ? next.delete(id) : next.add(id);
+    onselect?.(next);
+  }
   function toggle(id: number) {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
@@ -40,7 +44,7 @@
 
   // After a change the row can be on another day, or no longer fit the filter. Then it is a new
   // element, or gone, and the focus with it: it goes to the row, or to the one now in its place.
-  let table = $state<HTMLElement>();
+  let box = $state<HTMLElement>();
   let used: { id: number; at: number } | null = null;
   function use<T>(t: Tx, run: (t: Tx) => T): T {
     used = { id: t.id, at: rows.indexOf(t) };
@@ -51,23 +55,15 @@
     closed;
     // The closing sheet first tries to give the focus back itself.
     const timer = setTimeout(() => {
-      if (!used || document.activeElement !== document.body) return;
+      // In WebKit a click on a button gives the focus to the box around it.
+      if (document.activeElement !== document.body && document.activeElement !== box) return;
+      // The button to the next page can't be pressed on the last one. In the list, the keys scroll it.
+      if (!used) return box?.focus({ preventScroll: true });
       const at = rows.findIndex((r) => r.id === used!.id);
-      table?.querySelectorAll<HTMLElement>("[data-name]")[at < 0 ? Math.min(used.at, rows.length - 1) : at]?.focus({ preventScroll: true });
+      box?.querySelectorAll<HTMLElement>("[data-name]")[at < 0 ? Math.min(used.at, rows.length - 1) : at]?.focus({ preventScroll: true });
     }, 50);
     return () => clearTimeout(timer);
   });
-
-  function nearEnd(el: HTMLElement) {
-    const seen = new IntersectionObserver(([entry]) => entry.isIntersecting && onend?.());
-    // Again after each part: the end may still be in view.
-    $effect(() => {
-      rows.length;
-      seen.unobserve(el);
-      seen.observe(el);
-    });
-    return { destroy: () => seen.disconnect() };
-  }
 
   // The rows are a grid, so that the same cells fit 360 px and 1,100 px. The roles keep it a table.
   const grid =
@@ -78,13 +74,14 @@
   <span title={text} class="shrink-0 text-muted-foreground"><Icon class="size-3" /><span class="sr-only">{text}</span></span>
 {/snippet}
 
-<div class="relative">
+<!-- Only the rows scroll. `relative`: for what is hidden but read aloud. -->
+<div bind:this={box} data-fill tabindex="-1" class="relative min-h-0 scroll-pt-18 overflow-x-hidden overflow-y-auto rounded-xl border bg-card outline-none dark:scheme-dark">
   <!-- svelte-ignore a11y_no_redundant_roles -->
-  <table bind:this={table} role="table" aria-label="Payments" class="block overflow-clip rounded-xl border bg-card dark:scheme-dark">
-    <thead role="rowgroup" class="block border-b text-xs text-muted-foreground">
+  <table role="table" aria-label="Payments" class="block">
+    <thead role="rowgroup" class="sticky top-0 z-10 block border-b bg-card text-xs text-muted-foreground">
       <tr role="row" class="{grid} h-9">
         <th role="columnheader" class="flex">
-          <input type="checkbox" class="size-4 accent-primary" aria-label="Select all shown" checked={all} disabled={!onselect} onchange={() => onselect?.(new Set(all ? [] : rows.map((r) => r.id)))} />
+          <input type="checkbox" class="size-4 accent-primary" aria-label="Select all shown" checked={all} disabled={!onselect} onchange={toggleAll} />
         </th>
         <th role="columnheader" class="text-left font-medium">Name</th>
         <th role="columnheader" class="sr-only text-left font-medium @lg:not-sr-only @lg:pl-2">Category</th>
@@ -94,7 +91,8 @@
     </thead>
     {#each days as group (group.date)}
       <tbody role="rowgroup" class="block">
-        <tr role="row" class="block border-b bg-muted/60">
+        <!-- Only here stands the date: it stays until its payments are gone. -->
+        <tr role="row" class="sticky top-9 z-[5] block border-b bg-muted">
           <th role="rowheader" class="block px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">{day(group.date)}</th>
         </tr>
         {#each group.rows as t (t.id)}
@@ -143,5 +141,4 @@
       </tbody>
     {/each}
   </table>
-  <div use:nearEnd class="pointer-events-none absolute bottom-0 h-[min(100%,60rem)] w-px"></div>
 </div>

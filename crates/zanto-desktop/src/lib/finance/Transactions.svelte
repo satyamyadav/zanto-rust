@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import Loaded from "$lib/components/Loaded.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -10,6 +11,8 @@
   import { live } from "$lib/stores/live.svelte";
   import { nav, type Page } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
+  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import List from "@lucide/svelte/icons/list";
   import ListFilter from "@lucide/svelte/icons/list-filter";
   import Search from "@lucide/svelte/icons/search";
@@ -42,30 +45,27 @@
     nav.replace(Object.keys(next).length ? { kind: "transactions", filter: next } : { kind: "transactions" });
   }
 
-  // ── The rows, 100 more each time the end comes into view ──
-  // shortcut: each part asks for all shown rows again, so that a change reloads one list. Slow if
-  // someone scrolls through many thousands; then load and keep the parts one by one.
-  // Other filters begin again, and nothing stays selected.
-  let grown = $state.raw({ key: "", limit: PART });
-  const limit = $derived(grown.key === key ? grown.limit : PART);
+  // ── The rows, one page at a time ──
+  const part = $derived(page.part ?? 1);
+  const asked = $derived(JSON.stringify([filter, part]));
   const data = live(async () => {
-    const [mine, asked] = [filter, limit];
-    const ask = (limit: number) => ipc.financeQuery("transactions", { filter: mine, offset: 0, limit });
-    const answer = await ask(asked);
-    const now = JSON.stringify(mine);
+    const [mine, now] = [filter, asked];
+    const ask = (part: number) => ipc.financeQuery("transactions", { filter: mine, offset: (part - 1) * PART, limit: PART });
+    let shown = part;
+    let answer = await ask(shown);
+    const parts = Math.max(1, Math.ceil(answer.total / PART));
+    // A change took the last page away.
+    if (shown > parts) answer = await ask((shown = parts));
     // What a change took out of the list is no longer selected.
-    if (chosen.key === now && chosen.ids.size) {
-      const there = answer.rows.length < answer.total ? (await ask(answer.total)).rows : answer.rows;
-      chosen = { key: now, ids: new Set(there.map((r) => r.id).filter((id) => chosen.ids.has(id))) };
+    if (chosen.key === JSON.stringify(mine) && chosen.ids.size) {
+      const { rows } = parts > 1 ? await ipc.financeQuery("transactions", { filter: mine, offset: 0, limit: answer.total }) : answer;
+      chosen = { ...chosen, ids: new Set(rows.map((r) => r.id).filter((id) => chosen.ids.has(id))) };
     }
-    return { ...answer, key: now };
+    return { ...answer, part: shown, parts, asked: now };
   }, "finance");
-  /** The rows belong to these filters, not to the ones before. */
-  const fits = $derived(data.data?.key === key);
-  function more() {
-    const { rows, total, key: loaded } = data.data!;
-    if (loaded === key && rows.length === limit && rows.length < total) grown = { key, limit: limit + PART };
-  }
+  /** The rows belong to these filters and this page, not to the ones before. */
+  const fits = $derived(data.data?.asked === asked);
+  const turn = (to: number) => nav.replace({ kind: "transactions", ...(page.filter && { filter: page.filter }), ...(to > 1 && { part: to }) });
 
   const lists = live(async () => {
     const [{ accounts }, { categories }, { months }] = await Promise.all([
@@ -293,13 +293,27 @@
 
 <!-- After an error, old rows would stand under the new filters. -->
 <Loaded from={data.error && !fits ? { data: undefined, error: data.error, reload: data.reload } : data}>
-  {#snippet loading()}<Rows count={8} />{/snippet}
-  {#snippet children({ rows, total, quality })}
+  <!-- `data-fill`: the place in the list is found again in the list, not in this. -->
+  {#snippet loading()}<div data-fill class="overflow-clip"><Rows count={8} /></div>{/snippet}
+  {#snippet children({ rows, total, quality, part, parts })}
     {#if total}
-      <div class="space-y-3">
+      <div class="flex min-h-64 flex-1 flex-col gap-3">
         <Quality {quality} {accounts} />
-        <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} onend={rows.length < total ? more : undefined} />
+        <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} />
       </div>
+      {#if parts > 1}
+        <PageBar label="Pages">
+          <p class="flex-1 whitespace-nowrap text-muted-foreground tabular-nums">{((part - 1) * PART + 1).toLocaleString()}–{((part - 1) * PART + rows.length).toLocaleString()} of {total.toLocaleString()}</p>
+          <div class="flex items-center gap-2">
+            <Button variant="outline" disabled={part === 1} onclick={() => turn(part - 1)}><ChevronLeft /> Previous</Button>
+            <!-- It names the page that is shown: the chosen one only once it is loaded. -->
+            <Select aria-label="Page" class="w-auto tabular-nums" bind:value={() => part, () => {}} onchange={(e) => { const to = e.currentTarget.selectedIndex + 1; e.currentTarget.selectedIndex = part - 1; turn(to); }}>
+              {#each { length: parts }, i}<option value={i + 1}>Page {(i + 1).toLocaleString()} of {parts.toLocaleString()}</option>{/each}
+            </Select>
+            <Button variant="outline" disabled={part === parts} onclick={() => turn(part + 1)}>Next <ChevronRight /></Button>
+          </div>
+        </PageBar>
+      {/if}
     {:else if key === "{}"}
       <EmptyState icon={List} text="Every payment from your statements, to search, sort and correct.">
         <Button variant="outline" onclick={() => nav.go({ kind: "import" })}>Import a statement</Button>

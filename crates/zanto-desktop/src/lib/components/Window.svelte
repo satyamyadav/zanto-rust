@@ -56,23 +56,26 @@
   let main = $state<HTMLElement>();
   /** Where it still has to scroll to. */
   let target: number | null = null;
-  nav.scrollFrom(() => target ?? main?.scrollTop ?? 0);
+  /** What scrolls: the page, or on a page with `data-fill` that part of it, which takes the free height. */
+  const scroller = () => main?.querySelector<HTMLElement>("[data-fill]") ?? main;
+  nav.scrollFrom(() => target ?? scroller()?.scrollTop ?? 0);
   $effect(() => {
     nav.visit;
     if (!main) return;
     const [area, top] = [main, untrack(() => nav.scroll)];
     let stop = () => {};
     target = top;
+    const there = () => {
+      const box = scroller()!;
+      box.scrollTop = top;
+      return box.scrollTop >= top - 1;
+    };
     tick().then(() => {
       area.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-      area.scrollTop = top;
-      if (area.scrollTop >= top - 1) return void (target = null);
+      if (there()) return void (target = null);
       // The content isn't loaded yet: try again as it grows, unless the user scrolls.
-      const grown = new ResizeObserver(() => {
-        area.scrollTop = top;
-        if (area.scrollTop >= top - 1) stop();
-      });
-      grown.observe(area.firstElementChild!);
+      const grown = new MutationObserver(() => there() && stop());
+      grown.observe(area, { childList: true, subtree: true });
       const events = ["wheel", "keydown", "pointerdown"];
       stop = () => {
         target = null;
@@ -87,7 +90,7 @@
   // Other filters, another tab: from the top.
   $effect(() => {
     nav.page;
-    if (main) main.scrollTop = 0;
+    if (main) main.scrollTop = scroller()!.scrollTop = 0;
   });
 
   // ── Keys ──
@@ -124,7 +127,7 @@
     <LeftMenu {folded} attention={start.data.settings !== "ok"} onfold={fold} />
     <div class="flex min-w-0 flex-1 flex-col">
       <main bind:this={main} aria-labelledby="page-title" class="min-h-0 flex-1 scroll-pt-(--page-header) overflow-y-auto">
-        <div class="@container mx-auto max-w-[1120px] px-6 pb-6">
+        <div class="@container mx-auto max-w-[1120px] px-6 pb-6 has-[[data-fill]]:flex has-[[data-fill]]:h-full has-[[data-fill]]:flex-col">
           <div class="*:first:mt-6"><Notice start={start.data} /></div>
           {#key nav.page.kind}
             {@const View = PAGES[nav.page.kind]}

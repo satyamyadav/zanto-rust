@@ -132,8 +132,8 @@
       {/if}
 
       <div class="overflow-clip rounded-xl border bg-card">
-        <table bind:this={table} class="w-full table-fixed">
-          <thead class="text-xs text-muted-foreground">
+        <table bind:this={table} class="w-full table-fixed [&_button]:scroll-mt-10">
+          <thead class="sticky top-(--page-header) z-10 bg-card text-xs text-muted-foreground">
             <tr class="border-b">
               <th class="py-2 pl-4 text-left font-medium">Payment</th>
               <th class="w-28 py-2 text-right font-medium @xl:w-32">Amount</th>
