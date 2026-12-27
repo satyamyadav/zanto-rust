@@ -117,7 +117,6 @@ test("only the content scrolls: title, main button, filters, tabs and the menu o
   const main = page.getByRole("main");
   const stays = {
     Overview: [PAGES.Overview, [button(page, "Import a statement"), button(page, "Hide amounts")]],
-    Transactions: [PAGES.Transactions, [button(page, "Add a payment"), page.getByRole("searchbox"), page.getByText("58 payments", { exact: true })]],
     Accounts: [PAGES.Accounts, [button(page, "Add an account")]],
     Budgets: [PAGES.Budgets, [button(page, "Add a budget")]],
     Import: [PAGES["Import: Needs you"], [button(main, /^Add files/), button(main, /^Imported/)]],
@@ -160,20 +159,37 @@ test("another filter or section starts at the top, and nothing focused hides beh
   const main = page.getByRole("main");
   await go(page, { kind: "transactions" });
   await expect(row(page, "HARBOR DENTAL")).toBeVisible();
-  await main.evaluate((el) => (el.scrollTop = 900));
+  const list = page.locator("[data-fill]");
+  await list.evaluate((el) => (el.scrollTop = 900));
   const box = page.getByRole("checkbox", { name: /^Select (?!all)/ }).nth(3);
   await box.focus();
   await expect(box).toBeFocused();
-  const under = (await page.getByText(/^58 payments$/).boundingBox())!;
-  expect((await box.boundingBox())!.y).toBeGreaterThan(under.y);
-  await main.evaluate((el) => (el.scrollTop = 900));
+  const names = (await page.getByRole("columnheader", { name: "Name" }).boundingBox())!;
+  expect((await box.boundingBox())!.y).toBeGreaterThan(names.y + names.height);
+  await list.evaluate((el) => (el.scrollTop = 900));
   await page.getByRole("searchbox").fill("e");
-  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
   await go(page, { kind: "settings", section: "data" });
   await expect(button(page, "Back up…")).toBeVisible();
   await main.evaluate((el) => (el.scrollTop = 400));
   await button(main, "Money").click();
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test("the column names of a statement stay above its payments", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await start(page);
+  await go(page, PAGES["everyday-august.csv"]);
+  await expect(page.getByRole("columnheader", { name: "Payment" })).toBeVisible();
+  const head = page.getByRole("columnheader", { name: "Amount" });
+  const third = page.getByRole("row").nth(3);
+  // Room below, so that the third payment can go to the top.
+  await page.getByRole("main").evaluate((el) => {
+    el.firstElementChild!.append(Object.assign(document.createElement("div"), { style: "height: 900px" }));
+    el.scrollTop += el.querySelectorAll("tbody tr")[2].getBoundingClientRect().bottom - 90;
+  });
+  await expect.poll(async () => (await third.boundingBox())!.y).toBeLessThan(200);
+  expect(await head.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
 });
 
 // WebKit in the test stops only at fields with Tab unless Option is held, as Safari does.
@@ -247,13 +263,13 @@ test("back brings the filter and the place in the list", async ({ page }) => {
   await go(page, { kind: "transactions" });
   await page.getByRole("searchbox").fill("green");
   await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
-  const main = page.getByRole("main");
-  await main.evaluate((el) => (el.scrollTop = 300));
+  const list = page.locator("[data-fill]");
+  await list.evaluate((el) => (el.scrollTop = 100));
   await go(page, { kind: "budgets" });
   await expect(title(page)).toHaveText("Budgets");
   await page.keyboard.press("ControlOrMeta+[");
   await expect(page.getByRole("searchbox")).toHaveValue("green");
-  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(300);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(100);
 });
 
 // WebKit in the test stops only at fields with Tab unless Option is held, as Safari does.

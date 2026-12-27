@@ -3,7 +3,8 @@ import type { TxFilter } from "$lib/ipc";
 /** Everything that can be open in the main area. Chat and Library come in phase 3. */
 export type Page =
   | { kind: "overview"; month?: string; currency?: string }
-  | { kind: "transactions"; filter?: TxFilter }
+  /** `part`: which page of the list, from 1. */
+  | { kind: "transactions"; filter?: TxFilter; part?: number }
   | { kind: "accounts"; accountId?: number }
   | { kind: "budgets"; month?: string }
   | { kind: "import"; statementId?: number; tab?: "todo" | "imported"; group?: "statements" | "balances" | "pairs" | "unchecked" }

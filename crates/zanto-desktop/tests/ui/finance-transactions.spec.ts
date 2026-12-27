@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { closed } from "./app";
 import { answer, button, go, row, start, title, toast } from "./finance";
 
@@ -210,35 +210,46 @@ test("recent changes are listed and taken back, also together with later ones", 
   await expect(page.getByRole("combobox", { name: "Category of CORNER KIOSK 77" })).toHaveValue("");
 });
 
-test("20,000 payments: 100 at a time, and still quick", async ({ page }) => {
+/** The mock then has `count` payments, SHOP 0 first. Returns what was asked for. */
+async function many(page: Page, count: number) {
   await go(page, { kind: "budgets" });
   await expect(title(page)).toHaveText("Budgets");
-  const sizes = await page.evaluateHandle(async () => {
-    const { commands } = (window as any).app;
-    const real = commands.finance_query;
+  const asked = await page.evaluateHandle(async (count) => {
+    const w = window as any;
+    const real = w.app.commands.finance_query;
     const one = (await real({ name: "transactions", args: { filter: {}, offset: 0, limit: 1 } })).rows[0];
-    const all = Array.from({ length: 20_000 }, (_, i) => ({ ...one, id: 50_000 + i, name: `SHOP ${i}`, date: `2026-${`${12 - Math.floor(i / 2000)}`.padStart(2, "0")}-15` }));
-    const sizes: number[] = [];
-    commands.finance_query = async (a: any) => {
+    w.__all = Array.from({ length: count }, (_, i) => ({ ...one, id: 50_000 + i, name: `SHOP ${i}`, date: `2026-${`${12 - Math.floor((i * 10) / count)}`.padStart(2, "0")}-15` }));
+    const asked: { offset: number; limit: number }[] = [];
+    w.app.commands.finance_query = async (a: any) => {
       const answer = await real(a);
       if (a.name !== "transactions") return answer;
-      sizes.push(a.args.limit);
+      asked.push(a.args);
+      const all = w.__all.filter((r: any) => !a.args.filter.text || r.name.includes(a.args.filter.text));
       return { ...answer, rows: all.slice(a.args.offset, a.args.offset + a.args.limit), total: all.length };
     };
-    return sizes;
-  });
+    return asked;
+  }, count);
   await go(page, { kind: "transactions" });
-  await expect(page.getByText("20,000 payments", { exact: true })).toBeVisible();
-  await expect(row(page, /^SHOP|SHOP 0/).first()).toBeVisible();
-  expect(await sizes.evaluate((s) => s[0])).toBe(100);
-  const list = page.getByRole("checkbox", { name: /^Select SHOP/ });
-  expect(await list.count()).toBeLessThanOrEqual(200);
-  // Scrolling brings the next ones, without losing the place.
-  for (const more of [200, 300, 400]) {
-    await page.locator("main").evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await expect.poll(() => list.count()).toBeGreaterThanOrEqual(more);
-  }
-  // 500 rows are there: a choice in the list must still feel direct.
+  await expect(page.getByText(`${count.toLocaleString("en-US")} payments`, { exact: true })).toBeVisible();
+  return asked;
+}
+const pages = (page: Page) => page.getByRole("group", { name: "Pages" });
+const shops = (page: Page) => page.getByRole("checkbox", { name: /^Select SHOP/ });
+/** The part of the page that scrolls. */
+const box = (page: Page) => page.locator("[data-fill]");
+
+test("20,000 payments: 100 on a page, and still quick", async ({ page }) => {
+  const asked = await many(page, 20_000);
+  expect(await asked.evaluate((a) => a[0])).toMatchObject({ offset: 0, limit: 100 });
+  await expect(shops(page)).toHaveCount(100);
+  // Scrolling brings no more.
+  await box(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(row(page, "SHOP 99")).toBeInViewport();
+  await expect(shops(page)).toHaveCount(100);
+  await expect(pages(page)).toContainText("1–100 of 20,000");
+  await pages(page).getByRole("combobox").selectOption({ label: "Page 200 of 200" });
+  await expect(pages(page)).toContainText("19,901–20,000 of 20,000");
+  await expect(row(page, "SHOP 19999")).toBeAttached();
   const took = await page.evaluate(async () => {
     const box = document.querySelectorAll<HTMLInputElement>("table input[type=checkbox]")[5];
     const from = performance.now();
@@ -247,6 +258,82 @@ test("20,000 payments: 100 at a time, and still quick", async ({ page }) => {
     return performance.now() - from;
   });
   expect(took).toBeLessThan(500);
+});
+
+test("only the rows scroll: column names, totals and pages stay, in every window", async ({ page }) => {
+  await many(page, 250);
+  for (const [width, height] of [[1440, 900], [1200, 780], [900, 600]]) {
+    await page.setViewportSize({ width, height });
+    await box(page).evaluate((el) => {
+      (document.activeElement as HTMLElement).blur();
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(row(page, "SHOP 99")).toBeInViewport({ ratio: 0.9 });
+    expect(await page.getByRole("main").evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    for (const one of [title(page), page.getByRole("searchbox"), page.getByText("250 payments", { exact: true }), page.getByRole("columnheader", { name: "Name" }), page.getByRole("columnheader", { name: "Amount" }), button(pages(page), "Next")])
+      await expect(one, `${width}`).toBeInViewport({ ratio: 1 });
+    // The day too, and a focused payment isn't under it.
+    const date = page.getByRole("rowheader").last();
+    await expect(date).toBeInViewport({ ratio: 1 });
+    await shops(page).nth(80).focus();
+    expect((await shops(page).nth(80).boundingBox())!.y).toBeGreaterThan((await date.boundingBox())!.y + 20);
+    // Not under the rows.
+    const head = page.getByRole("columnheader", { name: "Name" });
+    expect(await head.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + 5, r.y + r.height / 2)); })).toBe(true);
+  }
+});
+
+test("pages: from the top, to the end and back, and another filter begins at 1", async ({ page }) => {
+  await many(page, 250);
+  await expect(button(pages(page), "Previous")).toBeDisabled();
+  await box(page).evaluate((el) => (el.scrollTop = 900));
+  await button(pages(page), "Next").click();
+  await expect(pages(page)).toContainText("101–200 of 250");
+  await expect(row(page, "SHOP 100")).toBeInViewport();
+  expect(await box(page).evaluate((el) => el.scrollTop)).toBe(0);
+  // The last one has no "Next": the focus isn't lost.
+  await button(pages(page), "Next").focus();
+  await page.keyboard.press("Enter");
+  await expect(pages(page)).toContainText("201–250 of 250");
+  await expect(button(pages(page), "Next")).toBeDisabled();
+  await expect(box(page)).toBeFocused();
+  // Another page and back: the same page and place.
+  await box(page).evaluate((el) => (el.scrollTop = 300));
+  await go(page, { kind: "budgets" });
+  await expect(title(page)).toHaveText("Budgets");
+  await expect(pages(page)).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+[");
+  await expect(pages(page)).toContainText("201–250 of 250");
+  await expect.poll(() => box(page).evaluate((el) => el.scrollTop)).toBe(300);
+  // Fewer payments than before: the last page that is left.
+  await page.evaluate(async () => {
+    const w = window as any;
+    w.__all.length = 120;
+  });
+  await row(page, "SHOP 200").getByRole("combobox").selectOption("Groceries");
+  await expect(pages(page)).toContainText("101–120 of 120");
+  await page.getByRole("searchbox").fill("SHOP");
+  await expect(pages(page)).toContainText("1–100 of 120");
+  await page.getByRole("searchbox").fill("SHOP 11");
+  await expect(page.getByText("11 payments", { exact: true })).toBeVisible();
+  await expect(pages(page)).toHaveCount(0);
+});
+
+test("a selection goes over several pages", async ({ page }) => {
+  await many(page, 250);
+  const all = page.getByRole("checkbox", { name: "Select all shown" });
+  await shops(page).nth(2).check();
+  await button(pages(page), "Next").click();
+  await expect(row(page, "SHOP 100")).toBeVisible();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await all.check();
+  await expect(page.getByText("101 selected")).toBeVisible();
+  await all.uncheck();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await button(page, "Select all 250 found").click();
+  await expect(page.getByText("250 selected")).toBeVisible();
+  await button(pages(page), "Previous").click();
+  await expect(shops(page).nth(2)).toBeChecked();
 });
 
 test("a selection ends with another filter, also if it is answered late", async ({ page }) => {

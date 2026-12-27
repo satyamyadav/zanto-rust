@@ -35,32 +35,32 @@ test("back and forward bring filters and scroll position", async ({ page }) => {
   await page.goto("/");
   await load(page);
   await expect(title(page)).toHaveText("Overview");
-  await nav(page, "go", { kind: "transactions", filter: { text: "rent" } });
-  await nav(page, "replace", { kind: "transactions", filter: { text: "rent", kind: "out" } });
+  await nav(page, "go", { kind: "budgets", month: "2026-10" });
+  await nav(page, "replace", { kind: "budgets", month: "2026-11" });
   // A long page, as in the finished app.
   const main = page.locator("main");
-  const grow = () => main.evaluate((el) => ((el.firstElementChild as HTMLElement).style.minHeight = "4000px"));
+  const grow = () => main.evaluate((el) => el.firstElementChild!.append(Object.assign(document.createElement("div"), { id: "long", style: "height: 4000px" })));
   await grow();
   await main.evaluate((el) => (el.scrollTop = 1500));
-  await menu(page).getByRole("button", { name: "Budgets" }).click();
-  await expect(title(page)).toHaveText("Budgets");
+  await menu(page).getByRole("button", { name: "Accounts" }).click();
+  await expect(title(page)).toHaveText("Accounts");
   expect(await main.evaluate((el) => el.scrollTop)).toBe(0);
   // Its content comes a moment later.
-  await main.evaluate((el) => ((el.firstElementChild as HTMLElement).style.minHeight = ""));
+  await main.evaluate((el) => el.querySelector("#long")!.remove());
   await page.keyboard.press("ControlOrMeta+[");
-  await expect(title(page)).toHaveText("Transactions");
+  await expect(title(page)).toHaveText("Budgets");
   await grow();
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(1500);
-  expect((await nav(page, "replace", { kind: "transactions" })).forward).toBe(true);
+  expect((await nav(page, "replace", { kind: "budgets" })).forward).toBe(true);
   await page.keyboard.press("ControlOrMeta+]");
-  await expect(title(page)).toHaveText("Budgets");
+  await expect(title(page)).toHaveText("Accounts");
   // Going on from the middle drops what was ahead.
   await page.keyboard.press("ControlOrMeta+[");
   expect((await nav(page, "go", { kind: "import" })).forward).toBe(false);
   // The page that is open already is no step.
   await page.keyboard.press("ControlOrMeta+[");
-  await expect(title(page)).toHaveText("Transactions");
-  expect((await nav(page, "go", { kind: "transactions" })).forward).toBe(true);
+  await expect(title(page)).toHaveText("Budgets");
+  expect((await nav(page, "go", { kind: "budgets" })).forward).toBe(true);
 });
 
 test("replace with another page moves the focus and leaves no step", async ({ page }) => {
