@@ -1243,6 +1243,10 @@ fn the_year_comes_only_from_the_statement_itself() {
             "ask year",
         ),
         (
+            "Last statement 1 December 2025, next statement 31 December 2025",
+            "ask year",
+        ),
+        (
             "Your current account 1 December 2026 to 31 December 2026",
             year,
         ),
