@@ -670,7 +670,7 @@ pub(super) fn make_transfer(c: &Connection, ws: &str, from: i64, to: i64) -> rus
 
 /// Drop suggestions about `txn` that can no longer be true: it is in a transfer already,
 /// or both entries are rows of one statement.
-fn tidy(c: &Connection, txn: i64) -> rusqlite::Result<()> {
+pub(super) fn tidy(c: &Connection, txn: i64) -> rusqlite::Result<()> {
     c.prepare_cached("DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id) AND CASE kind
            WHEN 'transfer' THEN EXISTS(SELECT 1 FROM fin_transactions
                                        WHERE id IN (first_id, second_id) AND transfer_id IS NOT NULL)

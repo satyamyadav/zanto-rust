@@ -422,3 +422,268 @@ fn the_list_of_changes_says_what_happened_and_to_how_many() {
         what("Removed made-up.csv with 7 payments", 7, false)
     );
 }
+
+/// Undo `change`; the ids of what is in the way.
+fn in_way(f: &Finance, change: &Value) -> Vec<Value> {
+    let out = act(f, "undo", json!({ "ids": [change] }));
+    let blocked = out["blockedBy"].as_array().unwrap();
+    blocked.iter().map(|b| b["id"].clone()).collect()
+}
+
+#[test]
+fn an_imported_payment_never_comes_back_without_its_statement() {
+    // The typed payment is there first, or comes later: either can be the one that stays.
+    for typed_first in [true, false] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        let films = || typed(&f, bank, "2026-11-13", "Films", -10.0);
+        if typed_first {
+            films();
+        }
+        let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+        if !typed_first {
+            films();
+        }
+        let before = dump(&f);
+        let ids = json!({ "ids": [reviews(&f)[0]["id"]] });
+        let confirmed = act(&f, "confirm_matches", ids)["change"].clone();
+        let removed = act(&f, "remove_statement", json!({ "id": november }))["change"].clone();
+        let left = dump(&f);
+
+        assert_eq!(in_way(&f, &confirmed), std::slice::from_ref(&removed));
+        assert_eq!(left, dump(&f));
+        assert!(in_way(&f, &removed).is_empty());
+        assert!(in_way(&f, &confirmed).is_empty());
+        assert_eq!(before, dump(&f), "typed first: {typed_first}");
+    }
+}
+
+#[test]
+fn what_a_later_change_still_needs_is_not_taken_away() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let first = import(&f.1, bank, NOVEMBER, json!({}))["change"].clone();
+    let before = dump(&f);
+    let same = NOVEMBER.replace("Date,", "Period 01/11/2026 - 30/11/2026\nDate,");
+    let second = import(&f.1, bank, &same, json!({}));
+    let removed = act(
+        &f,
+        "remove_statement",
+        json!({ "id": second["statementId"] }),
+    );
+    let (second, removed) = (second["change"].clone(), removed["change"].clone());
+
+    // The removed statement's rows were about the payments of the first one.
+    assert_eq!(in_way(&f, &first), [removed.clone(), second.clone()]);
+    assert!(in_way(&f, &removed).is_empty());
+    assert!(in_way(&f, &second).is_empty());
+    assert_eq!(before, dump(&f));
+
+    // The same with a category that a payment had for a while.
+    let tea = typed(&f, bank, "2026-12-01", "Tea", -5.0);
+    let args = json!({ "name": "Drinks", "type": "expense" });
+    let made = act(&f, "save_category", args)["change"].clone();
+    let set = |name: &str| {
+        let args = json!({ "ids": [tea], "category": name });
+        act(&f, "set_category", args)["change"].clone()
+    };
+    let (drinks, fun) = (set("Drinks"), set("Fun"));
+    assert_eq!(in_way(&f, &made), [fun.clone(), drinks.clone()]);
+    assert!(in_way(&f, &fun).is_empty());
+    assert!(in_way(&f, &drinks).is_empty());
+    assert!(in_way(&f, &made).is_empty());
+}
+
+/// The one change in the way of `change`; undoing it first must be enough.
+fn undo_after(f: &Finance, change: &Value, blocker: &Value) {
+    let before = dump(f);
+    assert_eq!(in_way(f, change), std::slice::from_ref(blocker));
+    assert_eq!(before, dump(f), "a refused undo changes nothing");
+    assert!(in_way(f, blocker).is_empty());
+    assert!(in_way(f, change).is_empty());
+}
+
+#[test]
+fn a_file_that_was_imported_again_blocks_undoing_its_removal() {
+    let f = app_and_store();
+    let known = json!({ "amount": 7, "date": "2026-11-12" });
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank", "balance": known }));
+    let id = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    let removed = act(&f, "remove_statement", json!({ "id": id }))["change"].clone();
+    let again = import(&f.1, bank, NOVEMBER, json!({}))["change"].clone();
+    // It has nothing to do with it, so it isn't named.
+    typed(&f, bank, "2026-12-03", "Tea", -5.0);
+    undo_after(&f, &removed, &again);
+    assert_eq!(ledger(&f).len(), 3);
+
+    // The same with how its columns are read.
+    import(
+        &f.1,
+        bank,
+        &format!("{NOVEMBER}\n"),
+        json!({ "dayFirst": true }),
+    );
+    let layout = |sql: &str| {
+        f.1.with_conn(|c| c.query_row(sql, [], |r| r.get::<_, i64>(0)))
+    };
+    let layout = layout("SELECT MAX(id) FROM fin_layouts").unwrap();
+    let forgot = act(&f, "forget_layout", json!({ "id": layout }))["change"].clone();
+    let more = with_balance(14000, LONG);
+    let again = import(&f.1, bank, &more, json!({ "dayFirst": true }))["change"].clone();
+    typed(&f, bank, "2026-12-04", "Tea", -5.0);
+    undo_after(&f, &forgot, &again);
+}
+
+#[test]
+fn a_typed_payment_that_a_statement_has_now_is_not_taken_away_alone() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    typed(&f, bank, "2026-11-13", "Films", -10.0);
+    let added = last(&f)["id"].clone();
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let ids = json!({ "ids": [reviews(&f)[0]["id"]] });
+    let confirmed = act(&f, "confirm_matches", ids)["change"].clone();
+    undo_after(&f, &added, &confirmed);
+    assert_eq!(ledger(&f).len(), 2);
+}
+
+#[test]
+fn a_change_that_was_taken_back_by_hand_is_still_in_the_way() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let tea = typed(&f, bank, "2026-12-03", "Tea", -5.0);
+    let added = last(&f)["id"].clone();
+    let exclude = |value: Value| {
+        let args = json!({ "ids": [tea], "value": value });
+        act(&f, "set_excluded", args)["change"].clone()
+    };
+    let (out, back) = (exclude(json!("other")), exclude(Value::Null));
+    // The payment looks as it was added, but without it these two could never be undone.
+    assert_eq!(in_way(&f, &added), [back.clone(), out.clone()]);
+    assert!(in_way(&f, &back).is_empty());
+    assert!(in_way(&f, &out).is_empty());
+    assert!(in_way(&f, &added).is_empty());
+}
+
+#[test]
+fn a_statement_that_a_balance_comes_from_is_not_undone_alone() {
+    let f = app_and_store();
+    let balance_from = |id: i64| {
+        let args = json!({ "accountId": id });
+        act(&f, "use_statement_balance", args)["change"].clone()
+    };
+    let known = json!({ "amount": 7, "date": "2026-11-12" });
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank", "balance": known }));
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["change"].clone();
+    undo_after(&f, &november, &balance_from(bank));
+
+    // The same if it was held, and goes back to that.
+    let other = save_account(&f.0, &f.1, json!({ "name": "Other" }));
+    let id = import(&f.1, other, BROKEN, json!({}))["statementId"].clone();
+    let finish = json!({ "id": id, "accept": true });
+    let finished = act(&f, "finish_statement", finish)["change"].clone();
+    undo_after(&f, &finished, &balance_from(other));
+}
+
+#[test]
+fn a_payment_keeps_a_statement_from_before_it_was_edited() {
+    // Two files have the film; a third one gets it by a match.
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let first = import(&f.1, bank, NOVEMBER, json!({}))["change"].clone();
+    let second = import(&f.1, bank, &format!("{NOVEMBER}\n"), json!({}));
+    assert_eq!(second["alreadyThere"], 2);
+    let second = second["change"].clone();
+    assert!(in_way(&f, &first).is_empty());
+    let film = found(&f, json!({ "from": "2026-11-13", "to": "2026-11-13" }))[0]["id"].clone();
+    let note = json!({ "id": film, "set": { "note": "with Ann" } });
+    let note = act(&f, "update_transaction", note)["change"].clone();
+    let third = "Date,Description,Amount\n2026-11-14,Films,-10.00\n";
+    import(&f.1, bank, third, json!({}));
+    let ids = json!({ "ids": [reviews(&f)[0]["id"]] });
+    let confirmed = act(&f, "confirm_matches", ids)["change"].clone();
+
+    // Without the second file only the match would hold it, and then the note is lost.
+    undo_after(&f, &second, &note);
+    assert!(in_way(&f, &confirmed).is_empty());
+    assert_eq!(found(&f, json!({}))[0]["name"], "Films");
+}
+
+#[test]
+fn a_match_that_kept_a_payment_through_a_removal_waits_for_the_removal() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    let films = "Date,Description,Amount\n2026-11-14,Films,-10.00\n";
+    import(&f.1, bank, films, json!({}));
+    let ids = json!({ "ids": [reviews(&f)[0]["id"]] });
+    let confirmed = act(&f, "confirm_matches", ids)["change"].clone();
+    let removed = act(&f, "remove_statement", json!({ "id": november }))["change"].clone();
+    // The payment of the removed file is there only because of the match.
+    let again = import(&f.1, bank, &format!("{NOVEMBER}\n"), json!({}))["change"].clone();
+    assert_eq!(in_way(&f, &confirmed), [again.clone(), removed.clone()]);
+    for change in [&again, &removed, &confirmed] {
+        assert!(in_way(&f, change).is_empty());
+    }
+    assert_eq!(ledger(&f).len(), 3);
+}
+
+#[test]
+fn a_payment_does_not_come_back_with_a_category_that_is_gone() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let tea = typed(&f, bank, "2026-12-03", "Tea", -5.0);
+    let drinks = json!({ "name": "Drinks", "type": "expense" });
+    let drinks = act(&f, "save_category", drinks)["id"].clone();
+    act(
+        &f,
+        "set_category",
+        json!({ "ids": [tea], "category": "Drinks" }),
+    );
+    let deleted = act(&f, "delete_transactions", json!({ "ids": [tea] }))["change"].clone();
+    let category = act(&f, "delete_category", json!({ "id": drinks }))["change"].clone();
+    undo_after(&f, &deleted, &category);
+    assert_eq!(found(&f, json!({}))[0]["category"], "Drinks");
+}
+
+#[test]
+fn a_balance_found_in_another_statement_is_not_in_the_way() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    let removed = act(&f, "remove_statement", json!({ "id": november }))["change"].clone();
+    let typed = json!({ "id": bank, "name": "Bank", "type": "checking", "currency": "USD", "balance": { "amount": 7, "date": "2026-11-12" } });
+    let typed = act(&f, "save_account", typed)["change"].clone();
+    import(&f.1, bank, &with_balance(14000, LONG), json!({}));
+    // Now December's file gives the balance.
+    assert!(in_way(&f, &typed).is_empty());
+    assert!(in_way(&f, &removed).is_empty());
+    assert_eq!(ledger(&f).len(), 9);
+}
+
+#[test]
+fn a_payment_that_is_in_a_transfer_again_is_not_asked_about() {
+    // The question is open, or its answer is undone after the removal.
+    for answered in [false, true] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
+        let cash = save_account(&f.0, &f.1, json!({ "name": "Cash", "type": "cash" }));
+        let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+        let pay = found(&f, json!({ "from": "2026-11-30" }))[0]["id"].clone();
+        act(&f, "link_transfer", json!({ "id": pay, "accountId": card }));
+        let removed = act(&f, "remove_statement", json!({ "id": november }))["change"].clone();
+        typed(&f, cash, "2026-11-30", "Withdrawn", 50.0);
+        let open = reviews(&f)[0].clone();
+        assert_eq!(open["kind"], "transfer");
+        let mut undo = vec![removed];
+        if answered {
+            act(&f, "reject_matches", json!({ "ids": [open["id"]] }));
+            undo.push(last(&f)["id"].clone());
+        }
+        for change in &undo {
+            assert!(in_way(&f, change).is_empty());
+        }
+        assert_eq!(reviews(&f).len(), 0, "answered: {answered}");
+    }
+}
