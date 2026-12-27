@@ -14,7 +14,9 @@ mod balances;
 mod columns;
 mod complete;
 mod names;
+mod words;
 use balances::Role;
+use words::*;
 
 /// So many of the largest amounts still fit into a sum.
 const MAX_ROWS: usize = 5000;
@@ -689,7 +691,7 @@ fn place(
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         // The currency can stand below its amount.
-        let is_currency = CURRENCIES.contains(&cell.text.trim());
+        let is_currency = CURRENCIES.has(&cell.text.trim());
         let money = money_distance(cell, spans, fields, align.by)
             .filter(|_| is_amount(&cell.text) || is_currency);
         let is_below = |i: usize| cell.x0 < spans[i].1 && spans[i].0 < cell.x1;
@@ -881,7 +883,7 @@ fn is_unknown_header(line: &Line, money: &[(f64, f64)]) -> bool {
     let is_word = |c: &&Cell| {
         c.text.contains(char::is_alphabetic)
             && only_mark(&c.text).is_none()
-            && !CURRENCIES.contains(&c.text.trim())
+            && !CURRENCIES.has(&c.text.trim())
     };
     let is_over = |c: &Cell| money.iter().any(|m| c.x0 <= m.1 && m.0 <= c.x1);
     !line.cells.iter().any(has_digit)
@@ -1234,151 +1236,22 @@ enum Kind {
     Other,
 }
 
-/// The text starts with one of `starts`, as whole words.
-fn starts_with_any(s: &str, starts: &[&str]) -> bool {
-    let s = s.trim().to_lowercase();
-    starts.iter().any(|p| {
-        s.strip_prefix(p)
-            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
-    })
-}
-
-const TOTALS: &[&str] = &[
-    "total",
-    "totals",
-    "sub total",
-    "subtotal",
-    "grand total",
-    "transaction total",
-];
-/// With other words behind "Total" it can be the name of a shop.
-const SUMMED: &[&str] = &[
-    "total",
-    "totals",
-    "sub",
-    "subtotal",
-    "grand",
-    "transaction",
-    "transactions",
-    "amount",
-    "deposits",
-    "withdrawals",
-    "debits",
-    "credits",
-    "debit",
-    "credit",
-    "payments",
-    "purchases",
-    "charges",
-    "fees",
-    "fee",
-    "interest",
-    "checks",
-    "cheques",
-    "additions",
-    "subtractions",
-    "paid",
-    "in",
-    "out",
-    "received",
-    "money",
-    "spent",
-    "electronic",
-    "atm",
-    "card",
-    "service",
-    "adjustments",
-    "advances",
-    "cash",
-    "balance",
-    "due",
-    "period",
-    "month",
-    "page",
-    "day",
-    "daily",
-    "year",
-    "date",
-    "statement",
-    "account",
-    "number",
-    "no",
-    "and",
-    "other",
-    "of",
-    "for",
-    "this",
-    "the",
-    "to",
-    "new",
-    "current",
-    "charged",
-    "net",
-    "turnover",
-    "refunds",
-];
-
 /// Only the words of a sum: "Total deposits and other additions", "Total 45.00 USD".
 fn is_sum_only(text: &str) -> bool {
     let is_month = |w: &str| is_date(&format!("1 {w} 2024"));
     text.split(|c: char| !c.is_alphabetic()).all(|w| {
         w.is_empty()
-            || SUMMED.contains(&w.to_lowercase().as_str())
-            || CURRENCIES.contains(&w.to_uppercase().as_str())
+            || SUMMED.has(&w.to_lowercase().as_str())
+            || CURRENCIES.has(&w.to_uppercase().as_str())
             || is_month(w)
     })
 }
-/// Never a payment, even without a date where dates are printed only once a day.
-const SUMS: &[&str] = &[
-    "page total",
-    "daily total",
-    "weekly total",
-    "monthly total",
-    "account total",
-    "running total",
-    "balance as of",
-    "balance as at",
-    "balance as on",
-    "balance at",
-    "balance on",
-    "ledger balance",
-    "available balance",
-    "current balance",
-    "cleared balance",
-    "book balance",
-    "account balance",
-    "statement balance",
-    "outstanding balance",
-    "minimum balance",
-    "average balance",
-];
-/// Words for a line that has only a balance. Any other text may be a payment whose amount
-/// can't be seen.
-const BALANCE_WORDS: &[&str] = &[
-    "balance",
-    "bal",
-    "b/f",
-    "bf",
-    "b/d",
-    "c/f",
-    "c/d",
-    "opening",
-    "closing",
-    "forward",
-    "carried",
-    "saldo",
-    "solde",
-    "kontostand",
-    "الرصيد",
-    "رصيد",
-];
 
 fn says_balance(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '/');
     text.is_empty()
-        || text
-            .to_lowercase()
-            .split(|c: char| !c.is_alphanumeric() && c != '/')
-            .any(|w| BALANCE_WORDS.contains(&w))
+        || words.any(|w| BALANCE.has(w) || CARRIED.has(w) || ["opening", "closing"].contains(&w))
 }
 
 /// A money cell's value, `None` if nothing is printed.
@@ -1436,76 +1309,11 @@ fn type_mark(text: &str) -> Option<&'static str> {
     }
 }
 
-/// Payments that didn't happen, or not yet.
-const NOT_BOOKED: &[&str] = &[
-    "pending",
-    "scheduled",
-    "upcoming",
-    "on hold",
-    "in progress",
-    "not posted",
-    "processing",
-    "authorised",
-    "authorized",
-];
-
-/// Never paid.
-const CANCELLED: &[&str] = &[
-    "refused",
-    "expired",
-    "cancelled",
-    "canceled",
-    "declined",
-    "failed",
-    "rejected",
-    "reverted",
-    "voided",
-    "void",
-    "not completed",
-    "not processed",
-    "unsuccessful",
-];
-
-/// Paid, and maybe paid back: only the balances or the user know what is left.
-const TAKEN_BACK: &[&str] = &[
-    "reversed",
-    "refunded",
-    "partially refunded",
-    "returned",
-    "charged back",
-    "chargeback",
-    "disputed",
-];
-
-const BOOKED: &[&str] = &[
-    "booked",
-    "posted",
-    "completed",
-    "complete",
-    "settled",
-    "cleared",
-    "success",
-    "successful",
-    "processed",
-    "executed",
-    "paid",
-    "done",
-    "ok",
-];
-
-/// The currencies of the first countries, and those their banks charge most often.
-const CURRENCIES: &[&str] = &[
-    "USD", "EUR", "GBP", "INR", "AED", "SAR", "KWD", "BHD", "QAR", "OMR", "CAD", "AUD", "NZD",
-    "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "JPY", "CNY", "HKD", "SGD", "THB", "MYR",
-    "IDR", "PHP", "PKR", "BDT", "LKR", "NPR", "EGP", "JOD", "TRY", "ZAR", "BRL", "MXN", "ILS",
-    "KRW", "TWD", "VND",
-];
-
 /// A currency that the text names, other than `own`.
 fn other_currency(text: &str, own: &str) -> Option<String> {
     let code = text
         .split(|c: char| !c.is_ascii_alphabetic())
-        .find(|w| CURRENCIES.contains(w));
+        .find(|w| CURRENCIES.has(w));
     let sign = || {
         let dollars = [
             ("US$", "USD"),
@@ -1528,7 +1336,7 @@ fn other_currency(text: &str, own: &str) -> Option<String> {
         let named = dollars.iter().find(|(sign, _)| *sign == word).map(|d| d.1);
         // Many countries write only "$".
         let is_dollar = own.ends_with('D')
-            && CURRENCIES.contains(&own)
+            && CURRENCIES.has(&own)
             && !["AED", "KWD", "BHD", "JOD"].contains(&own);
         named.or((!is_dollar && own != "MXN").then_some("$"))
     };
@@ -1547,7 +1355,7 @@ fn other_currency(text: &str, own: &str) -> Option<String> {
 /// The currency that a line names for the whole file: "Account currency: USD", or "Currency"
 /// with the code below it.
 fn stated_currency(lines: &[Line], i: usize) -> Option<&str> {
-    let code = |word: &'_ str| CURRENCIES.iter().find(|c| **c == word).copied();
+    let code = |word: &'_ str| CURRENCIES.all().find(|c| *c == word);
     let words = |c: &Cell| -> Vec<String> {
         let words = c.text.split(|c: char| !c.is_alphanumeric());
         words.filter(|w| !w.is_empty()).map(String::from).collect()
@@ -1604,96 +1412,21 @@ fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
     let text = text
         .trim_end_matches(|c: char| !c.is_alphabetic())
         .trim_start();
-    let section = match text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .as_str()
-    {
-        "deposits"
-        | "deposits and additions"
-        | "deposits and other additions"
-        | "deposits and other credits"
-        | "deposits and credits"
-        | "deposits/credits"
-        | "electronic deposits"
-        | "other deposits"
-        | "credits"
-        | "other credits"
-        | "payments and credits"
-        | "payments and other credits"
-        | "payments, credits and adjustments"
-        | "payments received"
-        | "money in"
-        | "paid in" => Section::Money("in"),
-        "payments" if is_card => Section::Money("in"),
-        "withdrawals"
-        | "withdrawals and debits"
-        | "withdrawals and other debits"
-        | "withdrawals and other subtractions"
-        | "electronic withdrawals"
-        | "atm and debit card withdrawals"
-        | "other withdrawals"
-        | "withdrawals/debits"
-        | "debits"
-        | "other debits"
-        | "checks"
-        | "checks paid"
-        | "fees"
-        | "service fees"
-        | "other fees"
-        | "fees charged"
-        | "purchases"
-        | "purchases and adjustments"
-        | "purchases and other charges"
-        | "cash advances"
-        | "interest charged"
-        | "money out"
-        | "paid out" => Section::Money("out"),
-        "pending transactions"
-        | "pending payments"
-        | "pending purchases"
-        | "pending charges"
-        | "pending authorisations"
-        | "pending authorizations"
-        | "upcoming payments"
-        | "upcoming transactions"
-        | "scheduled payments"
-        | "scheduled transactions"
-        | "future payments"
-        | "future instalments"
-        | "upcoming instalments"
-        | "transactions not yet posted" => Section::NotBooked,
-        "interest rates"
-        | "interest rate"
-        | "interest charge calculation"
-        | "exchange rates"
-        | "instalment plans"
-        | "instalment plan summary"
-        | "daily balance"
-        | "daily balances"
-        | "daily balance summary"
-        | "daily ending balance"
-        | "daily ending balances"
-        | "daily ledger balances"
-            // "Daily balance: 957.00" is one.
-            if !line.cells.iter().any(|c| c.text.contains(|c: char| c.is_ascii_digit())) =>
-        {
-            Section::Other
-        }
-        "posted transactions"
-        | "posted"
-        | "completed transactions"
-        | "completed"
-        | "transactions"
-        | "booked transactions"
-        | "cleared transactions"
-        | "recent transactions"
-        | "account activity"
-        | "transaction history"
-        | "transaction details"
-        | "your transactions" => return Some(None),
-        _ => return None,
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // "Daily balance: 957.00" is a balance itself.
+    let has_digit = |c: &Cell| c.text.contains(|c: char| c.is_ascii_digit());
+    let section = if IN_HEADINGS.has(&text) || is_card && text == "payments" {
+        Section::Money("in")
+    } else if OUT_HEADINGS.has(&text) {
+        Section::Money("out")
+    } else if LATER_HEADINGS.has(&text) {
+        Section::NotBooked
+    } else if OTHER_HEADINGS.has(&text) && !line.cells.iter().any(has_digit) {
+        Section::Other
+    } else if BOOKED_HEADINGS.has(&text) {
+        return Some(None);
+    } else {
+        return None;
     };
     Some(Some(section))
 }
@@ -1745,32 +1478,6 @@ fn dates_in(text: &str) -> Vec<String> {
     out
 }
 
-/// Words of a line that is about the whole statement, and those that say nothing else.
-const PERIOD_WORDS: &[&str] = &[
-    "statement",
-    "period",
-    "transaction",
-    "transactions",
-    "activity",
-    "opening",
-    "closing",
-    "billing",
-    "cycle",
-    "período",
-    "periodo",
-    "extrato",
-    "extracto",
-    "kontoauszug",
-    "zeitraum",
-    "période",
-    "relevé",
-];
-const SMALL_WORDS: &[&str] = &[
-    "from", "to", "for", "the", "of", "between", "and", "your", "date", "dates", "range",
-    "account", "current", "checking", "savings", "card", "credit", "through", "until", "till",
-    "thru", "de", "a", "al", "du", "au", "vom", "bis", "até", "hasta",
-];
-
 /// Two dates with nothing but "to" between them: the period of a statement. "Earn 5% from 1
 /// December to 31 December" is none.
 fn period_in(text: &str) -> Option<(String, String)> {
@@ -1791,8 +1498,8 @@ fn period_in(text: &str) -> Option<(String, String)> {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty());
     // "Earn 5% back on transactions from 1 April to 30 June"
-    let names_period = words.clone().any(|w| PERIOD_WORDS.contains(&w)) && !text.contains('%');
-    if !(names_period || words.all(|w| SMALL_WORDS.contains(&w))) {
+    let names_period = words.clone().any(|w| PERIOD_WORDS.has(&w)) && !text.contains('%');
+    if !(names_period || words.all(|w| SMALL_WORDS.has(&w))) {
         return None;
     }
     let plain = |s: &str| s.replace([',', ' '], "").to_lowercase();
@@ -2235,7 +1942,7 @@ pub(super) fn read(
         let is_paid = |n: usize| {
             let get = |f| cell(&grid.lines[n].1, fields.get(&f));
             let has_amount = [Debit, Credit, Amount].iter().any(|f| is_amount(get(*f)));
-            has_amount && !starts_with_any(get(Description), TOTALS)
+            has_amount && !TOTALS.starts(get(Description))
         };
         // Below a name stands no payment without one.
         let is_nameless = grid.lines.get(n + 1).is_some_and(|(_, cells)| {
@@ -2297,12 +2004,12 @@ pub(super) fn read(
         in_time(started)?;
         // A currency below its amount is no amount.
         let get = |f| match cell(cells, fields.get(&f)) {
-            text if MONEY.contains(&f) && CURRENCIES.contains(&text) => "",
+            text if MONEY.contains(&f) && CURRENCIES.has(&text) => "",
             text => text,
         };
         let (date, description) = (get(Date), get(Description));
         let texts = [description, date];
-        let labelled = |labels: &[&str]| texts.iter().any(|t| starts_with_any(t, labels));
+        let labelled = |labels: List| texts.iter().any(|t| labels.starts(t));
         let dated = is_date(date);
         let in_amounts = [Debit, Credit, Amount, Fee].map(|f| printed(get(f)));
         let has_amount = in_amounts.iter().any(|a| !a.is_empty());
@@ -2327,11 +2034,7 @@ pub(super) fn read(
             || [Debit, Credit, Amount]
                 .iter()
                 .any(|f| fraction(printed(get(*f))));
-        let says = |words| {
-            [get(Status), date]
-                .iter()
-                .any(|t| starts_with_any(t, words))
-        };
+        let says = |words: List| [get(Status), date].iter().any(|t| words.starts(t));
         let is_cancelled = says(CANCELLED);
         let not_booked = section == Some(Section::NotBooked) || is_cancelled || says(NOT_BOOKED);
         // "-1,234.00" without quotes is two cells: "-1" and "234.00".
@@ -2462,7 +2165,7 @@ pub(super) fn read(
                         !text.is_empty()
                             && fields.get(&Description) != Some(&c)
                             && fields.get(&Reference) != Some(&c)
-                            && !CURRENCIES.contains(&text.trim())
+                            && !CURRENCIES.has(&text.trim())
                     });
                     if others || description.is_empty() && !table.is_pdf {
                         Kind::Other
@@ -2591,9 +2294,9 @@ pub(super) fn read(
                                 is_cancelled,
                                 is_total: is_total
                                     || is_doubtful
-                                    || starts_with_any(description_cell, &["pending"]),
+                                    || List("pending").starts(description_cell),
                                 elsewhere: is_doubtful,
-                                taken_back: starts_with_any(get(Status), TAKEN_BACK),
+                                taken_back: TAKEN_BACK.starts(get(Status)),
                                 unclear_type: column == Amount
                                     && direction.is_none()
                                     && !printed(get(Mark)).is_empty(),
@@ -2642,7 +2345,7 @@ pub(super) fn read(
             };
             if !name.is_empty() && is_sum_only(name)
                 || balances::is_plain(name)
-                || starts_with_any(name, SUMS)
+                || SUMS.starts(name)
             {
                 kinds[raw.at] = Kind::Other;
                 return false;
@@ -2695,7 +2398,7 @@ pub(super) fn read(
         status.is_empty()
             || [NOT_BOOKED, CANCELLED, TAKEN_BACK, BOOKED]
                 .iter()
-                .any(|l| starts_with_any(status, l))
+                .any(|l| l.starts(status))
     });
     if !status_is_clear {
         fields.remove(&Status);
@@ -3592,27 +3295,6 @@ fn dates_begin(text: &str) -> bool {
     (1..=words.len()).any(|n| is_date(&words[..n].join(" ")))
 }
 
-/// Words for an amount that is no payment and no balance.
-const NO_PAYMENT: &[&str] = &[
-    "limit",
-    "minimum",
-    "available",
-    "average",
-    "points",
-    "reward",
-    "rewards",
-    "interest",
-    "rate",
-    "apr",
-    "aer",
-    "ear",
-    "fee",
-    "fees",
-    "overdraft",
-    "tax",
-    "credit line",
-];
-
 /// The lines with an amount of money that nothing explains. Whatever isn't a payment, a balance,
 /// or a sum of them ends here, wherever in the file it stands. Text alone is no amount.
 fn unread(
@@ -3675,7 +3357,7 @@ fn unread(
         text.contains('%')
             || text
                 .split(|c: char| !c.is_alphanumeric())
-                .any(|w| NO_PAYMENT.contains(&w))
+                .any(|w| NO_PAYMENT.has(&w))
     };
     (0..table.lines.len())
         .filter(|i| used.binary_search(i).is_err())
@@ -3800,42 +3482,15 @@ struct Words {
 }
 
 fn words_around(table: &Table, row_lines: &[usize]) -> Words {
-    const CARD: [&str; 8] = [
-        "minimum payment",
-        "minimum amount due",
-        "payment due",
-        "total dues",
-        "total amount due",
-        "credit limit",
-        "credit card statement",
-        "available credit",
-    ];
-    const OWED: [&str; 8] = [
-        "billing cycle",
-        "purchases",
-        "cash advances",
-        "you owe",
-        "owed",
-        "owing",
-        "new charges",
-        "statement balance",
-    ];
-    const BANK: [&str; 5] = [
-        "current account",
-        "checking",
-        "savings account",
-        "overdraft",
-        "sort code",
-    ];
     let lines = table.lines.iter().enumerate();
     let around = lines.filter(|(i, _)| row_lines.binary_search(i).is_err());
     let text: Vec<String> = around.map(|(_, l)| text_of(l).to_lowercase()).collect();
-    let any = |words: &[&str]| text.iter().any(|t| words.iter().any(|w| t.contains(w)));
-    let card = any(&CARD);
+    let any = |words: List| text.iter().any(|t| words.is_in(t));
+    let card = any(CARD);
     Words {
-        owed: card || any(&OWED),
+        owed: card || any(OWED),
         card,
-        bank: any(&BANK),
+        bank: any(BANK),
     }
 }
 

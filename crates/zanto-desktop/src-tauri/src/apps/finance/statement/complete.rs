@@ -1,6 +1,7 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
+use super::words::BELOW;
 use super::{cell, is_amount, is_date, Field, Kind, Line, Raw, MONEY};
 use std::collections::BTreeMap;
 
@@ -28,24 +29,6 @@ fn shape(text: &str) -> String {
     };
     text.chars().map(sign).collect()
 }
-
-/// How short lines below a table begin.
-const BELOW: [&str; 14] = [
-    "",
-    "end",
-    "page",
-    "total",
-    "totals",
-    "note",
-    "notes",
-    "generated",
-    "printed",
-    "created",
-    "statement",
-    "copyright",
-    "disclaimer",
-    "thank",
-];
 
 /// The line on which the file is cut off, if it is. `width`: cells of the header.
 pub(super) fn cut_line(
@@ -76,7 +59,7 @@ pub(super) fn cut_line(
             && cells(i).len() == 1
             && matches!(kinds[i], Kind::Text)
             && (1..5).contains(&words.len())
-            && !BELOW.contains(&words[0].trim_matches(|c: char| !c.is_alphanumeric()))
+            && !BELOW.has(words[0].trim_matches(|c: char| !c.is_alphanumeric()))
             && !begins(i).ends_with(['.', ':', '*'])
     };
     // "Corner shop,114" where the others have "Name,1037,…". An amount can also be a sum.

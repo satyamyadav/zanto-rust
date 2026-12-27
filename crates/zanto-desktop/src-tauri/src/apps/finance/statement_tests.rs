@@ -1152,17 +1152,17 @@ fn a_row_with_too_many_cells_cannot_be_read() {
 
 #[test]
 fn every_word_for_not_booked_is_known() {
-    for word in [NOT_BOOKED, CANCELLED].concat() {
+    for word in NOT_BOOKED.all().chain(CANCELLED.all()) {
         let text = format!("Date,Description,Amount,Status\n13/12/2026,A,-1.00,Completed\n14/12/2026,B,-2.00,{word}\n");
         let found = said(&csv(&text), "bank USD", "{}");
-        let pending = NOT_BOOKED.contains(&word);
+        let pending = NOT_BOOKED.has(word);
         let pending = if pending { ", 1 pending" } else { "" };
         assert_eq!(found, format!("unverified -1.00{pending}"), "{word}");
     }
     let words = "processing authorised authorized cancelled canceled declined failed rejected reverted voided pending refused expired";
     assert!(words
         .split(' ')
-        .all(|w| [NOT_BOOKED, CANCELLED].concat().contains(&w)));
+        .all(|w| NOT_BOOKED.has(w) || CANCELLED.has(w)));
 }
 
 #[test]
