@@ -468,8 +468,12 @@ fn make(dice: &mut Dice) -> File {
     }
     let page_break = (is_pdf && dice.percent(35)).then(|| dice.below(rows.len()));
     let mut breaks = Vec::new();
-    for (i, row) in rows.into_iter().enumerate() {
+    for (i, mut row) in rows.into_iter().enumerate() {
         if page_break == Some(i) {
+            // Some names go on at the top of the next page.
+            if above == 0 && !has_headings && dice.percent(50) {
+                lines.push(row.remove(0));
+            }
             lines.push(free(&["Page 1 of 2"]));
             breaks.push(lines.len());
             if dice.percent(70) {

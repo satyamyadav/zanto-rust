@@ -1938,7 +1938,9 @@ pub(super) fn read(
     let mut section = None;
     let mut headings: Vec<usize> = Vec::new();
     // "TRANSFER" and below it "Scheduled payments", both in the column for names: that is a name.
-    let is_wrapped = |i: usize| {
+    // At the top of a page it can be either.
+    let mut is_top_name = false;
+    let mut is_wrapped = |i: usize| {
         let Ok(n) = grid.at.binary_search(&i) else {
             return false;
         };
@@ -1949,7 +1951,6 @@ pub(super) fn read(
                 .filter(|(_, c)| !c.is_empty())
                 .all(|(c, _)| Some(&c) == name)
         };
-        let above = (0..n).rev().find(|n| !is_only_name(*n));
         let is_paid = |n: usize| {
             let get = |f| cell(&grid.lines[n].1, fields.get(&f));
             let has_amount = [Debit, Credit, Amount].iter().any(|f| is_amount(get(*f)));
@@ -1960,10 +1961,16 @@ pub(super) fn read(
             let get = |f| cell(cells, fields.get(&f));
             is_date(get(Date)) && get(Description).is_empty()
         });
-        name != Some(&0)
-            && !is_nameless
-            && is_only_name(n)
-            && above.is_some_and(|a| is_paid(a) && grid.lines[a].0.page == grid.lines[n].0.page)
+        let could_be = name != Some(&0) && !is_nameless && is_only_name(n);
+        if !could_be {
+            return false;
+        }
+        let page = |n: usize| grid.lines[n].0.page;
+        let above = (0..n).rev().find(|a| !is_only_name(*a));
+        let is_below = above.is_some_and(|a| is_paid(a) && page(a) == page(n));
+        let payment = (0..n).rev().find(|a| is_paid(*a));
+        is_top_name |= payment.is_some_and(|a| page(a) != page(n));
+        is_below
     };
     // The heading of a section can stand in that column as well.
     let mut unclear_heading = false;
@@ -2491,6 +2498,7 @@ pub(super) fn read(
     // Wrapped descriptions, in the order they are printed.
     in_time(started)?;
     let (mut owners, mut is_name_unsure) = names::owners(&grid.lines, &kinds, &raws, table.is_pdf);
+    is_name_unsure |= is_top_name;
     // Right above the header of the next table it can be the title of that one.
     for (owner, at) in owners.iter_mut().zip(&grid.at) {
         let is_above = table

@@ -269,6 +269,12 @@ pub(super) fn owners(
             && !is_sentence(r)
             && r.lines.clone().any(|i| is_open(&i))
     };
-    let is_unsure = (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
+    // The last name can go on at the top of a page.
+    let is_known = |i: &usize| matches!(kinds[*i], Kind::Other) || is_note(*i);
+    let next = (last + 1..lines.len()).find(|i| !is_known(i));
+    let goes_on = next.filter(is_open).is_some_and(|i| {
+        !raws.is_empty() && line(i).page != line(last).page && column(last, left(i)).is_some()
+    });
+    let is_unsure = goes_on || (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
     (owner, is_unsure)
 }

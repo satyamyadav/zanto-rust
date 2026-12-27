@@ -1875,3 +1875,73 @@ fn payments_below_a_title_are_asked_about() {
     let s = below("Reward points");
     assert_eq!((s.asks, s.rows.len()), (vec![], 2));
 }
+
+/// Its own title says that a line is about the table below it.
+#[test]
+fn the_title_of_the_next_table_is_no_name() {
+    let s = read_bank(&csv("Date,Description,Amount\n\
+        01/12/2026,Shop,-45.10\n,Second line,\n\
+        14/12/2026,Diner,-12.90\n,Zorbia plan,\n\
+        Date,Shop,Reward points\n14/12/2026,Diner,12\n"));
+    let names: Vec<&str> = s.rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Shop Second line", "Diner"]);
+    assert!(s.notes.iter().any(|n| n == INCOMPLETE_NAMES));
+}
+
+/// The balance beside the first payment follows from nothing, so it proves no fee.
+#[test]
+fn a_fee_on_the_first_payment_is_asked_about() {
+    let read = |start: &str| {
+        read_bank(&csv(&format!(
+            "{start}Date,Description,Amount,Fee,Balance\n\
+             01/12/2026,Shop,-10.00,1.00,89.00\n13/12/2026,Diner,-5.00,0.00,84.00\n"
+        )))
+    };
+    assert_eq!(read("").asks, ["feeInside"]);
+    assert_eq!(read("Opening balance,100.00\n").asks, Vec::<&str>::new());
+}
+
+/// A browser prints the day and the title of the page above it.
+#[test]
+fn the_header_of_a_browser_is_not_reported() {
+    let page = |top: [&'static str; 2]| {
+        let mut cells = vec![(20.0, 20.0, top[0]), (240.0, 20.0, top[1])];
+        cells.extend([
+            (40.0, 60.0, "Date"),
+            (140.0, 60.0, "Description"),
+            (400.0, 60.0, "Amount"),
+            (40.0, 80.0, "13/12/2026"),
+            (140.0, 80.0, "Shop"),
+            (400.0, 80.0, "-45.10"),
+        ]);
+        cells
+    };
+    let header = ["21/12/2026, 10:12", "My test bank"];
+    let s = read_bank(&pdf(&[page(header), page(header)]));
+    assert_eq!((s.rows.len(), s.notes), (2, vec![]));
+}
+
+/// "Purchases" at the top of a page is a heading, or the end of the name on the page before.
+#[test]
+fn a_heading_at_the_top_of_a_page_may_be_a_name() {
+    let row = |y: f64, name: &'static str, amount: &'static str| {
+        vec![
+            (40.0, y, "13/12/2026"),
+            (140.0, y, name),
+            (400.0, y, amount),
+        ]
+    };
+    let head = vec![
+        (40.0, 60.0, "Date"),
+        (140.0, 60.0, "Description"),
+        (400.0, 60.0, "Amount"),
+    ];
+    let first = [head, row(80.0, "Shop", "-45.10")].concat();
+    let next = [
+        vec![(140.0, 40.0, "Purchases")],
+        row(60.0, "Diner", "-12.90"),
+    ]
+    .concat();
+    let s = read_bank(&pdf(&[first, next]));
+    assert_eq!(s.notes, [INCOMPLETE_NAMES]);
+}
