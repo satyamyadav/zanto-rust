@@ -2,22 +2,20 @@ use super::*;
 use zanto_core::rusqlite::types::ValueRef;
 
 #[test]
-fn schema_created_and_seeds_default_categories() {
-    let (app, ds, _dir) = app_and_store();
-    // First access ensures schema + seeds.
-    app.query(&ds, "profile", json!({})).unwrap();
-    let cats = ds.with_conn(|c| category_names(c, "/ws")).unwrap();
-    for d in super::super::schema::DEFAULT_EXPENSE_CATEGORIES {
-        assert!(cats.iter().any(|n| n == d), "missing seeded category {d}");
-    }
-    assert!(cats.iter().any(|n| n == "income"));
+fn a_new_installation_starts_with_categories_and_no_account() {
+    let f = app_and_store();
+    let list = ask(&f, "categories", json!({}))["categories"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 16);
+    assert_eq!(find(&list, "name", "Salary")["type"], "income");
+    assert_eq!(find(&list, "name", "Cash")["type"], "expense");
+    assert_eq!(ask(&f, "accounts", json!({}))["accounts"], json!([]));
 }
 
 #[test]
 fn fk_rejects_orphan_transaction() {
-    let (app, ds, _dir) = app_and_store();
-    app.query(&ds, "profile", json!({})).unwrap(); // ensure schema
-                                                   // account_id 9999 doesn't exist → FK violation.
+    let (_app, ds, _dir) = app_and_store();
+    open(&ds).unwrap(); // ensure schema
+                        // account_id 9999 doesn't exist → FK violation.
     let err = ds.with_conn(|c| {
         c.execute(
             "INSERT INTO fin_transactions
@@ -88,8 +86,7 @@ fn old_tables_are_copied_once_then_replaced() {
     let (app, ds, dir) = old_database(OLD_DATA);
     let accounts = app.query(&ds, "accounts", json!({})).unwrap();
     assert_eq!(accounts["accounts"], json!([]));
-    app.action(&ds, "add_transaction", json!({ "amount": 5 }))
-        .unwrap();
+    save_account(&app, &ds, json!({ "name": "New" }));
     let other_tables: i64 = ds
         .with_conn(|c| c.query_row("SELECT COUNT(*) FROM data_stores", [], |r| r.get(0)))
         .unwrap();
@@ -105,18 +102,17 @@ fn old_tables_are_copied_once_then_replaced() {
     assert_eq!(old, 3.5);
 
     // The next start changes nothing.
-    let rows = FinanceApp::default()
-        .query(&ds, "list_transactions", json!({}))
+    let list = FinanceApp::default()
+        .query(&ds, "accounts", json!({}))
         .unwrap();
-    assert_eq!(rows["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(list["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(copies(&dir).len(), 1);
 }
 
 #[test]
 fn empty_old_tables_are_replaced_without_a_copy() {
     let (app, ds, dir) = old_database("");
-    app.action(&ds, "add_transaction", json!({ "amount": 5 }))
-        .unwrap();
+    save_account(&app, &ds, json!({ "name": "New" }));
     assert!(copies(&dir).is_empty());
 }
 

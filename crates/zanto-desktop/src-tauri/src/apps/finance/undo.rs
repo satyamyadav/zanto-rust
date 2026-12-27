@@ -5,11 +5,11 @@
 //! but only if nothing changed those rows since.
 
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 /// Operations kept; older ones can no longer be undone.
-const KEPT: i64 = 50;
+const KEPT: i64 = 200;
 
 /// Parents before children.
 const TABLES: &[&str] = &[
@@ -110,65 +110,148 @@ pub(super) fn recorded<T>(
     Ok((kept, out))
 }
 
-/// The latest operations, newest first.
-pub(super) fn list_changes(data: &DataStore) -> Result<Value, String> {
-    ensure(data)?;
-    let ws = data.workspace().to_string();
-    let list: Vec<Value> = sql(data, |c| {
-        c.prepare(
-            "SELECT id, label, made_by, created_at FROM fin_operations o WHERE workspace = ?1
-               AND EXISTS(SELECT 1 FROM fin_changes WHERE operation_id = o.id)
-             ORDER BY id DESC LIMIT 20",
-        )?
-        .query_map([&ws], |r| {
-            Ok(json!({
-                "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "by": r.get::<_, String>(2)?,
-                "time": format_ts_display(r.get::<_, i64>(3)? as u64),
-            }))
-        })?
-        .collect()
-    })?;
+/// `Change` in `ipc.ts`. `count`: payments that are different since. `import`: a file, or a
+/// held statement that was added.
+const CHANGE: &str = "SELECT o.id, o.label, o.made_by, o.created_at,
+        (SELECT COUNT(*) FROM (SELECT MIN(id) AS a, MAX(id) AS b FROM fin_changes
+                               WHERE operation_id = o.id AND table_name = 'fin_transactions' GROUP BY row_id) r
+         JOIN fin_changes x ON x.id = r.a JOIN fin_changes y ON y.id = r.b WHERE x.before_json IS NOT y.after_json),
+        EXISTS(SELECT 1 FROM fin_changes WHERE operation_id = o.id AND table_name = 'fin_statements' AND after_json IS NOT NULL
+               AND (before_json IS NULL OR json_extract(before_json, '$.status') = 'held' != (json_extract(after_json, '$.status') = 'held')))
+    FROM fin_operations o WHERE o.workspace = ?1";
+
+fn change_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "by": r.get::<_, String>(2)?,
+        "time": format_ts_display(r.get::<_, i64>(3)? as u64), "count": r.get::<_, i64>(4)?, "import": r.get::<_, bool>(5)?,
+    }))
+}
+
+/// The 50 latest operations, newest first.
+pub(super) fn changes(c: &Connection, ws: &str) -> Res<Value> {
+    let list: Vec<Value> = c
+        .prepare_cached(&format!("{CHANGE} ORDER BY o.id DESC LIMIT 50"))?
+        .query_map([ws], change_json)?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(json!({ "changes": list }))
 }
 
-const CHANGED_SINCE: &str = "this can't be undone: something it changed was changed or used again later. Undo the later change first";
+const CHANGED_SINCE: &str = "This can't be undone: something it changed was used again later.";
 
 type Rows = BTreeMap<i64, (Option<String>, Option<String>)>;
 
-/// Undo the operation `args.id` as a whole, or refuse.
+/// Undo the operations `args.ids`, newest first, all or none. If later ones are in the way,
+/// nothing is undone, and the answer names them.
 pub(super) fn undo(data: &DataStore, args: &Value) -> Result<Value, String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    ensure(data)?;
-    let id = id_arg(args)?;
-    let ws = data.workspace().to_string();
-    let label = sql(data, |c| {
+    let mut ids = ids_arg(args)?;
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    ids.dedup();
+    let tried = sql(data, |c| {
+        let ws = data.workspace();
         let tx = c.unchecked_transaction()?;
-        let Some(label) = tx
-            .query_row(
-                "SELECT label FROM fin_operations WHERE id = ?1 AND workspace = ?2",
-                params![id, ws],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-        else {
-            return Ok(Err("this change can no longer be undone".to_string()));
-        };
+        let known: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM fin_operations WHERE workspace = ?1 AND id IN (SELECT value FROM json_each(?2))",
+            params![ws, json!(ids).to_string()],
+            |r| r.get(0),
+        )?;
+        if ids.is_empty() || known != ids.len() as i64 {
+            return Ok(Err("This change can no longer be undone.".to_string()));
+        }
         // Rows point at each other, so they are only checked at the end.
         tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-        if !revert(&tx, &ws, id)? {
-            return Ok(Err(CHANGED_SINCE.to_string()));
-        }
-        tx.execute("DELETE FROM fin_operations WHERE id = ?1", [id])?;
-        Ok(match tx.commit() {
-            Ok(()) => Ok(label),
-            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) => {
-                Err(CHANGED_SINCE.to_string())
+        let all = || -> rusqlite::Result<bool> {
+            for id in &ids {
+                if !revert(&tx, ws, *id)? {
+                    return Ok(false);
+                }
+                tx.execute("DELETE FROM fin_operations WHERE id = ?1", [id])?;
             }
-            Err(e) => Err(e.to_string()),
-        })
+            Ok(true)
+        };
+        let constraint = |e: &rusqlite::Error| {
+            e.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation)
+        };
+        Ok(Ok(match all() {
+            Ok(false) => false,
+            Ok(true) => match tx.commit() {
+                Ok(()) => true,
+                Err(e) if constraint(&e) => false,
+                Err(e) => return Err(e),
+            },
+            Err(e) if constraint(&e) => false,
+            Err(e) => return Err(e),
+        }))
     })??;
-    Ok(json!({ "status": "undone", "label": label }))
+    let blocked: Vec<Value> = match tried {
+        true => Vec::new(),
+        false => sql(data, |c| in_the_way(c, data.workspace(), &ids))?,
+    };
+    if !tried && blocked.is_empty() {
+        return Err(CHANGED_SINCE.to_string());
+    }
+    Ok(json!({ "change": null, "blockedBy": blocked }))
 }
+
+/// The later operations that must be undone too: those that touched the same rows, those
+/// that use what one of `ids` made, or took away what it needs, and those in the way of them.
+fn in_the_way(c: &Connection, ws: &str, ids: &[i64]) -> rusqlite::Result<Vec<Value>> {
+    let first = ids.iter().min().copied().unwrap_or(0);
+    let mut read = c.prepare(
+        "SELECT operation_id, table_name, row_id, before_json, after_json FROM fin_changes
+         WHERE operation_id >= ?1 AND table_name != 'fin_matches' ORDER BY operation_id",
+    )?;
+    let mut rows = read.query([first])?;
+    // Per operation: the rows it touched, and the rows that those point at.
+    let mut touched: BTreeMap<i64, HashSet<(String, i64)>> = BTreeMap::new();
+    let mut used: HashMap<i64, HashSet<(String, i64)>> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (id, table): (i64, String) = (r.get(0)?, r.get(1)?);
+        for json in [r.get::<_, Option<String>>(3)?, r.get(4)?]
+            .into_iter()
+            .flatten()
+        {
+            let row: Value = serde_json::from_str(&json).unwrap_or_default();
+            for (column, target) in POINTERS {
+                if let Some(to) = row[*column].as_i64() {
+                    used.entry(id).or_default().insert((target.to_string(), to));
+                }
+            }
+        }
+        touched.entry(id).or_default().insert((table, r.get(2)?));
+    }
+    let nothing = HashSet::new();
+    let mut wanted: BTreeSet<i64> = ids.iter().copied().collect();
+    for (id, mine) in &touched {
+        let uses = used.get(id).unwrap_or(&nothing);
+        let blocks = wanted.range(..id).any(|earlier| {
+            let theirs = touched.get(earlier).unwrap_or(&nothing);
+            let needs = used.get(earlier).unwrap_or(&nothing);
+            !mine.is_disjoint(theirs) || !uses.is_disjoint(theirs) || !mine.is_disjoint(needs)
+        });
+        if blocks {
+            wanted.insert(*id);
+        }
+    }
+    wanted.retain(|id| !ids.contains(id));
+    // A name that is taken again leaves no such trace: then it is all the later ones.
+    let some = json!(wanted).to_string();
+    c.prepare(&format!(
+        "{CHANGE} AND o.id > ?2 AND o.id NOT IN (SELECT value FROM json_each(?3))
+         AND (json_array_length(?4) = 0 OR o.id IN (SELECT value FROM json_each(?4))) ORDER BY o.id DESC"
+    ))?
+    .query_map(params![ws, first, json!(ids).to_string(), some], change_json)?
+    .collect()
+}
+
+/// Columns that point at a row of another table.
+const POINTERS: &[(&str, &str)] = &[
+    ("account_id", "fin_accounts"),
+    ("category_id", "fin_categories"),
+    ("transfer_id", "fin_transfers"),
+    ("statement_id", "fin_statements"),
+    ("transaction_id", "fin_transactions"),
+];
 
 /// Returns false if a row is no longer as the operation left it.
 fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {

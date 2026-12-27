@@ -310,18 +310,22 @@ pub(super) fn recheck(c: &Connection, ws: &str, txn: i64) -> rusqlite::Result<()
         "DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id)",
         [txn],
     )?;
-    let (account, date): (i64, String) = c.query_row(
-        "SELECT account_id, transaction_date FROM fin_transactions WHERE id = ?1",
+    // Its statement rows keep the day and account of the file, whatever the user changed.
+    let (account, start, end): (i64, String, String) = c.query_row(
+        "SELECT COALESCE(s.account_id, t.account_id), MIN(t.transaction_date, COALESCE(MIN(r.row_date), '9')),
+                MAX(t.transaction_date, COALESCE(MAX(r.row_date), ''))
+         FROM fin_transactions t LEFT JOIN fin_statement_rows r ON r.transaction_id = t.id
+         LEFT JOIN fin_statements s ON s.id = r.statement_id WHERE t.id = ?1",
         [txn],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &date, &date)?
+    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &start, &end)?
         .into_iter()
         .filter(|f| !f.deleted)
         .partition(|f| f.txn == txn);
     suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
     tidy(c, txn)?;
-    link_transfers(c, ws, Some(HashSet::from([txn])), &date, &date)?;
+    link_transfers(c, ws, Some(HashSet::from([txn])), &start, &end)?;
     Ok(())
 }
 

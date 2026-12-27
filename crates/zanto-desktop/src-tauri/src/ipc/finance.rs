@@ -3,11 +3,12 @@
 
 use super::base::Base;
 use super::files::Picked;
-use super::{changed, not_yet, Area};
+use super::{changed, Area};
 use crate::apps::finance::{self, FinanceApp, StatementFile};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Runtime, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use zanto_core::tools::docs::parse_table::MAX_BYTES;
 
 #[tauri::command]
@@ -93,9 +94,25 @@ pub async fn import_statement<R: Runtime>(
     Ok(answer)
 }
 
+/// Save the payments of `filter` as a CSV file. Null if the user closed the dialog.
 #[tauri::command]
-pub fn finance_export() -> Result<Value, String> {
-    not_yet()
+pub async fn finance_export<R: Runtime>(
+    window: WebviewWindow<R>,
+    base: State<'_, Base>,
+    filter: Value,
+) -> Result<Option<Value>, String> {
+    let (name, csv) = finance::export(base.data()?, &filter)?;
+    let dialog = window.dialog().file().set_parent(&window);
+    let Some(chosen) = dialog
+        .set_file_name(name)
+        .add_filter("CSV", &["csv"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, csv).map_err(|e| format!("The file could not be saved: {e}"))?;
+    Ok(Some(json!({ "path": path })))
 }
 
 #[cfg(test)]

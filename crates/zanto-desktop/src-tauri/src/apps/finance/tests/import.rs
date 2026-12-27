@@ -6,8 +6,8 @@ fn a_verified_statement_fills_the_ledger_once() {
     let bank = save_account(&app, &ds, json!({ "name": "Bank", "type": "checking" }));
     app.action(
         &ds,
-        "save_category_rule",
-        json!({ "merchant_contains": "netflix", "category": "entertainment" }),
+        "save_rule",
+        json!({ "contains": "netflix", "category": "Fun", "alsoOlder": false }),
     )
     .unwrap();
 
@@ -21,17 +21,13 @@ fn a_verified_statement_fills_the_ledger_once() {
         (&json!(50.0), &json!(10.0), &json!(140.0))
     );
     assert_eq!(balance(&app, &ds, "Bank"), 140.0);
-    let rows = app
-        .query(
-            &ds,
-            "list_transactions",
-            json!({ "category": "entertainment" }),
-        )
-        .unwrap();
+    let f = (app, ds, _dir);
+    let fun = found(&f, json!({ "categories": ["Fun"] }));
     assert_eq!(
-        find(&rows["rows"], "merchant", "Netflix")["source"],
-        json!("import")
+        (&fun[0]["name"], &fun[0]["source"], &fun[0]["categoryBy"]),
+        (&json!("Netflix"), &json!("import"), &json!("rule"))
     );
+    let (app, ds, _dir) = f;
 
     let again = import(&ds, bank, NOVEMBER, json!({}));
     assert_eq!(again["problem"]["code"], json!("already_imported"));
@@ -282,13 +278,9 @@ fn the_first_statement_gives_the_balance_and_no_later_one_moves_it() {
     import(&ds, bank, NOVEMBER, json!({}));
     assert_eq!(balance(&app, &ds, "Bank"), 100.0);
     // Something typed for a day before is already in the balance.
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 7, "account": "Bank", "date": "2026-10-01" }),
-    )
-    .unwrap();
-    assert_eq!(balance(&app, &ds, "Bank"), 100.0);
+    let f = (app, ds, _dir);
+    typed(&f, bank, "2026-10-01", "Old", -7.0);
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 100.0);
 }
 
 #[test]
@@ -383,52 +375,30 @@ fn the_private_checker_compares_with_expected_rows() {
 
 #[test]
 fn a_statement_shows_exactly_its_own_transactions() {
-    let (app, ds, _dir) = app_and_store();
-    let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
-    let own = |id: &Value| {
-        let rows = app
-            .query(&ds, "list_transactions", json!({ "statement": id }))
-            .unwrap()["rows"]
-            .clone();
-        let mut names: Vec<String> = rows
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| format!("{} {}", r["type"], r["merchant"]))
-            .collect();
-        names.sort();
-        names
-    };
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 3, "merchant": "Typed", "account": "Bank" }),
-    )
-    .unwrap();
-    let november = import(&ds, bank, NOVEMBER, json!({}))["statement_id"].clone();
-    let held = import(&ds, bank, BROKEN, json!({}))["statement_id"].clone();
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let own = |id: &Value| found(&f, json!({ "statementId": id }));
+    typed(&f, bank, "2026-11-02", "Typed", -3.0);
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let held = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
     assert_eq!(own(&november).len(), 2);
     assert_eq!(own(&held).len(), 0);
     assert_eq!(own(&json!(999)).len(), 0);
+    assert_eq!(
+        own(&november)[1]["statement"],
+        json!({ "id": november, "file": "made-up.csv", "page": 1, "line": 3, "text": "13/11/2026 Netflix 10.00 90.00" })
+    );
 
     // A row that became part of a transfer is still shown.
-    let card = save_account(&app, &ds, json!({ "name": "Card", "type": "credit" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
     import(
-        &ds,
+        &f.1,
         card,
         "Date,Description,Amount\n2026-11-13,Card payment,-10.00\n",
         json!({ "unsigned_is": "out" }),
     );
-    let open = app.query(&ds, "reviews", json!({})).unwrap()["matches"].clone();
-    let transfer = open
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["kind"] == json!("transfer"))
-        .unwrap()["id"]
-        .clone();
-    app.action(&ds, "confirm_matches", json!({ "ids": [transfer] }))
-        .unwrap();
+    let open = find(&json!(reviews(&f)), "kind", "transfer");
+    act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
     assert_eq!(own(&november).len(), 2);
-    assert!(own(&november).iter().any(|n| n.contains("transfer")));
+    assert_eq!(own(&november)[1]["kind"], "transfer");
 }

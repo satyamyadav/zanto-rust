@@ -34,6 +34,20 @@ pub(super) fn to_major(minor: i64, decimals: u32) -> f64 {
     minor as f64 / 10f64.powi(decimals as i32)
 }
 
+/// Exact, for a file: 1050 → "10.50".
+pub(super) fn plain_amount(minor: i64, decimals: u32) -> String {
+    let unit = 10i64.pow(decimals);
+    match decimals {
+        0 => minor.to_string(),
+        d => format!(
+            "{}.{:0width$}",
+            minor / unit,
+            minor % unit,
+            width = d as usize
+        ),
+    }
+}
+
 /// Read an amount from JSON: a number, or text whose separators are clear.
 pub(super) fn amount_from_json(v: &Value, decimals: u32) -> Result<i64, String> {
     match v {

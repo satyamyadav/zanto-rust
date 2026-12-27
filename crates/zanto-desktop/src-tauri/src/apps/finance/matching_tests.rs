@@ -1,26 +1,25 @@
 //! Matching through the real app: import made-up statements, look at the ledger.
 
-use super::super::tests::{app_and_store, balance, find, import, save_account};
+use super::super::tests::{app_and_store, balance, find, import, save_account, typed, worth};
 use super::*;
 
 pub(in super::super) type Finance = (FinanceApp, DataStore, tempfile::TempDir);
 
 /// What the ledger says, in an order that doesn't depend on the imports.
 pub(in super::super) fn ledger(f: &Finance) -> Vec<String> {
-    let rows = f.0.query(&f.1, "list_transactions", json!({})).unwrap();
-    let mut out: Vec<String> = rows["rows"]
-        .as_array()
-        .unwrap()
+    let mut out: Vec<String> = found(f, json!({}))
         .iter()
-        .map(|r| {
-            format!(
-                "{} {} {} {}",
-                r["date"], r["type"], r["amount"], r["merchant"]
-            )
-        })
+        .map(|r| format!("{} {} {} {}", r["date"], r["kind"], r["amount"], r["name"]))
         .collect();
     out.sort();
     out
+}
+
+/// The payments of a filter, newest first.
+pub(in super::super) fn found(f: &Finance, filter: Value) -> Vec<Value> {
+    let args = json!({ "filter": filter, "offset": 0, "limit": 100_000 });
+    let rows = f.0.query(&f.1, "transactions", args).unwrap()["rows"].take();
+    rows.as_array().unwrap().clone()
 }
 
 pub(in super::super) fn reviews(f: &Finance) -> Vec<Value> {
@@ -155,7 +154,7 @@ fn a_typed_entry_is_only_suggested_and_a_no_is_remembered() {
     act(
         &f,
         "add_transaction",
-        json!({ "amount": 200, "merchant": "Landlord", "category": "rent", "account": "Bank", "date": "2026-12-08" }),
+        json!({ "accountId": bank, "direction": "out", "name": "Landlord", "amount": 200, "date": "2026-12-08", "category": "Home" }),
     );
     let r = import(&f.1, bank, &with_balance(10000, LONG), json!({}));
     assert_eq!(
@@ -170,43 +169,27 @@ fn a_typed_entry_is_only_suggested_and_a_no_is_remembered() {
 
     // The typed entry is older, so it stays, with its category.
     act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
-    let rows =
-        f.0.query(&f.1, "list_transactions", json!({ "category": "rent" }))
-            .unwrap();
-    assert_eq!(
-        (
-            rows["rows"].as_array().unwrap().len(),
-            &rows["rows"][0]["merchant"]
-        ),
-        (1, &json!("Landlord"))
-    );
+    let rows = found(&f, json!({ "categories": ["Home"] }));
+    assert_eq!((rows.len(), &rows[0]["name"]), (1, &json!("Landlord")));
 
     // The other way round: typed after the import.
-    let gift = act(
-        &f,
-        "add_transaction",
-        json!({ "amount": 9.99, "merchant": "Gift", "account": "Bank", "date": "2026-12-21" }),
-    );
+    let gift = typed(&f, bank, "2026-12-21", "Gift", -9.99);
     let open = reviews(&f);
     assert_eq!(open.len(), 1);
     act(&f, "reject_matches", json!({ "ids": [open[0]["id"]] }));
     act(
         &f,
         "update_transaction",
-        json!({ "id": gift["id"], "date": "2026-12-20" }),
+        json!({ "id": gift, "set": { "date": "2026-12-20" } }),
     );
     assert_eq!(reviews(&f).len(), 0);
     // A changed amount withdraws an open question.
-    let shop = act(
-        &f,
-        "add_transaction",
-        json!({ "amount": 9.99, "account": "Bank", "date": "2026-12-20" }),
-    );
+    let shop = typed(&f, bank, "2026-12-20", "", -9.99);
     assert_eq!(reviews(&f).len(), 1);
     act(
         &f,
         "update_transaction",
-        json!({ "id": shop["id"], "amount": 3 }),
+        json!({ "id": shop, "set": { "amount": 3 } }),
     );
     assert_eq!(reviews(&f).len(), 0);
 }
@@ -274,17 +257,12 @@ fn card_payments_and_refunds() {
     act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
     let after = overview(&f, "AED");
     assert_eq!(
-        (&after["income"], &after["spent"], &after["net_worth"]),
-        (&json!(1000.0), &json!(100.0), &before["net_worth"])
+        (&after["income"], &after["spent"], &after["totals"]),
+        (&json!(1000.0), &json!(100.0), &before["totals"])
     );
     assert_eq!(
         (balance(&f.0, &f.1, "Bank"), balance(&f.0, &f.1, "Card")),
         (700.0, 200.0)
-    );
-    assert_eq!(
-        f.0.query(&f.1, "monthly_summary", json!({ "currency": "AED" }))
-            .unwrap()["total"],
-        json!(100.0)
     );
 }
 
@@ -318,10 +296,11 @@ fn a_typed_transfer_survives_importing_both_sides() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let savings = save_account(&f.0, &f.1, json!({ "name": "Savings", "type": "savings" }));
+    let sent = typed(&f, bank, "2026-12-13", "", -50.0);
     act(
         &f,
-        "add_transfer",
-        json!({ "amount": 50, "from_account": "Bank", "to_account": "Savings", "date": "2026-12-13" }),
+        "link_transfer",
+        json!({ "id": sent, "accountId": savings }),
     );
     let file =
         |amount: &str| format!("Date,Description,Reference,Amount\n2026-12-13,Move,FT1,{amount}\n");
@@ -336,7 +315,7 @@ fn a_typed_transfer_survives_importing_both_sides() {
         let open = reviews(&f);
         act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
     }
-    assert_eq!((ledger(&f).len(), reviews(&f).len()), (1, 0));
+    assert_eq!((ledger(&f).len(), reviews(&f).len()), (2, 0));
     assert_eq!(
         (balance(&f.0, &f.1, "Bank"), balance(&f.0, &f.1, "Savings")),
         (-50.0, 50.0)
@@ -366,33 +345,25 @@ fn currencies_meet_only_through_a_typed_rate() {
         (0, &Value::Null)
     );
 
-    let accounts = act(&f, "save_rate", json!({ "from": "INR", "rate": 0.0425 }));
+    act(&f, "save_rate", json!({ "from": "INR", "rate": 0.0425 }));
+    let accounts = f.0.query(&f.1, "accounts", json!({})).unwrap();
     // −100 + 2300 × 0.0425 = −2.25
     assert_eq!(
-        (
-            &accounts["combined"]["total"],
-            &accounts["combined"]["currency"]
-        ),
-        (&json!(-2.25), &json!("AED"))
+        accounts["combined"],
+        json!({ "currency": "AED", "amount": -2.25 })
     );
-    assert_eq!(accounts["combined"]["rates"][0]["date"], json!(today()));
+    assert_eq!(accounts["rates"][0]["date"], json!(today()));
     let open = reviews(&f);
     assert_eq!(open.len(), 1);
     act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
-    for (currency, worth) in [("AED", -100.0), ("INR", 2300.0)] {
-        let o = overview(&f, currency);
-        assert_eq!(
-            (&o["net_worth"], &o["balance"]),
-            (&json!(worth), &json!(0.0)),
-            "{currency}"
-        );
+    for (currency, total) in [("AED", -100.0), ("INR", 2300.0)] {
+        assert_eq!(worth(&f, currency), total);
+        assert_eq!(overview(&f, currency)["net"], json!(0.0), "{currency}");
     }
 
-    act(
-        &f,
-        "add_transfer",
-        json!({ "amount": 10, "from_account": "Dubai", "to_account": "Mumbai", "to_amount": 230 }),
-    );
+    let sent = typed(&f, aed, &today(), "", -10.0);
+    let link = json!({ "id": sent, "accountId": inr, "otherAmount": 230 });
+    act(&f, "link_transfer", link);
     assert_eq!(
         (balance(&f.0, &f.1, "Dubai"), balance(&f.0, &f.1, "Mumbai")),
         (-110.0, 2530.0)
@@ -403,10 +374,9 @@ fn currencies_meet_only_through_a_typed_rate() {
             .action(&f.1, "save_rate", json!({ "from": "INR", "rate": bad }))
             .is_err());
     }
-    assert_eq!(
-        act(&f, "save_rate", json!({ "from": "INR", "rate": null }))["combined"],
-        Value::Null
-    );
+    act(&f, "save_rate", json!({ "from": "INR", "rate": null }));
+    let accounts = f.0.query(&f.1, "accounts", json!({})).unwrap();
+    assert_eq!(accounts["combined"], Value::Null);
 }
 
 #[test]

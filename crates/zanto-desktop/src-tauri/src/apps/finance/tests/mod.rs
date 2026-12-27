@@ -1,6 +1,7 @@
 //! Tests of the finance app, by the file they test. Shared helpers are here;
 //! their amounts are minor units.
 
+use super::matching::tests::{act, found, reviews, Finance};
 use super::*;
 use tempfile::TempDir;
 use zanto_core::data::DataStore;
@@ -13,23 +14,9 @@ mod ledger;
 mod overview;
 mod plans;
 mod schema;
-mod settings;
-
-fn txn(kind: TxnKind, amount: i64, date: &str) -> Txn {
-    Txn {
-        id: 0,
-        kind,
-        amount,
-        currency: "USD".into(),
-        category: "dining".into(),
-        date: date.into(),
-        merchant: String::new(),
-        note: String::new(),
-        account: "Checking".into(),
-        to: None,
-        source: "manual".into(),
-    }
-}
+mod shapes;
+mod speed;
+mod statements;
 
 pub(super) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
     let dir = TempDir::new().unwrap();
@@ -37,10 +24,55 @@ pub(super) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
     (FinanceApp::default(), ds, dir)
 }
 
+/// A checking account in USD, if `args` doesn't say something else.
 pub(super) fn save_account(app: &FinanceApp, ds: &DataStore, args: Value) -> i64 {
-    let name = args["name"].clone();
-    let out = app.action(ds, "save_account", args).unwrap();
-    find(&out["accounts"], "name", name)["id"].as_i64().unwrap()
+    let mut all = json!({ "type": "checking", "currency": "USD" });
+    for (key, value) in args.as_object().unwrap() {
+        all[key] = value.clone();
+    }
+    app.action(ds, "save_account", all).unwrap()["id"]
+        .as_i64()
+        .unwrap()
+}
+
+/// A typed payment: below 0 is money out.
+pub(super) fn typed(f: &Finance, account: i64, date: &str, name: &str, amount: f64) -> Value {
+    let direction = if amount < 0.0 { "out" } else { "in" };
+    let args = json!({ "accountId": account, "direction": direction, "name": name, "amount": amount.abs(), "date": date });
+    act(f, "add_transaction", args)["id"].clone()
+}
+
+/// All balances of a currency together.
+pub(super) fn worth(f: &Finance, currency: &str) -> f64 {
+    let accounts = ask(f, "accounts", json!({}));
+    find(&accounts["totals"], "currency", currency)["amount"]
+        .as_f64()
+        .unwrap()
+}
+
+pub(super) fn ask(f: &Finance, query: &str, args: Value) -> Value {
+    f.0.query(&f.1, query, args).unwrap()
+}
+
+/// Money in minor units, to compare and add without floats.
+fn minor(v: &Value) -> i64 {
+    amount_from_json(v, 2).unwrap()
+}
+
+fn refused(f: &Finance, action: &str, args: Value) -> String {
+    f.0.action(&f.1, action, args).unwrap_err()
+}
+
+/// `n` days ago, or later if below 0.
+fn days_ago(f: &Finance, n: i64) -> String {
+    f.1.with_conn(|c| {
+        c.query_row(
+            "SELECT date(?1, ?2)",
+            params![today(), format!("{} days", -n)],
+            |r| r.get(0),
+        )
+    })
+    .unwrap()
 }
 
 pub(super) fn find(list: &Value, key: &str, value: impl Into<Value>) -> Value {
@@ -85,143 +117,9 @@ pub(super) fn balance(app: &FinanceApp, ds: &DataStore, name: &str) -> f64 {
         .unwrap()
 }
 
-fn row_count(app: &FinanceApp, ds: &DataStore) -> usize {
-    app.query(ds, "list_transactions", json!({})).unwrap()["rows"]
-        .as_array()
-        .unwrap()
-        .len()
-}
-
-/// Current month as `YYYY-MM` (matches the app's `today()`), for month-scoped tests.
-fn today_month() -> String {
-    today()[..7].to_string()
-}
-
-/// Replace every value by its type, and every list by its different item shapes.
-fn shape(v: &Value) -> Value {
-    match v {
-        Value::Object(o) => o
-            .iter()
-            .map(|(k, v)| (k.clone(), shape(v)))
-            .collect::<serde_json::Map<_, _>>()
-            .into(),
-        Value::Array(a) => {
-            assert!(
-                !a.is_empty(),
-                "fill every list, or its shape goes unchecked"
-            );
-            let mut shapes: Vec<Value> = Vec::new();
-            for s in a.iter().map(shape) {
-                if !shapes.contains(&s) {
-                    shapes.push(s);
-                }
-            }
-            shapes.into()
-        }
-        Value::Null => json!("null"),
-        Value::Bool(_) => json!("bool"),
-        Value::Number(_) => json!("number"),
-        Value::String(_) => json!("string"),
-    }
-}
-
-/// `contract/fixtures/finance_queries.json` holds the shapes until 1f gives those of `ipc.ts`.
-#[test]
-fn responses_match_the_fixture() {
-    let (app, ds, _dir) = app_and_store();
-    let m = today_month();
-    save_account(
-        &app,
-        &ds,
-        json!({ "name": "Bank", "type": "checking", "opening_balance": 100 }),
-    );
-    for month in last_n_months(&m, 4) {
-        app.action(&ds, "add_transaction", json!({ "amount": 90, "merchant": "Netflix", "category": "dining", "account": "Bank", "date": format!("{month}-01") })).unwrap();
-    }
-    // Rent is over budget; dining's limit sits just above its spend, so it is on pace
-    // to exceed on every day but the last of a month.
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 50, "category": "rent", "account": "Bank", "date": format!("{m}-01") }),
-    )
-    .unwrap();
-    app.action(&ds, "save_budgets", json!({ "budgets": [{ "category": "dining", "limit": 90.01 }, { "category": "rent", "limit": 10 }] })).unwrap();
-    app.action(&ds, "save_goals", json!({ "goals": [{ "name": "Trip", "kind": "savings", "account": "Bank", "target": 10, "target_date": "2027-01-01" },
-        { "name": "Card", "kind": "debt", "account": "Bank", "target": 10, "target_date": "2027-01-01" }] })).unwrap();
-    app.action(
-        &ds,
-        "add_transfer",
-        json!({ "amount": 1, "from_account": "Bank", "to_account": "Cash" }),
-    )
-    .unwrap();
-
-    let bank = app.query(&ds, "accounts", json!({})).unwrap()["accounts"][0]["id"]
+fn row_count(app: &FinanceApp, ds: &DataStore) -> i64 {
+    let args = json!({ "filter": {}, "offset": 0, "limit": 0 });
+    app.query(ds, "transactions", args).unwrap()["total"]
         .as_i64()
-        .unwrap();
-    let mut held = import(&ds, bank, BROKEN, json!({}));
-    let asks = import(
-        &ds,
-        bank,
-        "Date,Description,Amount,Balance\n01/10/2026,Tea,-5.25,9.00\n02/10/2026,Tea,-5.25,3.75\n",
-        json!({}),
-    );
-
-    held["asks"] = asks["asks"].clone(); // empty when held, so its shape would go unchecked
-
-    // Two unconnected statements, a typed copy of a row, a rate and a refund.
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 10, "merchant": "Netflix", "account": "Bank", "date": "2026-11-13" }),
-    )
-    .unwrap();
-    import(&ds, bank, NOVEMBER, json!({}));
-    import(
-        &ds,
-        bank,
-        &NOVEMBER
-            .replace("100.00", "200.00")
-            .replace(",90.00", ",190.00")
-            .replace("140.00", "240.00")
-            .replace("/11/", "/09/"),
-        json!({}),
-    );
-    save_account(
-        &app,
-        &ds,
-        json!({ "name": "Mumbai", "type": "credit", "currency": "INR" }),
-    );
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "type": "income", "amount": 5, "account": "Mumbai" }),
-    )
-    .unwrap();
-    app.action(&ds, "save_rate", json!({ "from": "INR", "rate": 0.012 }))
-        .unwrap();
-
-    let mut overview = app.query(&ds, "overview", json!({})).unwrap();
-    if overview["pace_warnings"] == json!([]) {
-        overview["pace_warnings"] =
-            json!([{ "category": "", "limit": 0, "spent": 0, "projected": 0 }]);
-    }
-    let got = json!({
-        "accounts": app.query(&ds, "accounts", json!({})).unwrap(),
-        "list_transactions": app.query(&ds, "list_transactions", json!({})).unwrap(),
-        "monthly_summary": app.query(&ds, "monthly_summary", json!({})).unwrap(),
-        "overview": overview,
-        "reviews": app.query(&ds, "reviews", json!({})).unwrap(),
-        "statements": app.query(&ds, "statements", json!({})).unwrap(),
-        "statement": app.query(&ds, "statement", json!({ "id": held["statement_id"] })).unwrap(),
-        "import_held": held,
-        "import_asks": asks,
-        "import_refused": import(&ds, bank, "", json!({})),
-        "changes": app.query(&ds, "changes", json!({})).unwrap(),
-        "undone": app.action(&ds, "undo", json!({ "id": app.query(&ds, "changes", json!({})).unwrap()["changes"][0]["id"] })).unwrap(),
-    });
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../contract/fixtures/finance_queries.json");
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(shape(&got), shape(&fixture["response"]), "{:#}", got);
+        .unwrap()
 }

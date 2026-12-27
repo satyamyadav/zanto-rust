@@ -1,7 +1,7 @@
 //! Undo is tested by comparing every finance table before and after.
 
 use super::super::matching::tests::{act, ledger, reviews, with_balance, Finance, LONG};
-use super::super::tests::{app_and_store, balance, import, save_account, BROKEN};
+use super::super::tests::{app_and_store, balance, import, save_account, typed, BROKEN};
 use super::*;
 
 /// Every row of every table that undo covers.
@@ -29,12 +29,16 @@ fn dump(f: &Finance) -> Vec<String> {
     out
 }
 
+fn all(f: &Finance) -> Value {
+    f.0.query(&f.1, "changes", json!({})).unwrap()["changes"].take()
+}
+
 fn last(f: &Finance) -> Value {
-    list_changes(&f.1).unwrap()["changes"][0].clone()
+    all(f)[0].clone()
 }
 
 fn undo_last(f: &Finance) -> Result<Value, String> {
-    f.0.action(&f.1, "undo", json!({ "id": last(f)["id"] }))
+    f.0.action(&f.1, "undo", json!({ "ids": [last(f)["id"]] }))
 }
 
 /// Every action, one after the other; each is undone, compared, and done again.
@@ -46,63 +50,87 @@ fn undo_puts_back_exactly_what_was_there() {
     let inr = save_account(&f.0, &f.1, json!({ "name": "Mumbai", "currency": "INR" }));
     let held = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
     let rows = f.0.query(&f.1, "statement", json!({ "id": held })).unwrap()["rows"].clone();
-    let t = act(
+    let on = "2026-12-03";
+    let t = typed(&f, bank, on, "Tea", -5.0);
+    let more = typed(&f, bank, on, "Tea house", -6.0);
+    let sent = typed(&f, bank, "2026-10-01", "Sent", -4.0);
+    typed(&f, card, "2026-12-08", "Landlord", -200.0);
+    let id = |args: Value, name: &str| act(&f, name, args)["id"].clone();
+    let tea = json!({ "contains": "tea", "category": "Fun", "alsoOlder": false });
+    let rule = id(tea, "save_rule");
+    let extra = id(
+        json!({ "name": "Extra", "type": "expense" }),
+        "save_category",
+    );
+    let old = id(json!({ "name": "Old", "type": "expense" }), "save_category");
+    let new = typed(&f, bank, on, "New", -1.0);
+    act(
         &f,
-        "add_transaction",
-        json!({ "amount": 5, "merchant": "Tea", "account": "Bank", "date": "2026-12-03" }),
-    )["id"]
-        .clone();
-    let rule = act(
+        "save_budget",
+        json!({ "category": "Extra", "currency": "USD", "limit": 9 }),
+    );
+    act(
         &f,
-        "save_category_rule",
-        json!({ "merchant_contains": "tea", "category": "dining" }),
-    )["id"]
-        .clone();
+        "set_category",
+        json!({ "ids": [new], "category": "Extra" }),
+    );
+    let budget =
+        f.0.query(&f.1, "budgets", json!({ "month": "2026-12" }))
+            .unwrap()["budgets"][0]["id"]
+            .clone();
+    let goal = json!({ "name": "Trip", "kind": "savings", "accountId": bank, "target": 10, "targetDate": null });
+    let goal = id(goal, "save_goal");
+    let pune = json!({ "id": inr, "name": "Pune", "type": "savings", "currency": "INR", "balance": { "amount": 3, "date": on } });
     let steps = [
         (
             "add_transaction",
-            json!({ "amount": 7, "merchant": "Bus", "account": "New" }),
+            json!({ "accountId": bank, "direction": "out", "name": "Bus", "amount": 7, "date": on }),
         ),
         (
             "update_transaction",
-            json!({ "id": t, "amount": 9, "category": "dining" }),
+            json!({ "id": t, "set": { "amount": 9, "category": "Fun" } }),
         ),
         (
-            "categorize_transactions",
-            json!({ "ids": [t], "category": "rent" }),
+            "set_category",
+            json!({ "ids": [t, more], "category": "Home" }),
         ),
-        (
-            "save_account",
-            json!({ "id": inr, "name": "Pune", "opening_balance": 3 }),
-        ),
+        ("set_excluded", json!({ "ids": [t], "value": "other" })),
+        ("link_transfer", json!({ "id": sent, "accountId": card })),
+        ("unlink_transfer", json!({ "id": sent })),
+        ("save_account", pune),
+        ("close_account", json!({ "id": inr })),
+        ("reopen_account", json!({ "id": inr })),
         ("delete_account", json!({ "id": inr })),
         ("save_rate", json!({ "from": "INR", "rate": 0.012 })),
         ("save_rate", json!({ "from": "INR", "rate": null })),
         (
-            "add_transfer",
-            json!({ "amount": 4, "from_account": "Bank", "to_account": "Card", "date": "2026-12-01" }),
+            "save_budget",
+            json!({ "category": "Fun", "currency": "USD", "limit": 90 }),
         ),
         (
-            "save_budgets",
-            json!({ "budgets": [{ "category": "dining", "limit": 90 }, { "category": "new", "limit": 9 }] }),
+            "save_budget",
+            json!({ "category": "Fun", "currency": "USD", "limit": 80 }),
         ),
+        ("delete_budget", json!({ "id": budget })),
         (
-            "save_budgets",
-            json!({ "budgets": [{ "category": "dining", "limit": 80 }] }),
+            "save_goal",
+            json!({ "id": goal, "name": "Trip", "kind": "savings", "accountId": bank, "target": 20, "targetDate": on }),
         ),
+        ("delete_goal", json!({ "id": goal })),
         (
-            "save_goals",
-            json!({ "goals": [{ "name": "Trip", "account": "Bank", "target": 10 }] }),
+            "save_rule",
+            json!({ "contains": "bus", "category": "Transport", "alsoOlder": true }),
         ),
+        ("delete_rule", json!({ "id": rule })),
+        ("save_category", json!({ "id": extra, "name": "Extras" })),
+        ("merge_category", json!({ "id": extra, "intoId": old })),
+        ("delete_category", json!({ "id": old })),
         (
-            "save_goals",
-            json!({ "goals": [{ "name": "Trip", "account": "Bank", "target": 20 }] }),
+            "save_money_settings",
+            json!({ "currency": "USD", "monthlyIncome": 10 }),
         ),
-        ("delete_category_rule", json!({ "id": rule })),
-        (
-            "save_profile",
-            json!({ "currency": "USD", "monthly_income": 10 }),
-        ),
+        ("save_money_settings", json!({ "currency": "EUR" })),
+        ("dismiss", json!({ "kind": "bill", "key": t.to_string() })),
         (
             "fix_statement_row",
             json!({ "id": rows[1]["id"], "amount": 4.5 }),
@@ -116,7 +144,9 @@ fn undo_puts_back_exactly_what_was_there() {
             json!({ "id": rows[0]["id"], "ignored": true }),
         ),
         ("finish_statement", json!({ "id": held, "accept": true })),
-        ("delete_transaction", json!({ "id": t })),
+        ("mark_checked", json!({ "id": held })),
+        ("delete_transactions", json!({ "ids": [t, more] })),
+        ("remove_statement", json!({ "id": held })),
     ];
     for (name, args) in steps {
         let before = dump(&f);
@@ -126,8 +156,6 @@ fn undo_puts_back_exactly_what_was_there() {
         assert_eq!(before, dump(&f), "{name}");
         act(&f, name, args);
     }
-    let _ = card;
-
     // Imports and matches, which touch the most tables.
     let long = with_balance(10000, LONG);
     let card_file = "Date,Description,Reference,Amount\n2026-12-09,Rent by card,,200.00\n2026-12-20,Payment,FT9,-9.99\n";
@@ -159,44 +187,73 @@ fn undo_puts_back_exactly_what_was_there() {
 }
 
 #[test]
-fn a_later_change_blocks_undo_until_it_is_undone() {
+fn later_changes_that_are_in_the_way_are_named_and_undone_together() {
     let f = app_and_store();
-    save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let account = last(&f);
-    let t = act(
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let account = last(&f)["id"].clone();
+    let tea = typed(&f, bank, "2026-12-03", "Tea", -5.0);
+    let added = last(&f)["id"].clone();
+    save_account(&f.0, &f.1, json!({ "name": "Other" }));
+    act(
         &f,
-        "add_transaction",
-        json!({ "amount": 5, "account": "Bank" }),
-    )["id"]
-        .clone();
-    let added = last(&f);
-    act(&f, "update_transaction", json!({ "id": t, "amount": 6 }));
-    let before = dump(&f);
-    for blocked in [&account, &added] {
-        assert_eq!(
-            f.0.action(&f.1, "undo", json!({ "id": blocked["id"] })),
-            Err(CHANGED_SINCE.to_string())
-        );
-    }
-    assert_eq!(before, dump(&f));
-    for _ in 0..3 {
-        undo_last(&f).unwrap();
-    }
-    assert_eq!(
-        (ledger(&f).len(), &list_changes(&f.1).unwrap()["changes"]),
-        (0, &json!([]))
+        "update_transaction",
+        json!({ "id": tea, "set": { "amount": 6 } }),
     );
-    assert!(f
-        .0
-        .action(&f.1, "undo", json!({ "id": added["id"] }))
-        .is_err());
-    // Refused actions and questions leave no entry.
-    assert!(f
-        .0
-        .action(&f.1, "add_transaction", json!({ "amount": "x" }))
-        .is_err());
+    let changed = last(&f)["id"].clone();
+    let undo = |ids: Value| f.0.action(&f.1, "undo", json!({ "ids": ids })).unwrap();
+    let before = dump(&f);
+    // The other account has nothing to do with it.
+    for (id, blocked) in [
+        (&added, json!([changed])),
+        (&account, json!([changed, added])),
+    ] {
+        let answer = undo(json!([id]));
+        let ids = answer["blockedBy"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].clone());
+        assert_eq!(ids.collect::<Vec<_>>(), *blocked.as_array().unwrap());
+    }
+    assert_eq!(before, dump(&f), "nothing was undone");
+    assert_eq!(
+        undo(json!([account, changed, added]))["blockedBy"],
+        json!([])
+    );
+    assert_eq!(
+        (ledger(&f).len(), all(&f).as_array().unwrap().len()),
+        (0, 1)
+    );
+    for gone in [json!([added]), json!([])] {
+        assert!(f.0.action(&f.1, "undo", json!({ "ids": gone })).is_err());
+    }
+    // Refused actions, those that change nothing, and questions leave no entry.
+    assert!(f.0.action(&f.1, "delete_goal", json!({ "id": 7 })).is_err());
+    let nothing = act(&f, "delete_transactions", json!({ "ids": [tea] }));
+    assert_eq!(nothing, json!({ "count": 0, "change": null }));
     f.0.query(&f.1, "overview", json!({})).unwrap();
-    assert_eq!(list_changes(&f.1).unwrap()["changes"], json!([]));
+    assert_eq!(all(&f).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_name_that_is_used_again_blocks_undo_too() {
+    let f = app_and_store();
+    let first = act(
+        &f,
+        "save_category",
+        json!({ "name": "Pets", "type": "expense" }),
+    );
+    act(&f, "delete_category", json!({ "id": first["id"] }));
+    let deleted = last(&f)["id"].clone();
+    let again = act(
+        &f,
+        "save_category",
+        json!({ "name": "Pets", "type": "expense" }),
+    );
+    let answer = act(&f, "undo", json!({ "ids": [deleted] }));
+    assert_eq!(answer["blockedBy"][0]["id"], again["change"]);
+    let both = act(&f, "undo", json!({ "ids": [deleted, again["change"]] }));
+    assert_eq!(both, json!({ "change": null, "blockedBy": [] }));
 }
 
 #[test]
@@ -214,7 +271,7 @@ fn undoing_an_import_keeps_what_another_statement_also_has() {
     );
     assert_eq!(ledger(&f).len(), 7);
 
-    act(&f, "undo", json!({ "id": long }));
+    act(&f, "undo", json!({ "ids": [long] }));
     assert_eq!(ledger(&f).len(), 3);
     // The account now starts where the remaining statement starts.
     let end = 10000 + LONG[..6].iter().map(|r| r.2).sum::<i64>();
@@ -230,9 +287,11 @@ fn undoing_an_import_keeps_what_another_statement_also_has() {
 #[test]
 fn only_the_latest_operations_are_kept() {
     let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     for i in 1..=KEPT + 5 {
-        act(&f, "add_transaction", json!({ "amount": i }));
+        typed(&f, bank, "2026-12-03", "", i as f64);
     }
+    assert_eq!(all(&f).as_array().unwrap().len(), 50);
     let count = |table: &str| {
         f.1.with_conn(|c| {
             c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
@@ -263,10 +322,28 @@ fn a_large_import_is_undone_quickly() {
 }
 
 #[test]
-fn the_list_of_changes_says_what_was_deleted() {
+fn the_list_of_changes_says_what_happened_and_to_how_many() {
     let f = app_and_store();
-    let args = json!({ "amount": 5, "merchant": "Tea", "date": "2026-12-01" });
-    let id = act(&f, "add_transaction", args)["id"].clone();
-    act(&f, "delete_transaction", json!({ "id": id }));
-    assert_eq!(last(&f)["label"], "Deleted Tea, 5 USD, 2026-12-01");
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let [tea, milk] = ["Tea", "Milk"].map(|name| typed(&f, bank, "2026-12-01", name, -5.0));
+    act(&f, "delete_transactions", json!({ "ids": [tea] }));
+    let shown = |c: Value| (c["label"].clone(), c["count"].clone(), c["import"].clone());
+    let what = |label: &str, count: i64, import: bool| (json!(label), json!(count), json!(import));
+    assert_eq!(shown(last(&f)), what("Deleted Tea 5.00", 1, false));
+    let long = import(&f.1, bank, &with_balance(10000, LONG), json!({}));
+    assert_eq!(shown(last(&f)), what("Imported made-up.csv", 7, true));
+    act(
+        &f,
+        "set_category",
+        json!({ "ids": [milk], "category": "Home" }),
+    );
+    act(
+        &f,
+        "remove_statement",
+        json!({ "id": long["statement_id"] }),
+    );
+    assert_eq!(
+        shown(last(&f)),
+        what("Removed made-up.csv with 7 payments", 7, false)
+    );
 }

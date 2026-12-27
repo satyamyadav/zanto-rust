@@ -626,7 +626,8 @@ fn set_anchor(
 pub(super) fn restore_anchor(c: &Connection, account_id: i64) -> rusqlite::Result<()> {
     c.execute(
         "UPDATE fin_accounts SET anchor_minor = NULL, anchor_date = NULL, anchor_at = NULL, anchor_statement_id = NULL
-         WHERE id = ?1 AND anchor_statement_id NOT IN (SELECT id FROM fin_statements)",
+         WHERE id = ?1 AND anchor_statement_id IS NOT NULL
+           AND anchor_statement_id NOT IN (SELECT id FROM fin_statements)",
         [account_id],
     )?;
     let first: Option<(i64, i64, String)> = c

@@ -1,121 +1,311 @@
 use super::*;
 
+/// The first day of the month `n` months ago.
+fn month_ago(f: &Finance, n: u32) -> String {
+    f.1.with_conn(|c| {
+        let args = params![today(), format!("-{n} months")];
+        c.query_row("SELECT date(?1, 'start of month', ?2)", args, |r| r.get(0))
+    })
+    .unwrap()
+}
+
 #[test]
-fn goal_status_savings_and_debt() {
-    let goal = |name: &str, kind: &str, account: &str, target| Goal {
-        name: name.into(),
-        kind: kind.into(),
-        account: account.into(),
-        currency: "USD".into(),
-        target,
-        target_date: None,
-    };
-    let goals = [
-        goal("Emergency", "savings", "Savings", 1000000),
-        goal("Pay off card", "debt", "Card", 100000),
-        goal("No account", "debt", "", 100000),
-    ];
-    let s = compute_goal_status(
-        &goals,
-        &HashMap::from([("Savings", 250000), ("Card", -80000)]),
-        2,
+fn a_budget_per_category_and_currency() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let save = |category: &str, currency: &str, limit: Value| json!({ "category": category, "currency": currency, "limit": limit });
+    for limit in [100, 40] {
+        act(&f, "save_budget", save("fun", "USD", json!(limit)));
+    }
+    act(&f, "save_budget", save("Fun", "EUR", json!(7)));
+    let [film, back] = [("Film", -50.0), ("Film back", 5.0)]
+        .map(|(name, amount)| typed(&f, bank, "2026-11-30", name, amount));
+    act(
+        &f,
+        "set_category",
+        json!({ "ids": [film, back], "category": "Fun" }),
+    );
+    let budgets = ask(&f, "budgets", json!({ "month": "2026-11" }))["budgets"].clone();
+    assert_eq!(
+        budgets,
+        json!([
+            { "id": 1, "category": "Fun", "currency": "USD", "limit": 40.0, "spent": 45.0, "left": -5.0 },
+            { "id": budgets[1]["id"], "category": "Fun", "currency": "EUR", "limit": 7.0, "spent": 0.0, "left": 7.0 }
+        ])
     );
     assert_eq!(
-        (&s[0]["current"], &s[0]["complete"]),
-        (&json!(2500.0), &json!(false))
+        ask(&f, "budgets", json!({ "month": "2026-12" }))["budgets"][0]["spent"],
+        0.0
     );
-    assert_eq!(s[0]["progress"], 0.25);
-    assert_eq!(s[1]["owed"], 800.0);
-    assert!((s[1]["progress"].as_f64().unwrap() - 0.2).abs() < 1e-9); // 1 - 800/1000
-    assert_eq!(s[2]["complete"], false); // nothing linked, so never "done"
-}
-
-#[test]
-fn budget_status_flags_overspend_and_pace() {
-    let budgets = [Budget {
-        category: "dining".into(),
-        currency: "USD".into(),
-        limit: 20000,
-    }];
-    let (status, over, _) =
-        compute_budget_status(&budgets, &HashMap::from([("dining", 24000)]), 1.0, 2);
-    assert_eq!(status[0]["over"], true);
-    assert_eq!(over[0]["by"], 40.0);
-
-    let (status, over, _) = compute_budget_status(&budgets, &HashMap::new(), 1.0, 2);
-    assert_eq!(status[0]["spent"], 0.0);
-    assert!(over.is_empty());
-
-    let (status, over, pace) =
-        compute_budget_status(&budgets, &HashMap::from([("dining", 16000)]), 0.6, 2);
-    assert!(over.is_empty());
-    assert_eq!(pace.len(), 1);
-    assert_eq!(status[0]["on_track_to_exceed"], true);
-}
-
-#[test]
-fn budgets_and_goals_round_trip_shapes() {
-    let (app, ds, _dir) = app_and_store();
-    app.action(
-        &ds,
-        "save_budgets",
-        json!({ "budgets": [{ "category": "dining", "limit": 200 }] }),
-    )
-    .unwrap();
-    let b = app.query(&ds, "budgets", json!({})).unwrap();
-    assert_eq!(b["budgets"][0]["category"], "dining");
-    assert_eq!(b["budgets"][0]["limit"], 200.0);
-
-    save_account(
-        &app,
-        &ds,
-        json!({ "name": "Savings", "type": "savings", "opening_balance": 0 }),
+    for bad in [
+        save("Nope", "USD", json!(1)),
+        save("Fun", "dollars", json!(1)),
+        save("Fun", "USD", json!(0)),
+    ] {
+        refused(&f, "save_budget", bad);
+    }
+    assert!(f
+        .0
+        .query(&f.1, "budgets", json!({ "month": "2026-13" }))
+        .is_err());
+    act(&f, "delete_budget", json!({ "id": 1 }));
+    assert_eq!(
+        refused(&f, "delete_budget", json!({ "id": 1 })),
+        "There is no budget with the id 1."
     );
-    app.action(&ds, "save_goals", json!({ "goals": [{ "name": "Emergency", "kind": "savings", "account": "Savings", "target": 1000 }] })).unwrap();
-    let g = app.query(&ds, "goals", json!({})).unwrap();
-    assert_eq!(g["goals"][0]["name"], "Emergency");
-    assert_eq!(g["goals"][0]["kind"], "savings");
-    assert_eq!(g["goals"][0]["account"], "Savings");
-    assert_eq!(g["goals"][0]["target"], 1000.0);
 }
 
 #[test]
-fn failed_saves_keep_the_old_budgets_and_goals() {
-    let (app, ds, _dir) = app_and_store();
-    app.action(
-        &ds,
-        "save_budgets",
-        json!({ "budgets": [{ "category": "dining", "limit": 200 }] }),
-    )
-    .unwrap();
-    app.action(
-        &ds,
-        "save_goals",
-        json!({ "goals": [{ "name": "A", "target": 5 }] }),
-    )
-    .unwrap();
-    // Make the database itself fail part-way through each save.
-    ds.with_conn(|c| {
-        c.execute_batch(
-            "CREATE TRIGGER b BEFORE INSERT ON fin_budgets WHEN NEW.amount_minor = 666 BEGIN SELECT RAISE(ABORT, 'x'); END;
-             CREATE TRIGGER g BEFORE INSERT ON fin_goals WHEN NEW.target_minor = 666 BEGIN SELECT RAISE(ABORT, 'x'); END;",
-        )
+fn a_budget_is_suggested_only_from_three_full_months() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let spend = |months: u32, amount: f64| {
+        let id = typed(&f, bank, &month_ago(&f, months), "Film", -amount);
+        act(
+            &f,
+            "set_category",
+            json!({ "ids": [id], "category": "Fun" }),
+        );
+    };
+    let suggestions =
+        || ask(&f, "budgets", json!({ "month": &today()[..7] }))["suggestions"].clone();
+    spend(0, 500.0); // this month isn't full yet
+    spend(1, 10.0);
+    spend(3, 20.01);
+    assert_eq!(suggestions(), json!([]), "a month is missing");
+    typed(&f, bank, &month_ago(&f, 2), "No category", -1.0);
+    // (10 + 0 + 20.01) / 3 = 10.0033
+    assert_eq!(
+        suggestions(),
+        json!([{ "category": "Fun", "currency": "USD", "amount": 10.0 }])
+    );
+    act(
+        &f,
+        "save_budget",
+        json!({ "category": "Fun", "currency": "USD", "limit": 9 }),
+    );
+    assert_eq!(suggestions(), json!([]));
+}
+
+#[test]
+fn goals_show_what_is_reached_and_needed() {
+    let f = app_and_store();
+    let on = "2026-01-01";
+    let bank = save_account(
+        &f.0,
+        &f.1,
+        json!({ "name": "Bank", "balance": { "amount": 250, "date": on } }),
+    );
+    let card = save_account(
+        &f.0,
+        &f.1,
+        json!({ "name": "Card", "type": "credit", "balance": { "amount": -300, "date": on } }),
+    );
+    let goal = |account: i64, kind: &str, target: f64, date: Value| json!({ "name": "G", "kind": kind, "accountId": account, "target": target, "targetDate": date });
+    // A bit more than ten months from now.
+    let date: String =
+        f.1.with_conn(|c| {
+            c.query_row(
+                "SELECT date(?1, 'start of month', '+11 months')",
+                [today()],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    let id = act(&f, "save_goal", goal(bank, "savings", 1250.0, json!(date)))["id"].clone();
+    act(&f, "save_goal", goal(card, "debt", 1000.0, Value::Null));
+    let goals = ask(&f, "goals", json!({}))["goals"].clone();
+    let months = if today().ends_with("-01") { 11 } else { 10 };
+    assert_eq!(
+        goals[0],
+        json!({ "id": id, "name": "G", "kind": "savings", "accountId": bank, "account": "Bank", "currency": "USD", "target": 1250.0,
+                "reached": 250.0, "rest": 1000.0, "targetDate": date, "monthly": if months == 10 { 100.0 } else { 90.91 }, "problem": null })
+    );
+    assert_eq!(
+        [
+            &goals[1]["reached"],
+            &goals[1]["rest"],
+            &goals[1]["monthly"]
+        ],
+        [&json!(700.0), &json!(300.0), &Value::Null]
+    );
+    assert_eq!(
+        refused(&f, "save_goal", goal(bank, "savings", 5.0, Value::Null)),
+        "This account already has a goal."
+    );
+    let mut changed = goal(bank, "savings", 200.0, json!(date));
+    changed["id"] = id.clone();
+    act(&f, "save_goal", changed);
+    let first = ask(&f, "goals", json!({}))["goals"][0].clone();
+    assert_eq!(
+        [&first["rest"], &first["monthly"]],
+        [&json!(0.0), &Value::Null],
+        "reached"
+    );
+    act(&f, "delete_goal", json!({ "id": id }));
+    assert_eq!(
+        ask(&f, "goals", json!({}))["goals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+/// Both can come from version 1.
+#[test]
+fn a_second_goal_on_an_account_and_one_without_don_t_count() {
+    let f = app_and_store();
+    let bank = save_account(
+        &f.0,
+        &f.1,
+        json!({ "name": "Bank", "balance": { "amount": 250, "date": "2026-01-01" } }),
+    );
+    f.1.with_conn(|c| {
+        for account in [Some(bank), Some(bank), None] {
+            c.execute(
+                "INSERT INTO fin_goals (workspace, name, kind, account_id, currency, target_minor, target_date)
+                 VALUES ('/ws', 'G', 'savings', ?1, 'USD', 100000, '2999-01-01')",
+                [account],
+            )?;
+        }
+        Ok(())
     })
     .unwrap();
-    assert!(app.action(&ds, "save_budgets", json!({ "budgets": [{ "category": "rent", "limit": 1 }, { "category": "other", "limit": 6.66 }] })).is_err());
-    assert!(app
-        .action(
-            &ds,
-            "save_goals",
-            json!({ "goals": [{ "name": "B", "target": 1 }, { "name": "C", "target": 6.66 }] })
-        )
-        .is_err());
-    let budgets = app.query(&ds, "budgets", json!({})).unwrap();
+    let goals = ask(&f, "goals", json!({}))["goals"].clone();
+    let shown = |i: usize| {
+        [
+            &goals[i]["problem"],
+            &goals[i]["reached"],
+            &goals[i]["rest"],
+        ]
+        .map(Clone::clone)
+    };
+    assert_eq!(shown(0), [Value::Null, json!(250.0), json!(750.0)]);
+    assert_eq!(shown(1), [json!("not_counted"), json!(0.0), json!(1000.0)]);
+    assert_eq!(shown(2), [json!("no_account"), json!(0.0), json!(1000.0)]);
     assert_eq!(
-        budgets["budgets"],
-        json!([{ "category": "dining", "currency": "USD", "limit": 200.0 }])
+        (&goals[1]["monthly"], &goals[2]["account"]),
+        (&Value::Null, &Value::Null)
     );
-    let goals = app.query(&ds, "goals", json!({})).unwrap();
-    assert_eq!(goals["goals"].as_array().unwrap().len(), 1);
-    assert_eq!(goals["goals"][0]["name"], "A");
+}
+
+// ---- subscriptions ----
+
+fn list(f: &Finance) -> Vec<(String, i64, bool)> {
+    let all = ask(f, "subscriptions", json!({}))["subscriptions"].clone();
+    let one = |s: &Value| {
+        (
+            s["shop"].as_str().unwrap().to_string(),
+            minor(&s["amount"]),
+            s["byHand"] == true,
+        )
+    };
+    let mut out: Vec<_> = all.as_array().unwrap().iter().map(one).collect();
+    out.sort();
+    out
+}
+
+fn charge(f: &Finance, bank: i64, name: &str, amounts: &[f64], days: &[i64]) {
+    for (amount, day) in amounts.iter().zip(days) {
+        typed(f, bank, &days_ago(f, *day), name, -amount);
+    }
+}
+
+#[test]
+fn subscriptions_are_found() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let monthly = [65, 35, 5];
+    charge(&f, bank, "APPLE 1", &[2.99, 2.99, 2.99], &monthly);
+    charge(&f, bank, "Apple 2", &[9.99, 9.99, 11.98], &monthly); // up to 20 % more
+    charge(&f, bank, "Two only", &[5.0, 5.0], &monthly);
+    charge(&f, bank, "Too much", &[5.0, 5.0, 6.01], &monthly);
+    charge(&f, bank, "Weekly", &[5.0, 5.0, 5.0], &[19, 12, 5]);
+    charge(&f, bank, "Ended", &[5.0, 5.0, 5.0], &[131, 101, 71]);
+    charge(&f, bank, "Just", &[5.0, 5.0, 5.0], &[130, 100, 70]);
+    charge(&f, bank, "Middle", &[5.0, 5.0, 5.0], &[61, 31, 6]); // 30 and 25: the longer
+    charge(&f, bank, "Planned", &[5.0, 5.0, 5.0], &[30, 0, -30]);
+    let one = |shop: &str, amount: i64| (shop.to_string(), amount, false);
+    assert_eq!(
+        list(&f),
+        [
+            one("apple", 299),
+            one("apple", 1198),
+            one("just", 500),
+            one("middle", 500)
+        ]
+    );
+
+    let answer = ask(&f, "subscriptions", json!({}));
+    let apple = find(&answer["subscriptions"], "amount", 11.98);
+    assert_eq!(
+        [
+            &apple["min"],
+            &apple["max"],
+            &apple["name"],
+            &apple["lastDate"],
+            &apple["nextDate"]
+        ],
+        [
+            &json!(9.99),
+            &json!(11.98),
+            &json!("Apple 2"),
+            &json!(days_ago(&f, 5)),
+            &json!(days_ago(&f, -25))
+        ]
+    );
+    assert_eq!(
+        answer["totals"],
+        json!([{ "currency": "USD", "amount": 24.97 }])
+    );
+
+    // "Not a subscription" is about this one, also when the price changes a little.
+    act(
+        &f,
+        "dismiss",
+        json!({ "kind": "recurring", "key": apple["id"] }),
+    );
+    charge(&f, bank, "Apple 2", &[10.5], &[1]);
+    assert_eq!(
+        list(&f),
+        [one("apple", 299), one("just", 500), one("middle", 500)]
+    );
+    let again = json!({ "kind": "recurring", "key": apple["id"] });
+    assert_eq!(refused(&f, "dismiss", again), "This is no longer open.");
+}
+
+#[test]
+fn a_monthly_bill_is_added_by_hand() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let rent = typed(&f, bank, &days_ago(&f, 20), "Rent 11", -900.0);
+    let bill = |id: &Value| {
+        act(
+            &f,
+            "dismiss",
+            json!({ "kind": "bill", "key": id.to_string() }),
+        )["change"]
+            .clone()
+    };
+    assert_eq!(list(&f), []);
+    bill(&rent);
+    let hand = ("rent".to_string(), 90000, true);
+    assert_eq!(list(&f), [hand]);
+    assert_eq!(bill(&rent), Value::Null, "already there");
+    let key = ask(&f, "subscriptions", json!({}))["subscriptions"][0]["id"].clone();
+    act(&f, "dismiss", json!({ "kind": "recurring", "key": key }));
+    assert_eq!(list(&f), []);
+    // The user changes their mind.
+    let newer = typed(&f, bank, &days_ago(&f, 1), "Rent 12", -910.0);
+    bill(&newer);
+    assert_eq!(list(&f), [("rent".to_string(), 91000, true)]);
+    act(&f, "delete_transactions", json!({ "ids": [rent, newer] }));
+    assert_eq!(list(&f), []);
+    let pay = typed(&f, bank, "2026-11-01", "Pay", 5.0);
+    refused(
+        &f,
+        "dismiss",
+        json!({ "kind": "bill", "key": pay.to_string() }),
+    );
 }

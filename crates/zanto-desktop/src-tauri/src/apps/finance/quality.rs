@@ -68,3 +68,38 @@ pub(super) fn marks(c: &Connection, ws: &str, kind: &str) -> rusqlite::Result<Ha
         .query_map([ws, kind], |r| r.get(0))?
         .collect()
 }
+
+pub(super) fn add_mark(c: &Connection, ws: &str, kind: &str, key: &str) -> rusqlite::Result<usize> {
+    c.execute(
+        "INSERT OR IGNORE INTO fin_marks (workspace, kind, key) VALUES (?1, ?2, ?3)",
+        [ws, kind, key],
+    )
+}
+
+/// The user has answered: "Keep mine", "I know", "Not a subscription", "This is a monthly bill".
+pub(super) fn dismiss(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    let (kind, key) = (
+        text(args, "kind").unwrap_or(""),
+        text(args, "key").unwrap_or(""),
+    );
+    let mut open = false;
+    match kind {
+        "bill" => {
+            subscriptions::add_bill(c, ws, key.parse().map_err(|_| "`key` must be a payment")?)?;
+            return Ok(json!({}));
+        }
+        "balance" => {
+            for a in load_accounts(c, ws)? {
+                open |= balance_question(c, ws, &a)?.is_some_and(|q| q.key == key);
+            }
+        }
+        "gap" => open = gaps(c, ws, None)?.iter().any(|g| g["key"] == key),
+        "recurring" => open = find_subscriptions(c, ws)?.iter().any(|s| s.key() == key),
+        _ => {}
+    }
+    if !open {
+        return Err("This is no longer open.".into());
+    }
+    add_mark(c, ws, kind, key)?;
+    Ok(json!({}))
+}

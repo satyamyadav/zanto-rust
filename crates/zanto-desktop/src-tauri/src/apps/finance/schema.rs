@@ -351,7 +351,7 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
     }
     tx.execute("DELETE FROM data_stores WHERE name = 'finance_widgets'", [])?;
     if from != Some(1) {
-        seed_default_categories(&tx, ws)?;
+        seed_categories(&tx, ws)?;
     }
     tx.commit()
 }
@@ -366,39 +366,38 @@ fn has_old_data(c: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// Default expense categories seeded for a fresh workspace (matches the prior
-/// JSON defaults). `income` is added as the lone income-type category so imported
-/// salary rows can map somewhere.
-pub const DEFAULT_EXPENSE_CATEGORIES: &[&str] = &[
-    "groceries",
-    "dining",
-    "transport",
-    "utilities",
-    "rent",
-    "entertainment",
-    "other",
+/// What a new installation starts with. Existing categories are never touched.
+const FIRST_CATEGORIES: [(&str, &[&str]); 2] = [
+    (
+        "expense",
+        &[
+            "Groceries",
+            "Eating out",
+            "Transport",
+            "Home",
+            "Utilities",
+            "Health",
+            "Shopping",
+            "Fun",
+            "Travel",
+            "Insurance",
+            "Fees",
+            "Cash",
+            "Gifts",
+            "Other",
+        ],
+    ),
+    ("income", &["Salary", "Other income"]),
 ];
 
-/// Seed default categories for a workspace if it has none yet. Idempotent via the
-/// UNIQUE(workspace, name) constraint + INSERT OR IGNORE.
-pub fn seed_default_categories(conn: &Connection, workspace: &str) -> rusqlite::Result<()> {
-    let existing: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM fin_categories WHERE workspace = ?1",
-        [workspace],
-        |r| r.get(0),
-    )?;
-    if existing > 0 {
-        return Ok(());
+fn seed_categories(c: &Connection, ws: &str) -> rusqlite::Result<()> {
+    for (kind, names) in FIRST_CATEGORIES {
+        for name in names {
+            c.execute(
+                "INSERT INTO fin_categories (workspace, name, type) VALUES (?1, ?2, ?3)",
+                [ws, name, kind],
+            )?;
+        }
     }
-    for name in DEFAULT_EXPENSE_CATEGORIES {
-        conn.execute(
-            "INSERT OR IGNORE INTO fin_categories (workspace, name, type) VALUES (?1, ?2, 'expense')",
-            rusqlite::params![workspace, name],
-        )?;
-    }
-    conn.execute(
-        "INSERT OR IGNORE INTO fin_categories (workspace, name, type) VALUES (?1, 'income', 'income')",
-        [workspace],
-    )?;
     Ok(())
 }
