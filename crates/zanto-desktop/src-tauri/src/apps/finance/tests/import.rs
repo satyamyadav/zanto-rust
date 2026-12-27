@@ -431,11 +431,6 @@ const OTHERWISE: &[(&str, &str, &str)] = &[
         "row 4: date, description, cents\nrow 5: date, description, cents\nrow 6: missing",
     ),
     (
-        "p02_us_card_new_year.pdf",
-        "the amount in euros below a payment stays in its name",
-        "row 3: description",
-    ),
-    (
         "p19_us_charge_card.pdf",
         "an unknown layout is refused",
         "outcome: found refused:unknown_layout",

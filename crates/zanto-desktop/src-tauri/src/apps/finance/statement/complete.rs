@@ -1,7 +1,7 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
-use super::{cell, is_date, printed, Field, Line, Raw};
+use super::{cell, is_date, printed, Field, Kind, Line, Raw};
 use std::collections::BTreeMap;
 
 /// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
@@ -32,6 +32,7 @@ fn shape(text: &str) -> String {
 /// The line on which the file is cut off, if it is. `width`: cells of the header.
 pub(super) fn cut_line(
     lines: &[(&Line, Vec<String>)],
+    kinds: &[Kind],
     raws: &[Raw],
     fields: &BTreeMap<Field, usize>,
     width: usize,
@@ -52,16 +53,34 @@ pub(super) fn cut_line(
     };
     let begins = |i: usize| cells(i).first().map_or("", |c| c.trim());
     // "09/0" or "tx_00" begins like the payments do. A note below the table doesn't.
-    let is_payment = |i: usize| {
-        let above = others(i).next_back().map_or("", begins);
-        paid.contains(&i)
-            || begins(i).contains(|c: char| c.is_ascii_digit())
-                && shape(above).starts_with(&shape(begins(i)))
+    // "Corner shop,114" where the others have "Name,1037,…".
+    let has_alike = |i: usize, o: usize| {
+        let pairs = cells(i).iter().zip(cells(o)).skip(1);
+        let mut filled = pairs.filter(|(own, _)| !own.trim().is_empty());
+        filled.any(|(own, other)| shape(other).starts_with(&shape(own)))
     };
+    let is_payment = |i: usize| {
+        let begins_alike = |o: usize| shape(begins(o)).starts_with(&shape(begins(i)));
+        // "Debi" where others say "Debit", "Ma" where they say "Mar 16".
+        let is_word_cut = |o: usize| {
+            let own = begins(i);
+            !own.is_empty() && begins(o).starts_with(own)
+                || own.len() < 4 && begins_alike(o) && is_date(begins(o))
+        };
+        paid.contains(&i)
+            || begins(i).contains(|c: char| c.is_ascii_digit()) && others(i).any(begins_alike)
+            || others(i).any(is_word_cut)
+            || others(i).any(|o| has_alike(i, o)) && !matches!(kinds[i], Kind::Other)
+            || cells(i).iter().any(|c| is_date(c))
+            // The rest of a name, or half a payment: all the other lines are whole.
+            || begins(i).is_empty() && (first..i).all(|j| cells(j).len() >= width)
+    };
+    // No empty line and no note between it and the last payment.
     let follows = |i: usize| {
-        others(i)
-            .next_back()
-            .is_some_and(|o| lines[o].0.number + 1 == lines[i].0.number)
+        others(i).next_back().is_some_and(|o| {
+            let step = |j: usize| lines[j].0.number + 1 == lines[j + 1].0.number;
+            (o..i).all(step) && (o..i).all(|j| cells(j).len() >= width)
+        })
     };
     if is_short(end) && is_payment(end) && (paid.contains(&end) || follows(end)) {
         return Some(end);

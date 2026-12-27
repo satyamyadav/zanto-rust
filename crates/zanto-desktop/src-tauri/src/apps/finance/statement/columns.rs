@@ -2,7 +2,7 @@
 //! much as its header.
 
 use super::{
-    cell, header_field, is_amount, is_date, only_mark, printed, type_mark, Field, Line, Raw,
+    cell, header_field, is_amount, is_date, mark, only_mark, printed, type_mark, Field, Line, Raw,
 };
 use std::collections::BTreeMap;
 
@@ -34,10 +34,10 @@ pub(super) fn settle(
     let all = |i: usize, is: &dyn Fn(&str) -> bool| column(i).next().is_some() && column(i).all(is);
 
     // "Debit/Credit" can hold the amount itself.
-    if let Some(&mark) = fields.get(&Mark) {
-        if all(mark, &is_amount) {
+    if let Some(&at) = fields.get(&Mark) {
+        if all(at, &is_amount) {
             fields.remove(&Mark);
-            fields.entry(Amount).or_insert(mark);
+            fields.entry(Amount).or_insert(at);
         }
     }
     // "Transaction type" can hold anything, while another column has the marks.
@@ -47,6 +47,34 @@ pub(super) fn settle(
         if (0..columns.len()).any(has_other) {
             fields.remove(&Mark);
         }
+    }
+    // Behind the balance, where the amounts say in or out themselves, it is the balance's.
+    let behind = fields.get(&Balance).map(|b| b + 1);
+    let is_signed = |i: &usize| {
+        column(*i).any(|c| c.starts_with(['-', '(']) || c.ends_with('-') || mark(c).is_some())
+    };
+    // So it is if it is empty wherever the balance is.
+    let goes_with_balance = |m: &usize| {
+        let is_empty = |r: &&Vec<String>, i: Option<&usize>| cell(r, i).is_empty();
+        let pairs = || {
+            rows.iter().map(|r| {
+                (
+                    is_empty(r, Some(m)),
+                    is_empty(r, behind.map(|b| b - 1).as_ref()),
+                )
+            })
+        };
+        pairs().all(|(a, b)| a == b) && pairs().any(|(a, _)| a)
+    };
+    if fields
+        .get(&Mark)
+        .is_some_and(|m| Some(*m) == behind && all(*m, &is_mark))
+        && (fields.contains_key(&Debit) && fields.contains_key(&Credit)
+            || fields.get(&Amount).is_some_and(is_signed)
+            || fields.get(&Mark).is_some_and(goes_with_balance)
+            || (0..columns.len()).any(|i| all(i, &is_mark) && !fields.values().any(|f| *f == i)))
+    {
+        fields.remove(&Mark);
     }
     let has_amount = [Debit, Credit, Amount]
         .iter()
@@ -96,7 +124,7 @@ pub(super) fn settle(
 }
 
 /// Words of a header whose numbers are no money of this account.
-const HARMLESS: &str = "no nr num number id ref reference serial sr sl ser s point points reward rewards \
+const HARMLESS: &str = "no nr num number id ref reference serial seq sequence sr sl ser s unit units qty quantity point points reward rewards \
     count code sort branch sol card account cheque check chq slip rate year month week day page time mcc \
     date local original foreign intl international source transaction zip postcode phone exchange";
 
@@ -132,8 +160,8 @@ pub(super) fn unclear(
             return false;
         }
         let is_zero = |c: &&str| !c.contains(|c: char| ('1'..='9').contains(&c));
-        // "Value" with dates is the second date.
-        !cells.iter().any(|c| is_date(c))
+        // "Value" with dates is the second date. "3.20" can be both.
+        !cells.iter().any(|c| is_date(c) && !is_amount(c))
             && cells.iter().all(|c| printed(c).is_empty() || is_amount(c))
             && !cells.iter().all(is_zero)
             && !words.any(|w| {

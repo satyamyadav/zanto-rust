@@ -1,7 +1,7 @@
 //! Which payment a line of text belongs to. A wrong name is worse than a short one: text that
 //! isn't surely part of a payment stays out of its name.
 
-use super::{is_amount, Kind, Line, Raw};
+use super::{is_amount, Cell, Kind, Line, Raw};
 
 /// Lines of text next to a payment, without anything else between them.
 struct Run {
@@ -9,6 +9,18 @@ struct Run {
     /// The payments that it touches, above and below it.
     above: Option<usize>,
     below: Option<usize>,
+}
+
+/// "Page 1 of 2", in any language.
+fn is_page_number(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let is_number = |w: &&str| w.len() <= 3 && w.bytes().all(|b| b.is_ascii_digit());
+    let numbers = words.iter().skip(1).step_by(2);
+    words.len() == 4 && numbers.clone().all(is_number) && !words.iter().step_by(2).any(is_number)
+        || words.len() == 2
+            && is_number(&words[1])
+            && ["page", "pag", "página", "pagina", "seite"]
+                .contains(&words[0].to_lowercase().trim_end_matches('.'))
 }
 
 /// For each line, the payment (index in `raws`) whose name it is a part of.
@@ -19,8 +31,28 @@ pub(super) fn owners(
     is_pdf: bool,
 ) -> Vec<Option<usize>> {
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
-    let is_text = |i: &usize| matches!(kinds[*i], Kind::Text);
     let line = |i: usize| lines[i].0;
+    let left = |i: usize| line(i).cells.first().map_or(0.0, |c| c.x0);
+    // A sentence below the table runs through the columns beside the name.
+    let next_column = raws
+        .iter()
+        .map(|r| {
+            let right = line(r.at).cells.iter().map(|c| c.x0);
+            move |x: f64| {
+                right
+                    .clone()
+                    .filter(|x0| *x0 > x + 1.0)
+                    .fold(f64::MAX, f64::min)
+            }
+        })
+        .collect::<Vec<_>>();
+    let is_note = |i: usize| {
+        let cells = &line(i).cells;
+        let is_across = |c: &Cell| next_column.iter().all(|next| next(c.x0) < c.x1);
+        is_pdf && !raws.is_empty() && cells.iter().any(is_across)
+            || cells.len() == 1 && is_page_number(&cells[0].text)
+    };
+    let is_text = |i: &usize| matches!(kinds[*i], Kind::Text) && !is_note(*i);
     let gap = |i: usize| line(i).y - line(i - 1).y;
     // Two distances are the same if nobody could see the difference.
     let same = |i: usize| if is_pdf { 0.15 * line(i).size } else { 0.0 };
@@ -120,20 +152,44 @@ pub(super) fn owners(
     let starts_new_date = |r: &&Run| r.below.is_some_and(|k| raws[k].dated);
     let has_text_above = runs.iter().any(|r| r.above.is_none());
     let all_named = raws.iter().all(|r| !r.row.description.is_empty());
+    let same_left = |i: usize, j: usize| (left(i) - left(j)).abs() <= 0.5 * line(i).size;
+    // Text below the last payment of a page shows it, or lines that were full: their next word
+    // didn't fit any more.
+    let column = |i: usize, x: f64| {
+        let same = |c: &&Cell| (c.x0 - x).abs() <= 0.5 * line(i).size;
+        line(i).cells.iter().find(same)
+    };
+    let is_full = |u: &&Run| {
+        let x = left(u.lines.start);
+        let cells = (0..lines.len()).filter_map(|i| column(i, x));
+        let edge = cells.map(|c| c.x1).fold(0.0, f64::max);
+        let next = &line(u.lines.start).cells[0];
+        let word = next.text.split(' ').next().map_or(0, |w| w.chars().count());
+        let letter = (next.x1 - next.x0) / next.text.chars().count().max(1) as f64;
+        let own = u.above.and_then(|k| column(raws[k].at, x));
+        // Short lines are all about as long.
+        let is_long = |c: &&Cell| c.text.chars().count() >= 20;
+        own.filter(is_long)
+            .is_some_and(|c| c.x1 + letter * (word + 1) as f64 >= edge)
+    };
+    let ends = |r: &Run| {
+        let u = unclear.first().map(|u| u.lines.start);
+        r.below.is_none() && u.is_some_and(|u| same_left(r.lines.start, u))
+    };
+    let text_below = !is_pdf || runs.iter().any(ends) || unclear.iter().all(is_full);
     for run in &unclear {
         if !(run.lines.start..=run.lines.end).all(near) {
             continue;
         }
         if amount_last && !has_below && !unclear.iter().any(starts_new_date) {
             parts.push((run.below.unwrap_or(0), run.lines.clone(), false));
-        } else if !amount_last && !has_above && !has_text_above && all_named {
+        } else if !amount_last && !has_above && !has_text_above && all_named && text_below {
             parts.push((run.above.unwrap_or(0), run.lines.clone(), true));
         }
     }
 
     // Beside a heading, a sum or the end of the page it can also be a note. It has to look like
     // the text of the other payments.
-    let left = |i: usize| line(i).cells.first().map_or(0.0, |c| c.x0);
     let mut more = Vec::new();
     for run in &runs {
         let (k, is_below) = match (run.above, run.below) {
@@ -149,9 +205,8 @@ pub(super) fn owners(
         let to_payment = |(i, is_below): (usize, bool)| gap(if is_below { i } else { i + 1 });
         let widest = known.iter().copied().map(to_payment).fold(0.0, f64::max);
         let alike = |i: usize| {
-            let same_left = |j: usize| (left(i) - left(j)).abs() <= 0.5 * line(i).size;
             to_payment((i, is_below)) <= widest + same(i)
-                && known.iter().any(|(j, _)| same_left(*j))
+                && known.iter().any(|(j, _)| same_left(i, *j))
         };
         let lines: Vec<usize> = if is_below {
             run.lines.clone().take_while(|i| alike(*i)).collect()

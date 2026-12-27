@@ -160,6 +160,15 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The first date in a label, or a day without its year: "06 Jan".
+fn date_in(label: &str) -> Option<String> {
+    dates_in(label).into_iter().next().or_else(|| {
+        let words: Vec<&str> = label.split_whitespace().collect();
+        let mut pairs = words.windows(2).map(|w| w.join(" "));
+        pairs.find(|w| w.contains(char::is_alphabetic) && is_date(w))
+    })
+}
+
 /// What the label says. `None`: it isn't about the balance of the account.
 pub(super) fn role(label: &str) -> Option<Role> {
     let is_month = |w: &str| is_date(&format!("1 {w} 2024")) || is_date(&format!("1 {w}"));
@@ -201,7 +210,7 @@ pub(super) fn role(label: &str) -> Option<Role> {
         (false, true) if all_known || starts_with(END) => Some(Role::End),
         (false, false) if !all_known => None,
         (false, false) if any(NOW) => Some(Role::Now),
-        (false, false) if !dates_in(label).is_empty() => Some(Role::Dated),
+        (false, false) if date_in(label).is_some() => Some(Role::Dated),
         (false, false) if any(&["this"]) => Some(Role::End),
         (false, false) => Some(Role::Bare),
         _ if words.len() <= 8 => Some(Role::Unclear),
@@ -268,6 +277,10 @@ fn value(
         let marked = right.iter().find_map(|t| only_mark(t));
         return Some((i, read(number).map(|(v, own)| (v, own.or(marked)))));
     }
+    // "£339.63   Account balance"
+    if let Some(before) = cells[..at].last().filter(|c| is_amount(&c.text)) {
+        return Some((i, read(&before.text)));
+    }
     let near = lines[i + 1..]
         .iter()
         .take(2)
@@ -308,7 +321,7 @@ pub(super) fn claims(
             line: i,
             value_line: i,
             role,
-            date: dates_in(&label).into_iter().next(),
+            date: date_in(&label),
             value: Some((balance, super::mark(own))),
             text: super::cut(&all, 80),
         }));
@@ -318,21 +331,14 @@ pub(super) fn claims(
         let Some(role) = role(&cell.text) else {
             continue;
         };
-        // "£339.63   Account balance"
-        let before = || {
-            let before = cells.first().filter(|_| at == 1)?;
-            let value = parse_amount(&before.text, decimals, separator).ok()?;
-            Some((i, Some((value, super::mark(&before.text)))))
-        };
-        let Some((value_line, value)) = value(lines, i, at, decimals, separator).or_else(before)
-        else {
+        let Some((value_line, value)) = value(lines, i, at, decimals, separator) else {
             continue;
         };
         out.push(Claim {
             line: i,
             value_line,
             role,
-            date: dates_in(&cell.text).into_iter().next(),
+            date: date_in(&cell.text),
             value,
             text: super::cut(&all, 80),
         });
@@ -389,14 +395,22 @@ pub(super) fn settle(
                 }
             })
     };
+    // The only one in the file is about the file, above or below the payments.
+    let only = |role: Role| {
+        let mut all = with(role);
+        let one = all.next().filter(|_| all.next().is_none());
+        one.filter(|i| above(i) || below(i))
+    };
     let brought = match turned {
         true => with(Role::Brought).rfind(below),
         false => with(Role::Brought).find(above),
-    };
+    }
+    .or_else(|| only(Role::Brought));
     let carried = match turned {
         true => with(Role::Carried).find(above),
         false => with(Role::Carried).rfind(below),
-    };
+    }
+    .or_else(|| only(Role::Carried));
     let start = with(Role::Start)
         .find(readable)
         .or(brought)
