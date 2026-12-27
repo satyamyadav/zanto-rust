@@ -115,7 +115,6 @@ pub(super) fn role(label: &str) -> Option<Role> {
         (false, false) if date_in(label).is_some() => Some(Role::Dated),
         (false, false) if any(List("this")) => Some(Role::End),
         (false, false) => Some(Role::Bare),
-        _ if words.len() <= 8 => Some(Role::Unclear),
         _ => None,
     }
 }
@@ -286,9 +285,7 @@ pub(super) fn settle(
     // Pages carry balances over as well, so only the outermost ones count.
     let above = |i: &usize| claims[*i].line < first;
     let below = |i: &usize| claims[*i].line > last;
-    let turned = around.days.0 > around.days.1
-        || (around.days.0 == around.days.1
-            && (with(Role::Brought).any(|i| below(&i)) || with(Role::Carried).any(|i| above(&i))));
+    let turned = around.days.0 > around.days.1;
     let dated = |is_start: bool| {
         // Between the payments, it is the balance of that day.
         let is_outside = |i: &usize| above(i) || below(i);
