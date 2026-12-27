@@ -116,7 +116,6 @@ fn undo_puts_back_exactly_what_was_there() {
             json!({ "id": rows[0]["id"], "ignored": true }),
         ),
         ("finish_statement", json!({ "id": held, "accept": true })),
-        ("use_statement_opening", json!({ "id": held })),
         ("delete_transaction", json!({ "id": t })),
     ];
     for (name, args) in steps {

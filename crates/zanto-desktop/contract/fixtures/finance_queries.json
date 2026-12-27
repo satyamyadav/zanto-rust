@@ -45,12 +45,14 @@
           {
             "account": "Bank",
             "from": "2026-09-30",
-            "to": "2026-11-13"
+            "to": "2026-11-13",
+            "key": "1:a:b",
+            "accountId": 1
           }
         ],
-        "held_statements": 1,
-        "matches_waiting": 1,
-        "unverified_statements": 0
+        "matchesWaiting": 1,
+        "heldStatements": 1,
+        "uncheckedStatements": 0
       },
       "rates": [
         {
@@ -112,12 +114,14 @@
           {
             "account": "Bank",
             "from": "2026-09-30",
-            "to": "2026-11-13"
+            "to": "2026-11-13",
+            "key": "1:a:b",
+            "accountId": 1
           }
         ],
-        "held_statements": 1,
-        "matches_waiting": 1,
-        "unverified_statements": 0
+        "matchesWaiting": 1,
+        "heldStatements": 1,
+        "uncheckedStatements": 0
       },
       "total": 140.0
     },
@@ -280,12 +284,14 @@
           {
             "account": "Bank",
             "from": "2026-09-30",
-            "to": "2026-11-13"
+            "to": "2026-11-13",
+            "key": "1:a:b",
+            "accountId": 1
           }
         ],
-        "held_statements": 1,
-        "matches_waiting": 1,
-        "unverified_statements": 0
+        "matchesWaiting": 1,
+        "heldStatements": 1,
+        "uncheckedStatements": 0
       },
       "safe_to_spend": 0.0,
       "series": {
@@ -404,7 +410,6 @@
       "asks": [
         "day_first"
       ],
-      "asks_opening": false,
       "break": {
         "expected": 131.5,
         "line": 4,
@@ -472,7 +477,8 @@
       "start": "2026-12-13",
       "statement_id": 1,
       "status": "held",
-      "to_review": 0
+      "to_review": 0,
+      "change": 1
     },
     "import_refused": {
       "problem": {
@@ -586,12 +592,14 @@
           {
             "account": "Bank",
             "from": "2026-09-30",
-            "to": "2026-11-13"
+            "to": "2026-11-13",
+            "key": "1:a:b",
+            "accountId": 1
           }
         ],
-        "held_statements": 1,
-        "matches_waiting": 1,
-        "unverified_statements": 0
+        "matchesWaiting": 1,
+        "heldStatements": 1,
+        "uncheckedStatements": 0
       }
     },
     "changes": {

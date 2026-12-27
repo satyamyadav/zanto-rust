@@ -31,17 +31,6 @@ fn txn(kind: TxnKind, amount: i64, date: &str) -> Txn {
     }
 }
 
-fn account(name: &str, opening: i64) -> Account {
-    Account {
-        id: 0,
-        name: name.into(),
-        kind: "checking".into(),
-        currency: "USD".into(),
-        opening,
-        opening_date: None,
-    }
-}
-
 pub(super) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
     let dir = TempDir::new().unwrap();
     let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
@@ -74,7 +63,7 @@ pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value
     let full = done.clone();
     if let Some(o) = done.as_object_mut() {
         o.remove("statement_id");
-        o.remove("asks_opening");
+        o.remove("change");
         o.remove("already_there");
         o.remove("to_review");
     }
@@ -84,7 +73,7 @@ pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value
 
 pub(super) const NOVEMBER: &str = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n13/11/2026,Netflix,10.00,,90.00\n30/11/2026,Pay,,50.00,140.00\n";
 
-pub(super) const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/2026,Coffee,4.50,,135.50\n01/12/2026,Coffee,4.50,,131.00\n31/12/2026,Rent,31.00,,100.00\n";
+pub(super) const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/2026,Coffee,4.50,,135.50\n01/12/2026,Coffee,4.50,,131.00\n14/12/2026,Rent,31.00,,100.00\n";
 
 /// The coffee on line 3 was misread as 4.00.
 pub(super) const BROKEN: &str = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n13/12/2026,Coffee,4.50,,135.50\n14/12/2026,Coffee,4.00,,131.00\n";

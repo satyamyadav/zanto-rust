@@ -8,10 +8,10 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use zanto_core::data::{DataStore, Query};
 use zanto_core::rusqlite::{self, params, Connection, OptionalExtension};
 use zanto_core::session::{format_ts_display, unix_now_pub};
+use zanto_core::store::OpenError;
 
 mod accounts;
 mod aggregate;
@@ -22,6 +22,7 @@ mod matching;
 mod money;
 mod overview;
 mod plans;
+mod quality;
 mod schema;
 mod settings;
 mod statement;
@@ -33,26 +34,16 @@ use categories::*;
 pub use import::{compare, describe};
 pub(crate) use import::{import_statement, preview_statement, StatementFile};
 use ledger::*;
-use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
+use money::*;
 use plans::*;
+use quality::quality;
 
 #[derive(Default)]
-pub struct FinanceApp {
-    /// Set once the typed schema has been ensured this process (see `ensure_store`).
-    migrated: AtomicBool,
-}
+pub struct FinanceApp {}
 
 impl FinanceApp {
-    /// Ensure the typed `fin_*` schema exists + default categories are seeded for
-    /// this workspace. The per-process `migrated` flag short-circuits the (idempotent)
-    /// DDL after the first finance access; the seed itself is idempotent too.
     fn ensure_store(&self, data: &DataStore) -> Result<(), String> {
-        if self.migrated.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        ensure(data)?;
-        self.migrated.store(true, Ordering::Release);
-        Ok(())
+        ensure(data)
     }
 
     /// How an operation is called in the list of changes.
@@ -87,7 +78,6 @@ impl FinanceApp {
             "fix_statement_row" | "add_statement_row" => "Corrected a held statement".to_string(),
             "finish_statement" => "Added a held statement".to_string(),
             "discard_statement" => "Discarded a held statement".to_string(),
-            "use_statement_opening" => "Changed an opening balance".to_string(),
             "confirm_matches" => "Confirmed a match".to_string(),
             "reject_matches" => "Rejected a match".to_string(),
             other => other.replace('_', " "),
@@ -108,7 +98,6 @@ impl FinanceApp {
             "add_statement_row" => import::add_row(data, &args),
             "finish_statement" => import::finish(data, &args),
             "discard_statement" => import::discard(data, &args),
-            "use_statement_opening" => import::use_opening(data, &args),
             "confirm_matches" => matching::confirm(data, &args),
             "reject_matches" => matching::reject(data, &args),
             "save_rate" => self.do_save_rate(data, args),
@@ -164,17 +153,21 @@ impl FinanceApp {
             return undo::undo(data, &args);
         }
         let label = self.label(data, name, &args);
-        undo::recorded(data, "user", &label, || self.run_action(data, name, args))?
+        undo::recorded(data, "user", &label, || self.run_action(data, name, args))?.1
     }
 }
 
-/// Create the tables and default categories if missing.
+/// Get the finance tables ready. The start can call this too, to say at once that the data
+/// is from a newer zanto. Nothing was changed if it fails.
+pub(crate) fn open(data: &DataStore) -> Result<(), OpenError> {
+    data.with_conn(|c| Ok(schema::prepare(c, data.workspace())))
+        .map_err(|e| OpenError::Damaged(e.to_string()))?
+}
+
 fn ensure(data: &DataStore) -> Result<(), String> {
-    let ws = data.workspace().to_string();
-    sql(data, |c| {
-        schema::ensure_schema(c)?;
-        undo::ensure_triggers(c)?;
-        schema::seed_default_categories(c, &ws)
+    open(data).map_err(|e| match e {
+        OpenError::Newer => "Your data was saved by a newer zanto. Please update.".to_string(),
+        e => e.to_string(),
     })
 }
 

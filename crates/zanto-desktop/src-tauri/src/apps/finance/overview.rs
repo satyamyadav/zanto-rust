@@ -112,7 +112,11 @@ impl FinanceApp {
             })
             .collect();
 
-        let balances = compute_balances(&accounts, &all);
+        let by_id = sql(data, |c| balances(c, &ws, &now))?;
+        let balances: HashMap<&str, i64> = accounts
+            .iter()
+            .map(|a| (a.name.as_str(), by_id[&a.id]))
+            .collect();
         let net_worth: i64 = balances.values().sum();
         let goal_status = compute_goal_status(&goals, &balances, dec);
 
@@ -236,7 +240,7 @@ impl FinanceApp {
         txns.retain(|t| {
             t.currency == currency || t.to.as_ref().is_some_and(|to| to.currency == currency)
         });
-        let quality = sql(data, |c| matching::quality(c, &ws, Some(&currency)))?;
+        let quality = sql(data, |c| quality(c, &ws, Some(&currency)))?;
         Ok((
             View {
                 dec: decimals(&currency),
@@ -266,7 +270,8 @@ impl FinanceApp {
         let ws = data.workspace().to_string();
         let mut accounts = sql(data, |c| load_accounts(c, &ws))?;
         accounts.retain(|a| a.currency == view.currency);
-        let net_worth = compute_balances(&accounts, &txns).values().sum();
+        let by_id = sql(data, |c| balances(c, &ws, &today()))?;
+        let net_worth = accounts.iter().map(|a| by_id[&a.id]).sum();
         let months = last_n_months(&today()[..7], 4);
         let mut out = compute_forecast_data(&txns, net_worth, &months[3], &months[..3], view.dec);
         out["currency"] = json!(view.currency);

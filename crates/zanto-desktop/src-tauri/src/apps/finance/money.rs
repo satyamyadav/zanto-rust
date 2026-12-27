@@ -1,7 +1,6 @@
 //! Exact money and dates. Money is an `i64` in the currency's smallest unit;
 //! anything unreadable is an error, never 0.
 
-use super::aggregate::days_in_month;
 use serde_json::Value;
 
 /// Largest amount kept. An `f64` holds any 15 digits exactly, so an amount
@@ -227,6 +226,69 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
         && (1..=12).contains(&month)
         && (1..=days_in_month(year, month)).contains(&day);
     real.then(|| format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400; // [0, 399]
+    let mp = (m + 9) % 12; // Mar = 0 .. Feb = 11
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Parse a `YYYY-MM-DD` date into a day ordinal, or None if malformed.
+pub(super) fn date_ordinal(date: &str) -> Option<i64> {
+    let mut parts = date.split('-').map(|p| p.parse::<i64>().ok());
+    Some(days_from_civil(
+        parts.next()??,
+        parts.next()??,
+        parts.next()??,
+    ))
+}
+
+/// Days in a civil month (leap-year aware).
+pub(super) fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 30,
+    }
+}
+
+/// The `n` months ending at `end` (inclusive), oldest → newest, as `YYYY-MM`.
+pub(super) fn last_n_months(end: &str, n: usize) -> Vec<String> {
+    // Parse "YYYY-MM"; fall back to a single-element series on malformed input.
+    let (year, month) = match (
+        end.get(..4).and_then(|s| s.parse::<i32>().ok()),
+        end.get(5..7).and_then(|s| s.parse::<u32>().ok()),
+    ) {
+        (Some(y), Some(m)) if (1..=12).contains(&m) => (y, m),
+        _ => return vec![end.to_string()],
+    };
+    // Walk back from the end month.
+    let mut out: Vec<String> = Vec::with_capacity(n);
+    let mut y = year;
+    let mut m = month as i32;
+    for _ in 0..n {
+        out.push(format!("{y:04}-{m:02}"));
+        m -= 1;
+        if m == 0 {
+            m = 12;
+            y -= 1;
+        }
+    }
+    out.reverse();
+    out
 }
 
 #[cfg(test)]

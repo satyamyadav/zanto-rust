@@ -1,24 +1,45 @@
 use super::*;
 
 #[test]
-fn resolve_category_prefers_profile_then_rules_then_uncategorized() {
-    let cats = vec!["dining".to_string(), "transport".to_string()];
-    let rules = vec![json!({ "merchant_contains": "starbucks", "category": "dining" })];
-    // requested category in the profile (case-insensitive) → profile casing
+fn the_longest_rule_wins_and_of_equal_ones_the_oldest() {
+    let (_, ds, _dir) = app_and_store();
+    open(&ds).unwrap();
+    let find = |name: &str| {
+        ds.with_conn(|c| Ok(by_rule(&load_rules(c, "/ws")?, name)))
+            .unwrap()
+    };
+    ds.with_conn(|c| {
+        c.execute_batch(
+            "INSERT INTO fin_category_rules (id, workspace, merchant_contains, category_id) VALUES
+               (1, '/ws', 'amz', 1), (2, '/ws', 'amz video', 2), (3, '/ws', 'xyz', 3), (4, '/ws', 'caf\u{e9}', 4)",
+        )
+    })
+    .unwrap();
+    assert_eq!(find("AMZ Market"), Some((1, "rule")));
     assert_eq!(
-        resolve_category_pure("x", Some("Dining"), &cats, &rules),
-        "dining"
+        find("AMZ 0312 VIDEO"),
+        Some((2, "rule")),
+        "in the normal form"
     );
-    // merchant matches a rule
-    assert_eq!(
-        resolve_category_pure("STARBUCKS #5", None, &cats, &rules),
-        "dining"
-    );
-    // requested not in profile + no rule → uncategorized
-    assert_eq!(
-        resolve_category_pure("Acme", Some("foobar"), &cats, &rules),
-        "uncategorized"
-    );
+    assert_eq!(find("xyz amz"), Some((1, "rule")), "equal length");
+    assert_eq!(find("CAF\u{c9} Nord"), Some((4, "rule")));
+    assert_eq!(find("Acme"), None);
+}
+
+#[test]
+fn the_normal_form_of_a_shop() {
+    for (name, form) in [
+        ("NETFLIX 0312", "netflix"),
+        ("Netflix  03DEC", "netflix"),
+        ("NETFLIX 12/03/2026 #4433", "netflix"),
+        ("AMZ*Prime 12 March", "amz prime"),
+        ("May Flowers", "may flowers"),
+        ("7-11", "7-11"),
+        ("4711 #2", "4711 #2"),
+        ("Joe's Caf\u{c9}", "joe's caf\u{e9}"),
+    ] {
+        assert_eq!(shop(name), form, "{name}");
+    }
 }
 
 #[test]

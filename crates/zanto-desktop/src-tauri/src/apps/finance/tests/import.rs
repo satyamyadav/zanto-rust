@@ -13,8 +13,8 @@ fn a_verified_statement_fills_the_ledger_once() {
 
     let r = import(&ds, bank, NOVEMBER, json!({}));
     assert_eq!(
-        (&r["status"], &r["row_count"], &r["asks_opening"]),
-        (&json!("verified"), &json!(2), &json!(false))
+        (&r["status"], &r["row_count"]),
+        (&json!("verified"), &json!(2))
     );
     assert_eq!(
         (&r["money_in"], &r["money_out"], &r["closing"]),
@@ -191,17 +191,11 @@ fn held_rows_can_be_added_ignored_accepted_or_discarded() {
         .action(&ds, "finish_statement", json!({ "id": id, "accept": true }))
         .unwrap();
     // It doesn't add up, so its opening balance isn't taken without asking.
-    assert_eq!(
-        (&s["status"], &s["asks_opening"]),
-        (&json!("accepted"), &json!(true))
-    );
+    assert_eq!(s["status"], "accepted");
     assert_eq!(
         (row_count(&app, &ds), balance(&app, &ds, "Bank")),
         (2, -8.5)
     );
-    app.action(&ds, "use_statement_opening", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(balance(&app, &ds, "Bank"), 131.5);
 
     let other = import(&ds, bank, &BROKEN.replace("Coffee", "Tea"), json!({}));
     let list = app
@@ -279,22 +273,15 @@ fn answers_are_remembered_per_account() {
 }
 
 #[test]
-fn the_opening_balance_comes_from_the_earliest_statement() {
+fn the_first_statement_gives_the_balance_and_no_later_one_moves_it() {
     let (app, ds, _dir) = app_and_store();
     let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
-    import(&ds, bank, &DECEMBER.replace("01/12", "13/12"), json!({}));
+    let december = DECEMBER.replace("01/12", "13/12");
+    import(&ds, bank, &december, json!({}));
     assert_eq!(balance(&app, &ds, "Bank"), 100.0);
-    // An earlier file moves the start back; the balance now stays the same.
     import(&ds, bank, NOVEMBER, json!({}));
-    let accounts = app.query(&ds, "accounts", json!({})).unwrap();
-    assert_eq!(
-        (
-            &accounts["accounts"][0]["opening_balance"],
-            &accounts["accounts"][0]["balance"]
-        ),
-        (&json!(100.0), &json!(100.0))
-    );
-    // Something typed for a day before the first statement is already in its balance.
+    assert_eq!(balance(&app, &ds, "Bank"), 100.0);
+    // Something typed for a day before is already in the balance.
     app.action(
         &ds,
         "add_transaction",
@@ -302,21 +289,6 @@ fn the_opening_balance_comes_from_the_earliest_statement() {
     )
     .unwrap();
     assert_eq!(balance(&app, &ds, "Bank"), 100.0);
-
-    // A typed opening balance is only replaced if the user agrees.
-    let typed = save_account(&app, &ds, json!({ "name": "Typed", "opening_balance": 5 }));
-    let r = import(&ds, typed, &NOVEMBER.replace("Netflix", "Water"), json!({}));
-    assert_eq!(
-        (&r["asks_opening"], balance(&app, &ds, "Typed")),
-        (&json!(true), 45.0)
-    );
-    app.action(
-        &ds,
-        "use_statement_opening",
-        json!({ "id": r["statement_id"] }),
-    )
-    .unwrap();
-    assert_eq!(balance(&app, &ds, "Typed"), 140.0);
 }
 
 #[test]

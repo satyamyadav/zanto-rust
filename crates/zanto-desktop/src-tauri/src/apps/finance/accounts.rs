@@ -8,6 +8,37 @@ pub(super) const DEFAULT_ACCOUNT: &str = "Cash";
 /// Used until the user has an account or a profile.
 pub(super) const FALLBACK_CURRENCY: &str = "USD";
 
+pub(super) struct Account {
+    pub(super) id: i64,
+    pub(super) name: String,
+    pub(super) kind: String,
+    pub(super) currency: String,
+    pub(super) anchor: Option<i64>,
+}
+
+/// Each account's balance at the end of `day`, by its id.
+///
+/// The known balance (anchor) plus what came after its day. Of that day itself only what was
+/// typed later, or what the user said wasn't in it. Without a known balance: all rows.
+pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<HashMap<i64, i64>> {
+    c.prepare_cached(
+        "SELECT id, COALESCE(anchor_minor, 0) + COALESCE(SUM(CASE
+             WHEN anchor_date IS NULL OR ?2 >= anchor_date THEN
+               CASE WHEN later OR (date <= ?2 AND (anchor_date IS NULL OR date > anchor_date)) THEN net ELSE 0 END
+             WHEN date > ?2 AND date <= anchor_date AND NOT later THEN -net
+             ELSE 0 END), 0)
+         FROM (SELECT a.id, a.anchor_minor, a.anchor_date, t.transaction_date AS date,
+                      CASE t.direction WHEN 'in' THEN t.amount_minor ELSE -t.amount_minor END AS net,
+                      COALESCE(t.transaction_date = a.anchor_date AND (t.after_anchor
+                               OR (t.source = 'manual' AND t.created_at >= a.anchor_at)), 0) AS later
+               FROM fin_accounts a LEFT JOIN fin_ledger t ON t.account_id = a.id
+               WHERE a.workspace = ?1)
+         GROUP BY id",
+    )?
+    .query_map([ws, day], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .collect()
+}
+
 impl FinanceApp {
     /// The currency of an account, or the main one if the account is new.
     pub(super) fn account_currency(&self, data: &DataStore, name: &str) -> Result<String, String> {
@@ -36,20 +67,20 @@ impl FinanceApp {
     /// `{ accounts: [{id, name, type, currency, opening_balance, balance}] }`. `combined`
     /// is the total in the main currency, if the user typed every rate it needs.
     pub(super) fn get_accounts(&self, data: &DataStore) -> Result<Value, String> {
-        let txns = self.load_all(data)?;
+        self.ensure_store(data)?;
         let ws = data.workspace().to_string();
-        let (accounts, main, rates, quality) = sql(data, |c| {
+        let (accounts, balances, main, rates, quality) = sql(data, |c| {
             Ok((
                 load_accounts(c, &ws)?,
+                balances(c, &ws, &today())?,
                 main_currency(c, &ws)?,
                 load_rates(c, &ws)?,
-                matching::quality(c, &ws, None)?,
+                quality(c, &ws, None)?,
             ))
         })?;
-        let balances = compute_balances(&accounts, &txns);
         let mut totals: Vec<(String, i64)> = Vec::new();
         for a in &accounts {
-            let balance = balances[a.name.as_str()];
+            let balance = balances[&a.id];
             match totals.iter_mut().find(|(c, _)| *c == a.currency) {
                 Some((_, total)) => *total += balance,
                 None => totals.push((a.currency.clone(), balance)),
@@ -62,8 +93,8 @@ impl FinanceApp {
                 let dec = decimals(&a.currency);
                 json!({
                     "id": a.id, "name": a.name, "type": a.kind, "currency": a.currency,
-                    "opening_balance": to_major(a.opening, dec),
-                    "balance": to_major(balances[a.name.as_str()], dec),
+                    "opening_balance": to_major(a.anchor.unwrap_or(0), dec),
+                    "balance": to_major(balances[&a.id], dec),
                 })
             })
             .collect();
@@ -160,27 +191,29 @@ impl FinanceApp {
             }
         }
         let opening = match (args.get("opening_balance"), existing) {
-            (Some(v), _) if !v.is_null() => amount_from_json(v, decimals(&currency))?,
-            (_, Some(a)) if a.opening != 0 && changes_currency => {
+            (Some(v), _) if !v.is_null() => Some(amount_from_json(v, decimals(&currency))?),
+            (_, Some(a)) if a.anchor.is_some() && changes_currency => {
                 return Err("give the opening balance in the new currency".to_string())
             }
-            (_, Some(a)) => a.opening,
-            (_, None) => 0,
+            _ => None,
         };
 
-        sql(data, |c| match id {
+        // The opening balance of old, before every payment, until the typed balance of a day comes.
+        let since = opening.map(|_| "1970-01-01");
+        sql(data, |c| {
+            match id {
             Some(id) => c.execute(
-                // A typed opening balance no longer comes from a statement, so it has no date.
-                "UPDATE fin_accounts SET name = ?1, type = ?2, currency = ?3, opening_minor = ?4,
-                        opening_date = CASE WHEN opening_minor = ?4 THEN opening_date END
-                 WHERE id = ?5",
-                params![name, kind, currency, opening, id],
+                "UPDATE fin_accounts SET name = ?1, type = ?2, currency = ?3, anchor_minor = COALESCE(?4, anchor_minor),
+                        anchor_date = COALESCE(?5, anchor_date), anchor_statement_id = CASE WHEN ?4 IS NULL THEN anchor_statement_id END
+                 WHERE id = ?6",
+                params![name, kind, currency, opening, since, id],
             ),
             None => c.execute(
-                "INSERT INTO fin_accounts (workspace, name, type, currency, opening_minor)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![ws, name, kind, currency, opening],
+                "INSERT INTO fin_accounts (workspace, name, type, currency, anchor_minor, anchor_date)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![ws, name, kind, currency, opening, since],
             ),
+        }
         })?;
         self.get_accounts(data)
     }
@@ -258,7 +291,7 @@ pub(super) fn ensure_account_id(conn: &Connection, ws: &str, name: &str) -> rusq
 
 pub(super) fn load_accounts(conn: &Connection, ws: &str) -> rusqlite::Result<Vec<Account>> {
     conn.prepare(
-        "SELECT id, name, type, currency, opening_minor, opening_date FROM fin_accounts WHERE workspace = ?1 ORDER BY id",
+        "SELECT id, name, type, currency, anchor_minor FROM fin_accounts WHERE workspace = ?1 ORDER BY id",
     )?
     .query_map(params![ws], |r| {
         Ok(Account {
@@ -266,8 +299,7 @@ pub(super) fn load_accounts(conn: &Connection, ws: &str) -> rusqlite::Result<Vec
             name: r.get(1)?,
             kind: r.get(2)?,
             currency: r.get(3)?,
-            opening: r.get(4)?,
-            opening_date: r.get(5)?,
+            anchor: r.get(4)?,
         })
     })?
     .collect()

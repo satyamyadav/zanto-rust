@@ -26,6 +26,7 @@ const TABLES: &[&str] = &[
     "fin_rates",
     "fin_profile",
     "fin_matches",
+    "fin_marks",
 ];
 
 /// One operation at a time: the AI and the screen may both act, and each change belongs
@@ -45,10 +46,10 @@ fn as_json(columns: &[String], row: &str) -> String {
 }
 
 /// Create this connection's triggers. Temporary, so they always fit the current tables.
-pub(super) fn ensure_triggers(c: &Connection) -> rusqlite::Result<()> {
-    c.execute_batch(
-        "CREATE TEMP TABLE IF NOT EXISTS fin_undo_now (operation_id INTEGER NOT NULL)",
-    )?;
+pub(super) fn create_triggers(c: &Connection) -> rusqlite::Result<()> {
+    // All or none: `schema::prepare` takes this table as the sign that they are there.
+    let tx = c.unchecked_transaction()?;
+    tx.execute_batch("CREATE TEMP TABLE fin_undo_now (operation_id INTEGER NOT NULL)")?;
     for table in TABLES {
         let columns = columns(c, table)?;
         let (old, new) = (as_json(&columns, "OLD."), as_json(&columns, "NEW."));
@@ -57,8 +58,8 @@ pub(super) fn ensure_triggers(c: &Connection) -> rusqlite::Result<()> {
             ("UPDATE", "NEW", old.as_str(), new.as_str()),
             ("DELETE", "OLD", old.as_str(), "NULL"),
         ] {
-            c.execute_batch(&format!(
-                "CREATE TEMP TRIGGER IF NOT EXISTS undo_{event}_{table} AFTER {event} ON main.{table}
+            tx.execute_batch(&format!(
+                "CREATE TEMP TRIGGER undo_{event}_{table} AFTER {event} ON main.{table}
                  WHEN EXISTS(SELECT 1 FROM fin_undo_now) AND {before} IS NOT {after}
                  BEGIN
                    INSERT INTO fin_changes (operation_id, table_name, row_id, before_json, after_json)
@@ -67,16 +68,17 @@ pub(super) fn ensure_triggers(c: &Connection) -> rusqlite::Result<()> {
             ))?;
         }
     }
-    Ok(())
+    tx.commit()
 }
 
-/// Run `f` as one operation that can be undone. `by` is "user" or "ai".
+/// Run `f` as one operation that can be undone. `by` is "user" or "ai". The operation's id
+/// comes first; `None` if nothing changed.
 pub(super) fn recorded<T>(
     data: &DataStore,
     by: &str,
     label: &str,
     f: impl FnOnce() -> T,
-) -> Result<T, String> {
+) -> Result<(Option<i64>, T), String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     ensure(data)?;
     let ws = data.workspace().to_string();
@@ -91,10 +93,10 @@ pub(super) fn recorded<T>(
         Ok(id)
     })?;
     let out = f();
-    sql(data, |c| {
+    let kept = sql(data, |c| {
         c.execute("DELETE FROM fin_undo_now", [])?;
         // A refused or empty operation leaves nothing to undo.
-        c.execute(
+        let empty = c.execute(
             "DELETE FROM fin_operations WHERE id = ?1 AND NOT EXISTS(SELECT 1 FROM fin_changes WHERE operation_id = ?1)",
             [id],
         )?;
@@ -102,9 +104,10 @@ pub(super) fn recorded<T>(
             "DELETE FROM fin_operations WHERE workspace = ?1 AND id NOT IN
                (SELECT id FROM fin_operations WHERE workspace = ?1 ORDER BY id DESC LIMIT ?2)",
             params![ws, KEPT],
-        )
+        )?;
+        Ok((empty == 0).then_some(id))
     })?;
-    Ok(out)
+    Ok((kept, out))
 }
 
 /// The latest operations, newest first.
@@ -271,7 +274,7 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
             [statement],
             |r| r.get(0),
         )?;
-        import::restore_opening(c, account)?;
+        import::restore_anchor(c, account)?;
     }
     Ok(true)
 }

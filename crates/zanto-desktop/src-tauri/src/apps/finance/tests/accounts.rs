@@ -1,30 +1,6 @@
 use super::*;
 
 #[test]
-fn account_balances_with_transfer() {
-    let accounts = [account("Checking", 100000), account("Card", 0)];
-    let txns = [
-        Txn {
-            account: "Card".into(),
-            ..txn(TxnKind::Expense, 5000, "2026-06-01")
-        },
-        Txn {
-            to: Some(Arrival {
-                account: "Card".into(),
-                amount: 20000,
-                currency: "USD".into(),
-                date: "2026-06-01".into(),
-            }),
-            ..txn(TxnKind::Transfer, 20000, "2026-06-01")
-        },
-        txn(TxnKind::Income, 50000, "2026-06-01"),
-    ];
-    let b = compute_balances(&accounts, &txns);
-    assert_eq!(b["Checking"], 130000); // 1000 + 500 income − 200 transfer out
-    assert_eq!(b["Card"], 15000); // 0 − 50 expense + 200 transfer in
-}
-
-#[test]
 fn currencies_are_never_added_together() {
     let (app, ds, _dir) = app_and_store();
     save_account(

@@ -260,7 +260,7 @@ fn card_payments_and_refunds() {
         (&before["income"], &before["spent"]),
         (&json!(1000.0), &json!(400.0))
     ); // 300 + 120 − 20
-    assert_eq!(before["quality"]["matches_waiting"], json!(1));
+    assert_eq!(before["quality"]["matchesWaiting"], json!(1));
     let open = reviews(&f);
     assert_eq!(
         (
@@ -420,7 +420,7 @@ fn a_missing_statement_is_noticed() {
     let gaps = |f: &Finance| overview(f, "USD")["quality"]["gaps"].clone();
     assert_eq!(
         gaps(&f),
-        json!([{ "account": "Bank", "from": "2026-12-03", "to": "2026-12-14" }])
+        json!([{ "key": "1:2026-12-03:2026-12-14", "accountId": 1, "account": "Bank", "from": "2026-12-03", "to": "2026-12-14" }])
     );
     import(&f.1, bank, &with_balance(middle, &LONG[3..4]), json!({}));
     assert_eq!(gaps(&f), json!([]));

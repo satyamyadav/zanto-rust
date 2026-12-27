@@ -2,6 +2,48 @@
 
 use super::*;
 
+/// Money in on a card (`t`) is a bill payment, not a refund.
+// shortcut: known by English words until the payment is linked to the bank's side, or the user
+// gives it a category; add words if another language needs it.
+pub(super) const CARD_PAYMENT: &str = "((t.merchant LIKE '%payment%' OR t.merchant LIKE '%pymt%'
+    OR t.merchant LIKE '%autopay%' OR t.merchant LIKE '%auto pay%') AND NOT (t.merchant LIKE '%refund%'
+    OR t.merchant LIKE '%reversal%' OR t.merchant LIKE '%returned%'))";
+
+/// A payment to store.
+pub(super) struct NewTxn<'a> {
+    pub(super) account_id: i64,
+    pub(super) direction: &'a str,
+    pub(super) name: &'a str,
+    pub(super) note: &'a str,
+    pub(super) amount: i64,
+    pub(super) date: &'a str,
+    /// Its id, and who chose it.
+    pub(super) category: Option<(i64, &'static str)>,
+    pub(super) source: &'static str,
+}
+
+pub(super) fn insert_txn(c: &Connection, ws: &str, t: &NewTxn) -> rusqlite::Result<i64> {
+    c.prepare_cached(
+        "INSERT INTO fin_transactions (workspace, account_id, category_id, category_by, amount_minor, direction,
+                                       merchant, notes, transaction_date, source, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?
+    .execute(params![
+        ws,
+        t.account_id,
+        t.category.map(|c| c.0),
+        t.category.map(|c| c.1),
+        t.amount,
+        t.direction,
+        t.name,
+        t.note,
+        t.date,
+        t.source,
+        unix_now_pub() as i64
+    ])?;
+    Ok(c.last_insert_rowid())
+}
+
 impl FinanceApp {
     pub(super) fn do_add_transaction(
         &self,
@@ -19,9 +61,7 @@ impl FinanceApp {
             id: 0,
             kind: txn_kind(args.get("type")),
             amount: positive_amount(&args, "amount", &currency)?,
-            // Keep a requested category only if it's known; else try merchant rules;
-            // else "uncategorized" (review queue).
-            category: self.resolve_category(data, &merchant, text(&args, "category")),
+            category: String::new(),
             date: date_or_today(&args)?,
             note: text(&args, "note").unwrap_or("").to_string(),
             source: "manual".to_string(),
@@ -32,10 +72,11 @@ impl FinanceApp {
         };
 
         let ws = data.workspace().to_string();
+        let category = self.resolve_category(data, &t.merchant, text(&args, "category"))?;
         t.id = sql(data, |c| {
             let tx = c.unchecked_transaction()?;
             let account_id = ensure_account_id(&tx, &ws, &t.account)?;
-            let id = insert_txn(&tx, &ws, account_id, &t, None)?;
+            let id = insert_txn(&tx, &ws, &t.to_store(account_id, category))?;
             matching::recheck(&tx, &ws, id)?;
             tx.commit()?;
             Ok(id)
@@ -75,24 +116,31 @@ impl FinanceApp {
         t.merchant = given("merchant").unwrap_or(t.merchant);
         t.note = given("note").unwrap_or(t.note);
         // Edits go through the same category enforcement as adds.
-        if args.get("category").is_some() || args.get("merchant").is_some() {
-            let requested = given("category").unwrap_or(t.category);
-            t.category = self.resolve_category(data, &t.merchant, Some(&requested));
-        }
+        let category = match args.get("category").is_some() || args.get("merchant").is_some() {
+            true => {
+                let requested = given("category").unwrap_or(t.category);
+                Some(self.resolve_category(data, &t.merchant, Some(&requested))?)
+            }
+            false => None,
+        };
 
         sql(data, |c| {
             let tx = c.unchecked_transaction()?;
-            let category_id = category_id_for(&tx, &ws, &t.category)?;
+            if let Some(category) = category {
+                tx.execute(
+                    "UPDATE fin_transactions SET category_id = ?2, category_by = ?3 WHERE id = ?1",
+                    params![id, category.map(|c| c.0), category.map(|c| c.1)],
+                )?;
+            }
             tx.execute(
                 "UPDATE fin_transactions SET direction=?1, amount_minor=?2, merchant=?3,
-                   notes=?4, transaction_date=?5, category_id=?6 WHERE id=?7 AND workspace=?8",
+                   notes=?4, transaction_date=?5 WHERE id=?6 AND workspace=?7",
                 params![
                     direction(t.kind),
                     t.amount,
                     t.merchant,
                     t.note,
                     t.date,
-                    category_id,
                     id,
                     ws
                 ],
@@ -119,15 +167,11 @@ impl FinanceApp {
             .get("id")
             .and_then(|v| v.as_i64())
             .ok_or_else(|| "delete_transaction requires an integer `id`".to_string())?;
-        let ws = data.workspace().to_string();
-        data.with_conn(|c| {
-            c.execute(
-                "DELETE FROM fin_transactions WHERE id = ?1 AND workspace = ?2 AND transfer_id IS NULL",
-                params![id, ws],
-            )?;
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
+        sql(data, |c| {
+            let tx = c.unchecked_transaction()?;
+            delete_payment(&tx, id)?;
+            tx.commit()
+        })?;
         Ok(json!({ "status": "deleted", "id": id }))
     }
 
@@ -146,7 +190,7 @@ impl FinanceApp {
                 Some(id) => Some(sql(data, |c| {
                     c.prepare(
                         "SELECT t.transfer_id IS NOT NULL, COALESCE(t.transfer_id, t.id)
-                     FROM fin_statement_rows r JOIN fin_transactions t ON t.id = r.transaction_id
+                     FROM fin_statement_rows r JOIN fin_ledger t ON t.id = r.transaction_id
                      WHERE r.statement_id = ?1 AND t.workspace = ?2",
                     )?
                     .query_map(params![id, data.workspace()], |r| {
@@ -262,7 +306,6 @@ impl FinanceApp {
                 account: to,
                 amount: to_amount,
                 currency: to_currency,
-                date: date.clone(),
             }),
             date,
             merchant: String::new(),
@@ -288,10 +331,13 @@ impl FinanceApp {
                 let side = Txn {
                     kind,
                     amount,
-                    category: String::new(),
                     ..t.clone()
                 };
-                let side = insert_txn(&tx, &ws, account_id, &side, Some(id))?;
+                let side = insert_txn(&tx, &ws, &side.to_store(account_id, None))?;
+                tx.execute(
+                    "UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1",
+                    [side, id],
+                )?;
                 matching::recheck(&tx, &ws, side)?;
             }
             tx.commit()?;
@@ -311,7 +357,7 @@ pub(super) fn load_txns(
         "SELECT t.id, t.direction, t.amount_minor, acc.currency,
                 COALESCE(cat.name, 'uncategorized'), t.transaction_date, t.merchant, t.notes,
                 acc.name, t.source, acc.type
-         FROM fin_transactions t
+         FROM fin_ledger t
          JOIN fin_accounts acc ON acc.id = t.account_id
          LEFT JOIN fin_categories cat ON cat.id = t.category_id
          WHERE t.workspace = ?1 AND t.transfer_id IS NULL AND (?2 IS NULL OR t.id = ?2)
@@ -345,8 +391,8 @@ pub(super) fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Ve
         "SELECT tr.id, o.amount_minor, fa.currency, tr.transfer_date, o.notes, fa.name, ta.name, o.source,
                 i.amount_minor, ta.currency, i.transaction_date
          FROM fin_transfers tr
-         JOIN fin_transactions o ON o.transfer_id = tr.id AND o.direction = 'out'
-         JOIN fin_transactions i ON i.transfer_id = tr.id AND i.direction = 'in'
+         JOIN fin_ledger o ON o.transfer_id = tr.id AND o.direction = 'out'
+         JOIN fin_ledger i ON i.transfer_id = tr.id AND i.direction = 'in'
          JOIN fin_accounts fa ON fa.id = o.account_id
          JOIN fin_accounts ta ON ta.id = i.account_id
          WHERE tr.workspace = ?1
@@ -363,7 +409,7 @@ pub(super) fn load_transfers(conn: &Connection, ws: &str) -> rusqlite::Result<Ve
             merchant: String::new(),
             note: r.get(4)?,
             account: r.get(5)?,
-            to: Some(Arrival { account: r.get(6)?, amount: r.get(8)?, currency: r.get(9)?, date: r.get(10)? }),
+            to: Some(Arrival { account: r.get(6)?, amount: r.get(8)?, currency: r.get(9)? }),
             source: r.get(7)?,
         })
     })?
@@ -379,34 +425,23 @@ pub(super) fn direction(kind: TxnKind) -> &'static str {
     }
 }
 
-pub(super) fn insert_txn(
-    conn: &Connection,
-    ws: &str,
-    account_id: i64,
-    t: &Txn,
-    transfer_id: Option<i64>,
-) -> rusqlite::Result<i64> {
-    let category_id = category_id_for(conn, ws, &t.category)?;
-    conn.prepare_cached(
-        "INSERT INTO fin_transactions
-           (workspace, account_id, category_id, transfer_id, amount_minor, direction,
-            merchant, notes, transaction_date, source, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-    )?
-    .execute(params![
-        ws,
-        account_id,
-        category_id,
-        transfer_id,
-        t.amount,
-        direction(t.kind),
-        t.merchant,
-        t.note,
-        t.date,
-        t.source,
-        unix_now_pub() as i64
-    ])?;
-    Ok(conn.last_insert_rowid())
+/// One with a statement row keeps answering for it, so that no later file brings it back.
+/// Its open questions end as "not the same".
+fn delete_payment(c: &Connection, id: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE fin_transactions SET deleted_at = ?2 WHERE id = ?1 AND transfer_id IS NULL
+           AND EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = ?1)",
+        params![id, unix_now_pub() as i64],
+    )?;
+    c.execute(
+        "UPDATE fin_matches SET status = 'rejected' WHERE ?1 IN (first_id, second_id)",
+        [id],
+    )?;
+    c.execute(
+        "DELETE FROM fin_transactions WHERE id = ?1 AND transfer_id IS NULL AND deleted_at IS NULL",
+        [id],
+    )?;
+    Ok(())
 }
 
 pub(super) fn txn_kind(v: Option<&Value>) -> TxnKind {
