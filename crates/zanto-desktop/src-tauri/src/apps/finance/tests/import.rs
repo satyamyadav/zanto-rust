@@ -352,7 +352,7 @@ fn the_private_checker_compares_with_expected_rows() {
 
     let mut other = good.clone();
     other["outcome"] = json!("held");
-    other["closing_cents"] = json!(10550);
+    other["closing_cents"] = json!(999);
     other["rows"] = json!([row("2026-11-02", "Tea", 450)]);
     assert_eq!(
         run(text, &other, &Value::Null),
@@ -423,7 +423,7 @@ const OTHERWISE: &[(&str, &str, &str)] = &[
     (
         "c17_uk_pound_signs_cp1252.csv",
         "the name comes only from the column of the names",
-        "closing balance\nrow 1: description\nrow 2: description\nrow 3: description\nrow 4: description",
+        "row 1: description\nrow 2: description\nrow 3: description\nrow 4: description",
     ),
     (
         "c26_uk_difficult_text.csv",
@@ -559,9 +559,9 @@ fn balances_typed_from_the_paper_are_checked_like_printed_ones() {
     let later = PLAIN.replace("2026-11", "2026-12");
     let r = with(&later, bank, json!({ "opening": null, "closing": 126 }));
     assert_eq!(r["status"], "unverified");
-    // What the file says counts more.
+    // What the file says counts more. Its debits make the balance smaller, so nothing is owed.
     let r = with(NOVEMBER, card, json!({ "opening": 1, "closing": 2 }));
-    assert_eq!(r["opening"], -100.0);
+    assert_eq!(r["opening"], 100.0);
 }
 
 #[test]
@@ -602,13 +602,13 @@ fn a_remembered_layout_is_named_and_can_be_forgotten() {
         format!("Date,Description,Amount\n01/{month}/2026,Tea,-5.00\n02/{month}/2026,Bus,-2.00\n{total}")
     };
     let answers = json!({ "dayFirst": true, "totalRows": "skip" });
-    let r = import(&f.1, bank, &text(9, "02/9/2026,Total,-7.00\n"), answers);
+    let r = import(&f.1, bank, &text(9, "02/9/2026,Total,-9.00\n"), answers);
     assert_eq!(
         (&r["layoutId"], &r["added"]),
         (&Value::Null, &json!(2)),
         "nothing was remembered yet"
     );
-    let r = import(&f.1, bank, &text(10, "02/10/2026,Total,-7.00\n"), json!({}));
+    let r = import(&f.1, bank, &text(10, "02/10/2026,Total,-9.00\n"), json!({}));
     assert_eq!(r["asks"], json!(["totalRows"]), "a sum is asked each time");
     let r = import(&f.1, bank, &text(10, ""), json!({}));
     assert_eq!(r["start"], "2026-10-01");

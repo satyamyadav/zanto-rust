@@ -1,9 +1,7 @@
 //! Every column of the file is used, or known to do no harm. What a column holds counts as
 //! much as its header.
 
-use super::{
-    cell, header_field, is_amount, is_date, mark, only_mark, type_mark, Field, Line, Raw,
-};
+use super::{cell, header_field, is_amount, is_date, mark, only_mark, type_mark, Field, Line, Raw};
 use std::collections::BTreeMap;
 
 /// A cell that says only in or out: "CR", "D", "+".

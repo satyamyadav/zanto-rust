@@ -175,9 +175,8 @@ pub(super) fn owners(
         let words = line(r.lines.start).cells[0].text.split_whitespace();
         words.filter(|w| w.starts_with(char::is_lowercase)).count() > 1
     };
-    let text_below = !is_pdf
-        || runs.iter().any(|r| ends(r) && !is_sentence(r))
-        || unclear.iter().all(is_full);
+    let text_below =
+        !is_pdf || runs.iter().any(|r| ends(r) && !is_sentence(r)) || unclear.iter().all(is_full);
     for run in &unclear {
         if !(run.lines.start..=run.lines.end).all(near) {
             continue;
@@ -231,7 +230,10 @@ pub(super) fn owners(
         for run in runs.iter().filter(|r| r.above.is_none()) {
             let (start, page) = (run.lines.start, line(run.lines.start).page);
             let mut before = (0..start).rev().take_while(|i| line(*i).page == page);
-            if let Some(k) = run.below.filter(|k| *k > 0 && line(raws[*k - 1].at).page != page) {
+            if let Some(k) = run
+                .below
+                .filter(|k| *k > 0 && line(raws[*k - 1].at).page != page)
+            {
                 if before.all(|i| matches!(kinds[i], Kind::Other)) {
                     more.extend(run.lines.clone().map(|i| (k - 1, i)));
                 }
