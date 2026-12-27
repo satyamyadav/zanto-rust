@@ -349,6 +349,21 @@ fn no_payment_stays_without_a_statement_after_its_import_was_undone() {
 }
 
 #[test]
+fn a_match_can_t_be_undone_after_its_payment_was_deleted() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let films = typed(&f, bank, "2026-11-14", "Films", -10.0);
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let confirmed = json!({ "ids": [reviews(&f)[0]["id"]] });
+    let confirmed = act(&f, "confirm_matches", confirmed)["change"].clone();
+    let deleted = act(&f, "delete_transactions", json!({ "ids": [films] }))["change"].clone();
+    let blocked = act(&f, "undo", json!({ "ids": [confirmed] }));
+    assert_eq!(blocked["blockedBy"][0]["id"], deleted);
+    act(&f, "undo", json!({ "ids": [confirmed, deleted] }));
+    assert_eq!((ledger(&f).len(), reviews(&f).len()), (3, 1));
+}
+
+#[test]
 fn only_the_latest_operations_are_kept() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
