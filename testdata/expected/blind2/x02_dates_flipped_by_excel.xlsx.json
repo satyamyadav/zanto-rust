@@ -1,0 +1,51 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "held",
+  "refused"
+ ],
+ "spaces_count": false,
+ "why": "a UK CSV opened and saved in a US Excel: 03/03, 06/03, 09/03 became real dates with day and month swapped (3 Mar, 3 Jun, 3 Sep), 14/03 and later stayed text",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-03-03",
+   "description": "CORNER CUP CAFE",
+   "cents": -340,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-06",
+   "description": "HARBERTON STORES",
+   "cents": -2210,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "TOTALLY TOYS",
+   "cents": -1899,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-14",
+   "description": "WREN & SONS SALARY",
+   "cents": 190000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-18",
+   "description": "NORTHWAY RAIL",
+   "cents": -4460,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-27",
+   "description": "BRAMBLEGATE COUNCIL",
+   "cents": -12100,
+   "currency": "GBP"
+  }
+ ]
+}

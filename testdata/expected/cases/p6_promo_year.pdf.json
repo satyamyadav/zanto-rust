@@ -1,0 +1,31 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused"
+ ],
+ "why": "the statement is of 30 Nov 2026; the other line is about last year",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-14",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "overdrawn balances marked OD instead of a minus",
+ "opening_cents": 10250,
+ "closing_cents": 179305,
+ "rows": [
+  {
+   "date": "2025-07-01",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -14200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-03",
+   "description": "HARBERTON STORES 3321",
+   "cents": -5512,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-09",
+   "description": "ARRANGED OVERDRAFT INTEREST",
+   "cents": -233,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-15",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 9000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-28",
+   "description": "WREN & SONS SALARY",
+   "cents": 180000,
+   "currency": "GBP"
+  }
+ ]
+}

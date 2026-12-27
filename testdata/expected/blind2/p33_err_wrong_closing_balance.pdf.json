@@ -1,0 +1,95 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "all rows fit, but the printed closing balance is 900.00 too high",
+ "opening_cents": 2750000,
+ "closing_cents": 1807320,
+ "rows": [
+  {
+   "date": "2025-07-11",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1901,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-11",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -801705,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-12",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -25280,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2556607,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 42196,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-18",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1188832,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-20",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -316122,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-20",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 75968,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-23",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -32936,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-24",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 5702045,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-25",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -134136,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-25",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -254718,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-26",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1538645,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-07-29",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2007,
+   "currency": "INR"
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "refused"
+ ],
+ "why": "",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-13",
+   "description": "ZORBLAT MARKET",
+   "cents": -1250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "GATE",
+   "cents": -3250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": 3000,
+   "currency": "USD"
+  }
+ ]
+}

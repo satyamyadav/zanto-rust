@@ -1,0 +1,89 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "opening, total and closing rows plus legal text with dates and amounts",
+ "opening_cents": 770012,
+ "closing_cents": -406824,
+ "rows": [
+  {
+   "date": "2025-05-04",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -279002,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-05",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1747437,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-09",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 55379,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-10",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 4966196,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-10",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -137249,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-11",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -73841,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-18",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2057406,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-21",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -59953,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-22",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -256642,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-24",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -167904,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-25",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2219,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-25",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 179160,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-05-26",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -1595918,
+   "currency": "INR"
+  }
+ ]
+}

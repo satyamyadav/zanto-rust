@@ -1,0 +1,67 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true,
+  "rows": [
+   {
+    "date": "2025-03-03",
+    "description": "HARBERTON STORES",
+    "cents": -6120,
+    "currency": "GBP"
+   },
+   {
+    "date": "2025-03-09",
+    "description": "PAYMENT RECEIVED",
+    "cents": 25000,
+    "currency": "GBP"
+   },
+   {
+    "date": "2025-03-18",
+    "description": "SKYLARK AIR",
+    "cents": -14400,
+    "currency": "GBP"
+   },
+   {
+    "date": "2025-03-27",
+    "description": "TOTALLY TOYS",
+    "cents": -2099,
+    "currency": "GBP"
+   }
+  ]
+ },
+ "why": "the CR behind the card payment is gone, so it looks like a purchase",
+ "opening_cents": -30000,
+ "closing_cents": -27619,
+ "rows": [
+  {
+   "date": "2025-03-03",
+   "description": "HARBERTON STORES",
+   "cents": -6120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "PAYMENT RECEIVED",
+   "cents": -25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-18",
+   "description": "SKYLARK AIR",
+   "cents": -14400,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-27",
+   "description": "TOTALLY TOYS",
+   "cents": -2099,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "why": "",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "NEW BALANCE YOGA 1042",
+   "cents": -8999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

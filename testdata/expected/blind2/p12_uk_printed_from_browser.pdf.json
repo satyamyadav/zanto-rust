@@ -1,0 +1,239 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "web page printed to PDF, with the browser's own date, address and page number on each page",
+ "opening_cents": 99210,
+ "closing_cents": 265477,
+ "rows": [
+  {
+   "date": "2025-06-02",
+   "description": "BALANCED DIET BOX",
+   "cents": -3789,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "OPENING ACT TICKETS",
+   "cents": -2709,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3187,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-08",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2286,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-09",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -32671,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-09",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 3869,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-09",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -6879,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-10",
+   "description": "INTEREST PAID",
+   "cents": 249,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -11553,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-13",
+   "description": "TOTALLY TOYS",
+   "cents": -2595,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-13",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -2606,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-13",
+   "description": "HARBERTON STORES 3321",
+   "cents": -8488,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-14",
+   "description": "WREN & SONS SALARY",
+   "cents": 187761,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-15",
+   "description": "CORNER CUP CAFE",
+   "cents": -489,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-15",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -3231,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 652,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3055,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "INTEREST PAID",
+   "cents": 359,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -504,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -15348,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-17",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -13168,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -30167,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "OPENING ACT TICKETS",
+   "cents": -7607,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-20",
+   "description": "CORNER CUP CAFE",
+   "cents": -700,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-21",
+   "description": "BALANCED DIET BOX",
+   "cents": -3853,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-21",
+   "description": "HARBERTON STORES 3321",
+   "cents": -8485,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-21",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2739,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-23",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -5964,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-23",
+   "description": "TOTALLY TOYS",
+   "cents": -1871,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-23",
+   "description": "WREN & SONS SALARY",
+   "cents": 166906,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-24",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2279,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-24",
+   "description": "HARBERTON STORES 3321",
+   "cents": -2411,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-25",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -6763,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-25",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 14009,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-25",
+   "description": "INTEREST PAID",
+   "cents": 223,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-26",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -791,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-28",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -21023,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-06-30",
+   "description": "CORNER CUP CAFE",
+   "cents": -550,
+   "currency": "GBP"
+  }
+ ]
+}

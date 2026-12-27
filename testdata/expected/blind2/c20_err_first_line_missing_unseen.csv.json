@@ -1,0 +1,71 @@
+{
+ "account_type": "checking",
+ "account_currency": "QAR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "money out in brackets; the first payment is missing. Nobody can notice it: no opening balance is printed, so the first row can not be compared with anything",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-11-09",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -758871,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-21",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -34625,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -10749,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -518788,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-24",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -21547,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-25",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -1823,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-26",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -42484,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-29",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -185934,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-29",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 394710,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-11-29",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1596263,
+   "currency": "QAR"
+  }
+ ]
+}

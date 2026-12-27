@@ -1,0 +1,95 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "amounts left aligned, half of the name above and half below the line with the amount, 0.00 in empty columns",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-06-05",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -116823,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -40298,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 65171,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 10261097,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-08",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 25936,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-09",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -1533252,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-14",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1805538,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-15",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -701590,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -7676,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-19",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1814,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-20",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -155120,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-24",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -499117,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-24",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 60038,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-28",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2188,
+   "currency": "INR"
+  }
+ ]
+}

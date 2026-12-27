@@ -1,0 +1,107 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "every letter placed on its own, columns written one after the other, sideways text in the margin",
+ "opening_cents": 70110,
+ "closing_cents": 195104,
+ "rows": [
+  {
+   "date": "2025-05-01",
+   "description": "HARBERTON STORES 3321",
+   "cents": -4760,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-01",
+   "description": "TOTALLY TOYS",
+   "cents": -3393,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-01",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -2052,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-03",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 6834,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-08",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -564,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-09",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -10482,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-12",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -2911,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-14",
+   "description": "CORNER CUP CAFE",
+   "cents": -403,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-16",
+   "description": "INTEREST PAID",
+   "cents": 20,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-18",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -31854,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-21",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -4070,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-24",
+   "description": "BALANCED DIET BOX",
+   "cents": -3031,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-26",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -6033,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-28",
+   "description": "OPENING ACT TICKETS",
+   "cents": -1671,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-28",
+   "description": "WREN & SONS SALARY",
+   "cents": 188974,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-05-29",
+   "description": "INTEREST PAID",
+   "cents": 390,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "the first payment is missing, all rows fit to each other",
+ "opening_cents": 260000,
+ "closing_cents": 331047,
+ "rows": [
+  {
+   "date": "2025-12-06",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 221277,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-08",
+   "description": "7 PINES DINER",
+   "cents": -3250,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-17",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -5121,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-18",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -23167,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-19",
+   "description": "INTEREST PAYMENT",
+   "cents": 93,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -7154,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "CHECK 1042",
+   "cents": -56904,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-25",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -16883,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-25",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -283,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-25",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -13448,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-26",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -4439,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-28",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -14217,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "three decimals, semicolons; 12.045 became 12.450",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-03-02",
+   "description": "SALARY QASR NAMOONA",
+   "cents": 1250000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-03",
+   "description": "NAKHLAT CAFE",
+   "cents": -3500,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-08",
+   "description": "KNET POS AL ZUHOOR SAMPLE MART",
+   "cents": -12450,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-15",
+   "description": "RENT TOWER 7",
+   "cents": -450000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-20",
+   "description": "ATM MARJAN MALL",
+   "cents": -20000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-29",
+   "description": "KNET POS WAHA FUEL",
+   "cents": -5250,
+   "currency": "KWD"
+  }
+ ]
+}

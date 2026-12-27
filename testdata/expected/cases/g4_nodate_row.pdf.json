@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused",
+  "not_checked"
+ ],
+ "why": "an amount without date and name",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

@@ -1,0 +1,32 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "why": "all amounts without a sign: the user has to say that all of them are spent",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": -50000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "FIZZ CAFE",
+   "cents": -900,
+   "currency": "USD"
+  }
+ ]
+}

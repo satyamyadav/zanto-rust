@@ -1,0 +1,65 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "workbook that counts days from 1904 (old Mac Excel)",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-09-04",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 175152,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-10",
+   "description": "CHECK 1042",
+   "cents": -41161,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-12",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -14573,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-13",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 18841,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-15",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3970,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-16",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -5122,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-18",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -9131,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-19",
+   "description": "INTEREST PAYMENT",
+   "cents": 5,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-20",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1116,
+   "currency": "USD"
+  }
+ ]
+}

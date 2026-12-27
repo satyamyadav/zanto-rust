@@ -1,0 +1,107 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "held",
+ "or": [
+  "checked"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "why": "three decimals, narrow columns; one balance in the middle is printed 9.000 too high. V only with a note",
+ "opening_cents": 1500250,
+ "closing_cents": 1339364,
+ "rows": [
+  {
+   "date": "2025-03-01",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 161204,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-02",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -248184,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-02",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -687981,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-06",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1969110,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-06",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -23572,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -2101,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -13313,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-10",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -860937,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -5725,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-12",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -62578,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-13",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -40187,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-14",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -265392,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-18",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -41267,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-26",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -34491,
+   "currency": "KWD"
+  },
+  {
+   "date": "2025-03-27",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -5472,
+   "currency": "KWD"
+  }
+ ]
+}

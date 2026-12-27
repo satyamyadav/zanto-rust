@@ -1,0 +1,39 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "spaces_count": false,
+ "answer": {
+  "dayFirst": true
+ },
+ "then": "not_checked",
+ "why": "every day is 12 or lower: day/month or month/day? (day first is right)",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-03-01",
+   "description": "CORNER CUP CAFE",
+   "cents": -450,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-04",
+   "description": "HARBERTON STORES",
+   "cents": -3110,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-07",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 2000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "TOTALLY TOYS",
+   "cents": -1599,
+   "currency": "GBP"
+  }
+ ]
+}

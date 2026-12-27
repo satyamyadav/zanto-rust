@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "112.90 became 119.20; the totals and the closing balance do not fit",
+ "opening_cents": 120000,
+ "closing_cents": 478018,
+ "rows": [
+  {
+   "date": "2025-10-03",
+   "description": "PAYROLL QUILLON WIDGETS",
+   "cents": 198000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-10-17",
+   "description": "PAYROLL QUILLON WIDGETS",
+   "cents": 198000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-10-02",
+   "description": "MAPLE & FERN GROCERY",
+   "cents": -8812,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-10-09",
+   "description": "LUMENARY ELECTRIC",
+   "cents": -11920,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-10-21",
+   "description": "DOGWOOD MUTUAL INS",
+   "cents": -14500,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-10-30",
+   "description": "7 PINES DINER",
+   "cents": -3380,
+   "currency": "USD"
+  }
+ ]
+}

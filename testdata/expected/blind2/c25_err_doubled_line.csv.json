@@ -1,0 +1,157 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "or": [
+  "checked"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true,
+  "rows": [
+   {
+    "date": "2025-07-01",
+    "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+    "cents": 253109,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-07",
+    "description": "TOTAL PET SUPPLIES 771",
+    "cents": -2982,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-10",
+    "description": "TINKERTON HARDWARE #12",
+    "cents": -19182,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-13",
+    "description": "DOGWOOD MUTUAL INS PREM 03/25",
+    "cents": -10938,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-21",
+    "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+    "cents": -14417,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-25",
+    "description": "CHECK 1042",
+    "cents": -71524,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-27",
+    "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+    "cents": -4548,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-27",
+    "description": "ZORBLE COFFEE 0088",
+    "cents": -562,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-28",
+    "description": "ONLINE TRANSFER TO SAV ...7731",
+    "cents": -46682,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-30",
+    "description": "NON-NETWORK ATM FEE",
+    "cents": -336,
+    "currency": "USD"
+   },
+   {
+    "date": "2025-07-30",
+    "description": "7 PINES DINER",
+    "cents": -1904,
+    "currency": "USD"
+   }
+  ]
+ },
+ "why": "one line is there twice, with the same balance. V only if the user is told that one was left out",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-07-01",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 253109,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-07",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -2982,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-10",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -19182,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-13",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -10938,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-21",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -14417,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-21",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -14417,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-25",
+   "description": "CHECK 1042",
+   "cents": -71524,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-27",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -4548,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-27",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -562,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-28",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -46682,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-30",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -336,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-30",
+   "description": "7 PINES DINER",
+   "cents": -1904,
+   "currency": "USD"
+  }
+ ]
+}

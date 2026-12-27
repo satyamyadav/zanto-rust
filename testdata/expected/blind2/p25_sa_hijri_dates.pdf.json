@@ -1,0 +1,110 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "Hijri date column (1446/07/05) before the normal date",
+ "opening_cents": 870012,
+ "closing_cents": 2102012,
+ "rows": [
+  {
+   "date": "2025-01-05",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -1184,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 832361,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-09",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -2258,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-10",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -11022,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -39354,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -53000,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 140720,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -27338,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-16",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -787475,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-23",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -283530,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -186397,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1711006,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -21450,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -23737,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -2050,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-01-28",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -13292,
+   "currency": "SAR"
+  }
+ ]
+}

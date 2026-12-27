@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "short_name_needs_note": true,
+ "why": "the name stands above the payment",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET CARD 4417",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "PICKLE DINER CARD 4417",
+   "cents": -1290,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "GLUG FUEL CARD 9921",
+   "cents": -3000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-08",
+   "description": "FIZZ CAFE CARD 9921",
+   "cents": -1200,
+   "currency": "USD"
+  }
+ ]
+}

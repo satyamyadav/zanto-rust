@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "the balances show that the fee is in the amount",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "PICKLE DINER LONDON",
+   "cents": -2060,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

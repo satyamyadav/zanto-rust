@@ -1579,6 +1579,8 @@ fn cant_read(table: &Table) -> String {
     format!("zanto can't read this bank's file yet. Try the {others} file.")
 }
 
+pub(super) const INCOMPLETE_NAMES: &str = "Some names in this file may be incomplete.";
+
 const ONLY_PENDING: &str =
     "This file has only pending or cancelled payments. They come with your next file.";
 

@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "short_name_needs_note": true,
+ "why": "a wrapped name looks like a heading",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "PICKLE DINER Interest rate",
+   "cents": -1290,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

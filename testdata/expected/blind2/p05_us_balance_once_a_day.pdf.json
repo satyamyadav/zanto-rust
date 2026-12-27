@@ -1,0 +1,101 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "balance only on the last payment of a day, dates like 9/2, two-line column names, check number column",
+ "opening_cents": 190412,
+ "closing_cents": 264837,
+ "rows": [
+  {
+   "date": "2025-09-02",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -11985,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-05",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 9446,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-07",
+   "description": "Check",
+   "cents": -33999,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-11",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -16027,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-11",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3773,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-12",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -8993,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-13",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -5745,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-18",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -317,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-20",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -15514,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-20",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -21438,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-20",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -475,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-26",
+   "description": "7 PINES DINER",
+   "cents": -3781,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-27",
+   "description": "INTEREST PAYMENT",
+   "cents": 80,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-29",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -5015,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-09-30",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 191961,
+   "currency": "USD"
+  }
+ ]
+}

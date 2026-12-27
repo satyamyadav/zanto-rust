@@ -1,0 +1,22 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "why": "the sum is left out because it adds up; the shop is a payment",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "TOTAL WIDGETS & MORE 88",
+   "cents": -4200,
+   "currency": "USD"
+  }
+ ]
+}

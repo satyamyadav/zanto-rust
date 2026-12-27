@@ -1,0 +1,275 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "names cut in the middle of a word, value date after the reference, page footers, summary with counts",
+ "opening_cents": 5000000,
+ "closing_cents": 17446309,
+ "rows": [
+  {
+   "date": "2025-01-01",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 9401172,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-02",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -613557,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-03",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -129443,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-03",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2531361,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-04",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -42671,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-04",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -13341,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-05",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -143926,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1808,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-08",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -200052,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-09",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -420901,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-10",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 77372,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 137874,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 4814247,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-13",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -368147,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -679646,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1931,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -126408,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2145101,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-16",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 164052,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-16",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -666846,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-16",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -124617,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-17",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 84668,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-17",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -68139,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-18",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1897733,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-18",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -115801,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -313822,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2067,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-20",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -403418,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-21",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1311784,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 91981,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -12330,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 6258541,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -369603,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2464090,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 113245,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -79694,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 10453030,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-28",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 26079,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1226670,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-30",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 135550,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2319543,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -78210,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -352358,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -86484,
+   "currency": "INR"
+  }
+ ]
+}

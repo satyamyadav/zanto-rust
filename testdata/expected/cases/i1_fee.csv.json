@@ -1,0 +1,32 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "feeInside": true
+ },
+ "then": "not_checked",
+ "why": "is the fee in the amount? Nothing in the file says so",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "PICKLE DINER LONDON",
+   "cents": -2060,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

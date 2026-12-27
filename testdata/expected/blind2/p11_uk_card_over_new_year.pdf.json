@@ -1,0 +1,55 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "CR glued to the amount, no year, December and January",
+ "opening_cents": -41200,
+ "closing_cents": -34381,
+ "or_dates": [
+  "2024-12-12",
+  "2024-12-20",
+  "2024-12-24",
+  "2025-01-01",
+  "2025-01-03",
+  "2025-01-07"
+ ],
+ "rows": [
+  {
+   "date": "2024-12-11",
+   "description": "HARBERTON STORES WENDINGTON",
+   "cents": -4433,
+   "currency": "GBP"
+  },
+  {
+   "date": "2024-12-19",
+   "description": "TOTALLY TOYS",
+   "cents": -8899,
+   "currency": "GBP"
+  },
+  {
+   "date": "2024-12-23",
+   "description": "DIRECT DEBIT PAYMENT - THANK YOU",
+   "cents": 41200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2024-12-31",
+   "description": "SKYLARK AIR",
+   "cents": -22050,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-02",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -1499,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "TOTALLY TOYS REFUND",
+   "cents": 2500,
+   "currency": "GBP"
+  }
+ ]
+}

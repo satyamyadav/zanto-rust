@@ -1,0 +1,107 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "why": "January and February on two sheets; leaving one out silently loses payments",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-01-04",
+   "description": "CORNER CUP CAFE",
+   "cents": -807,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-05",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -15981,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "BALANCED DIET BOX",
+   "cents": -4138,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-13",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -623,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -9150,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -21043,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 3636,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-10",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -3252,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-11",
+   "description": "TOTALLY TOYS",
+   "cents": -4140,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-14",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -33556,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-18",
+   "description": "WREN & SONS SALARY",
+   "cents": 303278,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-18",
+   "description": "CORNER CUP CAFE",
+   "cents": -842,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "HARBERTON STORES 3321",
+   "cents": -7236,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-27",
+   "description": "OPENING ACT TICKETS",
+   "cents": -2657,
+   "currency": "GBP"
+  }
+ ]
+}

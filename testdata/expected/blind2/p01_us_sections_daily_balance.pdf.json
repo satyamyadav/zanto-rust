@@ -1,0 +1,107 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "sections, checks in their own table with the date third, a daily balance table that holds dates and amounts but no payments",
+ "opening_cents": 512033,
+ "closing_cents": 488923,
+ "rows": [
+  {
+   "date": "2025-03-23",
+   "description": "INTEREST PAYMENT",
+   "cents": 27,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-25",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 153244,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-02",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 17326,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "CHECK 1041",
+   "cents": -25000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-19",
+   "description": "CHECK 1043",
+   "cents": -7850,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-28",
+   "description": "CHECK 1044",
+   "cents": -61200,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-05",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -274,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-10",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -35912,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-10",
+   "description": "7 PINES DINER",
+   "cents": -3770,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-15",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -4812,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-18",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -5010,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-20",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -18962,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-21",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -14434,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-22",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1214,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-31",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -11523,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-02",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3746,
+   "currency": "USD"
+  }
+ ]
+}

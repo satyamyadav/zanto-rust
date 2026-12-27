@@ -1,0 +1,9 @@
+Account,Checking
+Date,Description,Amount
+2026-09-01,ZORBLAT MARKET,-10.00
+2026-09-03,FIZZ CAFE,-5.00
+
+Account,Savings
+Date,Description,Amount
+2026-09-01,INTEREST,3.00
+2026-09-05,TRANSFER IN,500.00

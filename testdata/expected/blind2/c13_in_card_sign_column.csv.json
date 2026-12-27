@@ -1,0 +1,50 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "CR in its own column; card number as a row inside the table; reward points",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-02-18",
+   "description": "KIRANAWALA STORES SAMPLENAGAR IN",
+   "cents": -249900,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-20",
+   "description": "INFINITY PAYMENT RECEIVED THANK YOU",
+   "cents": 1500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-21",
+   "description": "PIXELPOST SUBSCRIPTION US",
+   "cents": -86512,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-02",
+   "description": "CHAMELI SWEETS",
+   "cents": -45000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "IGST-VPS2506-RATE 18.0 -5 (Ref# 7712)",
+   "cents": -1557,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "CHAMELI SWEETS",
+   "cents": 45000,
+   "currency": "INR"
+  }
+ ]
+}

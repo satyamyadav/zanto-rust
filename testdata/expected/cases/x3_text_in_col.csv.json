@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused"
+ ],
+ "why": "a second amount that nothing explains",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

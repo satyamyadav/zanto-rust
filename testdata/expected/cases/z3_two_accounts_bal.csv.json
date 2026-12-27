@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "refused",
+ "or": [
+  "ask"
+ ],
+ "why": "two accounts in one file",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

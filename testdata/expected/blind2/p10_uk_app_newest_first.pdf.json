@@ -1,0 +1,113 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "newest first, real minus sign (−), a second amount under the name",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-04-03",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR GBP 164.62, ref 01040",
+   "cents": -16462,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-08",
+   "description": "CORNER CUP CAFE",
+   "cents": -453,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-09",
+   "description": "TOTALLY TOYS",
+   "cents": -1325,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-13",
+   "description": "BRAMBLEGATE COUNCIL CTAX GBP 172.96, ref 01043",
+   "cents": -17296,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-14",
+   "description": "WREN & SONS SALARY",
+   "cents": 204086,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-14",
+   "description": "INTEREST PAID",
+   "cents": 46,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-16",
+   "description": "BALANCED DIET BOX GBP 45.26, ref 01046",
+   "cents": -4526,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-17",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -3257,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-18",
+   "description": "OPENING ACT TICKETS",
+   "cents": -6597,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-18",
+   "description": "FENWICKE GYM MEMBERSHIP GBP 25.09, ref 01049",
+   "cents": -2509,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-20",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -1829,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-21",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -1751,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-23",
+   "description": "HARBERTON STORES 3321 GBP 25.06, ref 010412",
+   "cents": -2506,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-23",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -25276,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-26",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 9458,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-27",
+   "description": "HARBERTON STORES 3321 GBP 31.49, ref 010415",
+   "cents": -3149,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-30",
+   "description": "TOTALLY TOYS",
+   "cents": -615,
+   "currency": "GBP"
+  }
+ ]
+}

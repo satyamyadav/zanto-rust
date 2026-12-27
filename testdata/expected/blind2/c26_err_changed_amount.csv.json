@@ -1,0 +1,77 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "payment 5 is 90.00 more than the balance says",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-08-02",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -221124,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-05",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 27447,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-07",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -161539,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-07",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -28801,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-14",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 6662162,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-18",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2108039,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-20",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -776479,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-22",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -556650,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-24",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 62145,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-25",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1263947,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-25",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -65870,
+   "currency": "INR"
+  }
+ ]
+}

@@ -1,0 +1,108 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "why": "Arabic over English in column names and some names; Arabic text is allowed to be missing or in another order",
+ "opening_cents": 1330000,
+ "closing_cents": 2929570,
+ "rows": [
+  {
+   "date": "2025-02-04",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -62584,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-05",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -191182,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-07",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -12841,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-08",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -174997,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-09",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1530892,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-11",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 508139,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-11",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -24736,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-13",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -37482,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-16",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -4813,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-18",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -2091,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-20",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -375389,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-21",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 527821,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -53433,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -6783,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -615,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-02-26",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -20336,
+   "currency": "AED"
+  }
+ ]
+}

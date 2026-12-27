@@ -1,0 +1,43 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "refused"
+ ],
+ "why": "the second sheet has no header and only two payments",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-08",
+   "description": "RENT",
+   "cents": -90000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-09",
+   "description": "FIZZ CAFE",
+   "cents": -1000,
+   "currency": "USD"
+  }
+ ]
+}

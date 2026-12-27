@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "why": "no balance; tabs inside names",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-09-01",
+   "description": "CORNER CUP CAFE ON 31 AUG BCC",
+   "cents": -340,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-09-02",
+   "description": "A PELLWORTH RENT SHARE FT",
+   "cents": -65000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-09-24",
+   "description": "HARBERTON STORES 3321 ON 23 SEP CPM",
+   "cents": -1845,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-09-24",
+   "description": "WREN & SONS 99120 BGC",
+   "cents": 201177,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-09-30",
+   "description": "BRAMBLEGATE COUNCIL CTAX 30112 DDR",
+   "cents": -14200,
+   "currency": "GBP"
+  }
+ ]
+}

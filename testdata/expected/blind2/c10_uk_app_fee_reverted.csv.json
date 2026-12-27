@@ -1,0 +1,52 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held"
+ ],
+ "spaces_count": false,
+ "why": "fee in its own column (balance moves by amount minus fee), one reverted payment that never happened",
+ "opening_cents": null,
+ "closing_cents": null,
+ "or_dates": [
+  "2025-11-01",
+  "2025-11-04",
+  "2025-11-08",
+  "2025-11-15",
+  "2025-11-21"
+ ],
+ "rows": [
+  {
+   "date": "2025-11-03",
+   "description": "Harberton Stores",
+   "cents": -1250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-04",
+   "description": "To A Pellworth",
+   "cents": -20120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-08",
+   "description": "Top-up by *1188",
+   "cents": 50000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-15",
+   "description": "Exchanged to EUR",
+   "cents": -10050,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "Cash at Marjan Mall",
+   "cents": -6100,
+   "currency": "GBP"
+  }
+ ]
+}

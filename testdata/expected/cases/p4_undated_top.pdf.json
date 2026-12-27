@@ -1,0 +1,56 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "why": "payments go on at the top of page 2, above its header",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-01",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-02",
+   "description": "FIZZ",
+   "cents": -500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-02",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "FIZZ CAFE",
+   "cents": -700,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "RENT",
+   "cents": -90000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-06",
+   "description": "BLAT GYM",
+   "cents": -2500,
+   "currency": "USD"
+  }
+ ]
+}

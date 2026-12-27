@@ -1,0 +1,328 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "dates like \"Jul 09\", two date columns, reference column between name and amount, two pages",
+ "opening_cents": -205510,
+ "closing_cents": -526347,
+ "or_dates": [
+  "2025-07-10",
+  "2025-07-10",
+  "2025-07-10",
+  "2025-07-11",
+  "2025-07-11",
+  "2025-07-12",
+  "2025-07-13",
+  "2025-07-13",
+  "2025-07-14",
+  "2025-07-14",
+  "2025-07-15",
+  "2025-07-15",
+  "2025-07-15",
+  "2025-07-16",
+  "2025-07-16",
+  "2025-07-17",
+  "2025-07-17",
+  "2025-07-18",
+  "2025-07-18",
+  "2025-07-19",
+  "2025-07-19",
+  "2025-07-20",
+  "2025-07-20",
+  "2025-07-20",
+  "2025-07-21",
+  "2025-07-22",
+  "2025-07-22",
+  "2025-07-23",
+  "2025-07-24",
+  "2025-07-24",
+  "2025-07-27",
+  "2025-07-28",
+  "2025-07-29",
+  "2025-07-30",
+  "2025-07-30",
+  "2025-07-30",
+  "2025-08-01",
+  "2025-08-02",
+  "2025-08-03",
+  "2025-08-03",
+  "2025-08-04",
+  "2025-08-05",
+  "2025-08-06",
+  "2025-08-06",
+  "2025-08-07"
+ ],
+ "rows": [
+  {
+   "date": "2025-07-09",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -45699,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-09",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -19594,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-09",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -7378,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-10",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -4111,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-10",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -16330,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-11",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -5900,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-12",
+   "description": "7 PINES DINER",
+   "cents": -5019,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-12",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1444,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-13",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -3980,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-13",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -13894,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-14",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -15338,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-14",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -3670,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-14",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -1712,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-15",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -13404,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-15",
+   "description": "7 PINES DINER",
+   "cents": -1304,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -17843,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -5939,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-17",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -11982,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-17",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1413,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-18",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -46385,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-18",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": 150000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-19",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -12279,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-19",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -7348,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-19",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -12920,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-20",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -2576,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-21",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -42949,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-21",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -18859,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-22",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -407,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-23",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -9519,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-23",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -2493,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-26",
+   "description": "7 PINES DINER",
+   "cents": -2730,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-27",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -36746,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-28",
+   "description": "7 PINES DINER",
+   "cents": -4805,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-29",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -9023,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-29",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -2264,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-29",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3289,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-07-31",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -15474,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-01",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -849,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-02",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -4817,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-02",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -4072,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-03",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -10929,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-04",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -13344,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-05",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3755,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-05",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -2338,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-06",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -4713,
+   "currency": "USD"
+  }
+ ]
+}

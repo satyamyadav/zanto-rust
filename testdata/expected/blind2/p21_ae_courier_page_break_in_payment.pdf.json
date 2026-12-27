@@ -1,0 +1,215 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "02JAN25 dates; the text of one payment goes on at the top of page 2",
+ "opening_cents": 2210055,
+ "closing_cents": 5395575,
+ "rows": [
+  {
+   "date": "2025-01-02",
+   "description": "TELECOM BILL SAWTNET 0509912345 VALUE DATE 02JAN25",
+   "cents": -38330,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-03",
+   "description": "WAHA FUEL STATION 24 HRS VALUE DATE 03JAN25",
+   "cents": -10172,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-04",
+   "description": "SCHOOL FEES DAR AL MITHAL VALUE DATE 04JAN25",
+   "cents": -357866,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART VALUE DATE 06JAN25",
+   "cents": -33779,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "NAKHLAT CAFE LLC VALUE DATE 07JAN25",
+   "cents": -9410,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC VALUE DATE 07JAN25",
+   "cents": 1909922,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "BALANCE FITNESS CLUB VALUE DATE 07JAN25",
+   "cents": -39865,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-08",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114 VALUE DATE 08JAN25",
+   "cents": -75115,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "SERVICE CHARGE INCL VAT 5% VALUE DATE 11JAN25",
+   "cents": -578,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204 VALUE DATE 12JAN25",
+   "cents": -489586,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN VALUE DATE 14JAN25",
+   "cents": 297017,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "WAHA FUEL STATION 24 HRS VALUE DATE 15JAN25",
+   "cents": -7124,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "SERVICE CHARGE INCL VAT 5% VALUE DATE 15JAN25",
+   "cents": -1366,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "BALANCE FITNESS CLUB VALUE DATE 15JAN25",
+   "cents": -25869,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-17",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART VALUE DATE 17JAN25",
+   "cents": -2671,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-18",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114 VALUE DATE 18JAN25",
+   "cents": -200235,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-20",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN CONTINUED REF 0098812",
+   "cents": 443859,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-21",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC VALUE DATE 21JAN25",
+   "cents": 2141633,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-21",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204 VALUE DATE 21JAN25",
+   "cents": -715502,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-22",
+   "description": "NAKHLAT CAFE LLC VALUE DATE 22JAN25",
+   "cents": -8285,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-22",
+   "description": "TELECOM BILL SAWTNET 0509912345 VALUE DATE 22JAN25",
+   "cents": -17899,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-23",
+   "description": "SCHOOL FEES DAR AL MITHAL VALUE DATE 23JAN25",
+   "cents": -510316,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC VALUE DATE 25JAN25",
+   "cents": 2315032,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "SERVICE CHARGE INCL VAT 5% VALUE DATE 26JAN25",
+   "cents": -2378,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "TELECOM BILL SAWTNET 0509912345 VALUE DATE 27JAN25",
+   "cents": -41177,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART VALUE DATE 27JAN25",
+   "cents": -26831,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-27",
+   "description": "WAHA FUEL STATION 24 HRS VALUE DATE 27JAN25",
+   "cents": -9325,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "NAKHLAT CAFE LLC VALUE DATE 29JAN25",
+   "cents": -3909,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "SCHOOL FEES DAR AL MITHAL VALUE DATE 29JAN25",
+   "cents": -773227,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "BALANCE FITNESS CLUB VALUE DATE 29JAN25",
+   "cents": -28781,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204 VALUE DATE 29JAN25",
+   "cents": -724321,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN VALUE DATE 29JAN25",
+   "cents": 447825,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-30",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114 VALUE DATE 30JAN25",
+   "cents": -213289,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "SERVICE CHARGE INCL VAT 5% VALUE DATE 31JAN25",
+   "cents": -2562,
+   "currency": "AED"
+  }
+ ]
+}

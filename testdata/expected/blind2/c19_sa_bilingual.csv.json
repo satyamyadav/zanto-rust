@@ -1,0 +1,77 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "Arabic and English column names",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-10-02",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204 - شراء",
+   "cents": -641311,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-04",
+   "description": "TELECOM BILL SAWTNET 0509912345 - شراء",
+   "cents": -44399,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-07",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC - شراء",
+   "cents": 1352350,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-12",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN - شراء",
+   "cents": 73971,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-13",
+   "description": "SERVICE CHARGE INCL VAT 5% - شراء",
+   "cents": -1350,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-17",
+   "description": "NAKHLAT CAFE LLC - شراء",
+   "cents": -9001,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-17",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART - شراء",
+   "cents": -6139,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-17",
+   "description": "SCHOOL FEES DAR AL MITHAL - شراء",
+   "cents": -362391,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-22",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114 - شراء",
+   "cents": -69711,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-26",
+   "description": "BALANCE FITNESS CLUB - شراء",
+   "cents": -37674,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-10-29",
+   "description": "WAHA FUEL STATION 24 HRS - شراء",
+   "cents": -11464,
+   "currency": "SAR"
+  }
+ ]
+}

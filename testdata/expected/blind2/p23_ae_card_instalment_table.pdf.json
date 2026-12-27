@@ -1,0 +1,55 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "exchange rate under the name, and a second table with dates and amounts that are no payments",
+ "opening_cents": -471200,
+ "closing_cents": -190612,
+ "or_dates": [
+  "2025-05-17",
+  "2025-05-19",
+  "2025-05-23",
+  "2025-06-02",
+  "2025-06-04",
+  "2025-06-12"
+ ],
+ "rows": [
+  {
+   "date": "2025-05-16",
+   "description": "AL ZUHOOR SAMPLE MART DUNEVIEW ARE",
+   "cents": -23450,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-05-18",
+   "description": "PIXELPOST SUBSCRIPTION USA USD 9.99 (1 AED = USD 0.2659)",
+   "cents": -3757,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-05-22",
+   "description": "PAYMENT RECEIVED - THANK YOU",
+   "cents": 500000,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-06-01",
+   "description": "SKYLARK AIR ARE",
+   "cents": -188800,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-06-03",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -3300,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "VAT ON FEES 5%",
+   "cents": -105,
+   "currency": "AED"
+  }
+ ]
+}

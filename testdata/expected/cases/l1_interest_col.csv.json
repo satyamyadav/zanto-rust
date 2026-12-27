@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused"
+ ],
+ "why": "interest in a column that zanto does not know",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

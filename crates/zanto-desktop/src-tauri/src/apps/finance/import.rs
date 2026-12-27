@@ -3,7 +3,7 @@
 //!
 //! The file is read by the caller (`ipc/finance.rs`), after the permission check.
 
-use super::statement::{check, net, read, Check, Choices, Problem, Row, Statement};
+use super::statement::{self, check, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
 use sha2::{Digest, Sha256};
 use zanto_core::tools::docs::parse_table::{read_table, Table};
@@ -854,16 +854,42 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
     {
         out.push(format!("outcome: found {outcome}"));
     }
-    // The words of a name, however its lines are joined.
-    let same = |field: &str, a: &Value, b: &Value| match (field, a.as_str(), b.as_str()) {
-        ("description", Some(a), Some(b)) if expected["spaces_count"] == false => {
-            let letters = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-            letters(a) == letters(b)
+    let says = |key: &str| expected[key] == true;
+    let note = found["notes"].as_array().is_some_and(|n| !n.is_empty());
+    let incomplete = found["notes"]
+        .as_array()
+        .is_some_and(|n| n.iter().any(|n| n == statement::INCOMPLETE_NAMES));
+    // Rows that are only right if the user is told what is missing.
+    let with_note = expected
+        .get("if_checked")
+        .filter(|_| outcome == "checked" && after.is_none());
+    if (with_note.is_some_and(|w| w["note"] == true) || says("note")) && !note {
+        out.push("note: missing".to_string());
+    }
+    let wanted_rows = with_note
+        .and_then(|w| w.get("rows"))
+        .unwrap_or(&expected["rows"]);
+    let same = |i: usize, field: &str, a: &Value, b: &Value| match (field, a.as_str(), b.as_str()) {
+        ("description", Some(a), Some(b)) => {
+            // The words of a name, however its lines are joined.
+            let letters = |t: &str| match expected["spaces_count"] == false {
+                true => t.chars().filter(|c| !c.is_whitespace()).collect::<String>(),
+                false => t.to_string(),
+            };
+            let (a, b) = (letters(a), letters(b));
+            // The same in another script, or a part of the name if the user is told.
+            a == b
+                || says("more_name_is_fine") && a.starts_with(&b)
+                || says("short_name_needs_note")
+                    && incomplete
+                    && !a.is_empty()
+                    && format!(" {b} ").contains(&format!(" {a} "))
         }
+        ("date", ..) => a == b || !a.is_null() && *a == expected["or_dates"][i],
         _ => a == b,
     };
     // Rows in another currency don't belong in the account.
-    let wanted: Vec<&Value> = expected["rows"]
+    let wanted: Vec<&Value> = wanted_rows
         .as_array()
         .into_iter()
         .flatten()
@@ -871,7 +897,7 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
         .collect();
     if let Some(rows) = found["rows"].as_array() {
         for key in ["opening_cents", "closing_cents"] {
-            if found[key] != expected[key] {
+            if found[key] != expected[key] && !says("any_balance") {
                 out.push(key.replace("_cents", " balance"));
             }
         }
@@ -879,7 +905,7 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
             let fields = match (rows.get(i), wanted.get(i)) {
                 (Some(row), Some(wanted)) => ["date", "description", "cents", "currency"]
                     .into_iter()
-                    .filter(|f| !same(f, &row[f], &wanted[f]))
+                    .filter(|f| !same(i, f, &row[f], &wanted[f]))
                     .collect::<Vec<_>>()
                     .join(", "),
                 (None, _) => "missing".to_string(),
@@ -998,6 +1024,6 @@ fn examine(
         })
         .collect();
     let found = json!({ "outcome": outcome, "rows": rows,
-                        "opening_cents": s.opening, "closing_cents": s.closing });
+                        "opening_cents": s.opening, "closing_cents": s.closing, "notes": s.notes });
     (text, found)
 }

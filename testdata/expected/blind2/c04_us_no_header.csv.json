@@ -1,0 +1,52 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked"
+ ],
+ "spaces_count": false,
+ "answer": {
+  "columns": {
+   "date": 0,
+   "amount": 1,
+   "description": 4
+  }
+ },
+ "then": "not_checked",
+ "why": "no column names at all",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-05-01",
+   "description": "PURCHASE AUTHORIZED ON 04/30 GLIMMER GAS MILLBROOK OR S38",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-02",
+   "description": "QUILLON WIDGETS PAYROLL 250502",
+   "cents": 198055,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-13",
+   "description": "CHECK 1077",
+   "cents": -32500,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-19",
+   "description": "LUMENARY ELECTRIC BILLPAY",
+   "cents": -8842,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "INTEREST PAYMENT",
+   "cents": 12,
+   "currency": "USD"
+  }
+ ]
+}

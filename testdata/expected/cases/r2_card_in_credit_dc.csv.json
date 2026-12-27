@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "a card in credit: the columns say in and out",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -1000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "FIZZ CAFE",
+   "cents": -500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "PAYMENT THANK YOU",
+   "cents": 2000,
+   "currency": "USD"
+  }
+ ]
+}

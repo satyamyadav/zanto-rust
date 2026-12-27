@@ -1,0 +1,143 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "the date breaks in two lines (1 Apr / 2025), amounts in the middle of tall rows, grid lines",
+ "opening_cents": 23500000,
+ "closing_cents": 35214558,
+ "rows": [
+  {
+   "date": "2025-04-02",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST AT 04430 SAMPLENAGAR",
+   "cents": -2053,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-04",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS AT 04430 SAMPLENAGAR",
+   "cents": -1756394,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-04",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345 AT 04430 SAMPLENAGAR",
+   "cents": -167172,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-07",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123 AT 04430 SAMPLENAGAR",
+   "cents": -415449,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-10",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT AT 04430 SAMPLENAGAR",
+   "cents": -2921792,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-10",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN AT 04430 SAMPLENAGAR",
+   "cents": 10702378,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-10",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI AT 04430 SAMPLENAGAR",
+   "cents": -82023,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-11",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS AT 04430 SAMPLENAGAR",
+   "cents": -65303,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-11",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment AT 04430 SAMPLENAGAR",
+   "cents": -127148,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-16",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399 AT 04430 SAMPLENAGAR",
+   "cents": 196264,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-18",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR AT 04430 SAMPLENAGAR",
+   "cents": -781895,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-18",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024 AT 04430 SAMPLENAGAR",
+   "cents": 56084,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-18",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS AT 04430 SAMPLENAGAR",
+   "cents": -63518,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-21",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST AT 04430 SAMPLENAGAR",
+   "cents": -2182,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-22",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS AT 04430 SAMPLENAGAR",
+   "cents": -1700936,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-22",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399 AT 04430 SAMPLENAGAR",
+   "cents": 197435,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-25",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN AT 04430 SAMPLENAGAR",
+   "cents": 11964675,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-25",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123 AT 04430 SAMPLENAGAR",
+   "cents": -475720,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-28",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment AT 04430 SAMPLENAGAR",
+   "cents": -51358,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-28",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI AT 04430 SAMPLENAGAR",
+   "cents": -78584,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-29",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345 AT 04430 SAMPLENAGAR",
+   "cents": -116339,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-04-30",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT AT 04430 SAMPLENAGAR",
+   "cents": -2594412,
+   "currency": "INR"
+  }
+ ]
+}

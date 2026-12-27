@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "balance is a formula, numbers like 1234.5600000000001",
+ "opening_cents": 987654,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-06-05",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -558615,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-07",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -21219,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-10",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2977451,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -31647,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-17",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -114448,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 76590,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -854920,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1936,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-23",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 6661543,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-23",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 34737,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-25",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -782058,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-06-26",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -81745,
+   "currency": "INR"
+  }
+ ]
+}
