@@ -14,10 +14,7 @@ export default defineConfig(async ({ mode }) => {
   const mockAlias = mock
     ? {
         "@tauri-apps/api/core": r("src/lib/mock/core.ts"),
-        "@tauri-apps/api/event": r("src/lib/mock/event.ts"),
         "@tauri-apps/api/webviewWindow": r("src/lib/mock/webviewWindow.ts"),
-        "@tauri-apps/plugin-os": r("src/lib/mock/os.ts"),
-        "@tauri-apps/plugin-opener": r("src/lib/mock/opener.ts"),
       }
     : {};
   return {

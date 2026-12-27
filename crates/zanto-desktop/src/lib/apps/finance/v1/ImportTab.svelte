@@ -42,15 +42,19 @@
 
   async function load() {
     try {
-      accounts = (await ipc.queryApp("finance", "accounts"))?.accounts ?? [];
-      statements = (await ipc.queryApp("finance", "statements"))?.statements ?? [];
-      ({ matches, quality } = await ipc.queryApp("finance", "reviews"));
+      accounts = (await ipc.financeQuery("accounts"))?.accounts ?? [];
+      statements = (await ipc.financeQuery("statements"))?.statements ?? [];
+      ({ matches, quality } = await ipc.financeQuery("reviews"));
       account ??= accounts[0]?.id ?? null;
     } catch (e) {
       error = `${e}`;
     }
   }
-  onMount(load);
+  onMount(() => {
+    void load();
+    const un = ipc.onFileDrop(add);
+    return () => void un.then((stop) => stop());
+  });
 
   async function run(item: Item, command: typeof ipc.financeReadStatement) {
     item.busy = true;
@@ -64,16 +68,23 @@
     }
   }
 
-  async function pick() {
+  async function add(paths: string[]) {
     error = null;
+    if (account === null) {
+      error = "Create an account first, in the Accounts tab.";
+      return;
+    }
+    const first = items.length;
+    for (const path of paths) {
+      if (items.some((i) => i.path === path && !i.done)) continue;
+      items.push({ path, account, choices: {}, password: "", result: null, error: null, busy: false, done: false });
+    }
+    for (const item of items.slice(first)) await run(item, ipc.financeReadStatement);
+  }
+
+  async function pick() {
     try {
-      const paths = await ipc.pickFiles();
-      const first = items.length;
-      for (const path of paths) {
-        if (items.some((i) => i.path === path && !i.done)) continue;
-        items.push({ path, account: account!, choices: {}, password: "", result: null, error: null, busy: false, done: false });
-      }
-      for (const item of items.slice(first)) await run(item, ipc.financeReadStatement);
+      await add(await ipc.pickFiles());
     } catch (e) {
       error = `${e}`;
     }
@@ -101,7 +112,7 @@
 
   async function useOpening(id: number, use: boolean) {
     try {
-      if (use) await ipc.runAppAction("finance", "use_statement_opening", { id });
+      if (use) await ipc.financeAction("use_statement_opening", { id });
       openings = openings.filter((o) => o.id !== id);
     } catch (e) {
       error = `${e}`;
@@ -128,8 +139,8 @@
     <div class="space-y-3 rounded-xl border-2 border-dashed border-border p-6">
       <div class="font-display text-base font-semibold">Import statements</div>
       <p class="text-sm text-muted-foreground">
-        PDF, CSV or Excel files from your bank or card. They are read on this computer and kept in its database, which is
-        not encrypted. If you chat with an online AI model, the transactions it looks up are sent to that provider.
+        Choose PDF, CSV or Excel files from your bank or card, or drop them here. They are read on this computer and kept
+        in its database, which is not encrypted.
       </p>
       {#if accounts.length}
         <div class="flex items-end gap-2">

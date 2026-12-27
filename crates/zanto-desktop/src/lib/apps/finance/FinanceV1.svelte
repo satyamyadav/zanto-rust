@@ -4,7 +4,6 @@
   import AccountsTab from "./v1/AccountsTab.svelte";
   import ImportTab from "./v1/ImportTab.svelte";
   import Changes from "./v1/Changes.svelte";
-  import { sessionStore } from "$lib/stores/session.svelte";
   import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import Landmark from "@lucide/svelte/icons/landmark";
@@ -21,12 +20,6 @@
 
   // Bumped to reload the open tab.
   let version = $state(0);
-
-  $effect(() => {
-    if (!sessionStore.appView) return;
-    tab = sessionStore.appView as Tab;
-    sessionStore.appView = null;
-  });
 
   function reviewUncategorized() {
     txFilter = "uncategorized";

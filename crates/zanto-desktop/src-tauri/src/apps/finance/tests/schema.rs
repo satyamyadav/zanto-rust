@@ -65,7 +65,7 @@ const OLD_DATA: &str = "
     INSERT INTO fin_import_profiles (workspace, account_id, mapping) VALUES ('/ws', 1, '{}');
     INSERT INTO data_stores VALUES ('/ws', 'chat', 't', 0);";
 
-fn old_database(data: &str) -> (Arc<dyn App>, DataStore, TempDir) {
+fn old_database(data: &str) -> (FinanceApp, DataStore, TempDir) {
     let (app, ds, dir) = app_and_store();
     ds.with_conn(|c| {
         c.execute_batch(&format!(
@@ -116,7 +116,7 @@ fn old_tables_are_copied_once_then_replaced() {
     assert_eq!(old, 3.5);
 
     // The next start changes nothing.
-    let rows = FinanceApp::new()
+    let rows = FinanceApp::default()
         .query(&ds, "list_transactions", json!({}))
         .unwrap();
     assert_eq!(rows["rows"].as_array().unwrap().len(), 1);

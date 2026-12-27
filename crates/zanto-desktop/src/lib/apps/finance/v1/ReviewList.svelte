@@ -27,7 +27,7 @@
     busy = true;
     error = null;
     try {
-      await ipc.runAppAction("finance", action, { ids });
+      await ipc.financeAction(action, { ids });
     } catch (e) {
       error = `${e}`;
     } finally {

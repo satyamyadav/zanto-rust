@@ -21,15 +21,15 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "Productivity",
-    "shortDescription": "A local-first AI workspace for your desktop.",
-    "longDescription": "zanto is a local-first AI assistant: bring your own API key (stored in the OS keychain) or run fully offline against local Ollama. Switch between 10+ model providers, give the assistant consented access to your files, shell, and the web, and render results as charts, tables, and documents.",
+    "category": "Finance",
+    "shortDescription": "Your money, on your own computer.",
+    "longDescription": "Import bank and card statements, sort your spending, and keep budgets and goals. Your data stays on this computer.",
     "homepage": "https://github.com/satyamyadav/zanto-rust",
     "publisher": "zanto",
     "copyright": "Copyright © 2026 zanto",

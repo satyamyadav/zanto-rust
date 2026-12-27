@@ -1,14 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ipc } from "$lib/ipc";
-  import { send } from "$lib/stores/session.svelte";
   import { formatCurrency } from "../format";
-  import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
   import { qualityNotes, type Quality } from "./statements";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
-  import MessageCircle from "@lucide/svelte/icons/message-circle";
   import Plus from "@lucide/svelte/icons/plus";
   import AlertCircle from "@lucide/svelte/icons/alert-circle";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
@@ -19,7 +16,6 @@
   import Repeat from "@lucide/svelte/icons/repeat";
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
-  import Sparkles from "@lucide/svelte/icons/sparkles";
 
   type Category = { category: string; total: number; trend?: number[] };
   type BudgetStatus = { category: string; limit: number; spent: number };
@@ -116,7 +112,7 @@
   async function load(currency: string | undefined = overview?.currency, month: string | undefined = overview?.month) {
     error = null;
     try {
-      overview = await ipc.queryApp("finance", "overview", { currency, month });
+      overview = await ipc.financeQuery("overview", { currency, month });
     } catch (e) {
       error = `${e}`;
     }
@@ -134,7 +130,7 @@
   async function openBudget() {
     if (!categories.length) {
       try {
-        categories = (await ipc.queryApp("finance", "categories")) ?? [];
+        categories = (await ipc.financeQuery("categories")) ?? [];
       } catch {
         categories = [];
       }
@@ -159,7 +155,7 @@
       }));
       const merged = existing.filter((b) => b.category !== budgetCategory);
       merged.push({ category: budgetCategory, limit: Number(budgetLimit) });
-      await ipc.runAppAction("finance", "save_budgets", { budgets: merged, currency });
+      await ipc.financeAction("save_budgets", { budgets: merged, currency });
       budgetOpen = false;
       await load();
     } catch (e) {
@@ -218,13 +214,6 @@
               {/each}
             </select>
           {/if}
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={() => send(overview?.is_this_month ? "How's my month going?" : `How was my ${monthName(overview!.month!)}?`)}
-          >
-            <MessageCircle class="size-4" /> {overview.is_this_month ? "How's my month?" : "How was it?"}
-          </Button>
         </div>
       </div>
     </div>
@@ -255,7 +244,7 @@
       </div>
     {/if}
 
-    <!-- Uncategorized nudge: review manually, or let the AI auto-categorize. -->
+    <!-- Uncategorized nudge -->
     {#if (overview.uncategorized_count ?? 0) > 0}
       <div class="flex w-full items-center gap-2 rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
         <AlertCircle class="size-4 shrink-0" />
@@ -268,14 +257,6 @@
             ? " needs"
             : "s need"} a category — review
         </button>
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-7 shrink-0 gap-1 bg-background/60 px-2 text-xs"
-          onclick={() => send("Categorize my uncategorized transactions: list them with query_transactions (category=uncategorized), infer each from its merchant using only my existing categories, apply with categorize_transactions, and add a category rule for any merchant you're confident about.")}
-        >
-          <Sparkles class="size-3.5" /> Auto-categorize
-        </Button>
       </div>
     {/if}
 
@@ -451,7 +432,6 @@
                   >
                     {money(b.spent)} / {money(b.limit)}
                   </span>
-                  <AiEditButton prompt={`Adjust my ${b.category} budget`} />
                 </div>
               </div>
               <div class="h-2 overflow-hidden rounded-full bg-muted">
@@ -530,8 +510,8 @@
   {/if}
 </div>
 
-<!-- Category drill-down (overlay): the selected category's 6-month trend + an
-     "ask AI" to see its transactions. Open when drillCategory is set. -->
+<!-- Category drill-down (overlay): the selected category's 6-month trend. Open when
+     drillCategory is set. -->
 <EditSheet
   open={drillCategory !== null}
   title={drillCategory ? `${drillCategory} — 6-month trend` : "Category"}
@@ -567,14 +547,6 @@
           </div>
         {/each}
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="w-full"
-        onclick={() => { send(`Show my ${drillData?.category} transactions and how it's trending`); drillCategory = null; }}
-      >
-        <MessageCircle class="size-4" /> Ask about {drillData.category}
-      </Button>
     </div>
   {/if}
 </EditSheet>
@@ -600,14 +572,6 @@
         <div class="text-xs text-blue-700 dark:text-blue-300">Saved</div>
         <div class="font-display text-2xl font-semibold tabular-nums text-blue-700 dark:text-blue-300">{money(drillMonthData.savings)}</div>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="w-full"
-        onclick={() => { send(`Show my spending for ${drillMonthData?.month}`); drillMonth = null; }}
-      >
-        <MessageCircle class="size-4" /> Ask about {drillMonthData.month}
-      </Button>
     </div>
   {/if}
 </EditSheet>
@@ -622,10 +586,7 @@
   error={budgetError}
 >
   <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <div class="text-xs text-muted-foreground">Set a monthly limit for a category.</div>
-      <AiEditButton prompt="Add a budget" size="md" />
-    </div>
+    <div class="text-xs text-muted-foreground">Set a monthly limit for a category.</div>
     <label class="block space-y-1">
       <span class="text-xs font-medium text-muted-foreground">Category</span>
       <select

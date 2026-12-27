@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { ipc } from "$lib/ipc";
   import { formatCurrency } from "../format";
-  import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
   import { inputClass, qualityNotes, type Quality } from "./statements";
   import { Button } from "$lib/components/ui/button";
@@ -48,7 +47,7 @@
   async function saveRate(from: string, rate: number) {
     error = null;
     try {
-      show(await ipc.runAppAction("finance", "save_rate", { from, rate: Number.isNaN(rate) ? null : rate }));
+      show(await ipc.financeAction("save_rate", { from, rate: Number.isNaN(rate) ? null : rate }));
     } catch (e) {
       error = `${e}`;
     }
@@ -58,7 +57,7 @@
     loading = true;
     error = null;
     try {
-      show(await ipc.queryApp("finance", "accounts"));
+      show(await ipc.financeQuery("accounts"));
     } catch (e) {
       error = `${e}`;
     } finally {
@@ -96,7 +95,7 @@
     saving = true;
     sheetError = null;
     try {
-      await ipc.runAppAction("finance", action, args);
+      await ipc.financeAction(action, args);
       sheetOpen = false;
       await load();
     } catch (e) {
@@ -203,7 +202,6 @@
                 >
                   <Pencil class="size-3.5" />
                 </button>
-                <AiEditButton prompt="Add a new account" />
               </div>
             {/if}
           </div>
@@ -224,10 +222,7 @@
 <!-- Account editor overlay -->
 <EditSheet bind:open={sheetOpen} title={editId === null ? "Add account" : "Edit account"} onSave={save} {canSave} {saving} error={sheetError}>
   <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <div class="text-xs text-muted-foreground">Name, type, currency and opening balance.</div>
-      <AiEditButton prompt="Add a new account" size="md" />
-    </div>
+    <div class="text-xs text-muted-foreground">Name, type, currency and opening balance.</div>
     <label class="block space-y-1">
       <span class="text-xs font-medium text-muted-foreground">Name</span>
       <Input bind:value={fName} placeholder="Checking" />

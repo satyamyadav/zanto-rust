@@ -1,4 +1,4 @@
-use super::*;
+use crate::apps::finance::settings::{default_widgets, WIDGET_KINDS};
 
 #[test]
 fn every_default_widget_kind_is_saveable() {

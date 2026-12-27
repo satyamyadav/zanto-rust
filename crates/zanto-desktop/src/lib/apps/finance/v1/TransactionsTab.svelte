@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { ipc } from "$lib/ipc";
   import { formatCurrency, isMoneyIn } from "../format";
-  import AiEditButton from "../AiEditButton.svelte";
   import EditSheet from "../EditSheet.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -57,9 +56,9 @@
     error = null;
     try {
       const [tx, cats, acc] = await Promise.all([
-        ipc.queryApp("finance", "list_transactions", statement ? { statement: statement.id } : {}),
-        ipc.queryApp("finance", "categories"),
-        ipc.queryApp("finance", "accounts"),
+        ipc.financeQuery("list_transactions", statement ? { statement: statement.id } : {}),
+        ipc.financeQuery("categories"),
+        ipc.financeQuery("accounts"),
       ]);
       rows = (tx?.rows ?? []) as Row[];
       categories = (cats ?? []) as string[];
@@ -93,7 +92,7 @@
   // Only ever called for numeric (transaction) ids — transfers can't be edited.
   async function setRowCategory(id: number, category: string) {
     try {
-      await ipc.runAppAction("finance", "update_transaction", { id, category });
+      await ipc.financeAction("update_transaction", { id, category });
       await load();
     } catch (e) {
       error = `${e}`;
@@ -110,7 +109,7 @@
   async function applyBulk() {
     if (!selected.size || !bulkCategory) return;
     try {
-      await ipc.runAppAction("finance", "categorize_transactions", {
+      await ipc.financeAction("categorize_transactions", {
         ids: [...selected],
         category: bulkCategory,
       });
@@ -150,7 +149,7 @@
     saving = true;
     addError = null;
     try {
-      await ipc.runAppAction("finance", "add_transaction", {
+      await ipc.financeAction("add_transaction", {
         merchant: fMerchant.trim(),
         amount: Number(fAmount),
         type: fType,
@@ -268,9 +267,6 @@
             <th class="px-3 py-1.5 font-medium text-muted-foreground">Category</th>
             <th class="px-3 py-1.5 font-medium text-muted-foreground">Account</th>
             <th class="px-3 py-1.5 text-right font-medium text-muted-foreground">Amount</th>
-            {#if editing}
-              <th class="w-8 px-3 py-1.5"></th>
-            {/if}
           </tr>
         </thead>
         <tbody>
@@ -319,15 +315,6 @@
               >
                 {isMoneyIn(r.type) ? "+" : r.type === "transfer" ? "" : "−"}{formatCurrency(r.amount, r.currency)}
               </td>
-              {#if editing}
-                <td class="px-3 py-1.5 text-right">
-                  {#if isTxn(r)}
-                    <AiEditButton
-                      prompt={`Recategorize the '${r.merchant}' transaction and similar ones`}
-                    />
-                  {/if}
-                </td>
-              {/if}
             </tr>
           {/each}
         </tbody>
@@ -346,10 +333,7 @@
   {saving}
 >
   <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <div class="text-xs text-muted-foreground">Record a transaction manually.</div>
-      <AiEditButton prompt="Add a transaction" size="md" />
-    </div>
+    <div class="text-xs text-muted-foreground">Record a transaction manually.</div>
     <label class="block space-y-1">
       <span class="text-xs font-medium text-muted-foreground">Merchant</span>
       <Input bind:value={fMerchant} placeholder="Whole Foods" />

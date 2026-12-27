@@ -2,8 +2,6 @@
 //! their amounts are minor units.
 
 use super::*;
-use crate::app::App;
-use std::sync::Arc;
 use tempfile::TempDir;
 use zanto_core::data::DataStore;
 use zanto_core::rusqlite::params;
@@ -44,13 +42,13 @@ fn account(name: &str, opening: i64) -> Account {
     }
 }
 
-pub(super) fn app_and_store() -> (Arc<dyn App>, DataStore, TempDir) {
+pub(super) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
     let dir = TempDir::new().unwrap();
     let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
-    (FinanceApp::new(), ds, dir)
+    (FinanceApp::default(), ds, dir)
 }
 
-pub(super) fn save_account(app: &Arc<dyn App>, ds: &DataStore, args: Value) -> i64 {
+pub(super) fn save_account(app: &FinanceApp, ds: &DataStore, args: Value) -> i64 {
     let name = args["name"].clone();
     let out = app.action(ds, "save_account", args).unwrap();
     find(&out["accounts"], "name", name)["id"].as_i64().unwrap()
@@ -91,14 +89,14 @@ pub(super) const DECEMBER: &str = "Date,Description,Debit,Credit,Balance\n01/12/
 /// The coffee on line 3 was misread as 4.00.
 pub(super) const BROKEN: &str = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n13/12/2026,Coffee,4.50,,135.50\n14/12/2026,Coffee,4.00,,131.00\n";
 
-pub(super) fn balance(app: &Arc<dyn App>, ds: &DataStore, name: &str) -> f64 {
+pub(super) fn balance(app: &FinanceApp, ds: &DataStore, name: &str) -> f64 {
     let accounts = app.query(ds, "accounts", json!({})).unwrap();
     find(&accounts["accounts"], "name", name)["balance"]
         .as_f64()
         .unwrap()
 }
 
-fn row_count(app: &Arc<dyn App>, ds: &DataStore) -> usize {
+fn row_count(app: &FinanceApp, ds: &DataStore) -> usize {
     app.query(ds, "list_transactions", json!({})).unwrap()["rows"]
         .as_array()
         .unwrap()

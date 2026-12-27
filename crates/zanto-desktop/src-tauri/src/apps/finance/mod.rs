@@ -1,18 +1,14 @@
-//! Personal Finance — the first micro-app. Full-stack: this Rust backend (stores,
-//! deterministic flows, component decls) + a Svelte frontend slice.
-//! Aggregation is deterministic Rust (never the LLM).
+//! Finance: accounts, transactions, budgets, goals and imported statements.
+//! Every total is computed here, never in the window.
 //!
 //! Storage (W5): typed SQLite `fin_*` tables (see `schema.rs`), not the schemaless
 //! JSON `DataStore`. Money is exact: whole minor units everywhere, turned into
-//! ordinary numbers only in the JSON sent to the UI and the AI (see `money.rs`).
+//! ordinary numbers only in the JSON sent to the window (see `money.rs`).
 //! Every total is for one currency.
 
-use crate::app::{App, AppManifest, ComponentDecl};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use zanto_core::chat::{AppResult, GenaiTool};
 use zanto_core::data::{DataStore, Query};
 use zanto_core::rusqlite::{self, params, Connection, OptionalExtension};
 use zanto_core::session::{format_ts_display, unix_now_pub};
@@ -39,52 +35,14 @@ pub(crate) use import::{import_statement, preview_statement, StatementFile};
 use ledger::*;
 use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
 use plans::*;
-use settings::*;
 
+#[derive(Default)]
 pub struct FinanceApp {
-    manifest: AppManifest,
     /// Set once the typed schema has been ensured this process (see `ensure_store`).
     migrated: AtomicBool,
 }
 
 impl FinanceApp {
-    #[allow(clippy::new_ret_no_self)] // reason: factory returns Arc<dyn App>, not FinanceApp
-    pub fn new() -> Arc<dyn App> {
-        let manifest = AppManifest {
-            id: "finance".to_string(),
-            name: "Personal Finance".to_string(),
-            description: "Track expenses and view spending summaries.".to_string(),
-            // Finance data lives in typed `fin_*` SQLite tables (see schema.rs); the
-            // only JSON `DataStore` store left is the dashboard widget layout.
-            stores: vec![WIDGETS_STORE.to_string()],
-            components: vec![
-                ComponentDecl {
-                    id: "transactions_table".to_string(),
-                    schema: json!({
-                        "type": "object",
-                        "properties": { "rows": { "type": "array" } }
-                    }),
-                },
-                ComponentDecl {
-                    id: "monthly_summary".to_string(),
-                    schema: json!({
-                        "type": "object",
-                        "properties": {
-                            "month": { "type": "string" },
-                            "total": { "type": "number" },
-                            "by_category": { "type": "array" }
-                        }
-                    }),
-                },
-            ],
-            start_actions: Vec::new(),
-        };
-        Arc::new(FinanceApp {
-            manifest,
-            migrated: AtomicBool::new(false),
-        })
-    }
-
     /// Ensure the typed `fin_*` schema exists + default categories are seeded for
     /// this workspace. The per-process `migrated` flag short-circuits the (idempotent)
     /// DDL after the first finance access; the seed itself is idempotent too.
@@ -168,28 +126,8 @@ impl FinanceApp {
             other => Err(format!("unknown action: {other}")),
         }
     }
-}
 
-impl App for FinanceApp {
-    fn manifest(&self) -> &AppManifest {
-        &self.manifest
-    }
-
-    fn skill(&self) -> String {
-        // The AI gets new finance tools in phase 2.
-        "You can't read or change the user's finances. Say so, and point to the finance pages."
-            .to_string()
-    }
-
-    fn agent_tools(&self) -> Vec<GenaiTool> {
-        Vec::new()
-    }
-
-    fn dispatch_tool(&self, _: &DataStore, _: &str, _: Value) -> Option<Result<AppResult, String>> {
-        None
-    }
-
-    fn query(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
+    pub fn query(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
         match name {
             "list_transactions" => self.compute_transactions(data, args),
             "monthly_summary" => self.compute_monthly_summary(data, args),
@@ -221,7 +159,7 @@ impl App for FinanceApp {
         }
     }
 
-    fn action(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
+    pub fn action(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
         if name == "undo" {
             return undo::undo(data, &args);
         }

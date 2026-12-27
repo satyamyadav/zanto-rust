@@ -22,7 +22,7 @@
     busy = true;
     error = null;
     try {
-      return await ipc.runAppAction("finance", action, args);
+      return await ipc.financeAction(action, args);
     } catch (e) {
       error = `${e}`;
     } finally {
@@ -32,7 +32,7 @@
 
   onMount(async () => {
     try {
-      s = await ipc.queryApp("finance", "statement", { id });
+      s = await ipc.financeQuery("statement", { id });
     } catch (e) {
       error = `${e}`;
     }

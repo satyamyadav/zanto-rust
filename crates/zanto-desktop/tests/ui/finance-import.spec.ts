@@ -8,7 +8,6 @@ async function choose(page: Page, ...files: string[]) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Finance" }).click();
   await page.getByRole("tab", { name: "Import" }).click();
 });
 
@@ -114,23 +113,14 @@ test("an import can be undone, and the open tab follows", async ({ page }) => {
   await expect(changes).toHaveCount(0);
 });
 
-test("the AI can open a tab, and what it changed shows up", async ({ page }) => {
-  await page.getByRole("tab", { name: "Transactions" }).click();
-  await expect(page.getByText("NETFLIX.COM").first()).toBeVisible();
-  const say = async (text: string) => {
-    const composer = page.getByPlaceholder(/message|ask/i).first();
-    await composer.fill(text);
-    await composer.press("Enter");
-  };
+test("dropped files are read like chosen ones", async ({ page }) => {
+  await expect(page.getByLabel("Account of these files")).toBeVisible();
   await page.evaluate(async () => {
-    const mock = await import(/* @vite-ignore */ "/src/lib/mock/finance.ts" as string);
-    await mock.financeAction("add_transaction", { amount: 5, merchant: "TEA BY AI" }, "ai");
+    const mock = await import(/* @vite-ignore */ "/src/lib/mock/webviewWindow.ts" as string);
+    mock.emitDrop({ type: "drop", paths: ["/home/user/june.pdf", "/home/user/scan.pdf"] });
   });
-  await say("hello");
-  await expect(page.getByText("TEA BY AI").first()).toBeVisible();
-  await expect(page.getByRole("region", { name: "Recent changes" })).toContainText("by the AI");
-  await say("open import");
-  await expect(page.getByRole("tab", { name: "Import" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("Balance checked");
+  await expect(page.getByLabel("scan.pdf", { exact: true })).toContainText("scans are not supported yet");
 });
 
 test("an import leads to its transactions", async ({ page }) => {

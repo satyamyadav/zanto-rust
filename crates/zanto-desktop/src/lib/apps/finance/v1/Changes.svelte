@@ -15,7 +15,7 @@
 
   async function load() {
     try {
-      changes = (await ipc.queryApp("finance", "changes")).changes;
+      changes = (await ipc.financeQuery("changes")).changes;
     } catch (e) {
       error = `${e}`;
     }
@@ -28,22 +28,13 @@
     };
     void load();
     window.addEventListener(APP_CHANGED, changed);
-    // The AI may have changed something during its turn.
-    const un = ipc.onChatDone(async () => {
-      const before = changes[0]?.id;
-      await load();
-      if (changes[0]?.id !== before) onOutside();
-    });
-    return () => {
-      window.removeEventListener(APP_CHANGED, changed);
-      void un.then((f) => f());
-    };
+    return () => window.removeEventListener(APP_CHANGED, changed);
   });
 
   async function undo(id: number) {
     busy = true;
     try {
-      await ipc.runAppAction("finance", "undo", { id });
+      await ipc.financeAction("undo", { id });
       onOutside();
     } catch (e) {
       error = `${e}`;

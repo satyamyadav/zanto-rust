@@ -87,7 +87,7 @@ fn a_held_statement_waits_until_it_is_corrected() {
     // It survives a restart.
     drop((app, ds));
     let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
-    let app = FinanceApp::new();
+    let app = FinanceApp::default();
     let list = app.query(&ds, "statements", json!({})).unwrap();
     assert_eq!(
         (

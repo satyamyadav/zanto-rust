@@ -1,30 +1,48 @@
-//! Statement files. They are read here, after the permission check: the finance app
-//! never opens a file, and rows never come from the client.
+//! Finance commands. Statement files are read here, and only if the user picked them:
+//! the finance code never opens a file, and rows never come from the window.
 
-use super::DesktopState;
-use crate::apps::finance::{import_statement, preview_statement, StatementFile};
+use super::files::Picked;
+use crate::apps::finance::{import_statement, preview_statement, FinanceApp, StatementFile};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use tauri::State;
-use zanto_core::permissions::{Op, PermissionGuard};
+use zanto_core::data::DataStore;
 use zanto_core::tools::docs::parse_table::MAX_BYTES;
+
+#[tauri::command]
+pub fn finance_query(
+    data: State<'_, DataStore>,
+    finance: State<'_, FinanceApp>,
+    name: String,
+    args: Value,
+) -> Result<Value, String> {
+    finance.query(&data, &name, args)
+}
+
+#[tauri::command]
+pub fn finance_action(
+    data: State<'_, DataStore>,
+    finance: State<'_, FinanceApp>,
+    name: String,
+    args: Value,
+) -> Result<Value, String> {
+    finance.action(&data, &name, args)
+}
 
 /// The password is used once and never stored or logged.
 async fn read_file(
-    permissions: &PermissionGuard,
-    path: &str,
+    picked: &Picked,
+    path: PathBuf,
     password: Option<String>,
 ) -> Result<StatementFile, String> {
-    let resolved = permissions
-        .check(path, Op::Read)
-        .await
-        .map_err(|e| e.to_string())?;
+    picked.check(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let failed = |e: std::io::Error| format!("the file could not be opened: {e}");
-        if std::fs::metadata(&resolved).map_err(failed)?.len() > MAX_BYTES {
+        if std::fs::metadata(&path).map_err(failed)?.len() > MAX_BYTES {
             return Err("the file is larger than 50 MB".to_string());
         }
-        let bytes = std::fs::read(&resolved).map_err(failed)?;
-        let name = resolved.file_name().unwrap_or_default().to_string_lossy();
+        let bytes = std::fs::read(&path).map_err(failed)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         Ok(StatementFile::read(&name, &bytes, password.as_deref()))
     })
     .await
@@ -34,15 +52,16 @@ async fn read_file(
 /// Read a statement and check it, without storing anything.
 #[tauri::command]
 pub async fn finance_read_statement(
-    state: State<'_, DesktopState>,
-    path: String,
+    data: State<'_, DataStore>,
+    picked: State<'_, Picked>,
+    path: PathBuf,
     account_id: i64,
     choices: Value,
     password: Option<String>,
 ) -> Result<Value, String> {
-    let file = read_file(&state.permissions, &path, password).await?;
+    let file = read_file(&picked, path, password).await?;
     preview_statement(
-        &state.data,
+        &data,
         &file,
         &json!({ "account_id": account_id, "choices": choices }),
     )
@@ -51,15 +70,16 @@ pub async fn finance_read_statement(
 /// Read a statement again and store it, with its rows, in one transaction.
 #[tauri::command]
 pub async fn finance_import_statement(
-    state: State<'_, DesktopState>,
-    path: String,
+    data: State<'_, DataStore>,
+    picked: State<'_, Picked>,
+    path: PathBuf,
     account_id: i64,
     choices: Value,
     password: Option<String>,
 ) -> Result<Value, String> {
-    let file = read_file(&state.permissions, &path, password).await?;
+    let file = read_file(&picked, path, password).await?;
     import_statement(
-        &state.data,
+        &data,
         &file,
         &json!({ "account_id": account_id, "choices": choices }),
         "user",
@@ -69,31 +89,28 @@ pub async fn finance_import_statement(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zanto_core::config::Settings;
-    use zanto_core::permissions::{ApprovalResponse, Approver};
-
-    struct Deny;
-    #[async_trait::async_trait]
-    impl Approver for Deny {
-        async fn confirm(&self, _: &str, _: &str, _: &str) -> ApprovalResponse {
-            ApprovalResponse::Deny
-        }
-    }
 
     #[tokio::test]
-    async fn a_statement_is_read_only_after_the_permission_check() {
+    async fn only_a_picked_file_is_read() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.csv");
-        std::fs::write(&path, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
-        for allow_read_outside in [true, false] {
-            let settings = Settings {
-                allow_read_outside,
-                allowed_paths: vec![],
-                ..Settings::default()
-            };
-            let guard = PermissionGuard::new(&settings, Deny);
-            let file = read_file(&guard, path.to_str().unwrap(), None).await;
-            assert_eq!(file.is_ok(), allow_read_outside);
-        }
+        let [mine, other] = ["mine.csv", "other.csv"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+            path
+        });
+        let picked = Picked::default();
+        assert!(read_file(&picked, mine.clone(), None).await.is_err());
+        picked.add(std::slice::from_ref(&mine));
+        assert!(read_file(&picked, mine.clone(), None).await.is_ok());
+        // Not its neighbour, and not by a detour.
+        assert!(read_file(&picked, other, None).await.is_err());
+        let detour = dir.path().join("../").join(dir.path().file_name().unwrap());
+        assert!(read_file(&picked, detour.join("other.csv"), None)
+            .await
+            .is_err());
+        // A picked folder doesn't open what is in it.
+        let folder = Picked::default();
+        folder.add(&[dir.path().to_path_buf()]);
+        assert!(read_file(&folder, mine, None).await.is_err());
     }
 }

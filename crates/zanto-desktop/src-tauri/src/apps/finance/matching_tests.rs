@@ -2,9 +2,8 @@
 
 use super::super::tests::{app_and_store, balance, find, import, save_account};
 use super::*;
-use crate::app::App;
 
-pub(in super::super) type Finance = (Arc<dyn App>, DataStore, tempfile::TempDir);
+pub(in super::super) type Finance = (FinanceApp, DataStore, tempfile::TempDir);
 
 /// What the ledger says, in an order that doesn't depend on the imports.
 pub(in super::super) fn ledger(f: &Finance) -> Vec<String> {
