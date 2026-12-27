@@ -3,9 +3,9 @@
  "account_currency": "USD",
  "outcome": "checked",
  "spaces_count": false,
- "why": "first sheet is a summary, payments on the second",
- "opening_cents": null,
- "closing_cents": null,
+ "why": "first sheet is a summary, payments on the second. The balances stand on the first sheet; the tester left them open",
+ "opening_cents": 320000,
+ "closing_cents": 330155,
  "rows": [
   {
    "date": "2025-08-01",

@@ -34,5 +34,9 @@
    "cents": -2810,
    "currency": "GBP"
   }
- ]
+ ],
+ "answer": {
+  "unsignedIs": "in"
+ },
+ "then": "not_checked"
 }

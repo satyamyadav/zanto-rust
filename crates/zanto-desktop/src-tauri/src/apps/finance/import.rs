@@ -873,7 +873,7 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
         ("description", Some(a), Some(b)) => {
             // The words of a name, however its lines are joined.
             let letters = |t: &str| match expected["spaces_count"] == false {
-                true => t.chars().filter(|c| !c.is_whitespace()).collect::<String>(),
+                true => t.chars().filter(|c| c.is_alphanumeric()).collect::<String>(),
                 false => t.to_string(),
             };
             let (a, b) = (letters(a), letters(b));

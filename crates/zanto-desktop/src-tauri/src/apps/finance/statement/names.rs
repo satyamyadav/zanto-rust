@@ -23,13 +23,14 @@ fn is_page_number(text: &str) -> bool {
                 .contains(&words[0].to_lowercase().trim_end_matches('.'))
 }
 
-/// For each line, the payment (index in `raws`) whose name it is a part of.
+/// For each line, the payment (index in `raws`) whose name it is a part of. True: there is text
+/// between the payments that can be a part of a name, and nothing shows of which one.
 pub(super) fn owners(
     lines: &[(&Line, Vec<String>)],
     kinds: &[Kind],
     raws: &[Raw],
     is_pdf: bool,
-) -> Vec<Option<usize>> {
+) -> (Vec<Option<usize>>, bool) {
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     let line = |i: usize| lines[i].0;
     let left = |i: usize| line(i).cells.first().map_or(0.0, |c| c.x0);
@@ -37,12 +38,18 @@ pub(super) fn owners(
     let next_column = raws
         .iter()
         .map(|r| {
-            let right = line(r.at).cells.iter().map(|c| c.x0);
+            let size = line(r.at).size;
+            let cells = &line(r.at).cells;
             move |x: f64| {
-                right
-                    .clone()
-                    .filter(|x0| *x0 > x + 1.0)
-                    .fold(f64::MAX, f64::min)
+                // Some files print each word of a name on its own.
+                let mut end = f64::MAX;
+                for c in cells.iter().filter(|c| c.x1 > x) {
+                    if c.x0 > end + size && c.x0 > x + 1.0 {
+                        return c.x0;
+                    }
+                    end = c.x1;
+                }
+                f64::MAX
             }
         })
         .collect::<Vec<_>>();
@@ -132,23 +139,7 @@ pub(super) fn owners(
     }
     parts.retain(|p| !p.1.is_empty());
     // Text stands below the payments, or above them, or around their middle.
-    let count = |k: usize, is_below: bool| -> usize {
-        let of = parts.iter().filter(|p| p.0 == k && p.2 == is_below);
-        of.map(|p| p.1.len()).sum()
-    };
     let [has_above, has_below] = [false, true].map(|b| parts.iter().any(|p| p.2 == b));
-    let between = |k: usize| {
-        let has_run = |r: &Run| r.above.is_none() || r.below.is_none();
-        !runs
-            .iter()
-            .any(|r| has_run(r) && (r.above == Some(k) || r.below == Some(k)))
-    };
-    let is_centred = (1..raws.len().saturating_sub(1))
-        .filter(|k| between(*k))
-        .all(|k| count(k, true).abs_diff(count(k, false)) <= 1);
-    if has_above && has_below && !is_centred {
-        return owner;
-    }
 
     // The same gap everywhere: only the layout as a whole can tell.
     let amount_last = raws.iter().any(|r| r.first != r.at);
@@ -179,7 +170,14 @@ pub(super) fn owners(
         let u = unclear.first().map(|u| u.lines.start);
         r.below.is_none() && u.is_some_and(|u| same_left(r.lines.start, u))
     };
-    let text_below = !is_pdf || runs.iter().any(ends) || unclear.iter().all(is_full);
+    // "Please tell us within 30 days" below the last payment is a note.
+    let is_sentence = |r: &Run| {
+        let words = line(r.lines.start).cells[0].text.split_whitespace();
+        words.filter(|w| w.starts_with(char::is_lowercase)).count() > 1
+    };
+    let text_below = !is_pdf
+        || runs.iter().any(|r| ends(r) && !is_sentence(r))
+        || unclear.iter().all(is_full);
     for run in &unclear {
         if !(run.lines.start..=run.lines.end).all(near) {
             continue;
@@ -228,9 +226,25 @@ pub(super) fn owners(
             more.extend(lines.into_iter().map(|i| (k, i)));
         }
     }
+    // At the top of a page, a name goes on that stands below its payment.
+    if has_below && !has_above {
+        for run in runs.iter().filter(|r| r.above.is_none()) {
+            let (start, page) = (run.lines.start, line(run.lines.start).page);
+            let mut before = (0..start).rev().take_while(|i| line(*i).page == page);
+            if let Some(k) = run.below.filter(|k| *k > 0 && line(raws[*k - 1].at).page != page) {
+                if before.all(|i| matches!(kinds[i], Kind::Other)) {
+                    more.extend(run.lines.clone().map(|i| (k - 1, i)));
+                }
+            }
+        }
+    }
     for (k, part, _) in parts {
         part.for_each(|i| owner[i] = Some(k));
     }
     more.into_iter().for_each(|(k, i)| owner[i] = Some(k));
-    owner
+    let last = raws.last().map_or(0, |r| r.at);
+    let first = raws.first().map_or(0, |r| r.first);
+    let is_open = |i: &usize| is_text(i) && owner[*i].is_none();
+    let is_unsure = (first..last).any(|i| is_open(&i));
+    (owner, is_unsure)
 }

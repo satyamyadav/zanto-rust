@@ -111,6 +111,7 @@ const NOW: &[&str] = &[
     "current",
     "cleared",
     "due",
+    "dues",
     "outstanding",
     "owed",
     "owing",
@@ -202,7 +203,7 @@ pub(super) fn role(label: &str) -> Option<Role> {
     let forward = any(&["forward", "fwd"]);
     let brought = any(&["b/f", "b/d", "bf"]) || (forward && any(&["brought"]));
     let carried = any(&["c/f", "cf"]) || (forward && any(&["carried"]));
-    let is_due = any(&["due"]) && any(&["amount", "total"]);
+    let is_due = any(&["due", "dues"]) && any(&["amount", "total"]);
     if !(any(BALANCE) || brought || carried || is_due) || any(OTHER) {
         return None;
     }
@@ -301,7 +302,9 @@ fn value(
     let found = near
         .enumerate()
         .find_map(|(n, l)| Some((n, l.cells.iter().find(below)?)));
-    let is_other_line = |l: &Line| l.cells.iter().any(|c| is_date(&c.text));
+    // Unless it is a box with "Statement date" and a balance in one row.
+    let is_other_line =
+        |l: &Line| l.cells.len() != cells.len() && l.cells.iter().any(|c| is_date(&c.text));
     found
         .filter(|(n, _)| !is_other_line(&lines[i + 1 + n]))
         .map(|(n, c)| (i + 1 + n, read(&c.text)))
@@ -322,6 +325,14 @@ pub(super) fn claims(
         .collect::<Vec<_>>()
         .join(" ");
     let mut out: Vec<Claim> = Vec::new();
+    // "Reward points summary", and below it "Opening balance".
+    let is_points = |l: &Line| {
+        let text = l.cells[0].text.to_lowercase();
+        l.cells.len() == 1 && text.contains("points")
+    };
+    if lines[i.saturating_sub(2)..i].iter().any(is_points) {
+        return out;
+    }
     // With its own place in the balance column, the whole line is one label.
     if let Ok(balance) = parse_amount(printed(own), decimals, separator) {
         let words = cells

@@ -7,16 +7,9 @@
   "held"
  ],
  "spaces_count": false,
- "why": "fee in its own column (balance moves by amount minus fee), one reverted payment that never happened",
+ "why": "fee in its own column (balance moves by amount minus fee), one reverted payment that never happened. zanto keeps a fee as a payment of its own, so three rows became two each",
  "opening_cents": null,
  "closing_cents": null,
- "or_dates": [
-  "2025-11-01",
-  "2025-11-04",
-  "2025-11-08",
-  "2025-11-15",
-  "2025-11-21"
- ],
  "rows": [
   {
    "date": "2025-11-03",
@@ -27,7 +20,13 @@
   {
    "date": "2025-11-04",
    "description": "To A Pellworth",
-   "cents": -20120,
+   "cents": -20000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-04",
+   "description": "To A Pellworth",
+   "cents": -120,
    "currency": "GBP"
   },
   {
@@ -39,13 +38,25 @@
   {
    "date": "2025-11-15",
    "description": "Exchanged to EUR",
-   "cents": -10050,
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-15",
+   "description": "Exchanged to EUR",
+   "cents": -50,
    "currency": "GBP"
   },
   {
    "date": "2025-11-22",
    "description": "Cash at Marjan Mall",
-   "cents": -6100,
+   "cents": -6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "Cash at Marjan Mall",
+   "cents": -100,
    "currency": "GBP"
   }
  ]

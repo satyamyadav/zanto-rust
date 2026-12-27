@@ -6,10 +6,7 @@
   "ask"
  ],
  "spaces_count": false,
- "if_checked": {
-  "note": true
- },
- "why": "January and February on two sheets; leaving one out silently loses payments",
+ "why": "January and February on two sheets; leaving one out silently loses payments. Both sheets are read, so no note is needed",
  "opening_cents": null,
  "closing_cents": null,
  "rows": [

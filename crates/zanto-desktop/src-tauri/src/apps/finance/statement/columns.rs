@@ -129,7 +129,7 @@ pub(super) fn settle(
 
 /// Words of a header whose numbers are no money of this account.
 const HARMLESS: &str = "no nr num number id ref reference serial seq sequence sr sl ser s unit units qty quantity point points reward rewards \
-    count code sort branch sol card account cheque check chq slip rate year month week day page time mcc \
+    count code sort branch br init sol card account cheque check chq slip rate year month week day page time mcc \
     date local original foreign intl international source transaction zip postcode phone exchange";
 
 /// Columns that hold a mark or a number like an amount, and that nothing explains.
