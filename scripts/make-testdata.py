@@ -571,7 +571,7 @@ BANKS = {
     "us-checks-side-by-side.pdf": ("checking", "USD", "refused:unreadable_rows", None, None, []),
     "us-additions-subtractions.pdf": ("checking", "USD", "checked", 120411, 247081, [
         ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000), ("2026-11-20", "TRANSFER FROM SAVINGS", 15000),
-        ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "1042", -12500),
+        ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "CHECK 1042", -12500),
         ("2026-11-30", "MONTHLY MAINTENANCE FEE", -1200)]),
     "us-savings.xlsx": ("savings", "USD", "checked", None, None, [
         ("2026-11-01", "INTEREST PAID", 125), ("2026-11-05", "TRANSFER FROM CHECKING", 150000),
@@ -599,7 +599,7 @@ BANKS = {
     "in-two-line-headings.pdf": ("checking", "INR", "checked", 10000000, None, [
         ("2026-11-03", "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", -425050),
         ("2026-11-05", "BY TRANSFER-NEFT*ZIBBLE WORKS*SALARY", 8500000), ("2026-11-17", "ATM WDL-ATM CASH 9999 TESTVILLE", -1000000)]),
-    "in-card-points.pdf": ("credit", "INR", "not_checked", -600000, None, [
+    "in-card-points.pdf": ("credit", "INR", "checked", -600000, -641250, [
         ("2026-10-25", "ZORBLAT MARKET TESTVILLE", -425000), ("2026-11-02", "ONLINE PAYMENT RECEIVED", 600000),
         ("2026-11-09", "FIZZWOCK CAFE", -87500), ("2026-11-12", "PLONKVID USD 15.49", -128750)]),
     "gulf-credit-first.xlsx": ("checking", "AED", "checked", 1000000, 2233100, [

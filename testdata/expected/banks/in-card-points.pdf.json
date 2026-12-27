@@ -1,9 +1,9 @@
 {
  "account_type": "credit",
  "account_currency": "INR",
- "outcome": "not_checked",
+ "outcome": "checked",
  "opening_cents": -600000,
- "closing_cents": null,
+ "closing_cents": -641250,
  "rows": [
   {"date": "2026-10-25", "description": "ZORBLAT MARKET TESTVILLE", "cents": -425000, "currency": "INR"},
   {"date": "2026-11-02", "description": "ONLINE PAYMENT RECEIVED", "cents": 600000, "currency": "INR"},

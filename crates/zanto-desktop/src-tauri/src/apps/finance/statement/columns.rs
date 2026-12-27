@@ -2,7 +2,7 @@
 //! much as its header.
 
 use super::{
-    cell, header_field, is_amount, is_date, mark, only_mark, printed, type_mark, Field, Line, Raw,
+    cell, header_field, is_amount, is_date, mark, only_mark, type_mark, Field, Line, Raw,
 };
 use std::collections::BTreeMap;
 
@@ -163,10 +163,15 @@ pub(super) fn unclear(
         if raws.iter().all(is_own) {
             return false;
         }
+        // "Net amount" is without the fee already.
+        let is_net = columns.iter().any(|c| c.to_lowercase().starts_with("net"));
+        if is_net && header_field(&columns[*i]) == Some(Field::Fee) {
+            return false;
+        }
         let is_zero = |c: &&str| !c.contains(|c: char| ('1'..='9').contains(&c));
         // "Value" with dates is the second date. "3.20" can be both.
         !cells.iter().any(|c| is_date(c) && !is_amount(c))
-            && cells.iter().all(|c| printed(c).is_empty() || is_amount(c))
+            && 2 * cells.iter().filter(|c| is_amount(c)).count() > cells.len()
             && !cells.iter().all(is_zero)
             && !words.any(|w| {
                 HARMLESS

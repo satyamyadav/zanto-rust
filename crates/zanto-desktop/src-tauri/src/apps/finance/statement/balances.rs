@@ -179,6 +179,13 @@ pub(super) fn is_plain(label: &str) -> bool {
     role(&rest).is_some() && words(&rest).iter().all(|w| is_known(w) || is_month(w))
 }
 
+/// "Available balance at end of statement": whatever kind of balance it is, it is the last one.
+pub(super) fn names_end(label: &str) -> bool {
+    let words = words(label);
+    let any = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+    any(BALANCE) && any(END)
+}
+
 fn is_month(word: &str) -> bool {
     is_date(&format!("1 {word} 2024")) || is_date(&format!("1 {word}"))
 }

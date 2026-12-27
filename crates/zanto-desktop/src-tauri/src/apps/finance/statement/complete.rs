@@ -1,7 +1,7 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
-use super::{cell, is_date, printed, Field, Kind, Line, Raw, MONEY};
+use super::{cell, is_date, Field, Kind, Line, Raw, MONEY};
 use std::collections::BTreeMap;
 
 /// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
@@ -58,8 +58,6 @@ pub(super) fn cut_line(
 ) -> Option<usize> {
     let end = lines.len().checked_sub(1)?;
     let cells = |i: usize| &lines[i].1;
-    let get = |i: usize, field| printed(cell(cells(i), fields.get(&field)));
-    let booked = |i: &usize| raws.iter().any(|r| r.at == *i && !r.not_booked);
     let paid: Vec<usize> = raws.iter().map(|r| r.at).collect();
     let others = |i: usize| paid.iter().copied().filter(move |o| *o != i);
     let first = *paid.first()?;
@@ -117,19 +115,6 @@ pub(super) fn cut_line(
     };
     if is_short(end) && is_payment(end) && (paid.contains(&end) || follows(end)) {
         return Some(end);
-    }
-
-    // No balance, where every other payment has one.
-    let has_balance = |i: usize| !get(i, Field::Balance).is_empty();
-    let is_alone = |i: usize| {
-        let rest: Vec<usize> = others(i).filter(booked).collect();
-        booked(&i) && !has_balance(i) && rest.len() > 1 && rest.into_iter().all(has_balance)
-    };
-    if let Some(i) = [end, first]
-        .into_iter()
-        .find(|i| paid.contains(i) && is_alone(*i))
-    {
-        return Some(i);
     }
 
     // "21" or "02/09/20" in the last cell, where all the others go on. A cut balance is noticed
