@@ -1,0 +1,115 @@
+import { ipc, type Balances, type Choices, type ImportAnswer, type Imported, type PickedFile, type Preview, type StatementInfo } from "$lib/ipc";
+import { say } from "$lib/stores/toast.svelte";
+import { undo } from "./act";
+import { some } from "./words";
+
+export type Item = {
+  path: string;
+  name: string;
+  accountId: number | null;
+  choices: Choices;
+  balances: Balances | null;
+  /** The fields for them. */
+  typed: { opening: string; closing: string };
+  /** Never kept when the page is left. */
+  password: string;
+  answer: Preview | null;
+  error: string | null;
+  busy: boolean;
+  imported: Imported | null;
+};
+
+/** What the file says, once nothing is open. */
+export const resultOf = (i: Item) => (i.answer && !i.answer.problem ? i.answer.result : null);
+
+/** The chosen files. They stay when the page is left. */
+class Files {
+  items = $state<Item[]>([]);
+  importing = $state(false);
+  /** Where the user came from: the next files belong to this account. */
+  account = $state<number | null>(null);
+  ready = $derived(this.items.filter((i) => !i.busy && !i.imported && resultOf(i)));
+  waiting = $derived(this.items.filter((i) => !i.imported).length);
+
+  async add(choose: () => Promise<PickedFile[]>) {
+    try {
+      const picked = await choose();
+      if (!picked.length) return;
+      const open = (await ipc.financeQuery("accounts")).accounts.filter((a) => !a.closed);
+      const accountId = open.find((a) => a.id === this.account)?.id ?? (open.length === 1 ? open[0].id : null);
+      // A file imported earlier is read again, in place of its old result.
+      const fresh = new Map(picked.filter((f) => !this.items.some((i) => i.path === f.path && !i.imported)).map((f) => [f.path, f.name]));
+      if (fresh.size < picked.length) say("This file is in the list already.");
+      this.items = this.items.filter((i) => !fresh.has(i.path));
+      const first = this.items.length;
+      for (const [path, name] of fresh) {
+        this.items.push({ path, name, accountId, choices: {}, balances: null, typed: { opening: "", closing: "" }, password: "", answer: null, error: null, busy: true, imported: null });
+      }
+      for (const item of this.items.slice(first)) await this.read(item);
+    } catch (e) {
+      say(String(e));
+    }
+  }
+
+  async read(item: Item) {
+    await this.#run(item, ipc.previewStatement);
+  }
+
+  async #run(item: Item, command: (...args: Parameters<typeof ipc.previewStatement>) => Promise<Preview | ImportAnswer>) {
+    item.busy = true;
+    item.error = null;
+    try {
+      const { path, accountId, choices, password, balances } = $state.snapshot(item) as Item;
+      const answer = await command(path, accountId, choices, password || null, balances);
+      item.answer = answer;
+      if ("imported" in answer) item.imported = answer.imported;
+    } catch (e) {
+      item.error = String(e);
+    } finally {
+      item.busy = false;
+    }
+  }
+
+  remove(item: Item) {
+    this.items = this.items.filter((i) => i.path !== item.path);
+  }
+
+  async importAll(): Promise<Imported[]> {
+    if (this.importing) return [];
+    this.importing = true;
+    // Oldest first: each statement is compared with the one before it.
+    const list = [...this.ready].sort((a, b) => resultOf(a)!.start.localeCompare(resultOf(b)!.start));
+    const done: Imported[] = [];
+    for (const item of list) {
+      await this.#run(item, ipc.importStatement);
+      if (!item.imported) continue;
+      item.password = "";
+      done.push($state.snapshot(item.imported) as Imported);
+    }
+    this.importing = false;
+    const changes = done.flatMap((d) => d.change ?? []);
+    const added = done.reduce((n, d) => n + d.added, 0);
+    if (changes.length) say(`${some(added, "payment")} added from ${some(done.length, "file")}`, () => undo(changes));
+    return done;
+  }
+
+  /** Files whose statement is gone again: undone, removed or discarded. `known`: what was imported
+   * before `statements` was loaded. */
+  forget(known: number[], statements: StatementInfo[]) {
+    const there = new Set(statements.map((s) => s.id));
+    if (known.some((id) => !there.has(id))) {
+      this.items = this.items.filter((i) => !i.imported || !known.includes(i.imported.statementId) || there.has(i.imported.statementId));
+    }
+  }
+
+  get known() {
+    return this.items.flatMap((i) => i.imported?.statementId ?? []);
+  }
+
+  /** The page is left. */
+  leave() {
+    this.account = null;
+    for (const item of this.items) item.password = "";
+  }
+}
+export const files = new Files();
