@@ -158,9 +158,11 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
             c.is_whitespace() || c == '\'' || c == '’' || (c != decimal && (c == ',' || c == '.'))
         })
         .collect();
-    // 1,234,567 and the Indian 12,34,567: the last group always has three digits.
+    // 1,234,567 and the Indian 12,34,567: the last group always has three digits. In 0.500 the
+    // dot can't stand between thousands.
     let grouped = groups.len() == 1
         || (groups[0].len() <= 3
+            && !groups[0].starts_with('0')
             && groups[groups.len() - 1].len() == 3
             && groups[1..].iter().all(|g| g.len() == 2 || g.len() == 3));
     let digits = format!(

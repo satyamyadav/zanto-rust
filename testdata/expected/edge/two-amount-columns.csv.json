@@ -2,7 +2,11 @@
  "account_type": "checking",
  "account_currency": "USD",
  "outcome": "ask:amount_column",
- "answer": "Amount",
+ "answer": {
+  "columns": {
+   "amount": 2
+  }
+ },
  "then": "not_checked",
  "opening_cents": null,
  "closing_cents": null,

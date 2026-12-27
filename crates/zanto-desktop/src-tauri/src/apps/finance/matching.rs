@@ -522,6 +522,10 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
         }
     }
 
+    // "This is a monthly bill" goes to the one that stays.
+    c.prepare_cached("UPDATE OR IGNORE fin_marks SET key = ?1 WHERE kind = 'bill' AND key = ?2")?
+        .execute([keep.to_string(), extra.to_string()])?;
+
     // Open questions and earlier answers about the removed entry now concern the kept one.
     let moved: Vec<(String, String, String, i64, i64, String)> = c
         .prepare_cached("SELECT workspace, kind, status, first_id, second_id, reason FROM fin_matches WHERE ?1 IN (first_id, second_id)")?
@@ -571,56 +575,43 @@ fn tidy(c: &Connection, txn: i64) -> rusqlite::Result<()> {
 // ---- the user's decisions ----
 
 /// What waits for a decision (the first 200), and where a statement seems to be missing.
-pub(super) fn list_reviews(data: &DataStore) -> Result<Value, String> {
-    ensure(data)?;
-    let ws = data.workspace().to_string();
-    sql(data, |c| {
-        let mut side = c.prepare(
-            "SELECT t.transaction_date, t.merchant, t.amount_minor, t.direction, a.name, a.currency, s.id, s.file_name
-             FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
-             LEFT JOIN fin_statement_rows r ON r.transaction_id = t.id
-             LEFT JOIN fin_statements s ON s.id = r.statement_id
-             WHERE t.id = ?1 ORDER BY s.id LIMIT 1",
-        )?;
-        let mut side = |id: i64| {
-            side.query_row([id], |r| {
-                let currency: String = r.get(5)?;
-                Ok(json!({
-                    "id": id, "date": r.get::<_, String>(0)?, "description": r.get::<_, String>(1)?,
-                    "amount": to_major(r.get(2)?, decimals(&currency)), "direction": r.get::<_, String>(3)?,
-                    "account": r.get::<_, String>(4)?, "currency": currency,
-                    // Both null: typed by the user.
-                    "statement_id": r.get::<_, Option<i64>>(6)?, "file": r.get::<_, Option<String>>(7)?,
-                }))
-            })
-        };
-        let matches: Vec<Value> = c
-            .prepare(
-                "SELECT id, kind, reason, first_id, second_id FROM fin_matches
-                 WHERE workspace = ?1 AND status = 'suggested' ORDER BY kind, id LIMIT 200",
-            )?
-            .query_map([&ws], |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "reason": r.get::<_, String>(2)?,
-                    "first": side(r.get(3)?)?, "second": side(r.get(4)?)?,
-                }))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(json!({ "matches": matches, "quality": quality(c, &ws, None)? }))
-    })
+pub(super) fn list_reviews(c: &Connection, ws: &str) -> Res<Value> {
+    let open: Vec<(i64, String, String, i64, i64)> = c
+        .prepare(
+            "SELECT id, kind, reason, first_id, second_id FROM fin_matches
+             WHERE workspace = ?1 AND status = 'suggested' ORDER BY kind, id LIMIT 200",
+        )?
+        .query_map([ws], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let ids: Vec<i64> = open.iter().flat_map(|m| [m.3, m.4]).collect();
+    let payments = Found::by_ids(ws, &ids).to_json(c, 0, -1)?;
+    let by_id: HashMap<i64, &Value> = payments
+        .iter()
+        .filter_map(|t| Some((t["id"].as_i64()?, t)))
+        .collect();
+    let matches: Vec<Value> = open
+        .iter()
+        .filter_map(|(id, kind, reason, first, second)| {
+            let (first, second) = (by_id.get(first)?, by_id.get(second)?);
+            Some(json!({ "id": id, "kind": kind, "reason": reason, "first": first, "second": second }))
+        })
+        .collect();
+    Ok(json!({ "matches": matches, "quality": quality(c, ws, None)? }))
 }
 
 /// Confirm the matches `args.ids`. One that an earlier one in the list settled is skipped.
-pub(super) fn confirm(data: &DataStore, args: &Value) -> Result<Value, String> {
-    decide(data, args, |c, ws, _, kind, first, second| match kind {
+pub(super) fn confirm(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    decide(c, ws, args, |_, kind, first, second| match kind {
         "same" => merge(c, first, second),
         _ => make_transfer(c, ws, first, second),
     })
 }
 
 /// These are not the same, or not a transfer. Never suggested again.
-pub(super) fn reject(data: &DataStore, args: &Value) -> Result<Value, String> {
-    decide(data, args, |c, _, id, _, _, _| {
+pub(super) fn reject(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    decide(c, ws, args, |id, _, _, _| {
         c.execute(
             "UPDATE fin_matches SET status = 'rejected' WHERE id = ?1",
             [id],
@@ -630,39 +621,29 @@ pub(super) fn reject(data: &DataStore, args: &Value) -> Result<Value, String> {
 }
 
 fn decide(
-    data: &DataStore,
+    c: &Connection,
+    ws: &str,
     args: &Value,
-    act: impl Fn(&Connection, &str, i64, &str, i64, i64) -> rusqlite::Result<()>,
-) -> Result<Value, String> {
-    ensure(data)?;
-    let ws = data.workspace().to_string();
-    let ids: Vec<i64> = list(args, "ids")?
-        .iter()
-        .filter_map(|v| v.as_i64())
-        .collect();
-    let done = sql(data, |c| {
-        let tx = c.unchecked_transaction()?;
-        let mut done = 0;
-        for id in ids {
-            let found: Option<(String, i64, i64)> = tx
-                .query_row(
-                    "SELECT kind, first_id, second_id FROM fin_matches WHERE id = ?1 AND workspace = ?2 AND status = 'suggested'",
-                    params![id, ws],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?;
-            if let Some((kind, first, second)) = found {
-                act(&tx, &ws, id, &kind, first, second)?;
-                done += 1;
-            }
+    act: impl Fn(i64, &str, i64, i64) -> rusqlite::Result<()>,
+) -> Res<Value> {
+    let mut done = 0;
+    for id in ids_arg(args)? {
+        let found: Option<(String, i64, i64)> = c
+            .query_row(
+                "SELECT kind, first_id, second_id FROM fin_matches WHERE id = ?1 AND workspace = ?2 AND status = 'suggested'",
+                params![id, ws],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((kind, first, second)) = found {
+            act(id, &kind, first, second)?;
+            done += 1;
         }
-        tx.commit()?;
-        Ok(done)
-    })?;
-    if done == 0 {
-        return Err("this was already decided".to_string());
     }
-    list_reviews(data)
+    if done == 0 {
+        return Err("This was already decided.".into());
+    }
+    Ok(json!({}))
 }
 
 #[cfg(test)]

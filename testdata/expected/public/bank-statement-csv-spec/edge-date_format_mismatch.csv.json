@@ -3,7 +3,7 @@
  "account_currency": "USD",
  "outcome": "ask:date_order",
  "answer": {
-  "day_first": true
+  "dayFirst": true
  },
  "then": "not_checked",
  "opening_cents": null,

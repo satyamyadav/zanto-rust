@@ -12,12 +12,9 @@ fn a_verified_statement_fills_the_ledger_once() {
     .unwrap();
 
     let r = import(&ds, bank, NOVEMBER, json!({}));
+    assert_eq!((&r["status"], &r["added"]), (&json!("verified"), &json!(2)));
     assert_eq!(
-        (&r["status"], &r["row_count"]),
-        (&json!("verified"), &json!(2))
-    );
-    assert_eq!(
-        (&r["money_in"], &r["money_out"], &r["closing"]),
+        (&r["moneyIn"], &r["moneyOut"], &r["closing"]),
         (&json!(50.0), &json!(10.0), &json!(140.0))
     );
     assert_eq!(balance(&app, &ds, "Bank"), 140.0);
@@ -37,7 +34,7 @@ fn a_verified_statement_fills_the_ledger_once() {
     // balance, as December has no opening balance.
     let r = import(&ds, bank, DECEMBER, json!({}));
     assert_eq!(
-        (&r["status"], &r["opening"], &r["opening_confirmed"]),
+        (&r["status"], &r["opening"], &r["openingConfirmed"]),
         (&json!("verified"), &json!(140.0), &json!(true))
     );
     assert_eq!(
@@ -76,7 +73,7 @@ fn a_held_statement_waits_until_it_is_corrected() {
     assert_eq!(r["status"], json!("held"));
     assert_eq!(
         r["break"],
-        json!({ "row": 1, "line": 4, "expected": 131.5, "printed": 131.0 })
+        json!({ "row": 1, "rowId": null, "line": 4, "expected": 131.5, "printed": 131.0 })
     );
     assert_eq!((row_count(&app, &ds), balance(&app, &ds, "Bank")), (0, 0.0));
 
@@ -92,10 +89,10 @@ fn a_held_statement_waits_until_it_is_corrected() {
         ),
         (&json!("held"), &json!("Bank"))
     );
-    let id = r["statement_id"].clone();
+    let id = r["statementId"].clone();
 
     let s = app.query(&ds, "statement", json!({ "id": id })).unwrap();
-    let bad = s["break"]["row_id"].clone();
+    let bad = s["break"]["rowId"].clone();
     assert_eq!(bad, s["rows"][1]["id"]);
     assert!(app
         .action(&ds, "finish_statement", json!({ "id": id }))
@@ -120,7 +117,8 @@ fn a_held_statement_waits_until_it_is_corrected() {
             "fix_statement_row",
             json!({ "id": bad, "amount": 4.5 }),
         )
-        .unwrap();
+        .unwrap()["statement"]
+        .take();
     assert_eq!(
         (&s["check"], &s["break"]),
         (&json!("verified"), &Value::Null)
@@ -160,12 +158,12 @@ fn held_rows_can_be_added_ignored_accepted_or_discarded() {
     let (app, ds, _dir) = app_and_store();
     let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
     let r = import(&ds, bank, BROKEN, json!({}));
-    let id = r["statement_id"].clone();
+    let id = r["statementId"].clone();
     let s = app.query(&ds, "statement", json!({ "id": id })).unwrap();
     let (first, second) = (s["rows"][0]["id"].clone(), s["rows"][1]["id"].clone());
 
     // The missing 0.50, between the two rows.
-    let s = app.action(&ds, "add_statement_row", json!({ "id": id, "after": first, "date": "2026-12-14", "description": "Fee", "amount": 0.5, "direction": "out" })).unwrap();
+    let s = app.action(&ds, "add_statement_row", json!({ "id": id, "after": first, "date": "2026-12-14", "description": "Fee", "amount": 0.5, "direction": "out" })).unwrap()["statement"].take();
     assert_eq!(
         (
             &s["check"],
@@ -180,8 +178,9 @@ fn held_rows_can_be_added_ignored_accepted_or_discarded() {
             "fix_statement_row",
             json!({ "id": s["rows"][1]["id"], "ignored": true }),
         )
-        .unwrap();
-    assert_eq!(s["break"]["row_id"], second);
+        .unwrap()["statement"]
+        .take();
+    assert_eq!(s["break"]["rowId"], second);
 
     let s = app
         .action(&ds, "finish_statement", json!({ "id": id, "accept": true }))
@@ -194,13 +193,13 @@ fn held_rows_can_be_added_ignored_accepted_or_discarded() {
     );
 
     let other = import(&ds, bank, &BROKEN.replace("Coffee", "Tea"), json!({}));
-    let list = app
-        .action(
-            &ds,
-            "discard_statement",
-            json!({ "id": other["statement_id"] }),
-        )
-        .unwrap();
+    app.action(
+        &ds,
+        "discard_statement",
+        json!({ "id": other["statementId"] }),
+    )
+    .unwrap();
+    let list = app.query(&ds, "statements", json!({})).unwrap();
     assert_eq!(list["statements"].as_array().unwrap().len(), 1);
     assert_eq!(
         import(&ds, bank, &BROKEN.replace("Coffee", "Tea"), json!({}))["status"],
@@ -222,7 +221,7 @@ fn an_unknown_direction_must_be_answered_even_when_accepting() {
         (&r["status"], &r["rows"][0]["direction"]),
         (&json!("held"), &Value::Null)
     );
-    let id = r["statement_id"].clone();
+    let id = r["statementId"].clone();
     assert!(app
         .action(&ds, "finish_statement", json!({ "id": id, "accept": true }))
         .is_err());
@@ -248,11 +247,11 @@ fn answers_are_remembered_per_account() {
     };
     assert_eq!(
         import(&ds, bank, &text("10"), json!({}))["asks"],
-        json!(["day_first"])
+        json!(["dayFirst"])
     );
     assert_eq!(row_count(&app, &ds), 0);
 
-    let r = import(&ds, bank, &text("10"), json!({ "day_first": true }));
+    let r = import(&ds, bank, &text("10"), json!({ "dayFirst": true }));
     assert_eq!(
         (&r["status"], &r["start"]),
         (&json!("unverified"), &json!("2026-10-01"))
@@ -264,7 +263,7 @@ fn answers_are_remembered_per_account() {
     // Another bank with the same column names may write dates the other way.
     assert_eq!(
         import(&ds, other, &text("12"), json!({}))["asks"],
-        json!(["day_first"])
+        json!(["dayFirst"])
     );
 }
 
@@ -298,11 +297,11 @@ fn refused_files_change_nothing() {
         ),
     ] {
         let file = StatementFile::read(name, bytes.as_bytes(), None);
-        let r = import_statement(&ds, &file, &json!({ "account_id": bank }), "user").unwrap();
+        let r = import_statement(&ds, &file, &json!({ "accountId": bank }), "user").unwrap();
         assert_eq!(r["problem"]["code"], json!(code), "{name}");
     }
     let file = StatementFile::read("a.csv", NOVEMBER.as_bytes(), None);
-    assert!(import_statement(&ds, &file, &json!({ "account_id": 99 }), "user").is_err());
+    assert!(import_statement(&ds, &file, &json!({ "accountId": 99 }), "user").is_err());
     assert_eq!(
         app.query(&ds, "statements", json!({})).unwrap(),
         json!({ "statements": [] })
@@ -379,8 +378,8 @@ fn a_statement_shows_exactly_its_own_transactions() {
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let own = |id: &Value| found(&f, json!({ "statementId": id }));
     typed(&f, bank, "2026-11-02", "Typed", -3.0);
-    let november = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
-    let held = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    let held = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
     assert_eq!(own(&november).len(), 2);
     assert_eq!(own(&held).len(), 0);
     assert_eq!(own(&json!(999)).len(), 0);
@@ -395,10 +394,252 @@ fn a_statement_shows_exactly_its_own_transactions() {
         &f.1,
         card,
         "Date,Description,Amount\n2026-11-13,Card payment,-10.00\n",
-        json!({ "unsigned_is": "out" }),
+        json!({ "unsignedIs": "out" }),
     );
     let open = find(&json!(reviews(&f)), "kind", "transfer");
     act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
     assert_eq!(own(&november).len(), 2);
     assert_eq!(own(&november)[1]["kind"], "transfer");
+}
+
+#[test]
+fn every_test_file_gives_its_expected_result() {
+    fn check(folder: &std::path::Path, wrong: &mut Vec<String>, seen: &mut usize) {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../testdata"));
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                check(&path, wrong, seen);
+            } else if path.extension().is_some_and(|e| e == "json") {
+                let expected: Value =
+                    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                let name = path.strip_prefix(root.join("expected")).unwrap();
+                let name = name.with_extension("").to_string_lossy().into_owned();
+                let bytes = std::fs::read(root.join(&name)).unwrap();
+                let run = |answer: &Value| compare(&name, &bytes, &expected, answer);
+                let result = match &expected["answer"] {
+                    // The question first, then the rows after the answer.
+                    Value::Object(_)
+                        if run(&Value::Null) == "rows: not compared, a question is still open" =>
+                    {
+                        run(&expected["answer"])
+                    }
+                    _ => run(&Value::Null),
+                };
+                *seen += 1;
+                if result != "same" {
+                    wrong.push(format!("{name}: {result}"));
+                }
+            }
+        }
+    }
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    let expected = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../testdata/expected");
+    check(std::path::Path::new(expected), &mut wrong, &mut seen);
+    assert_eq!(wrong, Vec::<String>::new());
+    assert!(seen > 50, "only {seen} files");
+}
+
+/// A file without balances.
+const PLAIN: &str =
+    "Date,Description,Amount\n2026-11-19,Tea,-5.00\n2026-11-20,Bus,-2.00\n2026-11-20,Pay,50.00\n2026-11-21,Gas,-30.00\n";
+
+#[test]
+fn a_file_is_shown_before_its_account_is_chosen() {
+    let f = app_and_store();
+    let read = |text: &str, account: Option<i64>| {
+        import_with(&f.1, text, json!({ "accountId": account, "choices": {} }))
+    };
+    let r = read(NOVEMBER, None);
+    assert_eq!(
+        (&r["asks"], &r["result"], &r["imported"]),
+        (&json!(["account"]), &Value::Null, &Value::Null)
+    );
+    assert_eq!(
+        (&r["account"], &r["currency"], &r["suggestedAccountId"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+    // What doesn't depend on the account is asked together with it.
+    let unclear = "Date,Description,Amount\n01/10/2026,Tea,-5.00\n";
+    assert_eq!(read(unclear, None)["asks"], json!(["account", "dayFirst"]));
+    let unknown = "Tag,Zweck,Betrag\n2026-11-03,Tee,-5.00\n";
+    assert_eq!(read(unknown, None)["asks"], json!(["account", "columns"]));
+    // Three decimals are fine until it is known that the currency has two.
+    let dinar =
+        "Date,Description,Amount,Balance\n2026-11-03,Tea,-1.250,8.750\n2026-11-04,Bus,-0.500,8.250\n";
+    assert_eq!(read(dinar, None)["asks"], json!(["account"]));
+    let kuwait = save_account(&f.0, &f.1, json!({ "name": "Kuwait", "currency": "KWD" }));
+    let r = read(dinar, Some(kuwait));
+    assert_eq!(
+        (&r["status"], &r["moneyOut"], &r["currency"]),
+        (&json!("verified"), &json!(1.75), &json!("KWD"))
+    );
+
+    // The account that such files went to is suggested, but not if it is closed or not alone.
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let id = read(NOVEMBER, Some(bank))["statementId"].clone();
+    assert_eq!(read(DECEMBER, None)["suggestedAccountId"], bank);
+    act(&f, "close_account", json!({ "id": bank }));
+    assert_eq!(read(DECEMBER, None)["suggestedAccountId"], Value::Null);
+    let file = StatementFile::read("a.csv", DECEMBER.as_bytes(), None);
+    let refused = import_statement(&f.1, &file, &json!({ "accountId": bank }), "user");
+    assert_eq!(
+        refused.unwrap_err(),
+        "This account is closed. Open it again to import into it."
+    );
+    act(&f, "reopen_account", json!({ "id": bank }));
+    let other = save_account(&f.0, &f.1, json!({ "name": "Other" }));
+    act(&f, "remove_statement", json!({ "id": id }));
+    read(NOVEMBER, Some(other));
+    assert_eq!(read(DECEMBER, None)["suggestedAccountId"], Value::Null);
+}
+
+#[test]
+fn balances_typed_from_the_paper_are_checked_like_printed_ones() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
+    let with = |text: &str, account: i64, balances: Value| {
+        let args = json!({ "accountId": account, "choices": {}, "balances": balances });
+        import_with(&f.1, text, args)
+    };
+    let r = with(PLAIN, bank, json!({ "opening": 100, "closing": 114 }));
+    assert_eq!(
+        (&r["status"], &r["break"]),
+        (
+            &json!("held"),
+            &json!({ "row": null, "rowId": null, "line": null, "expected": 113.0, "printed": 114.0 })
+        )
+    );
+    act(&f, "discard_statement", json!({ "id": r["statementId"] }));
+    let r = with(PLAIN, bank, json!({ "opening": 100, "closing": 113 }));
+    assert_eq!(
+        (&r["status"], balance(&f.0, &f.1, "Bank")),
+        (&json!("verified"), 113.0)
+    );
+    // One alone proves nothing.
+    let later = PLAIN.replace("2026-11", "2026-12");
+    let r = with(&later, bank, json!({ "opening": null, "closing": 126 }));
+    assert_eq!(r["status"], "unverified");
+    // What the file says counts more.
+    let r = with(NOVEMBER, card, json!({ "opening": 1, "closing": 2 }));
+    assert_eq!(r["opening"], -100.0);
+}
+
+#[test]
+fn payments_on_the_day_of_a_typed_balance_are_asked_about() {
+    let f = app_and_store();
+    let now = json!({ "amount": 100, "date": "2026-11-20" });
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank", "balance": now }));
+    let r = import(&f.1, bank, PLAIN, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["imported"]),
+        (&json!(["afterBalance"]), &Value::Null)
+    );
+    assert_eq!(
+        r["sameDay"],
+        json!({ "date": "2026-11-20", "balance": 100.0, "rows": [
+            { "date": "2026-11-20", "description": "Bus", "amount": 2.0, "direction": "out", "position": 1 },
+            { "date": "2026-11-20", "description": "Pay", "amount": 50.0, "direction": "in", "position": 2 },
+        ] })
+    );
+    // The pay came after that balance. The tea and the gas can't be chosen: their day is clear.
+    let r = import(&f.1, bank, PLAIN, json!({ "afterBalance": [0, 2, 3] }));
+    assert_eq!((&r["beforeBalance"], &r["added"]), (&json!(2), &json!(4)));
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 120.0);
+    // Not remembered for the next file.
+    assert_eq!(
+        import(&f.1, bank, &PLAIN.replace("Gas", "Oil"), json!({}))["asks"],
+        json!(["afterBalance"])
+    );
+    // A file with balances says it by itself.
+    assert_eq!(import(&f.1, bank, NOVEMBER, json!({}))["asks"], json!([]));
+}
+
+#[test]
+fn a_remembered_layout_is_named_and_can_be_forgotten() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let text = |month: u32, total: &str| {
+        format!("Date,Description,Amount\n01/{month}/2026,Tea,-5.00\n02/{month}/2026,Bus,-2.00\n{total}")
+    };
+    let answers = json!({ "dayFirst": true, "totalRows": "skip" });
+    let r = import(&f.1, bank, &text(9, "02/9/2026,Total,-7.00\n"), answers);
+    assert_eq!(
+        (&r["layoutId"], &r["added"]),
+        (&Value::Null, &json!(2)),
+        "nothing was remembered yet"
+    );
+    let r = import(&f.1, bank, &text(10, "02/10/2026,Total,-7.00\n"), json!({}));
+    assert_eq!(r["asks"], json!(["totalRows"]), "a sum is asked each time");
+    let r = import(&f.1, bank, &text(10, ""), json!({}));
+    assert_eq!(r["start"], "2026-10-01");
+    act(&f, "forget_layout", json!({ "id": r["layoutId"] }));
+    assert_eq!(
+        import(&f.1, bank, &text(11, ""), json!({}))["asks"],
+        json!(["dayFirst"])
+    );
+}
+
+#[test]
+fn the_answers_of_the_first_version_still_count() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let unclear = "Date,Description,Amount\n01/10/2026,Tea,-5.00\n";
+    import(&f.1, bank, unclear, json!({ "dayFirst": true }));
+    let old = r#"{"columns":{"date":0,"description":1,"amount":2},"day_first":true,"decimal":null,"unsigned_is":null}"#;
+    f.1.with_conn(|c| c.execute("UPDATE fin_layouts SET choices_json = ?1", [old]))
+        .unwrap();
+    let r = import(&f.1, bank, &unclear.replace("/10/", "/11/"), json!({}));
+    assert_eq!(r["start"], "2026-11-01");
+}
+
+#[test]
+fn an_import_says_what_it_did() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    act(
+        &f,
+        "save_rule",
+        json!({ "contains": "coffee", "category": "Fun", "alsoOlder": false }),
+    );
+    typed(&f, bank, "2026-12-13", "Landlord", -31.0);
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let numbers = |r: &Value| {
+        ["added", "alreadyThere", "categorized", "toReview"].map(|key| r[key].as_i64().unwrap())
+    };
+    assert_eq!(
+        numbers(&import(&f.1, bank, DECEMBER, json!({}))),
+        [3, 0, 2, 1]
+    );
+    // Its first two rows are the last two of December.
+    let overlap = "Opening balance,131.00\nDate,Description,Debit,Credit,Balance\n14/12/2026,Rent,31.00,,100.00\n15/12/2026,Coffee,1.00,,99.00\n";
+    assert_eq!(
+        numbers(&import(&f.1, bank, overlap, json!({}))),
+        [1, 1, 1, 0]
+    );
+    // Nothing counts while it is held.
+    let broken = BROKEN.replace("/12/", "/01/");
+    let held = import(&f.1, bank, &broken, json!({}));
+    assert_eq!(numbers(&held), [0; 4]);
+    let args = json!({ "id": held["statementId"], "accept": true });
+    assert_eq!(numbers(&act(&f, "finish_statement", args)), [2, 0, 2, 0]);
+
+    let list = ask(&f, "statements", json!({}))["statements"].clone();
+    let ends: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["end"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ends,
+        ["2026-12-15", "2026-12-14", "2026-11-30", "2026-01-14"]
+    );
+    let s = ask(&f, "statement", json!({ "id": list[0]["id"] }));
+    assert_eq!(
+        s["removal"],
+        json!({ "removed": 1, "edited": 0, "stay": 1 })
+    );
+    assert_eq!((&s["rowCount"], &s["checked"]), (&json!(2), &json!(false)));
 }

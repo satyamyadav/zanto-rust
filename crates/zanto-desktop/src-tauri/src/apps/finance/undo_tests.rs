@@ -48,7 +48,7 @@ fn undo_puts_back_exactly_what_was_there() {
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
     let inr = save_account(&f.0, &f.1, json!({ "name": "Mumbai", "currency": "INR" }));
-    let held = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
+    let held = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
     let rows = f.0.query(&f.1, "statement", json!({ "id": held })).unwrap()["rows"].clone();
     let on = "2026-12-03";
     let t = typed(&f, bank, on, "Tea", -5.0);
@@ -161,7 +161,7 @@ fn undo_puts_back_exactly_what_was_there() {
     let card_file = "Date,Description,Reference,Amount\n2026-12-09,Rent by card,,200.00\n2026-12-20,Payment,FT9,-9.99\n";
     for (account, text, choices) in [
         (bank, long.as_str(), json!({})),
-        (card, card_file, json!({ "unsigned_is": "out" })),
+        (card, card_file, json!({ "unsignedIs": "out" })),
     ] {
         let before = dump(&f);
         import(&f.1, account, text, choices.clone());
@@ -278,7 +278,7 @@ fn undoing_an_import_keeps_what_another_statement_also_has() {
     assert_eq!(balance(&f.0, &f.1, "Bank"), end as f64 / 100.0);
     // And the file can be imported again.
     assert_eq!(
-        import(&f.1, bank, &with_balance(10000, LONG), json!({}))["already_there"],
+        import(&f.1, bank, &with_balance(10000, LONG), json!({}))["alreadyThere"],
         json!(3)
     );
     assert_eq!(ledger(&f).len(), 7);
@@ -337,11 +337,7 @@ fn the_list_of_changes_says_what_happened_and_to_how_many() {
         "set_category",
         json!({ "ids": [milk], "category": "Home" }),
     );
-    act(
-        &f,
-        "remove_statement",
-        json!({ "id": long["statement_id"] }),
-    );
+    act(&f, "remove_statement", json!({ "id": long["statementId"] }));
     assert_eq!(
         shown(last(&f)),
         what("Removed made-up.csv with 7 payments", 7, false)

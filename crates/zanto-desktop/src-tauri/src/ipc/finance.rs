@@ -7,6 +7,8 @@ use super::{changed, Area};
 use crate::apps::finance::{self, FinanceApp, StatementFile};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
 use tauri::{AppHandle, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use zanto_core::tools::docs::parse_table::MAX_BYTES;
@@ -34,6 +36,23 @@ pub fn finance_action<R: Runtime>(
     Ok(answer)
 }
 
+/// Longer than any real statement takes. The window must not wait for a hostile file.
+const READING_LIMIT: Duration = Duration::from_secs(60);
+
+/// `work` on its own thread, for at most `limit`. A thread can't be stopped from outside: it
+/// ends at the limits of the reader itself.
+fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let (done, answer) = mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    answer.recv_timeout(limit).map_err(|e| match e {
+        mpsc::RecvTimeoutError::Timeout => "Reading this file takes too long. Ask your bank's website for another format, such as CSV.",
+        mpsc::RecvTimeoutError::Disconnected => "This file could not be read.",
+    }.to_string())
+}
+
 /// The password is used once and never stored or logged.
 async fn read_file(
     picked: &Picked,
@@ -42,16 +61,22 @@ async fn read_file(
 ) -> Result<StatementFile, String> {
     picked.check(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let failed = |e: std::io::Error| format!("the file could not be opened: {e}");
+        let failed = |e: std::io::Error| format!("The file could not be opened: {e}");
         if std::fs::metadata(&path).map_err(failed)?.len() > MAX_BYTES {
-            return Err("the file is larger than 50 MB".to_string());
+            return Err("This file is larger than 50 MB.".to_string());
         }
         let bytes = std::fs::read(&path).map_err(failed)?;
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        Ok(StatementFile::read(&name, &bytes, password.as_deref()))
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        within(READING_LIMIT, move || {
+            StatementFile::read(&name, &bytes, password.as_deref())
+        })
     })
     .await
-    .map_err(|e| format!("reading the file failed: {e}"))?
+    .map_err(|e| format!("This file could not be read: {e}"))?
 }
 
 /// Read a statement and check it, without storing anything.
@@ -60,37 +85,43 @@ pub async fn preview_statement(
     base: State<'_, Base>,
     picked: State<'_, Picked>,
     path: PathBuf,
-    account_id: i64,
+    account_id: Option<i64>,
     choices: Value,
     password: Option<String>,
+    balances: Option<Value>,
 ) -> Result<Value, String> {
     let file = read_file(&picked, path, password).await?;
     finance::preview_statement(
         base.data()?,
         &file,
-        &json!({ "account_id": account_id, "choices": choices }),
+        &json!({ "accountId": account_id, "choices": choices, "balances": balances }),
     )
 }
 
 /// Read a statement again and store it, with its rows, in one transaction.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one for each argument of `ipc.ts`
 pub async fn import_statement<R: Runtime>(
     app: AppHandle<R>,
     base: State<'_, Base>,
     picked: State<'_, Picked>,
     path: PathBuf,
-    account_id: i64,
+    account_id: Option<i64>,
     choices: Value,
     password: Option<String>,
+    balances: Option<Value>,
 ) -> Result<Value, String> {
     let file = read_file(&picked, path, password).await?;
     let answer = finance::import_statement(
         base.data()?,
         &file,
-        &json!({ "account_id": account_id, "choices": choices }),
+        &json!({ "accountId": account_id, "choices": choices, "balances": balances }),
         "user",
     )?;
-    changed(&app, Area::Finance);
+    // Nothing is stored while a question is open.
+    if answer["imported"].is_object() {
+        changed(&app, Area::Finance);
+    }
     Ok(answer)
 }
 
@@ -118,6 +149,28 @@ pub async fn finance_export<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_over_50_mb_is_not_even_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.csv");
+        let file = std::fs::File::create(&path).unwrap();
+        let picked = Picked::default();
+        picked.add(vec![path.clone()]).unwrap();
+        file.set_len(MAX_BYTES).unwrap();
+        assert!(read_file(&picked, path.clone(), None).await.is_ok());
+        file.set_len(MAX_BYTES + 1).unwrap();
+        let refused = read_file(&picked, path, None).await.err();
+        assert_eq!(refused.unwrap(), "This file is larger than 50 MB.");
+    }
+
+    #[test]
+    fn the_window_never_waits_longer_than_the_limit() {
+        let slow = || std::thread::sleep(Duration::from_secs(5));
+        let refused = within(Duration::from_millis(20), slow).unwrap_err();
+        assert!(refused.starts_with("Reading this file takes too long."));
+        assert_eq!(within(READING_LIMIT, || 7), Ok(7));
+    }
 
     #[tokio::test]
     async fn only_a_picked_file_is_read() {

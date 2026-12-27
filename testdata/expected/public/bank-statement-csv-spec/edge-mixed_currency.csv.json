@@ -2,7 +2,7 @@
  "account_type": "checking",
  "account_currency": "USD",
  "outcome": "ask:currency",
- "answer": "leave out rows that are not in USD",
+ "answer": {"otherCurrency": "skip"},
  "then": "not_checked",
  "opening_cents": null,
  "closing_cents": null,

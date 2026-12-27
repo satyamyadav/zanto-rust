@@ -85,22 +85,33 @@ pub(super) fn find(list: &Value, key: &str, value: impl Into<Value>) -> Value {
         .clone()
 }
 
-/// Import made-up CSV text into the account `account_id`.
+/// Import made-up CSV text into the account `account_id`. In the answer, the fields of `result`
+/// and `imported` are next to the others.
 pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value) -> Value {
+    import_with(
+        ds,
+        text,
+        json!({ "accountId": account_id, "choices": choices }),
+    )
+}
+
+fn import_with(ds: &DataStore, text: &str, args: Value) -> Value {
     let file = StatementFile::read("made-up.csv", text.as_bytes(), None);
-    let args = json!({ "account_id": account_id, "choices": choices });
     // The preview must promise exactly what the import does.
     let preview = preview_statement(ds, &file, &args).unwrap();
     let mut done = import_statement(ds, &file, &args, "user").unwrap();
-    let full = done.clone();
-    if let Some(o) = done.as_object_mut() {
-        o.remove("statement_id");
-        o.remove("change");
-        o.remove("already_there");
-        o.remove("to_review");
+    let mut flat = done.clone();
+    if let Some(imported) = done.as_object_mut().unwrap().remove("imported") {
+        // A file with an open question is not imported.
+        assert_eq!(imported.is_object(), done["result"].is_object());
+        for part in [&done["result"], &imported] {
+            for (key, value) in part.as_object().into_iter().flatten() {
+                flat[key] = value.clone();
+            }
+        }
     }
     assert_eq!(preview, done);
-    full
+    flat
 }
 
 pub(super) const NOVEMBER: &str = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n13/11/2026,Netflix,10.00,,90.00\n30/11/2026,Pay,,50.00,140.00\n";

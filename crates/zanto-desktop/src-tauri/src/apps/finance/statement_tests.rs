@@ -16,11 +16,11 @@ fn pdf(pages: &[Vec<(f64, f64, &str)>]) -> Table {
 }
 
 fn read_bank(table: &Table) -> Statement {
-    read(table, &Choices::default(), false, 2).unwrap()
+    read(table, &Choices::default(), false, "USD").unwrap()
 }
 
 fn read_card(table: &Table) -> Statement {
-    read(table, &Choices::default(), true, 2).unwrap()
+    read(table, &Choices::default(), true, "USD").unwrap()
 }
 
 fn status(s: &Statement) -> Check {
@@ -240,12 +240,12 @@ fn the_minus_sign_on_a_card_is_settled_by_the_balances_or_the_user() {
 
     let no_balance =
         csv("Date,Details,Amount\n02 Dec 2026,Shop,-80.00\n05 Dec 2026,Payment,100.00\n");
-    assert_eq!(read_card(&no_balance).asks, ["unsigned_is"]);
+    assert_eq!(read_card(&no_balance).asks, ["unsignedIs"]);
     let choices = Choices {
         unsigned_is: Some("in".into()),
         ..Default::default()
     };
-    let s = read(&no_balance, &choices, true, 2).unwrap();
+    let s = read(&no_balance, &choices, true, "USD").unwrap();
     assert_eq!(rows(&s)[0], row("2026-12-02", "Shop", 8_000, "out"));
     assert_eq!(status(&s).status, "unverified");
 }
@@ -269,7 +269,7 @@ fn one_amount_column_with_signs_marks_or_balances() {
         );
     }
     let nothing = csv("Date,Description,Amount\n2026-12-01,Pay,100\n2026-12-02,Tea,5.25\n");
-    assert_eq!(read_bank(&nothing).asks, ["unsigned_is"]);
+    assert_eq!(read_bank(&nothing).asks, ["unsignedIs"]);
 
     // The first direction can't be known without an opening balance, and isn't guessed.
     let s = read_bank(&csv(
@@ -301,14 +301,14 @@ fn newest_first_files_are_turned_around() {
 #[test]
 fn unclear_dates_ask_and_the_period_settles_them() {
     let table = "Date,Description,Amount\n01/12/2026,Tea,-5.25\n02/12/2026,Tea,-5.25\n";
-    assert_eq!(read_bank(&csv(table)).asks, ["day_first"]);
+    assert_eq!(read_bank(&csv(table)).asks, ["dayFirst"]);
     for (day_first, date) in [(true, "2026-12-01"), (false, "2026-01-12")] {
         let choices = Choices {
             day_first: Some(day_first),
             ..Default::default()
         };
         assert_eq!(
-            read(&csv(table), &choices, false, 2).unwrap().rows[0].date,
+            read(&csv(table), &choices, false, "USD").unwrap().rows[0].date,
             date
         );
     }
@@ -318,7 +318,7 @@ fn unclear_dates_ask_and_the_period_settles_them() {
         &csv("Date,Description,Amount\n13/12/2026,Tea,-5\n12/13/2026,Tea,-5\n"),
         &Choices::default(),
         false,
-        2,
+        "USD",
     );
     assert_eq!(mixed.unwrap_err().code, "mixed_dates");
 }
@@ -337,7 +337,7 @@ fn dates_without_a_year() {
         ..Default::default()
     };
     assert_eq!(
-        days(&read(&csv(table), &choices, false, 2).unwrap()),
+        days(&read(&csv(table), &choices, false, "USD").unwrap()),
         ["2026-12-28", "2027-01-03"]
     );
 }
@@ -355,7 +355,9 @@ fn number_styles() {
     // Dinar have three decimals: 1.234 could be 1234.
     let dinar = csv("Date,Description,Amount\n13/12/2026,Tea,-1.234\n");
     assert_eq!(
-        read(&dinar, &Choices::default(), false, 3).unwrap().asks,
+        read(&dinar, &Choices::default(), false, "KWD")
+            .unwrap()
+            .asks,
         ["decimal"]
     );
     let choices = Choices {
@@ -363,7 +365,7 @@ fn number_styles() {
         ..Default::default()
     };
     assert_eq!(
-        read(&dinar, &choices, false, 3).unwrap().rows[0].amount,
+        read(&dinar, &choices, false, "KWD").unwrap().rows[0].amount,
         1_234
     );
 }
@@ -406,7 +408,7 @@ fn a_table_without_a_header_is_mapped_by_hand() {
             ..Default::default()
         },
         false,
-        2,
+        "USD",
     )
     .unwrap();
     assert_eq!(
@@ -421,7 +423,7 @@ fn a_table_without_a_header_is_mapped_by_hand() {
 
 #[test]
 fn rows_that_cannot_be_read_refuse_the_file() {
-    let refused = |text: &str| read(&csv(text), &Choices::default(), false, 2).unwrap_err();
+    let refused = |text: &str| read(&csv(text), &Choices::default(), false, "USD").unwrap_err();
     for bad in [
         "14/12/2026,Tea,abc",
         "someday,Tea,-5",
@@ -509,12 +511,8 @@ fn a_cr_printed_below_its_amount_is_not_lost() {
             (450.0, 132.0, mark),
         ]
     };
-    assert_eq!(
-        read(&pdf(&[page(">CR")]), &Choices::default(), true, 2)
-            .unwrap_err()
-            .code,
-        "unreadable_rows"
-    );
+    let s = read_card(&pdf(&[page(">CR")]));
+    assert_eq!(rows(&s), [row("2026-12-13", "Refund", 525, "in")]);
     assert_eq!(rows(&read_card(&pdf(&[page(">shop")]))).len(), 1);
 }
 
@@ -569,4 +567,312 @@ fn headers_over_two_lines_and_centred_headers() {
         );
         assert_eq!(status(&s).status, "verified");
     }
+}
+
+// ---- what a file leaves open is asked, not guessed ----
+
+fn answered(text: &str, answer: &str) -> Statement {
+    let choices: Choices = serde_json::from_str(answer).unwrap();
+    read(&csv(text), &choices, false, "USD").unwrap()
+}
+
+fn signed(s: &Statement) -> Vec<i64> {
+    let one = |r: &Row| net(r.amount, r.direction).unwrap();
+    s.rows.iter().map(one).collect()
+}
+
+#[test]
+fn amounts_in_every_common_style() {
+    let one = |amount: &str, currency: &str| {
+        let text = format!(
+            "Date,Description,Amount\n2026-11-13,Tea,\"{amount}\"\n2026-11-14,Pay,\"9,999.00\"\n2026-11-15,Bus,-1.00\n"
+        );
+        let s = read(&csv(&text), &Choices::default(), false, currency).unwrap();
+        assert_eq!(s.asks, Vec::<&str>::new(), "{amount}");
+        signed(&s)[0]
+    };
+    for amount in [
+        "-1234.50",
+        "1,234.50-",
+        "(1,234.50)",
+        "1,234.50 DR",
+        "1,234.50Dr",
+        "-$1,234.50",
+        "$ -1,234.50",
+        "\u{2212}1,234.50",
+    ] {
+        assert_eq!(one(amount, "USD"), -123_450, "{amount}");
+    }
+    for amount in ["1234.50", "+1,234.50", "1,234.50 CR", "$1,234.50"] {
+        assert_eq!(one(amount, "USD"), 123_450, "{amount}");
+    }
+    assert_eq!(one("-1,23,456.70", "INR"), -12_345_670);
+    assert_eq!(one("-₹1,23,456.70", "INR"), -12_345_670);
+    // The dot in 0.250 can't be one between thousands.
+    let gulf = "Date,Description,Amount\n2026-11-13,Tea,-0.250\n2026-11-14,Pay,1.250\n";
+    let s = read(&csv(gulf), &Choices::default(), false, "KWD").unwrap();
+    assert_eq!((s.asks.len(), signed(&s)), (0, vec![-250, 1_250]));
+}
+
+#[test]
+fn a_sign_against_its_mark_is_asked_about() {
+    let text = |balances: [&str; 2]| {
+        format!(
+            "Date,Description,Amount,Type,Balance\n2026-11-13,Tea,-5.00,CREDIT,{}\n2026-11-14,Pay,20.00,CREDIT,{}\n",
+            balances[0], balances[1]
+        )
+    };
+    let unclear = text(["", ""]);
+    assert_eq!(read_bank(&csv(&unclear)).asks, ["unsignedIs"]);
+    assert_eq!(
+        signed(&answered(&unclear, r#"{"unsignedIs":"in"}"#)),
+        [-500, 2_000]
+    );
+    // The balances know it, but not about the first row without an opening balance.
+    assert_eq!(
+        read_bank(&csv(&text(["105.00", "125.00"]))).asks,
+        ["unsignedIs"]
+    );
+    let text = |balances: [&str; 2]| format!("Opening balance,100.00\n{}", text(balances));
+    let s = read_bank(&csv(&text(["105.00", "125.00"])));
+    assert_eq!(
+        (status(&s).status, signed(&s)),
+        ("verified", vec![500, 2_000])
+    );
+    let s = read_bank(&csv(&text(["95.00", "115.00"])));
+    assert_eq!(
+        (status(&s).status, signed(&s)),
+        ("verified", vec![-500, 2_000])
+    );
+}
+
+#[test]
+fn a_fee_is_a_payment_of_its_own() {
+    let text =
+        "Date,Description,Amount,Fee\n2026-11-13,Cash,-50.00,1.50\n2026-11-14,Tea,-5.00,0.00\n";
+    let s = read_bank(&csv(text));
+    assert_eq!(signed(&s), [-5_000, -150, -500]);
+    let positions: Vec<usize> = s.rows.iter().map(|r| r.position).collect();
+    assert_eq!(positions, [0, 1, 2], "each can be named on its own");
+}
+
+#[test]
+fn only_booked_payments_count() {
+    let text = "Date,Description,Amount,Status\n2026-11-13,Tea,-5.00,Completed\n2026-11-14,Bus,-2.00,Pending\n2026-11-15,Film,-9.00,Cancelled\n2026-11-16,Gas,-30.00,COMPLETED\n";
+    let s = read_bank(&csv(text));
+    assert_eq!((signed(&s), s.pending), (vec![-500, -3_000], 2));
+    assert_eq!(s.unused_columns, Vec::<usize>::new());
+    // Words that zanto doesn't know: nothing is left out, and the column is named.
+    let s = read_bank(&csv(&text.replace("Pending", "Waiting")));
+    assert_eq!((s.rows.len(), s.unused_columns), (3, vec![3]));
+    let none = "Date,Description,Amount,Status\n2026-11-13,Tea,-5.00,Pending\n";
+    let p = read(&csv(none), &Choices::default(), false, "USD").unwrap_err();
+    assert_eq!(p.code, "no_rows");
+}
+
+#[test]
+fn another_currency_is_asked_about() {
+    let column =
+        "Date,Description,Amount,Currency\n2026-11-13,Tea,-5.00,USD\n2026-11-14,Bahn,-3.00,EUR\n";
+    let sign = "Date,Description,Amount\n2026-11-13,Tea,-$5.00\n2026-11-14,Bahn,-€3.00\n";
+    for text in [column, sign] {
+        let s = read_bank(&csv(text));
+        assert_eq!(
+            (s.asks, s.other_currencies),
+            (vec!["otherCurrency"], vec!["EUR".to_string()])
+        );
+        assert_eq!(
+            signed(&answered(text, r#"{"otherCurrency":"skip"}"#)),
+            [-500]
+        );
+        assert_eq!(
+            signed(&answered(text, r#"{"otherCurrency":"same"}"#)),
+            [-500, -300]
+        );
+    }
+    // The whole file.
+    let header = "Date,Description,Amount (AED)\n2026-11-13,Tea,-5.00\n";
+    assert_eq!(read_bank(&csv(header)).asks, ["otherCurrency"]);
+    assert_eq!(
+        read(&csv(header), &Choices::default(), false, "AED")
+            .unwrap()
+            .asks,
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn two_amounts_in_a_row_are_asked_about() {
+    let text = |balances: [&str; 2]| {
+        format!(
+            "Date,Description,Amount,Amount (AED),Balance\n2026-11-13,Tea,-5.00,-18.35,{}\n2026-11-14,Bus,-2.00,-7.34,{}\n",
+            balances[0], balances[1]
+        )
+    };
+    let unclear = text(["", ""]);
+    let s = read_bank(&csv(&unclear));
+    assert_eq!(
+        (s.asks, s.amount_columns),
+        (vec!["amountColumn"], vec![2, 3])
+    );
+    assert_eq!(
+        signed(&answered(&unclear, r#"{"columns":{"amount":2}}"#)),
+        [-500, -200]
+    );
+    let s = read_bank(&csv(&text(["95.00", "93.00"])));
+    assert_eq!(
+        (status(&s).status, signed(&s)),
+        ("verified", vec![-500, -200])
+    );
+    // The account's own currency is in the header.
+    let s = read(&csv(&unclear), &Choices::default(), false, "AED").unwrap();
+    assert_eq!((s.asks.len(), signed(&s)), (0, vec![-1_835, -734]));
+}
+
+#[test]
+fn a_sum_is_never_taken_as_a_payment_without_asking() {
+    let text = |name: &str, balances: [&str; 3]| {
+        format!(
+            "Date,Description,Amount,Balance\n2026-11-13,Tea,-5.00,{}\n2026-11-14,Bus,-2.00,{}\n2026-11-14,{name},-7.00,{}\n",
+            balances[0], balances[1], balances[2]
+        )
+    };
+    let unclear = text("Total", ["", "", ""]);
+    let s = read_bank(&csv(&unclear));
+    assert_eq!((s.asks, s.total_rows.len()), (vec!["totalRows"], 1));
+    let count = |answer: &str| answered(&unclear, answer).rows.len();
+    assert_eq!(
+        (
+            count(r#"{"totalRows":"skip"}"#),
+            count(r#"{"totalRows":"import"}"#)
+        ),
+        (2, 3)
+    );
+    // The balances know if it is a shop with that name.
+    let shop = read_bank(&csv(&text("Total Energies", ["95.00", "93.00", "86.00"])));
+    assert_eq!((status(&shop).status, shop.rows.len()), ("verified", 3));
+    let sum = read_bank(&csv(&text("Total", ["95.00", "93.00", "93.00"])));
+    assert_eq!((status(&sum).status, sum.rows.len()), ("verified", 2));
+    // Nothing proves the first row.
+    let first = "Date,Description,Amount,Balance\n2026-11-12,Total Energies,-7.00,95.00\n2026-11-13,Tea,-5.00,90.00\n";
+    assert_eq!(read_bank(&csv(first)).asks, ["totalRows"]);
+    // Without a date, in words zanto doesn't know.
+    let below =
+        "Date,Description,Amount\n2026-11-13,Tee,-5.00\n2026-11-14,Bus,-2.00\n,Summe,-7.00\n";
+    assert_eq!(read_bank(&csv(below)).asks, ["totalRows"]);
+}
+
+#[test]
+fn several_accounts_or_sheets_are_refused() {
+    let refused = |table: &Table| {
+        read(table, &Choices::default(), false, "USD")
+            .unwrap_err()
+            .code
+    };
+    let column =
+        "Date,Account,Description,Amount\n2026-11-13,111,Tea,-5.00\n2026-11-14,222,Bus,-2.00\n";
+    assert_eq!(refused(&csv(column)), "several_accounts");
+    assert_eq!(read_bank(&csv(&column.replace("222", "111"))).rows.len(), 2);
+
+    let page = |number: &'static str| {
+        vec![
+            (40.0, 60.0, number),
+            (40.0, 100.0, "Date"),
+            (120.0, 100.0, "Description"),
+            (450.0, 100.0, ">Amount"),
+            (40.0, 120.0, "13/11/2026"),
+            (120.0, 120.0, "Tea"),
+            (450.0, 120.0, ">-5.25"),
+        ]
+    };
+    let [one, two] = ["Account number: 1111 2222", "Account number: 1111 3333"].map(page);
+    assert_eq!(refused(&pdf(&[one.clone(), two])), "several_accounts");
+    assert_eq!(read_bank(&pdf(&[one.clone(), one])).rows.len(), 2);
+
+    let sheets = |second: &str| {
+        let mut table = csv("Date,Description,Amount\n2026-11-13,Tea,-5.00\n");
+        let more = csv(second).lines.into_iter();
+        table.lines.extend(more.map(|l| Line { page: 2, ..l }));
+        table
+    };
+    assert_eq!(
+        refused(&sheets("Date,Description,Amount\n2026-12-13,Bus,-2.00\n")),
+        "several_sheets"
+    );
+    assert_eq!(read_bank(&sheets("Notes\nThank you\n")).rows.len(), 1);
+}
+
+#[test]
+fn an_overdrawn_account_keeps_its_minus() {
+    let text = "Opening balance,-20.00\nClosing balance,-13.00\nDate,Description,Amount\n2026-11-13,Tea,-5.00\n2026-11-14,Gift,12.00\n";
+    let s = read_bank(&csv(text));
+    assert_eq!(
+        (s.opening, s.closing, status(&s).status),
+        (Some(-2_000), Some(-1_300), "verified")
+    );
+    let marked = text
+        .replace("-20.00", "20.00 DR")
+        .replace("-13.00", "13.00 DR");
+    assert_eq!(read_bank(&csv(&marked)).opening, Some(-2_000));
+}
+
+#[test]
+fn small_marks_under_a_balance_lose_no_text() {
+    let page = vec![
+        (40.0, 100.0, "Date"),
+        (120.0, 100.0, "Description"),
+        (450.0, 100.0, ">Amount"),
+        (550.0, 100.0, ">Balance"),
+        (40.0, 120.0, "13/11/2026"),
+        (120.0, 120.0, "Tea"),
+        (450.0, 120.0, ">-5.00"),
+        (550.0, 120.0, ">95.00"),
+        (120.0, 132.0, "at the station"),
+        (550.0, 132.0, ">CR"),
+        (40.0, 150.0, "14/11/2026"),
+        (120.0, 150.0, "Rent"),
+        (450.0, 150.0, ">-100.00"),
+        (550.0, 150.0, ">5.00"),
+        (550.0, 162.0, ">DR"),
+    ];
+    let s = read_bank(&pdf(&[page]));
+    assert_eq!(s.rows[0].description, "Tea at the station");
+    assert_eq!(s.rows[1].balance, Some(-500));
+    assert_eq!(status(&s).status, "verified");
+}
+
+#[test]
+fn a_date_without_separators() {
+    let text = "Date,Description,Amount\n20261113,Tea,-5.00\n20261231,Bus,-2.00\n";
+    let days: Vec<String> = read_bank(&csv(text))
+        .rows
+        .into_iter()
+        .map(|r| r.date)
+        .collect();
+    assert_eq!(days, ["2026-11-13", "2026-12-31"]);
+}
+
+#[test]
+fn the_balances_decide_the_order_within_a_day() {
+    // Days from old to new, but the newest first within a day.
+    let text = "Date,Description,Amount,Balance\n2026-11-13,Bus,-2.00,93.00\n2026-11-13,Tea,-5.00,95.00\n2026-11-14,Gas,-30.00,65.00\n2026-11-14,Gift,2.00,95.00\n";
+    let s = read_bank(&csv(text));
+    assert_eq!(status(&s).status, "verified");
+    let names: Vec<&str> = s.rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Tea", "Bus", "Gift", "Gas"]);
+    // The place in the file stays.
+    let places: Vec<usize> = s.rows.iter().map(|r| r.position).collect();
+    assert_eq!(places, [1, 0, 3, 2]);
+}
+
+#[test]
+fn a_line_with_only_a_balance_is_no_lost_payment() {
+    let text = "Date,Description,Amount,Balance\n2026-11-13,Tea,-5.00,\n2026-11-13,Balance of the day,,95.00\n2026-11-14,Bus,-2.00,\n2026-11-14,Balance of the day,,93.00\n";
+    let s = read_bank(&csv(text));
+    assert_eq!((s.rows.len(), status(&s).status), (2, "verified"));
+    // One that fits nothing may be a payment whose amount is missing.
+    let lost =
+        "Date,Description,Amount,Balance\n2026-11-13,Tea,-5.00,95.00\n2026-11-14,Bus,,93.00\n";
+    let p = read(&csv(lost), &Choices::default(), false, "USD").unwrap_err();
+    assert_eq!(p.code, "unreadable_rows");
 }

@@ -9,7 +9,7 @@
    "amount": 2,
    "balance": 3
   },
-  "day_first": true
+  "dayFirst": true
  },
  "then": "checked",
  "opening_cents": null,

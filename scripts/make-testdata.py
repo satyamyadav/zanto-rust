@@ -78,7 +78,7 @@ no English line for them, even if it has a balance in each row. `outcome` is one
 
 Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
 For `ask:` files add `--choices <json>` to give the answer; without it the rows aren't compared and
-the result isn't "same". That works if `answer` is an object, not a text.
+the result isn't "same".
 For speed tests: `scripts/make-testdata.py --large <folder>` writes 20,000 payments.
 """
 
@@ -408,19 +408,19 @@ def edge_files():
 
     edge("two-amount-columns.csv", make_csv([head + ("Amount (AED)",)] + [
         (d, t, money(c), money(c * 367 // 100)) for d, t, c in rows]),
-        rows, "ask:amount_column", answer="Amount", then="not_checked")
+        rows, "ask:amount_column", answer={"columns": {"amount": 2}}, then="not_checked")
 
     currencies = ["USD", "USD", "EUR", "USD"]
     edge("currency-column.csv", make_csv([head + ("Currency",)] + [r + (c,) for r, c in zip(plain, currencies)]),
          [r + (c,) for r, c in zip(rows, currencies)], "ask:currency",
-         answer="leave out rows that are not in USD", then="not_checked")
+         answer={"otherCurrency": "skip"}, then="not_checked")
 
     left_out = [("2026-11-18", "NOODLEFROG BISTRO", "-23.40", "Cancelled"), ("2026-11-30", "PLONKVID *1234", "-15.49", "Pending")]
     edge("status-column.csv", make_csv([head + ("Status",)] + sorted([r + ("Completed",) for r in plain] + left_out)),
          rows, "not_checked")
 
     edge("dated-total-row.csv", make_csv([head] + plain + [("2026-11-30", "Total", money(sum(r[2] for r in rows)))]),
-         rows, "ask:total_row", answer="leave it out", then="not_checked")
+         rows, "ask:total_row", answer={"totalRows": "skip"}, then="not_checked")
 
     accents = [("2026-11-03", "CAFÉ MÜSLI – TESTVILLE", -4250)] + rows[1:]
     text = make_csv([full[0], ("2026-11-03", accents[0][1]) + full[1][2:]] + full[2:])
