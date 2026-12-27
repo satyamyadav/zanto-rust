@@ -7,6 +7,7 @@
 use super::money::{decimal_separator, decimals, parse_amount, parse_date};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 use zanto_core::tools::docs::parse_table::{Cell, Line, Table};
 
 mod balances;
@@ -99,6 +100,19 @@ pub(super) struct Choices {
     /// Only to see if the balances fit: nothing else is tried.
     #[serde(skip)]
     trying: bool,
+    /// When the first reading began, also for those that only try something.
+    #[serde(skip)]
+    started: Option<Instant>,
+}
+
+/// Many times what the largest real file needs. The caller can't stop a thread, so it stops itself.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+fn in_time(started: Option<Instant>) -> Result<(), Problem> {
+    match started.is_some_and(|s| s.elapsed() > TIME_LIMIT) {
+        true => problem("too_slow", "Reading this file takes too long. Ask your bank's website for another format, such as CSV, or for a shorter period."),
+        false => Ok(()),
+    }
 }
 
 impl Choices {
@@ -925,7 +939,11 @@ fn settle_spans(
     Ok(())
 }
 
-fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a>, Problem> {
+fn grid<'a>(
+    table: &'a Table,
+    chosen: &BTreeMap<Field, usize>,
+    started: Option<Instant>,
+) -> Result<Grid<'a>, Problem> {
     let kind = if table.is_pdf { "pdf" } else { "table" };
     let header = (0..table.lines.len()).find_map(|i| {
         let (n, line, fields) = header_at(table, i)?;
@@ -1000,6 +1018,7 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         let mut page = table.lines[*at].page;
         let mut i = start;
         while i < table.lines.len() {
+            in_time(started)?;
             let here = |spans: &Spans| -> Spans {
                 MONEY
                     .iter()
@@ -1970,6 +1989,12 @@ pub(super) fn read(
     is_card: bool,
     currency: &str,
 ) -> Result<Statement, Problem> {
+    let started = choices.started.or_else(|| Some(Instant::now()));
+    in_time(started)?;
+    let choices = &Choices {
+        started,
+        ..choices.clone()
+    };
     let is_card = choices
         .statement_is
         .as_deref()
@@ -1990,7 +2015,7 @@ pub(super) fn read(
     }
 
     let decimals = decimals(currency);
-    let mut grid = grid(table, &choices.columns)?;
+    let mut grid = grid(table, &choices.columns, started)?;
     let mut fields = grid.fields.clone();
     if !choices.columns.contains_key(&Date) {
         columns::settle(&mut fields, &grid.columns, &grid.lines);
@@ -2266,6 +2291,7 @@ pub(super) fn read(
             _ => kinds[line] = Kind::Unreadable("no amount".to_string()),
         };
     for (i, (line, cells)) in grid.lines.iter().enumerate() {
+        in_time(started)?;
         // A currency below its amount is no amount.
         let get = |f| match cell(cells, fields.get(&f)) {
             text if MONEY.contains(&f) && CURRENCIES.contains(&text) => "",
@@ -2394,7 +2420,9 @@ pub(super) fn read(
             pending_lines.push(i);
             Kind::Other
         } else if (too_wide || is_split) && (dated || has_amount) {
-            Kind::Unreadable("its cells don't fit the columns of the header".to_string())
+            Kind::Unreadable(
+                "it has more or fewer values than the heading of the table".to_string(),
+            )
         } else {
             let amount = [Debit, Credit, Amount].map(|f| money(get(f)));
             // Without a known header, the header is a line like the others.
@@ -2730,6 +2758,7 @@ pub(super) fn read(
     }
 
     // Wrapped descriptions, in the order they are printed.
+    in_time(started)?;
     let (owners, is_name_unsure) = names::owners(&grid.lines, &kinds, &raws, table.is_pdf);
     let text_column = |i: usize| {
         // Some files leave the name empty and say only what kind of payment it is.
@@ -3175,6 +3204,7 @@ pub(super) fn read(
     });
     out.closing = closing;
     let verified = |rows: &[Row]| check_rows(opening, closing, rows).status == "verified";
+    in_time(started)?;
     let result = |raws: &[&Raw]| in_order(raws, choices, is_card, is_owed, opening, &verified);
     let adds_up = |raws: &[&Raw]| result(raws).map(|r| r.1).filter(|rows| verified(rows));
     // Not only a row that no balance covers: these don't fit.
@@ -3316,6 +3346,7 @@ pub(super) fn read(
         return problem("no_rows", "There are no payments in this file.");
     }
 
+    in_time(started)?;
     match result(&kept) {
         Some((side, rows)) => {
             out.used.unsigned_is = side.or(out.used.unsigned_is);
@@ -3323,8 +3354,17 @@ pub(super) fn read(
                 return refuse_unreadable(&unreadable);
             }
             let found = check_rows(opening, closing, &rows);
-            let fee = kept.iter().find_map(|r| Some((r.row.clone(), r.fee?)));
-            if found.status == "unverified" && choices.fee_inside.is_none() && fee.is_some() {
+            // The first payment is above all balances, unless there is one at the start.
+            let is_first = |r: &Raw| rows.first().is_some_and(|f| f.position == r.row.position);
+            let is_shown =
+                |r: &&&Raw| found.status == "verified" && (opening.is_some() || !is_first(r));
+            let with_fee = || kept.iter().filter(|r| r.fee.is_some());
+            let fee = with_fee().find_map(|r| Some((r.row.clone(), r.fee?)));
+            if found.status != "held"
+                && choices.fee_inside.is_none()
+                && fee.is_some()
+                && !with_fee().any(|r| is_shown(&r))
+            {
                 out.fee_row = fee;
                 out.asks.push("feeInside");
             }
@@ -3413,6 +3453,20 @@ pub(super) fn read(
                     count(unread.len(), "line"),
                     lines.collect::<Vec<_>>().join(", ")
                 ));
+            }
+            // Amounts without a sign, and one answer for all of them is wrong.
+            let is_plain = |r: &&Raw| r.row.direction.is_none() && r.value > 0;
+            let is_one_wrong = found.status == "held" && choices.unsigned_is.is_some();
+            // Without a start nothing shows the first one, which the others could be turned round with.
+            if (is_one_wrong || !is_owed && opening.is_none())
+                && !choices.trying
+                && kept.iter().all(is_plain)
+                && kept.iter().any(|r| r.row.balance.is_some())
+            {
+                return problem(
+                    "unclear_direction",
+                    "This file doesn't say which payments are money in and which are money out. Use the PDF of this statement, if you can.",
+                );
             }
             // It says the start, without a word for it.
             if opening.is_none() && found.status == "verified" {
@@ -3951,7 +4005,8 @@ fn directions(
             [side] => *side,
             _ => return None,
         }
-    } else if guess && has("in") && !has("out") || is_card && is_owed && verified(&by_sign("out").1)
+    } else if guess && has("in") && !has("out")
+        || is_card && is_owed && (opening.is_some() || !has_balances) && verified(&by_sign("out").1)
     {
         "out"
     } else if guess && has("out") && !has("in") {

@@ -29,7 +29,11 @@ struct Payment {
     day: Day,
     /// Each printed line of its name. The words belong to no other payment.
     name: Vec<String>,
+    /// So many lines of it are no words of a heading.
+    lines: usize,
+    /// With its fee.
     net: i64,
+    fee: i64,
     balance: i64,
     shows_balance: bool,
 }
@@ -65,6 +69,11 @@ struct File {
     start: Option<i64>,
     end: Option<i64>,
     has_balances: bool,
+    is_card: bool,
+    /// Without a sign it is this: "in" or "out".
+    plain: &'static str,
+    /// The amounts contain the fees.
+    fee_inside: bool,
     harm: Harm,
     /// The year of the newest payment.
     year: i64,
@@ -83,6 +92,8 @@ fn make(dice: &mut Dice) -> File {
     let mut day: Day = (2026, 1 + dice.below(12) as i64, 1 + dice.below(8) as i64);
     let mut balance = start;
     let mut truth: Vec<Payment> = Vec::new();
+    // Words that are headings elsewhere. In the first column nobody could tell.
+    let has_headings = dice.percent(15);
     let most_lines = dice.one(&[1, 1, 2, 3]);
     for i in 0..count {
         day.2 += dice.one(&[0, 0, 1, 2, 4]);
@@ -113,10 +124,23 @@ fn make(dice: &mut Dice) -> File {
             };
             format!("{}{id} {}{id}{more}", dice.one(&word), dice.one(&word))
         });
+        let mut name: Vec<String> = name.collect();
+        if has_headings && dice.percent(40) {
+            let words = [
+                "Interest rates",
+                "Fees",
+                "Purchases",
+                "Upcoming payments",
+                "Credits",
+            ];
+            name.push(dice.one(&words).to_string());
+        }
         truth.push(Payment {
             day,
-            name: name.collect(),
+            name,
+            lines,
             net,
+            fee: 0,
             balance,
             shows_balance: true,
         });
@@ -135,6 +159,16 @@ fn make(dice: &mut Dice) -> File {
         Style::MinusBehind,
         Style::OnlyBalance,
     ]);
+    let is_card = dice.percent(25);
+    // A card prints what is owed. Its amounts are changes of that, or of what the user owns.
+    let owed = if is_card { -1 } else { 1 };
+    let turned = if is_card && style == Style::Signed && dice.percent(60) {
+        -1
+    } else {
+        1
+    };
+    // Without words for it nobody can tell, and zanto asks.
+    let says_card = is_card && dice.percent(70);
     let balances = dice.below(10); // 0-1: none, 2-3: once a day, else all
     let has_balances = balances > 1 || style == Style::OnlyBalance;
     if (2..4).contains(&balances) {
@@ -180,7 +214,7 @@ fn make(dice: &mut Dice) -> File {
     ]);
     // With an empty column for the marks of the payments, the only marks are those of the balance.
     let is_silent = marks.0.is_empty() && truth.iter().all(|p| p.net < 0);
-    let balance_mark = style != Style::OnlyBalance && !is_silent && dice.percent(12);
+    let balance_mark = !is_card && style != Style::OnlyBalance && !is_silent && dice.percent(12);
     let zeros = dice.percent(20);
 
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -190,6 +224,8 @@ fn make(dice: &mut Dice) -> File {
         Name,
         Number,
         Points,
+        Status,
+        Fee,
         Out,
         In,
         Amount,
@@ -202,6 +238,10 @@ fn make(dice: &mut Dice) -> File {
         columns.push(Col::ValueDate);
     }
     columns.push(Col::Name);
+    let has_status = dice.percent(12);
+    if has_status {
+        columns.push(Col::Status);
+    }
     if dice.percent(25) {
         columns.push(Col::Number);
     }
@@ -212,11 +252,15 @@ fn make(dice: &mut Dice) -> File {
         Style::TwoColumns if dice.percent(50) => columns.extend([Col::Out, Col::In]),
         Style::TwoColumns => columns.extend([Col::In, Col::Out]),
         Style::Marked => columns.extend([Col::Amount, Col::Mark]),
+        Style::Signed if !is_card && dice.percent(15) => columns.extend([Col::Amount, Col::Fee]),
         _ => columns.push(Col::Amount),
     }
     if dice.percent(20) {
         for i in (1..columns.len()).rev() {
             columns.swap(i, dice.below(i + 1));
+        }
+        if has_headings && columns[0] == Col::Name {
+            columns.reverse();
         }
     }
     if has_balances {
@@ -226,51 +270,22 @@ fn make(dice: &mut Dice) -> File {
         }
     }
     let mut head = |c: Col| {
-        let names: &[&str] = match c {
-            Col::Date => &["Date", "Transaction Date", "Posting Date", "Txn Date"],
-            Col::ValueDate => &["Value Date", "Value Dt"],
-            Col::Name => &[
-                "Description",
-                "Details",
-                "Narration",
-                "Particulars",
-                "Payee",
-                "Transaction Details",
-            ],
-            Col::Number => &["Ref No.", "Cheque No.", "Reference", "Sr.No.", "Seq"],
-            Col::Points => &["Reward Points", "Points", "Units"],
-            Col::Out => &[
-                "Debit",
-                "Withdrawals",
-                "Money out",
-                "Paid out",
-                "Debit Amount",
-            ],
-            Col::In => &["Credit", "Deposits", "Money in", "Paid in", "Credit Amount"],
-            Col::Amount => &[
-                "Amount",
-                "Transaction Amount",
-                "Amount(in Rs)",
-                "Amount (USD)",
-            ],
-            Col::Mark => &[
-                "Dr/Cr",
-                "Type",
-                "Sign",
-                "BillingAmountSign",
-                "Debit / Credit",
-                "Direction",
-                "Flag",
-            ],
-            Col::Balance => &[
-                "Balance",
-                "Running Balance",
-                "Closing Balance",
-                "Balance (USD)",
-            ],
-            Col::BalanceMark => &["Dr/Cr", "Cr/Dr", "Sign", ""],
+        let names = match c {
+            Col::Date => "Date|Transaction Date|Posting Date|Txn Date|Date of posting",
+            Col::ValueDate => "Value Date|Value Dt",
+            Col::Name => "Description|Details|Narration|Particulars|Payee|Transaction Details",
+            Col::Number => "Ref No.|Cheque No.|Reference|Sr.No.|Seq",
+            Col::Points => "Reward Points|Points|Units",
+            Col::Status => "Status|State",
+            Col::Fee => "Fee",
+            Col::Out => "Debit|Withdrawals|Money out|Paid out|Debit Amount",
+            Col::In => "Credit|Deposits|Money in|Paid in|Credit Amount",
+            Col::Amount => "Amount|Transaction Amount|Amount(in Rs)|Amount (USD)",
+            Col::Mark => "Dr/Cr|Type|Sign|BillingAmountSign|Debit / Credit|Direction|Flag",
+            Col::Balance => "Balance|Running Balance|Closing Balance|Balance (USD)",
+            Col::BalanceMark => "Dr/Cr|Cr/Dr|Sign|",
         };
-        dice.one(names).to_string()
+        dice.one(&names.split('|').collect::<Vec<_>>()).to_string()
     };
     let header: Vec<String> = columns.iter().map(|c| head(*c)).collect();
 
@@ -288,7 +303,18 @@ fn make(dice: &mut Dice) -> File {
         _ if is_pdf => Harm::None,
         _ => Harm::Cut,
     };
+    let fee_inside = dice.percent(50);
+    let has_fee = columns.contains(&Col::Fee) && harm == Harm::None;
+    for p in truth.iter_mut().filter(|p| has_fee && p.net < -300) {
+        p.fee = [0, 125][dice.below(2)];
+    }
     let mut printed = truth.clone();
+    // Never paid: it stands in the file, and its balance is the one before.
+    if has_status && !has_balances {
+        let mut never = truth[0].clone();
+        (never.name, never.lines, never.net) = (vec!["NEVER PAID".to_string()], 1, -777);
+        printed.insert(dice.below(count), never);
+    }
     let wrong = dice.one(&[1, 9, 100, 990, -90]);
     match harm {
         Harm::Lost(i) => drop(printed.remove(i)),
@@ -321,36 +347,16 @@ fn make(dice: &mut Dice) -> File {
         (columns.iter().map(place).collect(), false)
     };
     let can_hold = has_balances || columns.contains(&Col::Amount);
-    let start_label = match dice.below(12) {
-        0 => "Opening balance".to_string(),
-        1 => "Balance brought forward".into(),
-        2 => "Previous balance".into(),
-        3 => format!("Beginning balance as of {}", date(first)),
-        4 => format!("Balance as on {}", date(first)),
-        5 => "Balance B/F".into(),
-        6 => "Start balance".into(),
-        7 => "Your balance at the start".into(),
-        8 => "Balance at the beginning of the period".into(),
-        9 => "Balance from your last statement".into(),
-        10 => "Old balance".into(),
-        _ => "Opening Bal.".into(),
+    let mut label = |labels: &str, day: Day| {
+        let label = dice.one(&labels.split('|').collect::<Vec<_>>());
+        label.replace('@', &date(day))
     };
-    let end_label = match dice.below(10) {
-        0 => "Closing balance".to_string(),
-        1 => "Balance carried forward".into(),
-        2 => "New balance".into(),
-        3 => format!("Ending balance as of {}", date(last)),
-        4 => format!("Balance as on {}", date(last)),
-        5 => "Balance C/F".into(),
-        6 => "End balance".into(),
-        7 => "Your balance at the end".into(),
-        8 => "Balance at the end of the period".into(),
-        _ => "Current balance".into(),
-    };
+    let start_label = label("Opening balance|Balance brought forward|Previous balance|Beginning balance as of @|Balance as on @|Balance B/F|Start balance|Your balance at the start|Balance at the beginning of the period|Balance from your last statement|Old balance|Opening Bal.", first);
+    let end_label = label("Closing balance|Balance carried forward|New balance|Ending balance as of @|Balance as on @|Balance C/F|End balance|Your balance at the end|Balance at the end of the period|Current balance", last);
     let start_place = dice.below(4); // 0: none, 1: above, 2: a line of the table, 3: below
     let end_place = dice.below(4);
-    let start_value = signed(start + if harm == Harm::Start { wrong } else { 0 });
-    let end_value = signed(balance + if harm == Harm::End { wrong } else { 0 });
+    let start_value = signed(owed * start + if harm == Harm::Start { wrong } else { 0 });
+    let end_value = signed(owed * balance + if harm == Harm::End { wrong } else { 0 });
     let own = |place: usize| place == 1 || place == 3 || (place == 2 && !can_hold);
     if dice.percent(60) {
         lines.push(free(&["Bank of Zorbia"]));
@@ -369,6 +375,9 @@ fn make(dice: &mut Dice) -> File {
     if own(end_place) && end_place != 3 {
         lines.push(free(&[&end_label, &end_value]));
     }
+    if says_card {
+        lines.push(free(&["Minimum payment due", "25.00"]));
+    }
     lines.push(free(&[]));
     lines.push((header.clone(), false));
     let mut rows: Vec<Vec<(Vec<String>, bool)>> = Vec::new();
@@ -380,7 +389,7 @@ fn make(dice: &mut Dice) -> File {
     let mut last_day = None;
     let shown: Vec<&Payment> = printed.iter().collect();
     for (i, p) in shown.iter().enumerate() {
-        let at = above.min(p.name.len() - 1);
+        let at = above.min(p.lines - 1);
         let value = |c: &Col| match c {
             Col::Date => {
                 let again = if newest_first {
@@ -398,6 +407,9 @@ fn make(dice: &mut Dice) -> File {
             Col::Name => p.name[at].clone(),
             Col::Number => format!("{}", 1000 + 37 * i),
             Col::Points => format!("{}", i * 3 % 7),
+            Col::Status if p.name[0] == "NEVER PAID" => "Declined".to_string(),
+            Col::Status => "Completed".to_string(),
+            Col::Fee => number(p.fee),
             Col::Out if p.net < 0 => signed(-p.net),
             Col::In if p.net > 0 => signed(p.net),
             Col::Out | Col::In => {
@@ -408,7 +420,8 @@ fn make(dice: &mut Dice) -> File {
                 }
             }
             Col::Amount => match style {
-                Style::Signed => signed(p.net),
+                Style::Signed if fee_inside => signed(turned * p.net),
+                Style::Signed => signed(turned * (p.net + p.fee)),
                 Style::Suffix => {
                     format!("{} {}", number(p.net), if p.net < 0 { "DR" } else { "CR" })
                 }
@@ -419,7 +432,7 @@ fn make(dice: &mut Dice) -> File {
             Col::Mark => if p.net < 0 { marks.0 } else { marks.1 }.to_string(),
             Col::Balance if !p.shows_balance => String::new(),
             Col::Balance if balance_mark => number(p.balance),
-            Col::Balance => signed(p.balance),
+            Col::Balance => signed(owed * p.balance),
             Col::BalanceMark if !p.shows_balance => String::new(),
             Col::BalanceMark => if p.balance < 0 { "DR" } else { "CR" }.to_string(),
         };
@@ -482,6 +495,22 @@ fn make(dice: &mut Dice) -> File {
     if own(end_place) && end_place == 3 {
         lines.push(free(&[&end_label, &end_value]));
     }
+    // A table of its own below the payments.
+    if dice.percent(15) && harm != Harm::Cut {
+        let mut row = |cells: [&str; 3]| {
+            let place = |(c, col): (usize, &Col)| match (c, col) {
+                (0, _) => cells[0].to_string(),
+                (_, Col::Name) => cells[1].to_string(),
+                (_, Col::Amount | Col::Out) => cells[2].to_string(),
+                _ => String::new(),
+            };
+            lines.push((columns.iter().enumerate().map(place).collect(), false));
+        };
+        row(["Reward points earned", "", ""]);
+        row(["Date", "Shop", "Points"]);
+        row([&date(first), "WRONGSHOP", "45"]);
+        row([&date(last), "WRONGSHOP", "12"]);
+    }
     if dice.percent(50) {
         lines.push(free(&[
             "WRONGNOTE Please look at this statement and tell us within 30 days",
@@ -520,7 +549,7 @@ fn make(dice: &mut Dice) -> File {
             x += width;
         }
         // Names around their payment and the same distance everywhere: nobody could tell.
-        let gap = if above == 1 {
+        let gap = if above == 1 || has_headings {
             20.0
         } else {
             dice.one(&[12.0, 12.0, 20.0])
@@ -561,12 +590,19 @@ fn make(dice: &mut Dice) -> File {
     let has = |place: usize| place > 0 && (harm != Harm::Cut || place != 3);
     File {
         text: format!(
-            "{} {style:?} {harm:?} newest_first={newest_first} above={above}\n{text}",
+            "{} card={is_card} {style:?} {harm:?} newest_first={newest_first} above={above}\n{text}",
             if is_pdf { "pdf" } else { "csv" }
         ),
         table,
         start: has(start_place).then_some(start),
         end: has(end_place).then_some(balance),
+        is_card,
+        plain: match style {
+            Style::OnlyBalance => "",
+            _ if turned < 0 => "out",
+            _ => "in",
+        },
+        fee_inside,
         has_balances: has_balances || has(start_place) && has(end_place),
         harm,
         year: last.0,
@@ -581,7 +617,7 @@ fn judge(file: &File) -> (Option<String>, String) {
     let mut choices = Choices::default();
     let mut s = None;
     for _ in 0..5 {
-        match read(&file.table, &choices, false, "USD") {
+        match read(&file.table, &choices, file.is_card, "USD") {
             Err(p) => return (None, format!("refused {}", p.code)),
             Ok(found) => {
                 let Some(ask) = found.asks.first().copied() else {
@@ -592,6 +628,27 @@ fn judge(file: &File) -> (Option<String>, String) {
                     "dayFirst" => choices.day_first = Some(file.day_first),
                     "decimal" => choices.decimal = Some(if file.comma { ',' } else { '.' }),
                     "year" => choices.year = Some(file.year),
+                    "unsignedIs" if choices.unsigned_is.is_none() => {
+                        let asked = found.unsigned_row.as_ref();
+                        let is_it = |p: &&Payment| {
+                            let net = if file.fee_inside {
+                                p.net
+                            } else {
+                                p.net + p.fee
+                            };
+                            asked.is_none_or(|r| {
+                                r.amount == net.abs()
+                                    && p.name.iter().any(|n| r.description.contains(n))
+                            })
+                        };
+                        let Some(p) = file.truth.iter().find(is_it) else {
+                            return (None, "ask about a wrong row".into());
+                        };
+                        let side = if p.net < 0 { "out" } else { "in" };
+                        choices.unsigned_is =
+                            Some(if asked.is_none() { file.plain } else { side }.into());
+                    }
+                    "feeInside" => choices.fee_inside = Some(file.fee_inside),
                     "totalRows" => {
                         let names = || file.truth.iter().flat_map(|p| &p.name);
                         let is_payment = |r: &Row| names().any(|n| r.description.contains(n));
@@ -626,7 +683,13 @@ fn judge(file: &File) -> (Option<String>, String) {
         })
         .collect();
     let day = |(y, m, d): Day| format!("{y}-{m:02}-{d:02}");
-    let mut wanted: Vec<(String, i64)> = file.truth.iter().map(|p| (day(p.day), p.net)).collect();
+    let parts = |p: &Payment| match p.fee {
+        _ if file.fee_inside => vec![(day(p.day), p.net)],
+        0 => vec![(day(p.day), p.net)],
+        fee => vec![(day(p.day), p.net + fee), (day(p.day), -fee)],
+    };
+    let mut wanted: Vec<(String, i64)> = file.truth.iter().flat_map(parts).collect();
+    let has_fees = wanted.len() > file.truth.len();
     let mut problems: Vec<String> = Vec::new();
     let is_checked = check.status == "verified";
     // Nothing in the file can show that its first or last payment is missing or wrong, if it has
@@ -658,7 +721,9 @@ fn judge(file: &File) -> (Option<String>, String) {
         wanted.sort();
     }
     let same_days = got == wanted;
-    if (is_checked || (file.harm == Harm::None && check.status == "unverified")) && !same_days {
+    // Without any sign one answer can't be right for all of them, and nothing shows it.
+    let is_told = file.harm == Harm::None && check.status == "unverified" && !file.plain.is_empty();
+    if (is_checked || is_told) && !same_days {
         problems.push(format!(
             "{} but\n read {got:?}\n true {wanted:?}",
             check.status
@@ -677,7 +742,8 @@ fn judge(file: &File) -> (Option<String>, String) {
     if is_checked && file.harm != Harm::Cut && file.start.is_some() && !check.opening_confirmed {
         problems.push("says that the file has no balance at its start".into());
     }
-    if file.harm == Harm::None && same_order {
+    let is_said = s.notes.iter().any(|n| n == INCOMPLETE_NAMES);
+    if file.harm == Harm::None && same_order && !has_fees && !is_said {
         for (p, r) in file.truth.iter().zip(&s.rows) {
             // Two payments of one amount on one day can change places.
             let twins = file

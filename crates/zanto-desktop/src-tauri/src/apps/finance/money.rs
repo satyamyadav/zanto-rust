@@ -162,7 +162,7 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
     };
     if fraction.len() > decimals as usize {
         return Err(format!(
-            "\"{}\" has more decimals than the currency allows",
+            "\"{}\" has too many digits after the decimal sign",
             s.trim()
         ));
     }

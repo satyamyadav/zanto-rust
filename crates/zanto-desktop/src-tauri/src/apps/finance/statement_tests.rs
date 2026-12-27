@@ -1008,6 +1008,22 @@ fn nonsense_never_crashes_or_hangs() {
 }
 
 #[test]
+fn a_reading_ends_by_itself() {
+    let long_ago = std::time::Instant::now().checked_sub(TIME_LIMIT * 2);
+    let choices = Choices {
+        started: long_ago,
+        ..Default::default()
+    };
+    let p = read(
+        &csv("Date,Description,Amount\n2026-11-13,Tea,-5.00\n"),
+        &choices,
+        false,
+        "USD",
+    );
+    assert_eq!(p.unwrap_err().code, "too_slow");
+}
+
+#[test]
 fn a_huge_table_is_refused_quickly() {
     let start = std::time::Instant::now();
     let refused = |text: &str| {

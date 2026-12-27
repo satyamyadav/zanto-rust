@@ -225,9 +225,13 @@ pub(super) fn owners(
             more.extend(lines.into_iter().map(|i| (k, i)));
         }
     }
-    // At the top of a page, a name goes on that stands below its payment.
+    // At the top of a page, a name goes on that stands below its payment. As near to the next
+    // payment as a name is to its own, it can be a part of that one as well.
+    let below = parts.iter().filter(|p| p.2);
+    let widest = below.flat_map(|p| p.1.clone()).map(gap).fold(0.0, f64::max);
     if has_below && !has_above {
-        for run in runs.iter().filter(|r| r.above.is_none()) {
+        let is_apart = |r: &&Run| gap(r.lines.end) > widest + same(r.lines.end);
+        for run in runs.iter().filter(|r| r.above.is_none()).filter(is_apart) {
             let (start, page) = (run.lines.start, line(run.lines.start).page);
             let mut before = (0..start).rev().take_while(|i| line(*i).page == page);
             if let Some(k) = run
