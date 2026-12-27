@@ -1,0 +1,10 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "refused:scan",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+
+ ]
+}

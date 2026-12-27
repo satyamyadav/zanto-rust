@@ -78,7 +78,7 @@ no English line for them, even if it has a balance in each row. `outcome` is one
 
 Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
 For `ask:` files add `--choices <json>` to give the answer; without it the rows aren't compared and
-the result isn't "same". That works if `answer` is an object, not a text.
+the result isn't "same".
 For speed tests: `scripts/make-testdata.py --large <folder>` writes 20,000 payments.
 """
 
@@ -278,16 +278,20 @@ def pdf_lock(password, file_id):
     return key, f"<</Filter/Standard/V 2/R 3/Length 128/P -4/O<{owner.hex()}>/U<{user.hex()}>>>"
 
 
-def make_pdf(pages, password=None):
-    """Pages of (x, y from the top, text). Text that starts with ">" ends at x."""
-    widths = {**dict.fromkeys("0123456789", 5.56), ",": 2.78, ".": 2.78, " ": 2.78, "-": 3.33, "C": 7.22, "R": 7.22}
+def make_pdf(pages, password=None, scanned=False):
+    """Pages of (x, y from the top, text). Text that starts with ">" ends at x.
+    `scanned`: each page is a picture, with the text invisible on top of it."""
+    widths = {**dict.fromkeys("0123456789", 5.56), ",": 2.78, ".": 2.78, " ": 2.78, "-": 3.33, "C": 7.22, "R": 7.22, "D": 7.22, "r": 3.33}
     file_id = hashlib.md5(b"testdata").digest()
     key, lock = pdf_lock(password, file_id) if password else (None, None)
     objects = [b"<</Type/Catalog/Pages 2 0 R>>",
                f"<</Type/Pages/Count {len(pages)}/Kids[{' '.join(f'{4 + 2 * i} 0 R' for i in range(len(pages)))}]>>".encode(),
                b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"]
+    if scanned:
+        first = 4 + 2 * len(pages)
+        picture = b"<</Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8/Length 1>>stream\n\xf0\nendstream"
     for page in pages:
-        body = ""
+        body = "q 600 0 0 800 0 0 cm /P Do Q 3 Tr\n" if scanned else ""
         for x, y, text in page:
             if text.startswith(">"):
                 text = text[1:]
@@ -296,9 +300,11 @@ def make_pdf(pages, password=None):
         data, number = body.encode("cp1252"), len(objects) + 2
         if key:
             data = rc4(hashlib.md5(key + number.to_bytes(3, "little") + bytes(2)).digest(), data)
-        objects.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>"
-                       b"/Contents %d 0 R>>" % number)
+        objects.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>%s>>"
+                       b"/Contents %d 0 R>>" % (b"/XObject<</P %d 0 R>>" % first if scanned else b"", number))
         objects.append(b"<</Length %d>>stream\n%s\nendstream" % (len(data), data))
+    if scanned:
+        objects.append(picture)
     if lock:
         objects.append(lock.encode())
     out, offsets = b"%PDF-1.5\n", b""
@@ -370,7 +376,7 @@ def sam_statements(ledger):
                 (date.fromisoformat(d), t, c, b) for d, t, c, b in full])
         elif name == "card-2026-10.csv":
             # Purchases are positive here, but other banks do the opposite, and no balance settles it.
-            outcome, ask = "ask:direction", {"answer": {"unsigned_is": "out"}, "then": "not_checked"}
+            outcome, ask = "ask:direction", {"answer": {"unsignedIs": "out"}, "then": "not_checked"}
             data = make_csv([("Date", "Description", "Amount")] + [(d, t, money(-c)) for d, t, c in rows]).encode()
         else:
             printed = (opening, closing)
@@ -408,19 +414,19 @@ def edge_files():
 
     edge("two-amount-columns.csv", make_csv([head + ("Amount (AED)",)] + [
         (d, t, money(c), money(c * 367 // 100)) for d, t, c in rows]),
-        rows, "ask:amount_column", answer="Amount", then="not_checked")
+        rows, "ask:amount_column", answer={"columns": {"amount": 2}}, then="not_checked")
 
     currencies = ["USD", "USD", "EUR", "USD"]
     edge("currency-column.csv", make_csv([head + ("Currency",)] + [r + (c,) for r, c in zip(plain, currencies)]),
          [r + (c,) for r, c in zip(rows, currencies)], "ask:currency",
-         answer="leave out rows that are not in USD", then="not_checked")
+         answer={"otherCurrency": "skip"}, then="not_checked")
 
     left_out = [("2026-11-18", "NOODLEFROG BISTRO", "-23.40", "Cancelled"), ("2026-11-30", "PLONKVID *1234", "-15.49", "Pending")]
     edge("status-column.csv", make_csv([head + ("Status",)] + sorted([r + ("Completed",) for r in plain] + left_out)),
          rows, "not_checked")
 
     edge("dated-total-row.csv", make_csv([head] + plain + [("2026-11-30", "Total", money(sum(r[2] for r in rows)))]),
-         rows, "ask:total_row", answer="leave it out", then="not_checked")
+         rows, "ask:total_row", answer={"totalRows": "skip"}, then="not_checked")
 
     accents = [("2026-11-03", "CAFÉ MÜSLI – TESTVILLE", -4250)] + rows[1:]
     text = make_csv([full[0], ("2026-11-03", accents[0][1]) + full[1][2:]] + full[2:])
@@ -452,6 +458,79 @@ def edge_files():
 
     wrong = rows[:2] + [("2026-11-17", "FIZZWOCK CAFE", -785)] + rows[3:]
     edge("balance-does-not-add-up.csv", make_csv(full[:3] + [full[3][:2] + ("-7.85", full[3][3])] + full[4:]), wrong, "held")
+
+    slashed = [f"{d[8:]}/{d[5:7]}/{d[:4]}" for d, _, _ in rows]
+    american = [f"{d[5:7]}/{d[8:]}/{d[:4]}" for d, _, _ in rows]
+    after = [b for *_, b in with_balance(rows, 100000)]
+    edge("us-parentheses.csv", make_csv([head + ("Balance",)] + [
+        (d, r[1], f"(${money(-r[2], ',')})" if r[2] < 0 else "$" + money(r[2], ","), "$" + money(b, ","))
+        for d, r, b in zip(american, rows, after)]), rows, "checked")
+    edge("trailing-minus.csv", make_csv([head + ("Balance",)] + [
+        (d, r[1], money(abs(r[2]), ",") + ("-" if r[2] < 0 else ""), money(b, ",")) for d, r, b in zip(american, rows, after)]),
+        rows, "checked")
+    edge("debit-or-credit-column.csv", make_csv([("Date", "Description", "Type", "Amount", "Balance")] + [
+        (d, r[1], "Debit" if r[2] < 0 else "Credit", money(abs(r[2])), money(b)) for d, r, b in zip(slashed, rows, after)]),
+        rows, "checked", currency="GBP")
+    edge("overdrawn.csv", make_csv([("Opening balance", "-500.00"), head + ("Balance",)] + [
+        r[:2] + (money(r[2]), money(b)) for r, (*_, b) in zip(rows, with_balance(rows, -50000))]), rows, "checked", opening=-50000)
+
+    def lakh(cents):
+        """1234567.89 as 12,34,567.89"""
+        whole, small = f"{abs(cents) / 100:.2f}".split(".")
+        return re.sub(r"(?<=\d)(?=(\d\d)*\d{3}$)", ",", whole) + "." + small
+
+    rupees = [("2026-11-03", "UPI ZORBLAT MARKET", -425050), ("2026-11-05", "NEFT ZIBBLE WORKS PAYROLL", 12345670),
+              ("2026-11-17", "ATM TESTVILLE", -1000000), ("2026-11-30", "RENT NOVEMBER", -2500000)]
+    after = with_balance(rupees, 1234567800)
+    edge("india-withdrawal-deposit.csv", make_csv(
+        [("Date", "Narration", "Chq./Ref.No.", "Value Dt", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance")] + [
+            (f"{d[8:]}/{d[5:7]}/26", t, f"00000{n}", f"{d[8:]}/{d[5:7]}/26", lakh(c) if c < 0 else "", lakh(c) if c > 0 else "", lakh(b))
+            for n, (d, t, c, b) in enumerate(after, 1)]), rupees, "checked", currency="INR")
+    page = [(50, 40, "Example Bank, account statement from 01/11/2026 to 30/11/2026"),
+            (50, 70, "Opening Balance"), (550, 70, ">" + lakh(1234567800) + " Cr"),
+            (50, 100, "Date"), (130, 100, "Particulars"), (383, 100, "Amount"), (512, 100, "Balance")]
+    for i, (d, t, c, b) in enumerate(after):
+        page += [(50, 120 + 16 * i, f"{d[8:]}/{d[5:7]}/{d[:4]}"), (130, 120 + 16 * i, t),
+                 (420, 120 + 16 * i, f">{lakh(c)} {'Dr' if c < 0 else 'Cr'}"), (550, 120 + 16 * i, f">{lakh(b)} Cr")]
+    edge("india-cr-dr.pdf", make_pdf([page]), rupees, "checked", opening=1234567800, currency="INR")
+
+    # Three decimals: the minor unit is a thousandth.
+    fils = [("2026-11-03", "ZORBLAT MARKET", -4250), ("2026-11-05", "ZIBBLE WORKS PAYROLL", 1150000),
+            ("2026-11-17", "FIZZWOCK CAFE", -875), ("2026-11-30", "GLUGALOT FUEL", -3600)]
+    edge("gulf-three-decimals.csv", make_csv([head + ("Balance",)] + [
+        (day, r[1], f"{r[2] / 1000:,.3f}", f"{b / 1000:,.3f}") for day, r, (*_, b) in zip(slashed, fils, with_balance(fils, 1000000))]),
+        fils, "checked", currency="KWD")
+
+    # The day only once, long text over two lines, and the headings again on the next page.
+    pounds = [("2026-11-03", "CARD PAYMENT TO ZORBLAT MARKET TESTVILLE", -4250), ("2026-11-03", "FIZZWOCK CAFE", -875),
+              ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000), ("2026-11-17", "FIZZWOCK CAFE", -875),
+              ("2026-11-17", "STANDING ORDER RENT FLAT 2", -60000), ("2026-11-30", "GLUGALOT FUEL", -3600)]
+    after, pages, before = with_balance(pounds, 100000), [], None
+    for number, part in enumerate((after[:3], after[3:]), 1):
+        start = part[0][3] - part[0][2]
+        page = [(50, 40, "Example Bank"), (50, 60, "Statement 01 November 2026 to 30 November 2026"), (500, 40, f"Page {number} of 2"),
+                (50, 100, "Date"), (120, 100, "Details"), (342, 100, "Paid out"), (433, 100, "Paid in"), (512, 100, "Balance"),
+                (120, 120, "Balance brought forward"), (550, 120, ">" + money(start, ","))]
+        y = 140
+        for d, t, c, b in part:
+            words = t.split(" ")
+            page += [(120, y, " ".join(words[:4])), (380 if c < 0 else 465, y, ">" + money(abs(c), ",")), (550, y, ">" + money(b, ","))]
+            if d != before:
+                page.append((50, y, date.fromisoformat(d).strftime("%d %b %y")))
+            if words[4:]:
+                y += 12
+                page.append((120, y, " ".join(words[4:])))
+            y, before = y + 18, d
+        page.append((120, y, "Balance carried forward"))
+        page.append((550, y, ">" + money(part[-1][3], ",")))
+        pages.append(page)
+    edge("uk-two-pages.pdf", make_pdf(pages), pounds, "checked", opening=100000, closing=after[-1][3], currency="GBP")
+
+    pages = [[(50, 40, "Example Bank"), (50, 60, f"Account number: 0000 {number}"), (50, 100, "Date"), (150, 100, "Description"), (362, 100, "Amount")]
+             + [(x, 120 + 16 * i, text) for i, (d, t, c) in enumerate(plain) for x, text in ((50, d), (150, t), (400, ">" + c))]
+             for number in (1111, 2222)]
+    edge("two-accounts.pdf", make_pdf(pages), [], "refused:several_accounts")
+    edge("scan-with-hidden-text.pdf", make_pdf(pages[:1], scanned=True), [], "refused:scan")
 
     page = [(50, 40, "Example Bank statement"), (50, 60, "Statement period 01 Nov 2026 to 30 Nov 2026")]
     for i, (d, t, amount, balance) in enumerate(full):

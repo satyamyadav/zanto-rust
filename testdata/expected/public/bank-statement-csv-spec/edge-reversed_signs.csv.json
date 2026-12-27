@@ -2,7 +2,7 @@
  "account_type": "checking",
  "account_currency": "USD",
  "outcome": "ask:direction",
- "answer": "the sign is right, not the debit_credit column",
+ "answer": {"unsignedIs": "in"},
  "then": "not_checked",
  "opening_cents": null,
  "closing_cents": null,

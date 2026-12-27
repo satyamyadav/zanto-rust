@@ -47,24 +47,22 @@ impl FinanceApp {
         ensure(data)?;
         check_types(&args)?;
         let args = &args;
-        match name {
-            "statements" => import::list_statements(data),
-            "statement" => import::get_statement(data, args),
-            "reviews" => matching::list_reviews(data),
-            _ => in_one_go(data, |c, ws| match name {
-                "transactions" => transactions(c, ws, args),
-                "overview" => overview(c, ws, args),
-                "accounts" => accounts(c, ws, args),
-                "budgets" => budgets(c, ws, args),
-                "goals" => goals(c, ws),
-                "categories" => categories(c, ws),
-                "rules" => rules(c, ws),
-                "subscriptions" => subscriptions(c, ws),
-                "changes" => undo::changes(c, ws),
-                "money_settings" => money_settings(c, ws),
-                other => Err(format!("unknown query: {other}").into()),
-            }),
-        }
+        in_one_go(data, |c, ws| match name {
+            "transactions" => transactions(c, ws, args),
+            "overview" => overview(c, ws, args),
+            "accounts" => accounts(c, ws, args),
+            "budgets" => budgets(c, ws, args),
+            "goals" => goals(c, ws),
+            "categories" => categories(c, ws),
+            "rules" => rules(c, ws),
+            "subscriptions" => subscriptions(c, ws),
+            "statements" => import::list_statements(c, ws),
+            "statement" => import::get_statement(c, ws, args),
+            "reviews" => matching::list_reviews(c, ws),
+            "changes" => undo::changes(c, ws),
+            "money_settings" => money_settings(c, ws),
+            other => Err(format!("unknown query: {other}").into()),
+        })
     }
 
     /// Each one happens completely or not at all, and can be undone: `change` is its id for
@@ -84,44 +82,42 @@ impl FinanceApp {
 }
 
 fn run(data: &DataStore, name: &str, args: &Value) -> Result<Value, String> {
-    match name {
-        "fix_statement_row" => import::fix_row(data, args),
-        "add_statement_row" => import::add_row(data, args),
-        "finish_statement" => import::finish(data, args),
-        "discard_statement" => import::discard(data, args),
-        "confirm_matches" => matching::confirm(data, args),
-        "reject_matches" => matching::reject(data, args),
-        _ => in_one_go(data, |c, ws| match name {
-            "add_transaction" => ledger::add(c, ws, args),
-            "update_transaction" => ledger::update(c, ws, args),
-            "delete_transactions" => ledger::delete(c, ws, args),
-            "set_category" => set_category(c, ws, args),
-            "set_excluded" => set_excluded(c, ws, args),
-            "link_transfer" => link_transfer(c, ws, args),
-            "unlink_transfer" => unlink_transfer(c, ws, args),
-            "save_account" => save_account(c, ws, args),
-            "close_account" => close_account(c, ws, args, true),
-            "reopen_account" => close_account(c, ws, args, false),
-            "delete_account" => delete_account(c, ws, args),
-            "use_statement_balance" => use_statement_balance(c, ws, args),
-            "save_rate" => save_rate(c, ws, args),
-            "save_money_settings" => save_money_settings(c, ws, args),
-            "save_budget" => save_budget(c, ws, args),
-            "delete_budget" => delete_row(c, ws, "fin_budgets", "budget", args),
-            "save_goal" => save_goal(c, ws, args),
-            "delete_goal" => delete_row(c, ws, "fin_goals", "goal", args),
-            "save_category" => save_category(c, ws, args),
-            "merge_category" => merge_category(c, ws, args),
-            "delete_category" => delete_category(c, ws, args),
-            "save_rule" => save_rule(c, ws, args),
-            "delete_rule" => delete_row(c, ws, "fin_category_rules", "rule", args),
-            "remove_statement" => remove_statement(c, ws, args),
-            "mark_checked" => mark_checked(c, ws, args),
-            "forget_layout" => forget_layout(c, ws, args),
-            "dismiss" => quality::dismiss(c, ws, args),
-            other => Err(format!("unknown action: {other}").into()),
-        }),
-    }
+    in_one_go(data, |c, ws| match name {
+        "add_transaction" => ledger::add(c, ws, args),
+        "update_transaction" => ledger::update(c, ws, args),
+        "delete_transactions" => ledger::delete(c, ws, args),
+        "set_category" => set_category(c, ws, args),
+        "set_excluded" => set_excluded(c, ws, args),
+        "link_transfer" => link_transfer(c, ws, args),
+        "unlink_transfer" => unlink_transfer(c, ws, args),
+        "save_account" => save_account(c, ws, args),
+        "close_account" => close_account(c, ws, args, true),
+        "reopen_account" => close_account(c, ws, args, false),
+        "delete_account" => delete_account(c, ws, args),
+        "use_statement_balance" => use_statement_balance(c, ws, args),
+        "save_rate" => save_rate(c, ws, args),
+        "save_money_settings" => save_money_settings(c, ws, args),
+        "save_budget" => save_budget(c, ws, args),
+        "delete_budget" => delete_row(c, ws, "fin_budgets", "budget", args),
+        "save_goal" => save_goal(c, ws, args),
+        "delete_goal" => delete_row(c, ws, "fin_goals", "goal", args),
+        "save_category" => save_category(c, ws, args),
+        "merge_category" => merge_category(c, ws, args),
+        "delete_category" => delete_category(c, ws, args),
+        "save_rule" => save_rule(c, ws, args),
+        "delete_rule" => delete_row(c, ws, "fin_category_rules", "rule", args),
+        "fix_statement_row" => import::fix_row(c, ws, args),
+        "add_statement_row" => import::add_row(c, ws, args),
+        "finish_statement" => import::finish(c, ws, args),
+        "discard_statement" => import::discard(c, ws, args),
+        "confirm_matches" => matching::confirm(c, ws, args),
+        "reject_matches" => matching::reject(c, ws, args),
+        "remove_statement" => remove_statement(c, ws, args),
+        "mark_checked" => mark_checked(c, ws, args),
+        "forget_layout" => forget_layout(c, ws, args),
+        "dismiss" => quality::dismiss(c, ws, args),
+        other => Err(format!("unknown action: {other}").into()),
+    })
 }
 
 /// How an action is called in the list of changes. It runs before the action, so that what is

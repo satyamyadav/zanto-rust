@@ -82,10 +82,7 @@ fn overlapping_statements_give_the_same_ledger_in_either_order() {
         let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
         import(&f.1, bank, files[0], json!({}));
         let r = import(&f.1, bank, files[1], json!({}));
-        assert_eq!(
-            (&r["already_there"], &r["to_review"]),
-            (&json!(3), &json!(0))
-        );
+        assert_eq!((&r["alreadyThere"], &r["toReview"]), (&json!(3), &json!(0)));
         assert_eq!(
             balance(&f.0, &f.1, "Bank"),
             (10000 + LONG.iter().map(|r| r.2).sum::<i64>()) as f64 / 100.0
@@ -110,7 +107,7 @@ fn without_balances_only_equal_whole_days_link_by_themselves() {
         json!({}),
     );
     assert_eq!(
-        (&r["status"], &r["already_there"], &r["to_review"]),
+        (&r["status"], &r["alreadyThere"], &r["toReview"]),
         (&json!("unverified"), &json!(2), &json!(1))
     );
     assert_eq!(ledger(&f).len(), 7); // the bus counts twice until the user decides
@@ -128,10 +125,7 @@ fn without_balances_only_equal_whole_days_link_by_themselves() {
 
     // Three teas against two: not equal, so nothing links by itself.
     let r = import(&f.1, bank, &file("2026-12-12,Cab,-8.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-14,Cab,-8.00\n"), json!({}));
-    assert_eq!(
-        (&r["already_there"], &r["to_review"]),
-        (&json!(0), &json!(2))
-    );
+    assert_eq!((&r["alreadyThere"], &r["toReview"]), (&json!(0), &json!(2)));
 }
 
 #[test]
@@ -141,10 +135,7 @@ fn consecutive_statements_ask_nothing() {
     import(&f.1, bank, &with_balance(10000, &LONG[..5]), json!({}));
     let opening = 10000 + LONG[..5].iter().map(|r| r.2).sum::<i64>();
     let r = import(&f.1, bank, &with_balance(opening, &LONG[5..]), json!({}));
-    assert_eq!(
-        (&r["already_there"], &r["to_review"]),
-        (&json!(0), &json!(0))
-    ); // coffee on the 14th and 15th
+    assert_eq!((&r["alreadyThere"], &r["toReview"]), (&json!(0), &json!(0))); // coffee on the 14th and 15th
 }
 
 #[test]
@@ -157,14 +148,14 @@ fn a_typed_entry_is_only_suggested_and_a_no_is_remembered() {
         json!({ "accountId": bank, "direction": "out", "name": "Landlord", "amount": 200, "date": "2026-12-08", "category": "Home" }),
     );
     let r = import(&f.1, bank, &with_balance(10000, LONG), json!({}));
-    assert_eq!(
-        (&r["already_there"], &r["to_review"]),
-        (&json!(0), &json!(1))
-    );
+    assert_eq!((&r["alreadyThere"], &r["toReview"]), (&json!(0), &json!(1)));
     let open = &reviews(&f)[0];
     assert_eq!(
-        (&open["first"]["file"], &open["second"]["file"]),
-        (&Value::Null, &json!("made-up.csv"))
+        (
+            &open["first"]["source"],
+            &open["second"]["statement"]["file"]
+        ),
+        (&json!("manual"), &json!("made-up.csv"))
     );
 
     // The typed entry is older, so it stays, with its category.
@@ -205,7 +196,7 @@ fn one_reference_with_two_amounts_is_a_conflict() {
     let r = import(&f.1, bank, &file("95.00"), json!({}));
     let open = reviews(&f);
     assert_eq!(
-        (&r["to_review"], &open[0]["reason"]),
+        (&r["toReview"], &open[0]["reason"]),
         (&json!(1), &json!("conflict"))
     ); // "POS" identifies nothing
 }
@@ -236,7 +227,7 @@ fn card_payments_and_refunds() {
         json!({}),
     );
     import(&f.1, card, &format!("Date,Description,Amount\n{},Shoes,120.00\n{},Payment received,-300.00\n{},Shoes returned,-20.00\n", d(1), d(3), d(4)),
-        json!({ "unsigned_is": "out" }));
+        json!({ "unsignedIs": "out" }));
 
     let before = overview(&f, "AED");
     assert_eq!(
@@ -282,9 +273,9 @@ fn every_transfer_candidate_is_listed_and_one_reference_decides() {
         &f.1,
         savings,
         &file("2026-12-13,In,FT1,50.00\n2026-12-14,In,,70.00\n2026-12-15,In,,70.00\n"),
-        json!({ "unsigned_is": "in" }),
+        json!({ "unsignedIs": "in" }),
     );
-    assert_eq!(r["to_review"], json!(2));
+    assert_eq!(r["toReview"], json!(2));
     assert!(ledger(&f).iter().any(|r| r.contains("transfer")));
     let open = reviews(&f);
     act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
@@ -305,12 +296,7 @@ fn a_typed_transfer_survives_importing_both_sides() {
     let file =
         |amount: &str| format!("Date,Description,Reference,Amount\n2026-12-13,Move,FT1,{amount}\n");
     import(&f.1, bank, &file("-50.00"), json!({}));
-    import(
-        &f.1,
-        savings,
-        &file("50.00"),
-        json!({ "unsigned_is": "in" }),
-    ); // links to the bank's row by reference
+    import(&f.1, savings, &file("50.00"), json!({ "unsignedIs": "in" })); // links to the bank's row by reference
     for _ in 0..2 {
         let open = reviews(&f);
         act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
@@ -337,7 +323,7 @@ fn currencies_meet_only_through_a_typed_rate() {
         &f.1,
         inr,
         "Date,Description,Amount\n2026-12-14,Receive,2300.00\n",
-        json!({ "unsigned_is": "in" }),
+        json!({ "unsignedIs": "in" }),
     );
     let accounts = f.0.query(&f.1, "accounts", json!({})).unwrap();
     assert_eq!(
@@ -410,9 +396,41 @@ fn the_largest_statement_matches_quickly() {
     let started = std::time::Instant::now();
     let again = with_balance(9_000_000, &rows).replace("Coffee", "coffee");
     assert_eq!(
-        import(&f.1, bank, &again, json!({}))["already_there"],
+        import(&f.1, bank, &again, json!({}))["alreadyThere"],
         json!(5000)
     );
     eprintln!("5000 matching rows: {:?}", started.elapsed());
     assert_eq!(ledger(&f).len(), 5000);
+}
+
+#[test]
+fn a_monthly_bill_stays_one_when_its_payment_is_merged() {
+    // The mark is on the entry that goes, then on both.
+    for both in [false, true] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        let mine = typed(&f, bank, "2026-12-08", "Landlord", -200.0);
+        import(&f.1, bank, &with_balance(10000, LONG), json!({}));
+        let open = reviews(&f)[0].clone();
+        let printed = open["second"]["id"].clone();
+        assert_eq!(open["first"]["id"], mine);
+        let mut bills = vec![printed];
+        bills.extend(both.then_some(mine));
+        for id in bills {
+            act(
+                &f,
+                "dismiss",
+                json!({ "kind": "bill", "key": id.to_string() }),
+            );
+        }
+        let count = || {
+            let list = f.0.query(&f.1, "subscriptions", json!({})).unwrap();
+            list["subscriptions"].as_array().unwrap().len()
+        };
+        assert!(count() >= 1);
+        let change = act(&f, "confirm_matches", json!({ "ids": [open["id"]] }))["change"].clone();
+        assert_eq!(count(), 1);
+        act(&f, "undo", json!({ "ids": [change] }));
+        assert_eq!(count(), if both { 2 } else { 1 });
+    }
 }

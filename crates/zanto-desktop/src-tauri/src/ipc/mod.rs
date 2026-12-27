@@ -24,8 +24,3 @@ pub fn changed<R: Runtime>(app: &AppHandle<R>, area: Area) {
         eprintln!("the window was not told about a change: {e}");
     }
 }
-
-/// The answer of a command that a later package fills.
-fn not_yet<T>() -> Result<T, String> {
-    Err("This isn't ready yet.".into())
-}

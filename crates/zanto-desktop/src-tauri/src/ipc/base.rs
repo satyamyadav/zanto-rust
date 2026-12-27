@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Runtime, State};
 use zanto_core::data::{DataError, DataStore, Query};
 use zanto_core::settings::{Density, FileState, Settings, SettingsFile, Theme};
-use zanto_core::store::OpenError;
+use zanto_core::store::{take_turn, OpenError};
 
 /// The data has belonged to this workspace since the first version.
 const WORKSPACE: &str = "default";
@@ -89,6 +89,8 @@ impl Base {
     fn open_data(&self) -> Result<DataStore, OpenError> {
         let data = DataStore::open_at(&self.path, WORKSPACE).map_err(reason)?;
         // Also sets the data of beta.3 aside, before the window asks for `old_data_copy`.
+        // One start at a time: it may update the tables.
+        let _turn = take_turn(&self.path)?;
         finance::open(&data)?;
         Ok(data)
     }
@@ -347,7 +349,7 @@ mod tests {
         // beta.3: tables that finance sets aside.
         let dir = tempfile::tempdir().unwrap();
         let conn = zanto_core::rusqlite::Connection::open(dir.path().join("zanto.db")).unwrap();
-        conn.execute_batch(include_str!("../apps/finance/testdata/schema_v1.sql"))
+        conn.execute_batch(include_str!("../apps/finance/testdata/beta3.sql"))
             .unwrap();
         conn.execute_batch(
             "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
@@ -356,7 +358,7 @@ mod tests {
         )
         .unwrap();
         drop(conn);
-        assert_eq!(notice(&dir).unwrap(), "zanto-before-finance-v2.db");
+        assert!(notice(&dir).unwrap().starts_with(backup::OLD_FINANCE));
 
         // beta.0 to 2: records in JSON, and version 5.
         let dir = tempfile::tempdir().unwrap();

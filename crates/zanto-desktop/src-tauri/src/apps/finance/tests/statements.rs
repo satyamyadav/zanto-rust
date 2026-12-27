@@ -15,13 +15,13 @@ fn removing_a_statement_takes_only_what_nothing_else_has() {
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
     let films = typed(&f, bank, "2026-11-13", "Films", -10.0);
-    let november = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
     act(
         &f,
         "confirm_matches",
         json!({ "ids": [reviews(&f)[0]["id"]] }),
     );
-    let december = import(&f.1, bank, DECEMBER, json!({}))["statement_id"].clone();
+    let december = import(&f.1, bank, DECEMBER, json!({}))["statementId"].clone();
     // One edited, one that a second file has too, one linked, one deleted.
     let rows = found(&f, json!({ "statementId": december }));
     let edited = json!({ "id": rows[0]["id"], "set": { "note": "changed" } });
@@ -79,14 +79,14 @@ fn removing_a_statement_gives_back_the_balance_it_replaced() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let balance_date = || ask(&f, "accounts", json!({}))["accounts"][0]["balanceDate"].clone();
-    let december = import(&f.1, bank, DECEMBER, json!({}))["statement_id"].clone();
+    let december = import(&f.1, bank, DECEMBER, json!({}))["statementId"].clone();
     let unsure = "Opening balance,140.00\nDate,Description,Debit,Credit,Balance\n01/12/2026,Coffee,4.50,,135.50\n01/12/2026,Coffee,4.50,,131.00\n14/12/2026,Rent,31.00,,100.00\n";
     remove(&f, &december);
     assert_eq!((balance_date(), worth(&f, "USD")), (Value::Null, 0.0));
 
     // The first one gave the balance; without it the earliest checked one does.
-    let november = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
-    let december = import(&f.1, bank, unsure, json!({}))["statement_id"].clone();
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    let december = import(&f.1, bank, unsure, json!({}))["statementId"].clone();
     assert_eq!(
         (balance_date(), worth(&f, "USD")),
         (json!("2026-11-12"), 100.0)
@@ -124,7 +124,7 @@ fn removing_a_statement_gives_back_the_balance_it_replaced() {
 fn a_held_statement_can_t_be_removed_only_discarded() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let id = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
     assert_eq!(
         refused(&f, "remove_statement", json!({ "id": id })),
         "This statement isn't in your payments yet."
@@ -141,7 +141,7 @@ fn the_user_can_end_the_warnings() {
         euro,
         "Date,Description,Amount\n2026-11-13,Tea,-5.00\n",
         json!({}),
-    )["statement_id"]
+    )["statementId"]
         .clone();
     import(&f.1, bank, NOVEMBER, json!({}));
     import(&f.1, bank, BROKEN, json!({}));
@@ -186,7 +186,7 @@ fn a_deleted_typed_payment_goes_with_its_statement() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     let films = typed(&f, bank, "2026-11-13", "Films", -10.0);
-    let id = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
     act(
         &f,
         "confirm_matches",

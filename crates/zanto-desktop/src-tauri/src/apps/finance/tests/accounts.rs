@@ -126,7 +126,7 @@ fn a_statement_that_disagrees_with_the_typed_balance_asks() {
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
     set_balance(&f, bank, 95.0, "2026-11-20");
     assert_eq!(question(&f, bank), Value::Null);
-    let id = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
     // 100 − 10 on the 13th; the pay of the 30th comes later.
     let asked = question(&f, bank);
     assert_eq!(
@@ -173,7 +173,7 @@ fn a_statement_that_disagrees_with_the_typed_balance_asks() {
 fn an_accepted_statement_sets_no_balance_but_asks() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let id = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
     act(&f, "finish_statement", json!({ "id": id, "accept": true }));
     let account = ask(&f, "accounts", json!({}))["accounts"][0].clone();
     assert_eq!(
@@ -335,4 +335,68 @@ fn a_payment_that_moves_to_another_account_is_in_the_balance_there() {
         [balance_of(&f, bank, None), balance_of(&f, other, None)],
         [10000, 5000]
     );
+}
+
+#[test]
+fn only_a_checked_statement_raises_the_balance_question() {
+    let plain = "Opening balance,100.00\nDate,Description,Amount\n13/11/2026,Netflix,-10.00\n30/11/2026,Pay,50.00\n";
+    let f = app_and_store();
+    let new = |name: &str, amount: f64| {
+        let balance = json!({ "amount": amount, "date": "2026-11-20" });
+        save_account(&f.0, &f.1, json!({ "name": name, "balance": balance }))
+    };
+    // Held, then accepted, then without a check.
+    let bank = new("Bank", 95.0);
+    let broken = NOVEMBER.replace("140.00", "141.00");
+    let id = import(&f.1, bank, &broken, json!({}))["statementId"].clone();
+    assert_eq!(question(&f, bank), Value::Null, "held");
+    act(&f, "finish_statement", json!({ "id": id, "accept": true }));
+    assert_eq!(question(&f, bank), Value::Null, "accepted");
+    let other = new("Other", 95.0);
+    assert_eq!(
+        import(&f.1, other, plain, json!({}))["status"],
+        "unverified"
+    );
+    assert_eq!(question(&f, other), Value::Null, "not checked");
+
+    // A row that the user left out isn't in the statement's balance.
+    let third = new("Third", 90.0);
+    let twice = NOVEMBER.replace("30/11/2026", "14/11/2026,Netflix,10.00,,90.00\n30/11/2026");
+    let held = import(&f.1, third, &twice, json!({}));
+    assert_eq!(held["status"], "held");
+    let rows = ask(&f, "statement", json!({ "id": held["statementId"] }))["rows"].clone();
+    act(
+        &f,
+        "fix_statement_row",
+        json!({ "id": rows[1]["id"], "ignored": true }),
+    );
+    act(
+        &f,
+        "finish_statement",
+        json!({ "id": held["statementId"], "accept": false }),
+    );
+    assert_eq!(question(&f, third), Value::Null, "90 is right");
+    let other = json!({ "id": third, "name": "Third", "type": "checking", "currency": "USD",
+        "balance": { "amount": 80, "date": "2026-11-20" } });
+    act(&f, "save_account", other);
+    assert_eq!(question(&f, third)["statement"], 90.0);
+}
+
+#[test]
+fn a_held_statement_gives_an_account_no_balance() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let id = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
+    let state = || {
+        let a = ask(&f, "accounts", json!({}))["accounts"][0].clone();
+        [&a["balance"], &a["balanceDate"], &a["question"]].map(Value::clone)
+    };
+    assert_eq!(state(), [json!(0.0), Value::Null, Value::Null]);
+    // Also not when another one goes.
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
+    assert_eq!(state()[0], 140.0);
+    act(&f, "remove_statement", json!({ "id": november }));
+    assert_eq!(state(), [json!(0.0), Value::Null, Value::Null]);
+    act(&f, "discard_statement", json!({ "id": id }));
+    assert_eq!(state(), [json!(0.0), Value::Null, Value::Null]);
 }

@@ -270,7 +270,7 @@ fn a_file_that_is_no_good_backup_changes_nothing() {
     refused("is damaged");
     changed("CREATE TRIGGER t AFTER INSERT ON fin_transactions BEGIN UPDATE fin_transactions SET amount_minor = 1; END");
     refused("is damaged");
-    changed("CREATE VIEW fin_ledger AS SELECT 1");
+    changed("DROP VIEW fin_ledger; CREATE VIEW fin_ledger AS SELECT 1");
     refused("is damaged");
     // Never ends if anyone reads it.
     changed("DROP TABLE sessions; CREATE VIEW sessions AS WITH RECURSIVE n(title) AS (SELECT 1 UNION ALL SELECT 1 FROM n) SELECT title, 1 AS workspace, 1 AS created_at FROM n");

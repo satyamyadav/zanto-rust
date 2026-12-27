@@ -3,7 +3,7 @@
  "account_currency": "USD",
  "outcome": "ask:direction",
  "answer": {
-  "unsigned_is": "out"
+  "unsignedIs": "out"
  },
  "then": "not_checked",
  "opening_cents": null,

@@ -430,10 +430,7 @@ fn a_deleted_payment_never_comes_back() {
     assert_eq!(reviews(&f).len(), 0);
     // Another file has it too.
     let r = import(&f.1, bank, &NOVEMBER.replace("Pay,", "Pay ,"), json!({}));
-    assert_eq!(
-        (&r["already_there"], &r["to_review"]),
-        (&json!(2), &json!(0))
-    );
+    assert_eq!((&r["alreadyThere"], &r["toReview"]), (&json!(2), &json!(0)));
     assert_eq!(found(&f, json!({ "text": "netflix" })), Vec::<Value>::new());
 }
 
@@ -450,7 +447,7 @@ fn deleting_answers_the_open_question_as_not_the_same() {
     assert_eq!(reviews(&f).len(), 0);
     assert_eq!(
         refused(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] })),
-        "this was already decided"
+        "This was already decided."
     );
     assert_eq!(one(&f, &tea)["name"], "Films", "the other one stays");
 }
@@ -488,7 +485,7 @@ fn an_edited_payment_is_not_doubled_by_a_later_file() {
         json!({ "id": netflix, "set": set }),
     );
     let r = import(&f.1, bank, &NOVEMBER.replace("Pay,", "Pay ,"), json!({}));
-    assert_eq!(r["already_there"], 2);
+    assert_eq!(r["alreadyThere"], 2);
     let t = one(&f, &netflix);
     assert_eq!(
         (
@@ -518,7 +515,7 @@ fn an_edited_payment_is_not_doubled_by_a_later_file() {
 fn a_corrected_misread_row_is_not_doubled_by_a_later_file() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let id = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, BROKEN, json!({}))["statementId"].clone();
     let rows = ask(&f, "statement", json!({ "id": id }))["rows"].clone();
     act(
         &f,
@@ -527,7 +524,7 @@ fn a_corrected_misread_row_is_not_doubled_by_a_later_file() {
     );
     act(&f, "finish_statement", json!({ "id": id, "accept": false }));
     let right = BROKEN.replace("4.00", "4.50");
-    assert_eq!(import(&f.1, bank, &right, json!({}))["already_there"], 2);
+    assert_eq!(import(&f.1, bank, &right, json!({}))["alreadyThere"], 2);
     assert_eq!(row_count(&f.0, &f.1), 2);
 }
 

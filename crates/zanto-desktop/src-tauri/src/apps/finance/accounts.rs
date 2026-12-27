@@ -16,7 +16,15 @@ pub(super) struct Account {
     pub(super) anchor_at: Option<i64>,
     anchor: Option<i64>,
     anchor_statement: Option<i64>,
-    closed: bool,
+    pub(super) closed: bool,
+}
+
+impl Account {
+    /// The balance the user typed, and its day.
+    pub(super) fn typed_balance(&self) -> Option<(&str, i64)> {
+        let typed = self.anchor.filter(|_| self.anchor_statement.is_none());
+        self.anchor_date.as_deref().zip(typed)
+    }
 }
 
 pub(super) fn load_accounts(c: &Connection, ws: &str) -> rusqlite::Result<Vec<Account>> {

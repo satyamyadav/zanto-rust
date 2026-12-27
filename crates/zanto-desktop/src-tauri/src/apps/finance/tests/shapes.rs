@@ -35,7 +35,12 @@ fn shape(v: &Value) -> Shape {
 }
 
 /// Null by the types of `ipc.ts`, but never in the fixtures.
-const NULL_TOO: [&str; 3] = [".category", ".question.typed", ".others.categories[]"];
+const NULL_TOO: [&str; 4] = [
+    ".category",
+    ".question.typed",
+    ".others.categories[]",
+    ".closing",
+];
 
 /// Something for every field and list of the answers.
 fn full() -> Finance {
@@ -63,6 +68,9 @@ fn full() -> Finance {
     let bank_now = json!({ "id": bank, "name": "Bank", "type": "checking", "currency": "USD", "balance": balance });
     act(&f, "save_account", bank_now);
     let later = "Opening balance,999.00\nDate,Description,Debit,Credit,Balance\n05/12/2026,Tea,1.00,,998.00\n";
+    // Maybe the same as a printed one, once typed later and once before.
+    typed(&f, bank, "2026-11-14", "Film", -10.0);
+    typed(&f, bank, "2026-12-06", "Tea", -1.0);
     import(&f.1, bank, later, json!({}));
     typed(&f, euro, &today(), "Bahn", -3.0);
     for (i, category) in [
@@ -113,6 +121,7 @@ fn full() -> Finance {
     );
     let goal = json!({ "name": "Trip", "kind": "savings", "accountId": bank, "target": 100_000, "targetDate": "2099-01-01" });
     act(&f, "save_goal", goal);
+    import(&f.1, bank, BROKEN, json!({}));
     f
 }
 
@@ -120,7 +129,11 @@ fn full() -> Finance {
 fn every_answer_has_the_shape_the_window_expects() {
     let f = full();
     let this_month = json!({ "month": &today()[..7] });
-    // `statement`, `statements` and `reviews` come with the new import.
+    let held = find(
+        &ask(&f, "statements", json!({}))["statements"],
+        "status",
+        "held",
+    );
     let queries = [
         ("accounts", json!({})),
         ("budgets", this_month.clone()),
@@ -129,7 +142,10 @@ fn every_answer_has_the_shape_the_window_expects() {
         ("goals", json!({})),
         ("money_settings", json!({})),
         ("overview", this_month),
+        ("reviews", json!({})),
         ("rules", json!({})),
+        ("statement", json!({ "id": held["id"] })),
+        ("statements", json!({})),
         ("subscriptions", json!({})),
         (
             "transactions",
@@ -143,7 +159,10 @@ fn every_answer_has_the_shape_the_window_expects() {
             env!("CARGO_MANIFEST_DIR")
         );
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        ask(&f, query, fixture["args"].clone());
+        // Its id is one of the mock's.
+        if query != "statement" {
+            ask(&f, query, fixture["args"].clone());
+        }
         let (want, got) = (shape(&fixture["answer"]), shape(&ask(&f, query, args)));
         for path in want.keys().filter(|path| !got.contains_key(*path)) {
             wrong.push(format!("{query}{path} is missing"));
@@ -164,4 +183,52 @@ fn every_answer_has_the_shape_the_window_expects() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// `ReadFile` and `Imported` of `ipc.ts` have no example file.
+#[test]
+fn a_read_file_has_the_shape_the_window_expects() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = StatementFile::read("made-up.csv", BROKEN.as_bytes(), None);
+    let args = json!({ "accountId": bank, "choices": { "dayFirst": true }, "balances": null });
+    let answer = import_statement(&f.1, &file, &args, "user").unwrap();
+    let keys = |v: &Value| {
+        v.as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        keys(&answer),
+        "account amountColumns asks choices columns currency file imported layoutId otherCurrencies problem \
+         result sameDay sample suggestedAccountId totalRows unusedColumns"
+    );
+    assert_eq!(
+        keys(&answer["result"]),
+        "beforeBalance break closing end moneyIn moneyOut opening openingConfirmed pending rows start status"
+    );
+    assert_eq!(
+        keys(&answer["result"]["break"]),
+        "expected line printed row rowId"
+    );
+    assert_eq!(
+        keys(&answer["result"]["rows"][0]),
+        "amount date description direction"
+    );
+    assert_eq!(
+        keys(&answer["imported"]),
+        "added alreadyThere categorized change statementId status toReview"
+    );
+    assert_eq!(
+        answer["choices"],
+        json!({ "columns": { "date": 0, "description": 1, "debit": 2, "credit": 3, "balance": 4 }, "dayFirst": true, "decimal": "." })
+    );
+    let problem = import_statement(&f.1, &file, &args, "user").unwrap();
+    assert_eq!(
+        (keys(&problem), keys(&problem["problem"])),
+        ("problem".into(), "code text".into())
+    );
 }
