@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use zanto_core::tools::docs::parse_table::{Cell, Line, Table};
 
 const MAX_ROWS: usize = 5000;
+/// Ten for each payment: more is no statement, and would take minutes.
+const MAX_LINES: usize = 50_000;
+const MAX_COLUMNS: usize = 1000;
 /// Lines shown when the user has to say what the columns are.
 const SAMPLE_ROWS: usize = 8;
 
@@ -124,6 +127,13 @@ fn problem<T>(code: &'static str, text: impl Into<String>) -> Result<T, Problem>
         code,
         text: text.into(),
     })
+}
+
+fn no_table<T>() -> Result<T, Problem> {
+    problem(
+        "no_table",
+        "zanto found no table with dates and amounts in this file.",
+    )
 }
 
 #[derive(Debug)]
@@ -622,10 +632,7 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
                 (0..width).map(|i| (i as f64, i as f64)).collect()
             };
             if spans.len() < 2 {
-                return problem(
-                    "no_table",
-                    "zanto found no table with dates and amounts in this file.",
-                );
+                return no_table();
             }
             let columns = (1..=spans.len()).map(|n| format!("Column {n}")).collect();
             (
@@ -1083,6 +1090,20 @@ pub(super) fn read(
     is_card: bool,
     currency: &str,
 ) -> Result<Statement, Problem> {
+    let too_many = || {
+        problem(
+            "too_many_rows",
+            format!(
+                "This file is too long: zanto reads up to {MAX_ROWS} payments. Ask your bank for a shorter period."
+            ),
+        )
+    };
+    if table.lines.len() > MAX_LINES {
+        return too_many();
+    }
+    if table.lines.iter().any(|l| l.cells.len() > MAX_COLUMNS) {
+        return no_table();
+    }
     let last_sheet = table.lines.last().map_or(1, |l| l.page);
     if !table.is_pdf && table.lines.first().is_some_and(|l| l.page != last_sheet) {
         let sheets: Vec<Table> = (1..=last_sheet)
@@ -1171,7 +1192,8 @@ pub(super) fn read(
             with(*i).is_ok_and(|s| check_rows(s.opening, s.closing, &s.rows).status == "verified")
         };
         let found = only(columns().filter(names_own).collect())
-            .or_else(|| only(columns().filter(adds_up).collect()));
+            // Each try reads the whole file.
+            .or_else(|| only(columns().take(5).filter(adds_up).collect()));
         if let Some(i) = found {
             return with(i);
         }
@@ -1432,12 +1454,7 @@ pub(super) fn read(
         no_amount(&mut kinds, w);
     }
     if raws.len() > MAX_ROWS {
-        return problem(
-            "too_many_rows",
-            format!(
-                "This file has more than {MAX_ROWS} payments. Ask your bank for a shorter period."
-            ),
-        );
+        return too_many();
     }
 
     // Some statements print a date only once a day. If this one doesn't, an amount without a

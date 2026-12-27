@@ -876,3 +876,153 @@ fn a_line_with_only_a_balance_is_no_lost_payment() {
     let p = read(&csv(lost), &Choices::default(), false, "USD").unwrap_err();
     assert_eq!(p.code, "unreadable_rows");
 }
+
+/// Made-up lines of parts that mean something here, in every wrong order.
+#[test]
+fn nonsense_never_crashes_or_hangs() {
+    const PARTS: &[&str] = &[
+        "Date",
+        "Description",
+        "Amount",
+        "Debit",
+        "Credit",
+        "Balance",
+        "Fee",
+        "Status",
+        "Currency",
+        "Type",
+        "Amount (AED)",
+        "13/11/2026",
+        "2026-11-13",
+        "20261113",
+        "13 NOV",
+        "31/02/2026",
+        "99/99/9999",
+        "-5.00",
+        "5.00",
+        "1.234",
+        "1,234.50",
+        "1.234,50",
+        "9223372036854775807",
+        "-92233720368547758.08",
+        "0.00",
+        "(5)",
+        "5-",
+        "CR",
+        "DR",
+        "Total",
+        "Opening balance",
+        "Closing balance 5.00",
+        "Balance brought forward",
+        "Pending",
+        "EUR",
+        "USD",
+        "Tea",
+        "",
+        "-",
+        "é",
+        "\u{202e}",
+        "İ",
+        "ß₹",
+        "Account number 1234",
+        "Statement period 01/11/2026 to 30/11/2026",
+    ];
+    let mut seed = 7u64;
+    let mut next = |n: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    for round in 0..6000 {
+        let columns = 1 + next(7);
+        // Half of them have a real header, so that the reader gets further.
+        let mut text = if round % 2 == 0 {
+            "Date,Description,Amount,Balance,Fee,Status,Currency\n".to_string()
+        } else {
+            String::new()
+        };
+        for _ in 0..1 + next(12) {
+            let cells: Vec<String> = (0..columns)
+                .map(|_| format!("\"{}\"", PARTS[next(PARTS.len())]))
+                .collect();
+            text += &format!("{}\n", cells.join(","));
+        }
+        let Ok(mut table) = read_table("s.csv", text.as_bytes(), None) else {
+            continue;
+        };
+        if round % 3 == 0 {
+            // As if from a PDF, with cells in any place.
+            table.is_pdf = true;
+            for line in &mut table.lines {
+                line.y = next(900) as f64;
+                for cell in &mut line.cells {
+                    cell.x0 = next(500) as f64;
+                    cell.x1 = cell.x0 + next(90) as f64;
+                }
+            }
+        }
+        let known = next(5);
+        let choices = Choices {
+            columns: [Date, Description, Amount, Balance]
+                .into_iter()
+                .map(|f| (f, next(12)))
+                .take(known)
+                .collect(),
+            day_first: [None, Some(true)][next(2)],
+            decimal: [None, Some(','), Some('x')][next(3)],
+            unsigned_is: [None, Some("in".into()), Some("x".into())][next(3)].clone(),
+            year: [None, Some(2026), Some(i64::MAX)][next(3)],
+            other_currency: [None, Some("skip".into())][next(2)].clone(),
+            total_rows: [None, Some("skip".into())][next(2)].clone(),
+            after_balance: None,
+        };
+        let currency = ["", "USD", "KWD", "JPY"][next(4)];
+        if let Ok(s) = read(&table, &choices, next(2) == 0, currency) {
+            check_rows(s.opening, s.closing, &s.rows);
+        }
+    }
+}
+
+#[test]
+fn a_huge_table_is_refused_quickly() {
+    let start = std::time::Instant::now();
+    let refused = |text: &str| {
+        read(&csv(text), &Choices::default(), false, "USD")
+            .map(|_| ())
+            .unwrap_err()
+            .code
+    };
+    let text = format!(
+        "Date,Description,Amount\n2026-11-13,Tea,-5.00\n{}",
+        ",more,\n".repeat(MAX_LINES)
+    );
+    assert_eq!(refused(&text), "too_many_rows");
+    // As many columns that could be the amount as fit in a line.
+    let wide = |cell: &str, columns: usize| format!(",{cell}").repeat(columns);
+    let text = format!(
+        "Date,Description{}\n{}",
+        wide("Amount", 900),
+        format!("2026-11-13,Tea{}\n", wide("-5.00", 900)).repeat(100)
+    );
+    let s = read_bank(&csv(&text));
+    assert_eq!(s.asks, ["amountColumn"]);
+    let text = format!("Date,Description{}\n", wide("Amount", MAX_COLUMNS));
+    assert_eq!(refused(&text), "no_table");
+    // The text lines below one payment, with gaps in the worst order.
+    let mut table = csv(&format!(
+        "Date,Description,Amount\n2026-11-13,Tea,-5.00\n{}",
+        ",more,\n".repeat(MAX_LINES / 2)
+    ));
+    table.is_pdf = true;
+    let mut y = 0.0;
+    for (i, line) in table.lines.iter_mut().enumerate() {
+        y += 2.0 - i as f64 / MAX_LINES as f64;
+        (line.y, line.size) = (y, 10.0);
+        for (column, cell) in line.cells.iter_mut().enumerate() {
+            (cell.x0, cell.x1) = (column as f64 * 100.0, column as f64 * 100.0 + 50.0);
+        }
+    }
+    assert_eq!(read_bank(&table).rows.len(), 1);
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
