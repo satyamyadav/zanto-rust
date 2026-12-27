@@ -496,14 +496,4 @@ export const ipc = {
   /** Sent by Rust after each change, whoever made it. */
   onDataChanged: (onChange: (areas: Area[]) => void): Promise<UnlistenFn> =>
     listen<{ areas: Area[] }>("data_changed", (e) => onChange(e.payload.areas)),
-
-  // For the pages in `apps/finance/v1`, with their old names and shapes. Goes with them.
-  old: {
-    query: (name: string, args: object = {}) => invoke<any>("finance_query", { name, args }),
-    action: (name: string, args: object = {}) => invoke<any>("finance_action", { name, args }),
-    previewStatement: (path: string, accountId: number, choices: object, password: string | null) =>
-      invoke<any>("preview_statement", { path, accountId, choices, password, balances: null }),
-    importStatement: (path: string, accountId: number, choices: object, password: string | null) =>
-      invoke<any>("import_statement", { path, accountId, choices, password, balances: null }),
-  },
 };

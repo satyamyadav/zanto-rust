@@ -30,8 +30,8 @@ export default defineConfig(async ({ mode }) => {
       port: mock ? Number(process.env.ZANTO_TEST_PORT || 1430) : Number(process.env.ZANTO_DEV_PORT || 1420),
       strictPort: true,
       host: host || false,
-      // The mock starts with the answers in there.
-      fs: { allow: mock ? ["contract"] : [] },
+      // The mock starts with the answers in `contract`; tests bring their own component.
+      fs: { allow: mock ? ["contract", "tests"] : [] },
       hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
       watch: {
         // 3. tell Vite to ignore watching `src-tauri`

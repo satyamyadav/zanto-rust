@@ -1,6 +1,4 @@
-// Density store (Svelte 5 runes). Light/dark is handled by `mode-watcher`
-// (which sonner reads) — see +layout.svelte's <ModeWatcher/>. Density scales the
-// whole rem-based layout via html[data-density].
+// Density scales the whole layout (`app.css`). Light and dark: `mode-watcher`.
 
 export type Density = "compact" | "normal" | "relaxed";
 

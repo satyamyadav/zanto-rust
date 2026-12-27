@@ -25,6 +25,8 @@ forbid "third-party action not pinned to a commit" \
 # 1c: the assistant comes back in phase 3, with new code and new permissions.
 forbid "the window may not show foreign HTML or call plugins directly" '\{@html|plugin:' \
   crates/zanto-desktop/src
+forbid "use Confirm.svelte: a browser pop-up blocks the window" '(^|[^.[:alnum:]_])(window\.)?(alert|prompt)\(|window\.confirm\(' \
+  crates/zanto-desktop/src
 # The exact text: any change here is a decision, so it needs a change in both places.
 tauri=crates/zanto-desktop/src-tauri
 grep -qF "\"csp\": \"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'\"" $tauri/tauri.conf.json &&

@@ -1,14 +1,13 @@
 import type { Area, Copy, PickedFile, Settings, StartState } from "../ipc";
 import { emit } from "./event";
-import * as old from "./finance";
 import * as ledger from "./ledger";
 
 // Tests set these before the page loads:
-//   __mockNew    true: the finance backend for the new pages. "empty": the same, as at a first start
+//   __mockEmpty  true: no data, as at a first start
 //   __mockStart  parts of what `start_state` answers, for example {state: "damaged"}
 //   __mockFiles  the paths the user picks in the file dialog
-const test = globalThis as { __mockNew?: boolean | "empty"; __mockStart?: Partial<StartState>; __mockFiles?: string[] };
-if (test.__mockNew === "empty") ledger.reset(true);
+const test = globalThis as { __mockEmpty?: boolean; __mockStart?: Partial<StartState>; __mockFiles?: string[] };
+if (test.__mockEmpty) ledger.reset(true);
 
 const DEFAULTS: Settings = { theme: "system", density: "normal", hideAmounts: false, remindBackup: true, lastBackup: null };
 let settings = { ...DEFAULTS };
@@ -79,16 +78,17 @@ export const commands: Record<string, (args: any) => unknown> = {
 
   pick_files: () => pick(test.__mockFiles ?? []),
   accept_dropped: (a) => pick(a.paths),
-  finance_query: (a) => (test.__mockNew ? ledger : old).financeQuery(a.name as never, a.args as never),
-  finance_action: (a) => (test.__mockNew ? ledger : old).financeAction(a.name as never, a.args as never),
+  finance_query: (a) => ledger.financeQuery(a.name as never, a.args as never),
+  finance_action: (a) => ledger.financeAction(a.name as never, a.args as never),
   finance_export: () => ({ path: "/mock/payments.csv" }),
-  preview_statement: (a) => (test.__mockNew ? ledger.previewStatement(onlyPicked(a)) : old.readStatement(onlyPicked(a))),
-  import_statement: (a) => (test.__mockNew ? ledger : old).importStatement(onlyPicked(a)),
+  preview_statement: (a) => (ledger.previewStatement(onlyPicked(a))),
+  import_statement: (a) => ledger.importStatement(onlyPicked(a)),
 };
 
 const CHANGES: Record<string, Area[]> = {
   start_empty: ["finance"],
   reset_settings: ["settings"],
+  close_old_data_notice: ["settings"],
   set_look: ["settings"],
   make_backup: ["settings"],
   finance_action: ["finance"],

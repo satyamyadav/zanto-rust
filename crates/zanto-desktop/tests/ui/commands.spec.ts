@@ -17,7 +17,6 @@ test("Rust has the same commands", () => {
 
 test("window and mock agree on commands, the start state and the change event", async ({ page }) => {
   await page.addInitScript(() => {
-    (window as any).__mockNew = true;
     (window as any).__mockStart = { state: "damaged", message: "The file can't be read." };
   });
   await page.goto("/");

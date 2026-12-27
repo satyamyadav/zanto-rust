@@ -136,10 +136,9 @@ fn shape(v: &Value) -> Value {
     }
 }
 
-/// `contract/fixtures/finance_queries.json` holds the real shapes; the UI test
-/// `finance-shape.spec.ts` checks the mock against the same file.
+/// `contract/fixtures/finance_queries.json` holds the shapes until 1f gives those of `ipc.ts`.
 #[test]
-fn responses_match_the_fixture_the_mock_is_checked_against() {
+fn responses_match_the_fixture() {
     let (app, ds, _dir) = app_and_store();
     let m = today_month();
     save_account(

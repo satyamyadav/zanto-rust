@@ -148,7 +148,7 @@ impl FinanceApp {
                 .get_category_rules(data)
                 .map(|rules| json!({ "rules": rules })),
             // The category list (for the UI's category pickers). Returns a bare
-            // JSON array of names — what FinanceV1's `categories` query expects.
+            // JSON array of names.
             "categories" => Ok(Value::Array(
                 self.profile_categories(data)
                     .into_iter()

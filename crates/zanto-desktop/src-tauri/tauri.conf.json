@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "zanto",
-        "width": 1100,
-        "height": 740,
+        "width": 1200,
+        "height": 780,
         "minWidth": 900,
         "minHeight": 600,
         "center": true

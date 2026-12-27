@@ -1,39 +1,29 @@
-// In-app confirmation dialog, replacing `window.confirm` — which renders as a
-// raw OS prompt (or is suppressed) inside the Tauri webview (B4-5). Call
-// `confirm({...})` and await a boolean; a single `<ConfirmDialog/>` mounted at
-// the app root renders the request and resolves the promise.
-
-export type ConfirmOptions = {
-  title?: string;
+export type Question = {
+  title: string;
   body?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  /** Style the confirm button as destructive (red). */
+  /** Names the act: "Delete 12 transactions", never "OK". */
+  action: string;
+  cancel?: string;
+  /** Red button. */
   destructive?: boolean;
+  /** The word the user must type first. */
+  word?: string;
 };
 
-type PendingConfirm = ConfirmOptions & { resolve: (ok: boolean) => void };
+let pending = $state.raw<(Question & { answer: (yes: boolean) => void }) | null>(null);
 
-let pending = $state<PendingConfirm | null>(null);
-
-/** Reactive accessor for the mounted dialog component. */
-export const confirmStore = {
-  get pending(): PendingConfirm | null {
+export const question = {
+  get pending() {
     return pending;
   },
 };
 
-/** Ask the user to confirm; resolves true on confirm, false on cancel/dismiss. */
-export function confirm(opts: ConfirmOptions = {}): Promise<boolean> {
-  // If one is already open, resolve it as cancelled before replacing it.
-  pending?.resolve(false);
-  return new Promise<boolean>((resolve) => {
-    pending = { ...opts, resolve };
-  });
+export function confirm(q: Question): Promise<boolean> {
+  answer(false);
+  return new Promise((resolve) => (pending = { ...q, answer: resolve }));
 }
 
-/** Resolve the open request (called by the dialog component). */
-export function resolveConfirm(ok: boolean): void {
-  pending?.resolve(ok);
+export function answer(yes: boolean) {
+  pending?.answer(yes);
   pending = null;
 }

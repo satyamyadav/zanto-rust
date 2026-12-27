@@ -151,8 +151,12 @@ pub fn reset_settings<R: Runtime>(app: AppHandle<R>, base: State<'_, Base>) -> R
 }
 
 #[tauri::command(async)]
-pub fn close_old_data_notice(base: State<'_, Base>) -> Result<(), String> {
+pub fn close_old_data_notice<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
+) -> Result<(), String> {
     base.settings.update(|s| s.old_data_notice_done = true)?;
+    changed(&app, Area::Settings);
     Ok(())
 }
 

@@ -2,8 +2,8 @@
   import "../app.css";
   import { onMount } from "svelte";
   import { ModeWatcher } from "mode-watcher";
-  import { Toaster } from "$lib/components/ui/sonner";
-  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Confirm from "$lib/components/Confirm.svelte";
+  import Toast from "$lib/components/Toast.svelte";
   import { bootstrapDensity } from "$lib/stores/theme.svelte";
 
   let { children } = $props();
@@ -12,7 +12,6 @@
 </script>
 
 <ModeWatcher />
-<Toaster richColors closeButton />
-<ConfirmDialog />
-
 {@render children()}
+<Toast />
+<Confirm />
