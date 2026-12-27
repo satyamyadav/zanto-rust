@@ -84,7 +84,7 @@ fn december_pdf() -> Table {
     let mut one = vec![
         (40.0, 40.0, "My Test Bank"),
         (40.0, 60.0, "Statement period 01/12/2026 - 31/12/2026"),
-        (40.0, 75.0, "Opening balance: AED 45,000.00"),
+        (40.0, 75.0, "Opening balance: USD 45,000.00"),
     ];
     one.extend(header(100.0));
     one.extend([
@@ -679,7 +679,7 @@ fn another_currency_is_asked_about() {
         let s = read_bank(&csv(text));
         assert_eq!(
             (s.asks, s.other_currencies),
-            (vec!["otherCurrency"], vec!["EUR".to_string()])
+            (vec!["otherCurrency"], vec!["EUR (1 payment)".to_string()])
         );
         assert_eq!(
             signed(&answered(text, r#"{"otherCurrency":"skip"}"#)),
@@ -1030,4 +1030,518 @@ fn a_huge_table_is_refused_quickly() {
     }
     assert_eq!(read_bank(&table).rows.len(), 1);
     assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
+/// All that matters of an answer in one line: "ask year", "unreadable_rows: …", or
+/// "verified -5.00 +20.00, 1 pending".
+fn said(table: &Table, kind: &str, choices: &str) -> String {
+    let (kind, currency) = kind.split_once(' ').unwrap();
+    let choices: Choices = serde_json::from_str(choices).unwrap();
+    let s = match read(table, &choices, kind == "card", currency) {
+        Ok(s) => s,
+        Err(p) => return format!("{}: {}", p.code, p.text),
+    };
+    if !s.asks.is_empty() {
+        return format!("ask {}", s.asks.join(" "));
+    }
+    let mut out = check_rows(s.opening, s.closing, &s.rows).status.to_string();
+    for r in &s.rows {
+        let sign = r
+            .direction
+            .map_or("?", |d| if d == "in" { "+" } else { "-" });
+        out += &format!(" {sign}{}.{:02}", r.amount / 100, r.amount % 100);
+    }
+    if s.pending > 0 {
+        out += &format!(", {} pending", s.pending);
+    }
+    out
+}
+
+/// `(what it is about, account, file, what zanto says)`. The last one may be only the start.
+fn all_say(cases: &[(&str, &str, &str, &str)]) {
+    let wrong: Vec<String> = cases
+        .iter()
+        .map(|(why, account, text, expected)| (why, said(&csv(text), account, "{}"), expected))
+        .filter(|(_, found, expected)| !found.starts_with(**expected))
+        .map(|(why, found, expected)| format!("{why}\n  expected {expected}\n  found    {found}"))
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+const BANK: &str = "Date,Description,Debit,Credit,Balance\n";
+const PLAIN: &str = "Date,Description,Amount\n";
+
+#[test]
+fn a_row_that_cannot_be_read_never_vanishes() {
+    let bank = |rows: &str| format!("{BANK}{rows}");
+    let line = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: ");
+    let good = "01/12/2026,Tea,10.00,,90.00\n13/12/2026,Rent,20.00,,70.00\n";
+    all_say(&[
+        ("last amount", "bank USD", &bank(&format!("{good}14/12/2026,Car,\"5,0.00\",,65.00\n")), &line(4)),
+        ("letter in it", "bank USD", &bank(&format!("{good}14/12/2026,Car,5O0.00,,65.00\n")), &line(4)),
+        ("no amount", "bank USD", &bank(&format!("{good}14/12/2026,Car,,,65.00\n")), &line(4)),
+        ("last date", "bank USD", &bank(&format!("{good}14-12,Car,5.00,,65.00\n")), &line(4)),
+        ("date and amount", "bank USD", &bank(&format!("{good}14-12,Car,,,65.00\n")), &line(4)),
+        ("first amount", "bank USD", &bank(&format!("01/12/2026,Car,5..00,,100.00\n{}", good.replace("01/", "02/"))), &line(2)),
+        // Newest first: the opening balance is below the last row.
+        ("below, but only the closing balance is known", "bank USD", &format!("Closing balance,70.00\n{BANK}13/12/2026,Rent,20.00,,70.00\n01/12/2026,Tea,10.00,,90.00\n30/11/2026,Car,5..00,,\n"), &line(5)),
+        // Nothing is missing between 90 and 70, and one row alone can't hide anything there.
+        ("proved empty", "bank USD", &bank("01/12/2026,Tea,10.00,,90.00\n05/12/2026,Note,see below,,\n13/12/2026,Rent,20.00,,70.00\n"), "verified -10.00 -20.00"),
+        ("two can cancel each other", "bank USD", &bank("01/12/2026,Tea,10.00,,90.00\n05/12/2026,A,5O.00,,\n05/12/2026,B,,5O.00,\n13/12/2026,Rent,20.00,,70.00\n"), &line(3)),
+        ("before any question", "bank USD", "Date,Description,Amount\n01/02/2026,Tea,10.00\n01/03/2026,Bus,1O.00\n", &line(3)),
+    ]);
+}
+
+#[test]
+fn a_row_with_too_many_cells_cannot_be_read() {
+    let refused = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: its cells");
+    all_say(&[
+        ("comma in the amount", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1,234.00\n14/12/2026,B,2.00\n"), &refused(2)),
+        ("comma in the text", "bank USD", &format!("{PLAIN}13/12/2026,ACME, INC,-1.00\n14/12/2026,B,2.00\n"), &refused(2)),
+        ("into an empty column", "bank USD", "Date,Description,Amount,Note\n13/12/2026,ACME,-1,234.00\n14/12/2026,B,2.00,\n", &refused(2)),
+        ("empty cells at the end", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1.00,,\n14/12/2026,B,2.00,\n"), "unverified -1.00 +2.00"),
+        ("whole amounts", "bank USD", "Date,Description,Amount,Balance\n2026-12-01,Pay,100,110.00\n2026-12-02,Tea,-5,105.00\n", "verified +100.00 -5.00"),
+    ]);
+}
+
+#[test]
+fn pending_and_taken_back_payments_are_never_silent() {
+    let status = |rows: &str| {
+        format!("Date,Description,Amount,Status\n13/12/2026,A,-1.00,Completed\n{rows}")
+    };
+    let balance = "Date,Description,Amount,Balance\n01/12/2026,Tea,-10.00,90.00\n13/12/2026,Rent,-20.00,70.00\n";
+    all_say(&[
+        ("in the place of the date", "bank USD", &format!("{balance}Pending,Car,-5.00,\n"), "verified -10.00 -20.00, 1 pending"),
+        ("without a header", "bank USD", "Processing,Car,-5.00\n13/12/2026,Tea,-1.00\n", "ask columns"),
+        ("no date, and first", "bank USD", "Date,Description,Amount,Status\n,Car,-5.00,Pending\n13/12/2026,Tea,-1.00,Completed\n", "unverified -1.00, 1 pending"),
+        ("not yet, or never", "bank USD", &status("14/12/2026,B,-2.00,Scheduled\n15/12/2026,C,-3.00,Declined\n16/12/2026,D,-3.00,On hold\n"), "unverified -1.00, 3 pending"),
+        ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask totalRows"),
+        ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask totalRows"),
+        ("in the text", "bank USD", &format!("{PLAIN}14/12/2026,B,2.00\n15/12/2026,PENDING - SHELL,-9.00\n"), "ask totalRows"),
+        ("a heading above", "bank USD", "Pending transactions\nDate,Description,Amount\n15/12/2026,P,-9.00\nPosted transactions\nDate,Description,Amount\n14/12/2026,B,2.00\n13/12/2026,A,-1.00\n", "unverified -1.00 +2.00, 1 pending"),
+        ("a heading below", "bank USD", &format!("{PLAIN}13/12/2026,A,-1.00\nUpcoming payments\n01/01/2027,Rent,-500.00\n"), "unverified -1.00, 1 pending"),
+        ("a note is no heading", "bank USD", &format!("Pending transactions are not shown.\n{PLAIN}13/12/2026,A,-1.00\n"), "unverified -1.00"),
+    ]);
+}
+
+#[test]
+fn overdrawn_and_canadian() {
+    all_say(&[
+        ("C$ on a card", "card CAD", &format!("{PLAIN}2026-12-01,Tea,C$45.00\n2026-12-13,Rent,C$20.00\n"), "unverified -45.00 -20.00"),
+        ("C$ in a bank", "bank CAD", &format!("{PLAIN}2026-12-01,Tea,C$45.00\n2026-12-13,Pay,C$20.00\n"), "ask unsignedIs"),
+        ("OD", "bank GBP", "Date,Description,Paid out,Paid in,Balance\n2026-12-01,Tea,45.00,,500.00 OD\n2026-12-13,Rent,20.00,,520.00 OD\n2026-12-14,Pay in,,600.00,80.00\n", "verified -45.00 -20.00 +600.00"),
+        ("D", "bank GBP", "Date,Description,Paid out,Paid in,Bal\n2026-12-01,Tea,45.00,,500.00 D\n2026-12-13,Rent,20.00,,520.00 D\n2026-12-14,Pay in,,600.00,80.00 C\n", "verified -45.00 -20.00 +600.00"),
+        ("only marks at the balance", "bank GBP", "Date,Description,Amount,Balance\n2026-12-01,Tea,45.00,500.00 OD\n2026-12-13,Rent,20.00,520.00 OD\n2026-12-14,Pay in,100.00,420.00 OD\n", "held ?45.00 -20.00 +100.00"),
+    ]);
+}
+
+#[test]
+fn a_payment_named_like_a_balance_does_not_set_it() {
+    let text = format!("{PLAIN}14/12/2026,NEW BALANCE DUBAI,120.00\n15/12/2026,CAFE,5.00\n");
+    assert_eq!(said(&csv(&text), "card AED", "{}"), "ask totalRows");
+    let choices: Choices = serde_json::from_str(r#"{"totalRows":"import"}"#).unwrap();
+    let s = read(&csv(&text), &choices, true, "AED").unwrap();
+    assert_eq!((s.closing, signed(&s)), (None, vec![-12_000, -500]));
+}
+
+#[test]
+fn an_id_is_a_reference_and_no_name() {
+    for header in ["Transaction ID", "Tran Id", "Txn No", "Transaction Number"] {
+        let text = format!("{header},Date,Name,Amount\nX71,2026-12-01,Shop,-45.00\n");
+        let s = read_bank(&csv(&text));
+        let r = &s.rows[0];
+        assert_eq!(
+            (&r.reference[..], &r.description[..]),
+            ("X71", "Shop"),
+            "{header}"
+        );
+    }
+}
+
+#[test]
+fn another_currency_is_asked_about_each_time_and_counted() {
+    let text = "Date,Description,Amount,Currency\n2026-11-13,Tea,-5.00,USD\n2026-11-14,Pub,-3.00,GBP\n2026-11-15,Pub,-4.00,GBP\n2026-11-16,Bahn,-3.00,EUR\n";
+    let s = answered(text, r#"{"otherCurrency":"skip"}"#);
+    assert_eq!(s.other_currencies, ["EUR (1 payment)", "GBP (2 payments)"]);
+    assert!(s.currencies_skipped);
+    // An answer about pounds says nothing about the euros of the next file.
+    let known: Choices =
+        serde_json::from_str(r#"{"otherCurrency":"skip","unsignedIs":"in"}"#).unwrap();
+    let next = Choices::default().or(known);
+    assert_eq!(
+        (next.other_currency, next.unsigned_is.as_deref()),
+        (None, Some("in"))
+    );
+
+    let rows = "13/12/2026,A,-1.00\n14/12/2026,B,2.00\n";
+    all_say(&[
+        ("dollars", "bank EUR", &format!("{PLAIN}2026-12-01,Tea,-$45.00\n"), "ask otherCurrency"),
+        ("own dollars", "bank USD", &format!("{PLAIN}2026-12-01,Tea,-$45.00\n"), "unverified -45.00"),
+        ("Canadian dollars", "bank USD", &format!("{PLAIN}2026-12-01,Tea,-C$45.00\n"), "ask otherCurrency"),
+        ("a line above", "bank USD", &format!("Account,12345\nCurrency,EUR\n{PLAIN}{rows}"), "ask otherCurrency"),
+        ("the same line", "bank EUR", &format!("Account,12345\nCurrency,EUR\n{PLAIN}{rows}"), "unverified -1.00 +2.00"),
+        ("in words", "bank AED", &format!("Account currency: USD\n{PLAIN}{rows}"), "ask otherCurrency"),
+        ("above its value", "bank AED", &format!("Name,Currency\nSam,USD\n{PLAIN}{rows}"), "ask otherCurrency"),
+        ("amounts in", "bank AED", &format!("All amounts are in USD\n{PLAIN}{rows}"), "ask otherCurrency"),
+        ("the balance", "bank AED", "Opening balance: USD 100.00\nDate,Description,Amount,Balance\n13/12/2026,A,-1.00,99.00\n14/12/2026,B,2.00,101.00\n", "ask otherCurrency"),
+        // Balances add up in any currency.
+        ("the whole file", "bank AED", "Date,Description,Amount (USD),Balance (USD)\n13/12/2026,A,-1.00,99.00\n14/12/2026,B,2.00,101.00\n", "ask otherCurrency"),
+        ("a sentence", "bank AED", &format!("Payments in a foreign currency cost 2% more than USD\n{PLAIN}{rows}"), "unverified -1.00 +2.00"),
+    ]);
+}
+
+#[test]
+fn the_year_comes_only_from_the_statement_itself() {
+    let days = |above: &str, rows: &str| {
+        let table = csv(&format!("{above}\n{PLAIN}{rows}"));
+        let s = read_bank(&table);
+        match s.asks.is_empty() {
+            true => s
+                .rows
+                .iter()
+                .map(|r| r.date.clone())
+                .collect::<Vec<_>>()
+                .join(" "),
+            false => format!("ask {}", s.asks.join(" ")),
+        }
+    };
+    let rows = "03 DEC,Tea,-5.00\n14 DEC,Bus,-2.00\n";
+    let year = "2026-12-03 2026-12-14";
+    for (above, expected) in [
+        (
+            "\"Effective January 1, 2025 your account statement fees change\"",
+            "ask year",
+        ),
+        ("This statement was printed on 02 January 2027", "ask year"),
+        (
+            "Offers from 1 March 2025 and 2 May 2025 for your statement",
+            "ask year",
+        ),
+        ("Statement date: 31 December 2026", year),
+        ("Statement date,31 December 2026", year),
+        (
+            "Statement period 01 December 2026 to 31 December 2026",
+            year,
+        ),
+        ("Your statement - 31 December 2026", year),
+        ("Closing date 02 January 2027", year),
+        // It can't be from before these payments, and hardly from half a year later.
+        ("Statement date: 10 December 2026", "ask year"),
+        ("Statement date: 30 June 2027", "ask year"),
+        (
+            "Statement period 01 November 2026 to 30 November 2026",
+            "ask year",
+        ),
+    ] {
+        assert_eq!(days(above, rows), expected, "{above}");
+    }
+    let below = "Account,Statement date\n123,31 December 2026";
+    assert_eq!(days(below, rows), year);
+
+    // The user's year is that of the newest row, first or last.
+    let answer = r#"{"year":2027}"#;
+    for rows in [
+        "03 JAN,Tea,-5.00\n30 DEC,Bus,-2.00\n14 DEC,Pay,9.00\n",
+        "14 DEC,Pay,9.00\n30 DEC,Bus,-2.00\n03 JAN,Tea,-5.00\n",
+    ] {
+        for above in ["", "Statement date: 10 December 2026\n"] {
+            let s = answered(&format!("{above}{PLAIN}{rows}"), answer);
+            let days: Vec<&str> = s.rows.iter().map(|r| r.date.as_str()).collect();
+            assert_eq!(
+                days,
+                ["2026-12-14", "2026-12-30", "2027-01-03"],
+                "{above}{rows}"
+            );
+        }
+    }
+    all_say(&[
+        (
+            "one without a year",
+            "bank USD",
+            &format!("{PLAIN}13/12/2026,Tea,-5.00\n14-12,Bus,-2.00\n"),
+            "unreadable_rows: Some rows can't be read: line 3: the date has no year",
+        ),
+        (
+            "weekdays",
+            "bank USD",
+            &format!("{PLAIN}Mon 14 Dec 2026,Tea,-5.00\n\"Tuesday, 15 December 2026\",Bus,-2.00\n"),
+            "unverified -5.00 -2.00",
+        ),
+    ]);
+}
+
+#[test]
+fn sums_and_balances_are_no_payments() {
+    let rows = "01/12/2026,Tea,-45.00\n13/12/2026,Rent,-20.00\n";
+    for name in [
+        "Balance as of 31/12/2026",
+        "Ledger balance",
+        "Available balance",
+        "Page total",
+        "Monthly total",
+    ] {
+        let text = format!("{PLAIN}{rows}31/12/2026,{name},1234.00\n");
+        assert_eq!(
+            said(&csv(&text), "bank USD", "{}"),
+            "ask totalRows",
+            "{name}"
+        );
+        // Between payments whose date is printed only once a day.
+        let text = format!(
+            "{PLAIN}01/12/2026,Tea,-45.00\n,Bun,-5.00\n,{name},-50.00\n13/12/2026,Rent,-20.00\n"
+        );
+        assert_eq!(
+            said(&csv(&text), "bank USD", "{}"),
+            "unverified -45.00 -5.00 -20.00",
+            "{name}"
+        );
+    }
+    let day = "01/12/2026,Tea,-45.00\n,Bun,-5.00\n13/12/2026,Rent,-20.00\n,Gas,-7.00\n";
+    all_say(&[
+        (
+            "rates",
+            "bank USD",
+            &format!("{PLAIN}{day}Interest rates,,\n,Loans,3.50\n"),
+            "unverified -45.00 -5.00 -20.00 -7.00",
+        ),
+        (
+            "after a gap",
+            "bank USD",
+            &format!("{PLAIN}{day}\n,Loans,3.50\n"),
+            "ask totalRows",
+        ),
+        (
+            "after another line",
+            "bank USD",
+            &format!("{PLAIN}{day}Our prices,,\n,Loans,3.50\n"),
+            "ask totalRows",
+        ),
+        (
+            "daily balances",
+            "bank USD",
+            &format!("{PLAIN}{rows}Daily ending balance\n01/12/2026,,955.00\n13/12/2026,,935.00\n"),
+            "unverified -45.00 -20.00",
+        ),
+        (
+            "another table",
+            "bank USD",
+            &format!("{PLAIN}{rows}Date,Payee,Debit\n01/01/2027,Landlord,500.00\n"),
+            "unreadable_rows: Some rows can't be read: line 4: another table starts here",
+        ),
+    ]);
+}
+
+#[test]
+fn a_type_that_says_neither_in_nor_out_is_asked_about() {
+    let text = |rows: &str| format!("Date,Description,Type,Amount\n{rows}");
+    all_say(&[
+        ("interest", "bank USD", &text("2026-12-01,Pay,Deposit,1000.00\n2026-12-13,Interest,Interest,20.00\n"), "ask unsignedIs"),
+        ("card", "card USD", &text("2026-12-01,Shop,Sale,10.00\n2026-12-13,Thanks,Payment,20.00\n"), "ask unsignedIs"),
+        ("clear words", "bank USD", &text("2026-12-01,Pay,Deposit,1000.00\n2026-12-13,Bob,Transfer in,20.00\n2026-12-14,Shop,Direct debit,5.00\n"), "unverified +1000.00 +20.00 -5.00"),
+        ("only one side is marked", "bank USD", &text("2026-12-01,Pay,CR,1000.00\n2026-12-13,Bob,,20.00\n"), "unverified +1000.00 -20.00"),
+        ("signs", "card USD", &text("2026-12-01,Shop,Sale,-10.00\n2026-12-13,Thanks,Payment,20.00\n2026-12-14,Fee,Fee,-3.00\n"), "unverified -10.00 +20.00 -3.00"),
+    ]);
+    // The balances know it.
+    let known = "Opening balance,100.00\nDate,Description,Type,Amount,Balance\n2026-12-01,Pay,Deposit,10.00,110.00\n2026-12-13,Interest,Interest,20.00,130.00\n";
+    assert_eq!(
+        said(&csv(known), "bank USD", "{}"),
+        "verified +10.00 +20.00"
+    );
+}
+
+#[test]
+fn a_payment_that_came_back_in_its_own_column() {
+    let text = "Date,Description,Debit,Credit\n13/12/2026,A,10.00,\n14/12/2026,Refund,-3.00,\n15/12/2026,B,,2.00\n16/12/2026,Taken back,,-1.00\n";
+    assert_eq!(
+        said(&csv(text), "bank USD", "{}"),
+        "unverified -10.00 +3.00 +2.00 -1.00"
+    );
+}
+
+#[test]
+fn an_amount_can_already_contain_its_fee() {
+    let text = |last: &str| {
+        format!("Date,Description,Amount,Fee,Balance\n2026-12-01,Tea,-5.00,0.00,95.00\n2026-12-05,Cash,-51.00,1.00,{last}\n")
+    };
+    assert_eq!(
+        said(&csv(&text("44.00")), "bank USD", "{}"),
+        "verified -5.00 -51.00"
+    );
+    assert_eq!(
+        said(&csv(&text("43.00")), "bank USD", "{}"),
+        "verified -5.00 -51.00 -1.00"
+    );
+}
+
+#[test]
+fn a_first_line_with_only_a_balance_has_to_fit() {
+    let text = |first: &str| {
+        format!("Date,Description,Amount,Balance\n2026-12-01,Saldo,,{first}\n2026-12-02,Tea,-5.00,95.00\n2026-12-03,Bus,-2.00,93.00\n")
+    };
+    assert_eq!(
+        said(&csv(&text("100.00")), "bank USD", "{}"),
+        "verified -5.00 -2.00"
+    );
+    let lost = said(&csv(&text("120.00")), "bank USD", "{}");
+    assert!(
+        lost.starts_with("unreadable_rows: Some rows can't be read: line 2: no amount"),
+        "{lost}"
+    );
+}
+
+#[test]
+fn styles_of_well_known_apps() {
+    let revolut = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,Current,2026-11-30 10:00:00,2026-12-02 11:00:00,Shop,-45.00,0.00,GBP,COMPLETED,455.00\nTOPUP,Current,2026-12-03 10:00:00,2026-12-03 11:00:00,Top up,100.00,0.00,GBP,COMPLETED,555.00\nCARD_PAYMENT,Current,2026-12-04 10:00:00,,Pub,-5.00,0.00,GBP,PENDING,\nATM,Current,2026-12-05 10:00:00,2026-12-05 11:00:00,Cash,-50.00,1.00,GBP,COMPLETED,504.00\n";
+    let table = csv(revolut);
+    assert_eq!(
+        said(&table, "bank GBP", "{}"),
+        "verified -45.00 +100.00 -50.00 -1.00, 1 pending"
+    );
+    let s = read(&table, &Choices::default(), false, "GBP").unwrap();
+    assert_eq!(s.rows[0].date, "2026-12-02");
+    all_say(&[
+        ("a card with sale and payment", "card USD", "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n12/14/2026,12/15/2026,SHOP,Shopping,Sale,-45.00,\n12/12/2026,12/13/2026,Payment Thank You,,Payment,500.00,\n", "unverified +500.00 -45.00"),
+        ("running bal.", "bank USD", "Date,Description,Amount,Running Bal.\n12/01/2026,Beginning balance as of 12/01/2026,,\"1,000.00\"\n12/14/2026,PAYROLL,\"500.00\",\"1,500.00\"\n12/16/2026,SHOP,\"-45.00\",\"1,455.00\"\n", "verified +500.00 -45.00"),
+    ]);
+}
+
+/// Lines of a page, 12 points apart: date, text, amount and, further right, a balance.
+fn page(lines: &[[&'static str; 4]]) -> Vec<(f64, f64, &'static str)> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let y = 100.0 + 12.0 * i as f64;
+        for (x, text) in [40.0, 120.0, 450.0, 550.0].into_iter().zip(line) {
+            if !text.is_empty() {
+                out.push((x, y, *text));
+            }
+        }
+    }
+    out
+}
+
+const HEAD: [&str; 4] = ["Date", "Description", ">Amount", ""];
+
+#[test]
+fn sections_of_a_pdf_say_what_their_payments_are() {
+    let one = page(&[
+        ["Beginning balance", "", ">1,000.00", ""],
+        ["Deposits and Additions", "", "", ""],
+        HEAD,
+        ["12/14/2026", "PAYROLL", ">500.00", ""],
+        ["Total Deposits and Additions", "", ">500.00", ""],
+        ["Withdrawals", "", "", ""],
+        HEAD,
+        ["12/15/2026", "SHOP", ">45.00", ""],
+    ]);
+    // Goes on at the top of the next page, above the next header.
+    let two = page(&[
+        ["My Test Bank", "", "", ""],
+        ["12/16/2026", "RENT", ">200.00", ""],
+        ["Fees", "", "", ""],
+        HEAD,
+        ["12/17/2026", "MONTHLY FEE", ">12.00", ""],
+        ["Ending balance", "", ">1,243.00", ""],
+        ["Daily ending balance", "", "", ""],
+        ["12/14/2026", "", ">1,500.00", ""],
+        ["12/16/2026", "", ">1,255.00", ""],
+    ]);
+    let read = |pages: &[Vec<(f64, f64, &str)>]| said(&pdf(pages), "bank USD", "{}");
+    assert_eq!(
+        read(&[one.clone(), two.clone()]),
+        "verified +500.00 -45.00 -200.00 -12.00"
+    );
+    let without: Vec<_> = one
+        .into_iter()
+        .filter(|i| i.2 != "Withdrawals" && !i.2.starts_with("Beginning"))
+        .collect();
+    let mut plain = page(&[HEAD, ["12/13/2026", "SHOP", ">45.00", ""]]);
+    plain.extend(without.into_iter().map(|(x, y, t)| (x, y + 40.0, t)));
+    let unclear = read(&[plain]);
+    assert!(
+        unclear.starts_with(
+            "unclear_direction: This file doesn't say if the payment on page 1 line 2 "
+        ),
+        "{unclear}"
+    );
+
+    // Pending payments and interest rates below the payments.
+    let table = [
+        HEAD,
+        ["14/12/2026", "A", ">-10.00", ""],
+        ["15/12/2026", "B", ">5.00", ""],
+    ];
+    let below = |lines: &[[&'static str; 4]]| read(&[page(&[&table[..], lines].concat())]);
+    let pending = [
+        ["Pending transactions", "", "", ""],
+        ["16/12/2026", "PUB", ">-50.00", ""],
+    ];
+    assert_eq!(below(&pending), "unverified -10.00 +5.00, 1 pending");
+    let rates = [
+        ["", "Interest rates", "", ""],
+        ["01/12/2026", "", ">3.50", ""],
+    ];
+    assert_eq!(below(&rates), "unverified -10.00 +5.00");
+}
+
+#[test]
+fn a_page_total_in_two_columns_is_no_payment() {
+    let head = [
+        (40.0, 100.0, "Date"),
+        (120.0, 100.0, "Description"),
+        (360.0, 100.0, ">Debit"),
+        (450.0, 100.0, ">Credit"),
+    ];
+    let mut items = head.to_vec();
+    items.extend([
+        (40.0, 112.0, "14/12/2026"),
+        (120.0, 112.0, "Shop"),
+        (360.0, 112.0, ">100.00"),
+        (120.0, 124.0, "Page total"),
+        (360.0, 124.0, ">100.00"),
+        (450.0, 124.0, ">0.00"),
+        (120.0, 136.0, "Total"),
+        (360.0, 136.0, ">100.00"),
+        (450.0, 136.0, ">3.00"),
+    ]);
+    assert_eq!(said(&pdf(&[items]), "bank USD", "{}"), "unverified -100.00");
+}
+
+#[test]
+fn real_dates_and_text_dates_in_one_sheet_are_refused() {
+    // 12/01 became 12 January; 13/12 can't be one in that order and stayed text.
+    let text = |real: &str| format!("{PLAIN}{real},A,-1.00\n13/12/2026,B,5.00\n");
+    let found = said(&csv(&text("2026-01-12")), "bank USD", "{}");
+    assert!(
+        found.starts_with("mixed_dates: ") && found.contains("line 3"),
+        "{found}"
+    );
+    // The 14th can't have been turned round.
+    assert_eq!(
+        said(&csv(&text("2026-12-14")), "bank USD", "{}"),
+        "unverified +5.00 -1.00"
+    );
+}
+
+#[test]
+fn long_cells_are_cut_in_messages_and_names() {
+    let long = "x".repeat(5000);
+    let found = said(
+        &csv(&format!("{PLAIN}13/12/2026,A,{long}\n")),
+        "bank USD",
+        "{}",
+    );
+    assert!(found.len() < 200, "{found}");
+    let s = read_bank(&csv(&format!("{PLAIN}13/12/2026,{long},-1.00\n")));
+    assert_eq!(s.rows[0].description.chars().count(), 501);
+    assert_eq!(s.rows[0].cells[1].len(), 5000);
+}
+
+#[test]
+fn a_date_above_its_amount_belongs_to_it() {
+    let text =
+        format!("{PLAIN}13/12/2026,Tea,\n,at the station,-5.00\n14/12/2026,Bus,\n,home,-2.00\n");
+    assert_eq!(
+        said(&csv(&text), "bank USD", "{}"),
+        "unverified -5.00 -2.00"
+    );
 }
