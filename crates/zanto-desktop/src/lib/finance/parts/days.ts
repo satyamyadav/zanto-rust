@@ -5,6 +5,9 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 /** On this computer's clock. */
 export const today = () => new Date().toLocaleDateString("en-CA");
 
+/** A whole date. While a year is typed, the field gives 0002, 0020 and 0202 first. */
+export const isDay = (text: string) => text >= "1900";
+
 export function plusDays(day: string, days: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

@@ -4,6 +4,7 @@
   import { confirm } from "$lib/stores/confirm.svelte";
   import { MANY, tryAct } from "./act";
   import PaymentLine from "./PaymentLine.svelte";
+  import { steady } from "./steady";
   import { some } from "./words";
 
   /** Payments that may belong together. Both sides count until the user decides. */
@@ -37,7 +38,7 @@
   }
 </script>
 
-<div class="space-y-3">
+<div use:steady class="space-y-3">
   {#each groups as list (list[0].id)}
     <div class="flex flex-wrap items-center gap-3 rounded-lg bg-muted px-3 py-2">
       <span class="min-w-40 flex-1 break-words">{some(list.length, "pair")} between {list[0].first.statement!.file} and {list[0].second.statement!.file}</span>

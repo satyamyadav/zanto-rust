@@ -6,7 +6,10 @@ const digitsOf = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
 
 /** What the user typed: "1,234.50", "12,5", "−20". null: no amount, or it could mean two things. */
-export function parseAmount(text: string, currency: string): number | null {
+export const parseAmount = (text: string, currency: string) => parseNumber(text, digitsOf(currency));
+
+/** The same for a number that isn't an amount, with at most so many `digits` after the point. */
+export function parseNumber(text: string, digits: number): number | null {
   const [, minus, body] = text.replace(/[\s'’]/g, "").match(/^([-−]?)(\d[\d.,]*)$/) ?? [];
   if (!body) return null;
   const last = Math.max(body.lastIndexOf("."), body.lastIndexOf(","));
@@ -15,10 +18,10 @@ export function parseAmount(text: string, currency: string): number | null {
     const sign = body[last];
     const once = body.indexOf(sign) === last;
     const both = body.includes(sign === "." ? "," : ".");
-    // "1,234" is a thousand where the comma separates thousands.
-    if (once && (both || body.length - last !== 4 || sign === DECIMAL)) [whole, rest] = [body.slice(0, last), body.slice(last + 1)];
+    // "1,234" is a thousand where the comma separates thousands. "0,925" never is.
+    if (once && (both || body.length - last !== 4 || sign === DECIMAL || last === 1 && body[0] === "0")) [whole, rest] = [body.slice(0, last), body.slice(last + 1)];
   }
-  if (!/^(\d+|\d{1,3}([.,])(\d{2,3}\2)*\d{3})$/.test(whole) || !/^\d*$/.test(rest) || rest.length > digitsOf(currency)) return null;
+  if (!/^(\d+|\d{1,3}([.,])(\d{2,3}\2)*\d{3})$/.test(whole) || !/^\d*$/.test(rest) || rest.length > digits) return null;
   return Number(`${minus && "-"}${whole.replace(/[.,]/g, "")}.${rest || 0}`);
 }
 

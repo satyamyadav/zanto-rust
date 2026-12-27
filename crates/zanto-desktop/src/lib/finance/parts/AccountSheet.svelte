@@ -7,7 +7,7 @@
   import { clearDraft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { act, tryAct } from "./act";
-  import { today } from "./days";
+  import { isDay, today } from "./days";
   import Field from "./Field.svelte";
   import Line from "./Line.svelte";
   import { AMOUNT_HINT, CURRENCIES, currencyHere, parseAmount } from "./money";
@@ -41,11 +41,11 @@
   const sign = $derived(card ? -1 : 1);
   const typed = $derived(form.value.balance.trim() ? parseAmount(form.value.balance, form.value.currency || "USD") : null);
   const bad = $derived(!!form.value.balance.trim() && typed === null);
-  const canSave = $derived(!!form.value.name.trim() && !!form.value.currency && !bad && (typed === null || (!!form.value.date && form.value.date <= today())));
+  const canSave = $derived(!!form.value.name.trim() && !!form.value.currency && !bad && (typed === null || (isDay(form.value.date) && form.value.date <= today())));
 
   const expected = live(async () => {
     const { date } = form.value;
-    if (!account || typed === null || !date || date > today()) return null;
+    if (!account || typed === null || !isDay(date) || date > today()) return null;
     const { accounts } = await ipc.financeQuery("accounts", { on: date });
     return accounts.find((a) => a.id === account.id) ?? null;
   }, "finance");

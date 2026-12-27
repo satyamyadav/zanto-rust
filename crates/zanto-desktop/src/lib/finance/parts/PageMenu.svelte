@@ -8,6 +8,7 @@
   import { say } from "$lib/stores/toast.svelte";
   import { undo } from "./act";
   import More, { type MoreItem } from "./More.svelte";
+  import { steady } from "./steady";
   import { some } from "./words";
 
   /** The "…" of a finance page: its own items, then "Recent changes". */
@@ -35,7 +36,7 @@
   <Loaded from={data}>
     {#snippet children(changes)}
       {#if changes.length}
-        <ul class="-my-3 divide-y">
+        <ul use:steady class="-my-3 divide-y">
           {#each changes as c (c.id)}
             <li class="flex items-center gap-3 py-3">
               <div class="min-w-0 flex-1">

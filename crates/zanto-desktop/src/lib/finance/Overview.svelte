@@ -17,9 +17,8 @@
   import { tryAct } from "./parts/act";
   import Bar from "./parts/Bar.svelte";
   import Block from "./parts/Block.svelte";
-  import { budgetState, NO_CATEGORY, some } from "./parts/words";
-  import { daysOf, plusDays, today } from "./parts/days";
-  import { files } from "./parts/files.svelte";
+    import { daysOf, plusDays, today } from "./parts/days";
+  import { importFor } from "./parts/files.svelte";
   import Line from "./parts/Line.svelte";
   import MonthPicker from "./parts/MonthPicker.svelte";
   import MonthsChart from "./parts/MonthsChart.svelte";
@@ -27,12 +26,15 @@
   import Quality from "./parts/Quality.svelte";
   import Rows from "./parts/Rows.svelte";
   import Select from "./parts/Select.svelte";
+  import { steady } from "./parts/steady";
+  import { budgetState, NO_CATEGORY, notExact, some } from "./parts/words";
 
   let { page }: { page: Extract<Page, { kind: "overview" }> } = $props();
 
   const data = live(() => ipc.financeQuery("overview", { month: page.month, currency: page.currency }), "finance");
   const settings = live(ipc.getSettings, "settings");
-  const hidden = $derived(settings.data?.hideAmounts ?? false);
+  // Until the setting is known, nothing is shown that should be hidden.
+  const hidden = $derived(settings.data?.hideAmounts ?? true);
   const o = $derived(data.data);
   const several = $derived((o?.currencies.length ?? 0) > 1);
   const empty = $derived(!!o && !o.latestMonth && !o.accounts.some((a) => a.inUse) && o.currencies.length === 1);
@@ -45,30 +47,27 @@
     nav.go({ kind: "transactions", filter: { ...daysOf(month), ...(several && { currency: o!.currency }), ...more } });
   const go = (month: string | null, currency = o!.currency) =>
     nav.go({ kind: "overview", ...(month && month !== o!.thisMonth && { month }), ...(currency !== o!.currencies[0] && { currency }) });
-  function importFor(accountId?: number) {
-    files.account = accountId ?? null;
-    nav.go({ kind: "import" });
-  }
 
   async function look(change: Parameters<typeof ipc.setLook>[0]) {
     await ipc.setLook(change).catch((e) => say(String(e)));
   }
 
   // ── What needs the user: at most three lines, the most important first ──
-  type Todo = { text: string; button: string; go: () => unknown; off?: () => unknown; warn?: boolean };
+  type Todo = { key: string; text: string; button: string; go: () => unknown; off?: () => unknown; warn?: boolean };
   const todos = $derived.by(() => {
     if (!o) return [];
     const { heldStatements: held, matchesWaiting: pairs } = o.quality;
     const list: Todo[] = [];
-    if (held) list.push({ warn: true, text: `${some(held, "statement")} ${held === 1 ? "is" : "are"} not counted yet, because the balance doesn't add up.`, button: "Check", go: () => nav.go({ kind: "import" }) });
-    if (pairs) list.push({ warn: true, text: `${some(pairs, "pair")} of payments may belong together. Both sides count until you decide.`, button: "Decide", go: () => nav.go({ kind: "import" }) });
+    if (held) list.push({ key: "held", warn: true, text: `${some(held, "statement")} ${held === 1 ? "is" : "are"} not counted yet, because the balance doesn't add up.`, button: "Check", go: () => nav.go({ kind: "import" }) });
+    if (pairs) list.push({ key: "pairs", warn: true, text: `${some(pairs, "pair")} of payments may belong together. Both sides count until you decide.`, button: "Decide", go: () => nav.go({ kind: "import" }) });
     for (const a of o.accounts) {
-      if (a.question) list.push({ warn: true, text: `${a.name}: your balance and your statement say different things.`, button: "Compare", go: () => nav.go({ kind: "accounts", accountId: a.id }) });
+      if (a.question) list.push({ key: `balance${a.id}`, warn: true, text: `${a.name}: your balance and your statement say different things.`, button: "Compare", go: () => nav.go({ kind: "accounts", accountId: a.id }) });
     }
-    if (o.uncategorized) list.push({ text: `${some(o.uncategorized, "payment")} without a category.`, button: "Sort by shop", go: () => nav.go({ kind: "categories", section: "shops" }) });
+    if (o.uncategorized) list.push({ key: "sort", text: `${some(o.uncategorized, "payment")} without a category.`, button: "Sort by shop", go: () => nav.go({ kind: "categories", section: "shops" }) });
     const s = settings.data;
     if (o.latestMonth && s?.remindBackup && (!s.lastBackup || s.lastBackup.slice(0, 10) < plusDays(today(), -30))) {
       list.push({
+        key: "backup",
         text: s.lastBackup ? `Your last backup is from ${day(s.lastBackup)}.` : "You have no backup of your data yet.",
         button: "Back up", go: () => nav.go({ kind: "settings", section: "data" }), off: () => look({ remindBackup: false }),
       });
@@ -109,6 +108,13 @@
   </div>
 {/snippet}
 
+{#snippet sum(label: string, value: string, doubt: string)}
+  <div class="flex justify-between gap-3">
+    <dt>{label}{#if doubt}<span class="block text-xs font-normal text-warning-soft-foreground">{doubt}</span>{/if}</dt>
+    <dd class="whitespace-nowrap tabular-nums">{value}</dd>
+  </div>
+{/snippet}
+
 {#snippet to(text: string, page: Page)}
   <Button variant="ghost" size="sm" onclick={() => nav.go(page)}>{text}</Button>
 {/snippet}
@@ -127,7 +133,17 @@
       <div class="-ml-2"><MonthPicker month={o.month} months={o.months} onpick={(m) => go(m)} /></div>
       <div class="flex items-center gap-2">
         {#if several}
-          <Select aria-label="Currency" class="w-auto" value={o.currency} onchange={(e) => go(o.month, e.currentTarget.value)}>
+          <Select
+            aria-label="Currency"
+            class="w-auto"
+            bind:value={() => o.currency, () => {}}
+            onchange={(e) => {
+              const chosen = e.currentTarget.value;
+              // As in the month picker: the name of what is on the page.
+              e.currentTarget.value = o.currency;
+              go(o.month, chosen);
+            }}
+          >
             {#each o.currencies as c (c)}<option value={c}>{c}</option>{/each}
           </Select>
         {/if}
@@ -157,8 +173,8 @@
     {:else}
       <div class="space-y-4">
         {#if todos.length}
-          <section aria-label="Needs your attention" class="space-y-2">
-            {#each todos as t (t.text)}
+          <section use:steady aria-label="Needs your attention" class="space-y-2">
+            {#each todos as t (t.key)}
               <Line warn={t.warn}>
                 {t.text}
                 {#snippet actions()}
@@ -204,14 +220,14 @@
         <div class="grid items-start gap-4 *:min-w-0 @xl:grid-cols-2">
           <div class="space-y-4">
             {#if months.length > 1}
-              <MonthsChart {months} month={o.month} show={(v) => money(v)} onpick={(m) => go(m)} onrows={(m, counts) => rows({ counts }, m)} />
+              <MonthsChart {months} month={o.month} running={o.month === o.thisMonth} show={(v) => money(v)} onpick={(m) => go(m)} onrows={(m, counts) => rows({ counts }, m)} />
             {/if}
 
             {#if parts.length}
               <Block title="Where it went">
                 {#snippet action()}{@render to("Categories", { kind: "categories" })}{/snippet}
                 <ul class="-mx-2">
-                  {#each parts as p (p.name)}
+                  {#each parts as p, i (i)}
                     <li>
                       <button type="button" class="{link} block w-full px-2 py-1.5 hover:bg-muted" title="Show these payments" onclick={() => rows({ counts: "spending", categories: p.categories })}>
                         <span class="mb-1 flex justify-between gap-3"><span class="truncate">{p.name}</span><span class="tabular-nums">{money(p.amount)}</span></span>
@@ -249,7 +265,7 @@
               {@const list = allSubscriptions ? o.subscriptions : o.subscriptions.slice(0, 5)}
               <Block title="Subscriptions and monthly bills">
                 <p class="mb-2 text-muted-foreground">Together about {money(o.subscriptionsTotal)} a month.</p>
-                <ul class="-mx-2">
+                <ul use:steady class="-mx-2">
                   {#each list as s (s.id)}
                     <li class="flex items-center gap-1">
                       <button type="button" class="{link} flex min-w-0 flex-1 items-start justify-between gap-3 px-2 py-1.5 hover:bg-muted" title="Show these payments" onclick={() => showSubscription(s)}>
@@ -284,10 +300,10 @@
                 </ul>
                 <dl class="mt-2 space-y-1 border-t pt-3 font-medium">
                   {#each o.totals as t (t.currency)}
-                    <div class="flex justify-between gap-3"><dt>{several ? `Together in ${t.currency}` : "Together"}</dt><dd class="tabular-nums">{money(t.amount, t.currency)}</dd></div>
+                    {@render sum(several ? `Together in ${t.currency}` : "Together", money(t.amount, t.currency), notExact(o.accounts, t.currency))}
                   {/each}
                   {#if o.combined}
-                    <div class="flex justify-between gap-3"><dt>Everything, at your rates</dt><dd class="tabular-nums">{money(o.combined.amount, o.combined.currency)}</dd></div>
+                    {@render sum("Everything, at your rates", money(o.combined.amount, o.combined.currency), notExact(o.accounts))}
                   {/if}
                 </dl>
               </Block>

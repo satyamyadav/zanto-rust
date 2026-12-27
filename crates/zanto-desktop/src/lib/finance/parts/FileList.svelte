@@ -5,6 +5,7 @@
   import AccountSheet from "./AccountSheet.svelte";
   import FileCard from "./FileCard.svelte";
   import { files } from "./files.svelte";
+  import { steady } from "./steady";
   import { some } from "./words";
 
   /** The place for files, the files, and "Import". */
@@ -33,7 +34,7 @@
   }
 </script>
 
-<div class="space-y-4">
+<div use:steady class="space-y-4">
   <div class="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed bg-card px-6 py-8 text-center">
     <div class="rounded-full bg-accent p-3 text-accent-foreground"><Upload class="size-5" /></div>
     <p class="max-w-md">

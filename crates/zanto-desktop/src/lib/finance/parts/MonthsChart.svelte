@@ -5,10 +5,12 @@
   import Block from "./Block.svelte";
 
   /** Income and spending of some months, side by side. */
-  let { months, month, show, onpick, onrows }: {
+  let { months, month, running, show, onpick, onrows }: {
     months: Overview["byMonth"];
     /** The one that is open. */
     month: string;
+    /** This month isn't over yet. */
+    running: boolean;
     /** An amount as text. */
     show: (value: number) => string;
     onpick: (month: string) => void;
@@ -24,10 +26,11 @@
   const summary = $derived.by(() => {
     const [before, now] = months.slice(-2);
     const more = now.spent - before.spent;
+    const you = running ? "So far you spent" : "You spent";
     const than = `than in ${monthName(before.month)}`;
     return Math.abs(more) < 0.005
-      ? `You spent as much as in ${monthName(before.month)}.`
-      : `You spent ${show(Math.abs(more))} ${more > 0 ? "more" : "less"} ${than}.`;
+      ? `${you} as much as in ${monthName(before.month)}.`
+      : `${you} ${show(Math.abs(more))} ${more > 0 ? "more" : "less"} ${than}.`;
   });
   /** A column with a round top, standing on the line. */
   const column = (x: number, value: number) => {

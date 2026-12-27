@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { load } from "./app";
 
 export const title = (page: Page) => page.getByRole("heading", { level: 1 });
 export const button = (at: Page | Locator, name: string | RegExp) => at.getByRole("button", { name, exact: typeof name === "string" });
@@ -14,18 +15,6 @@ export async function start(page: Page, set: object = {}) {
   await expect(title(page)).toBeVisible();
   await load(page);
 }
-/**
- * Parts of the app for `page.evaluate`, as `window.app`. Loaded once, by a script tag: Chrome sometimes drops
- * the promise of an `evaluate` that waits for an `import()`, and Playwright then speaks of a navigation.
- */
-export const load = (page: Page) =>
-  page.addScriptTag({ type: "module", content: `
-    import { nav } from "/src/lib/stores/nav.svelte.ts";
-    import { ipc } from "/src/lib/ipc.ts";
-    import { commands } from "/src/lib/mock/core.ts";
-    import { emitDrop } from "/src/lib/mock/webviewWindow.ts";
-    import { parseAmount } from "/src/lib/finance/parts/money.ts";
-    window.app = { nav, ipc, commands, emitDrop, parseAmount };` }).then(() => page.waitForFunction(() => "app" in window));
 
 /** Opens a page as a link in the app would. */
 export const go = (page: Page, to: object) =>
@@ -48,3 +37,13 @@ export async function sumOfRows(page: Page) {
     .evaluateAll((rows) => rows.map((r) => r.lastElementChild!.textContent!));
   return Math.round(cells.reduce((n, c) => n + value(c), 0) * 100) / 100;
 }
+
+/** Puts `change(answer, asked)` between the page and an answer of the mock. A text it throws is the error. */
+export const answer = (page: Page, command: string, change: (answer: any, asked: any) => unknown) =>
+  page.evaluate(([command, change]) => {
+    const { commands } = (window as any).app;
+    const w = window as any;
+    const real = ((w.__answers ??= {})[command] ??= commands[command]);
+    const f = (0, eval)(change);
+    commands[command] = async (a: any) => f(await real(a), a);
+  }, [command, change.toString()]);

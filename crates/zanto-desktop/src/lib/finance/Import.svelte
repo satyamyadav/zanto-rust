@@ -21,6 +21,7 @@
   import Quality from "./parts/Quality.svelte";
   import Rows from "./parts/Rows.svelte";
   import Statement from "./parts/Statement.svelte";
+  import { steady } from "./parts/steady";
   import { some, statementState } from "./parts/words";
 
   let { page }: { page: Extract<Page, { kind: "import" }> } = $props();
@@ -89,7 +90,7 @@
         <div class="space-y-6">
           {#if held.length || matches.length || asked.length}
             <Block title="Needs you">
-              <div class="space-y-3">
+              <div use:steady class="space-y-3">
                 {#each held as s (s.id)}
                   <Line warn>
                     {s.file}, {s.account}: the balance doesn't add up, so its {some(s.rowCount, "payment")} {s.rowCount === 1 ? "isn't" : "aren't"} counted.
@@ -113,7 +114,7 @@
               </div>
             {/if}
             <Block title="Imported">
-              <ul class="-my-2 divide-y">
+              <ul use:steady class="-my-2 divide-y">
                 {#each done.slice(0, shown) as s (s.id)}
                   <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
                     <div class="min-w-0 flex-1 basis-full @lg:basis-0">

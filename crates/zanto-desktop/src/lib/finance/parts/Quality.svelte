@@ -4,7 +4,9 @@
   import type { Quality } from "$lib/ipc";
   import { nav } from "$lib/stores/nav.svelte";
   import { tryAct } from "./act";
+  import { importFor } from "./files.svelte";
   import Line from "./Line.svelte";
+  import { steady } from "./steady";
   import { some } from "./words";
 
   /** Why the totals of this page may still change. */
@@ -18,7 +20,7 @@
 </script>
 
 {#if notes.length || q.gaps.length}
-  <div role="group" aria-label="Why these numbers may still change" class="space-y-2">
+  <div use:steady role="group" aria-label="Why these numbers may still change" class="space-y-2">
     {#if notes.length}
       <Line warn>
         <span class="flex flex-wrap gap-x-3">
@@ -33,7 +35,7 @@
       <Line warn>
         {gap.account}: a statement may be missing between {day(gap.from)} and {day(gap.to)}.
         {#snippet actions()}
-          <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "import" })}>Import it</Button>
+          <Button variant="outline" size="sm" onclick={() => importFor(gap.accountId)}>Import it</Button>
           <Button variant="ghost" size="sm" onclick={() => tryAct("dismiss", { kind: "gap", key: gap.key }, "This gap no longer warns")}>I know</Button>
         {/snippet}
       </Line>

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { button, go, row, start, sumOfRows, title, toast, value } from "./finance";
+import { answer, button, go, row, start, sumOfRows, title, toast, value } from "./finance";
 
 test.beforeEach(({ page }) => start(page));
 
@@ -31,7 +31,7 @@ test("each category opens rows with exactly its sum", async ({ page }) => {
 });
 
 test("the months: a summary, a table, and rows with exactly that sum", async ({ page }) => {
-  await expect(page.getByText("You spent 81.67 USD more than in November 2026.")).toBeVisible();
+  await expect(page.getByText("So far you spent 81.67 USD more than in November 2026.")).toBeVisible();
   await button(page, "Show as table").click();
   for (const [name, sign] of [["Spent in October 2026", -1], ["Income in October 2026", 1]] as const) {
     const cell = button(page, new RegExp(`^${name}`));
@@ -46,6 +46,8 @@ test("the months: a summary, a table, and rows with exactly that sum", async ({ 
   await button(page, /^November 2026: income/).click();
   await expect(page.getByRole("combobox", { name: "Month" })).toHaveValue("2026-11");
   await expect(page.getByRole("region", { name: "Numbers of November 2026" })).toBeVisible();
+  // That month is over.
+  await expect(page.getByText(/^You spent .* than in October 2026\.$/)).toBeVisible();
 });
 
 test("Left to spend is explained, step by step, and adds up", async ({ page }) => {
@@ -105,4 +107,84 @@ test("another currency has its own numbers", async ({ page }) => {
   await expect(spent).toContainText("36.50");
   await spent.click();
   await expect.poll(() => sumOfRows(page)).toBe(-36.5);
+});
+
+test("amounts stay hidden until the setting is known, and if it can't be read", async ({ page }) => {
+  const numbers = page.getByRole("region", { name: "Numbers of December 2026" });
+  await expect(numbers).toContainText("1,499.60");
+  await go(page, { kind: "budgets" });
+  await expect(title(page)).toHaveText("Budgets");
+  await answer(page, "get_settings", (a) => new Promise((done) => ((window as any).__known = () => done(a))));
+  await go(page, { kind: "overview" });
+  await expect(numbers).toContainText("•••");
+  await expect(page.locator("main")).not.toContainText(/\d\.\d\d/);
+  await page.evaluate(() => (window as any).__known());
+  await expect(numbers).toContainText("1,499.60");
+
+  await go(page, { kind: "budgets" });
+  await expect(title(page)).toHaveText("Budgets");
+  await answer(page, "get_settings", () => {
+    throw "The settings can't be read.";
+  });
+  await go(page, { kind: "overview" });
+  await expect(numbers).toContainText("•••");
+  await expect(page.locator("main")).not.toContainText(/\d\.\d\d/);
+});
+
+test("a backup is asked for after 30 days, not before, and only if wanted", async ({ page }) => {
+  // Nothing more important.
+  const quiet = (a: any, q: any) =>
+    q.name === "overview" ? { ...a, uncategorized: 0, quality: { ...a.quality, heldStatements: 0, matchesWaiting: 0 }, accounts: a.accounts.map((x: any) => ({ ...x, question: null })) } : a;
+  await answer(page, "finance_query", quiet);
+  const open = async () => {
+    await go(page, { kind: "budgets" });
+    await expect(title(page)).toHaveText("Budgets");
+    await go(page, { kind: "overview" });
+    await expect(page.getByRole("region", { name: "Numbers of December 2026" })).toContainText("1,499.60");
+  };
+  const todo = page.getByRole("region", { name: "Needs your attention" });
+  await open();
+  await expect(todo).toContainText("You have no backup of your data yet.");
+  await answer(page, "get_settings", (a) => ({ ...a, lastBackup: "2026-11-20 08:00" }));
+  await open();
+  await expect(todo).toHaveCount(0);
+  await answer(page, "get_settings", (a) => ({ ...a, lastBackup: "2026-11-19 20:00" }));
+  await open();
+  await expect(todo).toContainText("Your last backup is from 19 Nov 2026.");
+  await button(todo, "Don't remind me").click();
+  await expect(todo).toHaveCount(0);
+  await open();
+  await expect(todo).toHaveCount(0);
+});
+
+test("the second click of a double click sends no other subscription away", async ({ page }) => {
+  const remove = page.getByRole("button", { name: /^Not a subscription/ });
+  await expect(remove).toHaveCount(5);
+  const next = await remove.nth(1).getAttribute("aria-label");
+  const at = (await remove.first().boundingBox())!;
+  const click = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await click();
+  await expect(remove).toHaveCount(4);
+  await click();
+  await page.waitForTimeout(100);
+  await expect(remove).toHaveCount(4);
+  // A moment later it works, and a key works at once.
+  await button(page, next!).click();
+  await expect(remove).toHaveCount(3);
+  await remove.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(remove).toHaveCount(2);
+  await expect(page.locator(":focus")).toHaveRole("listitem");
+});
+
+test("Import it at a gap has the account chosen, and the focus goes on after I know", async ({ page }) => {
+  await go(page, { kind: "accounts" });
+  const gap = page.getByRole("group", { name: "Why these numbers may still change" });
+  await button(gap, "Import it").click();
+  await expect(page.getByText("Drop the statements of Euro account here.")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+[");
+  await button(gap, "I know").focus();
+  await page.keyboard.press("Enter");
+  await expect(button(gap, "I know")).toHaveCount(0);
+  await expect(page.locator(":focus")).toContainText("These numbers may still change");
 });

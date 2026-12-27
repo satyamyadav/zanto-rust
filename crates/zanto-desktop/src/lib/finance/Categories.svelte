@@ -22,6 +22,7 @@
   import Rows from "./parts/Rows.svelte";
   import Select from "./parts/Select.svelte";
   import ShopTable from "./parts/ShopTable.svelte";
+  import { steady } from "./parts/steady";
   import { some } from "./parts/words";
 
   let { page }: { page: Extract<Page, { kind: "categories" }> } = $props();
@@ -123,7 +124,7 @@
         <div class="grid items-start gap-4 @2xl:grid-cols-2">
           {#each GROUPS as [title, type] (type)}
             <Block {title}>
-              <ul class="-my-1 divide-y">
+              <ul use:steady class="-my-1 divide-y">
                 {#each categories.filter((c) => c.type === type) as c (c.id)}
                   <li class="flex items-center gap-2 py-1">
                     <span class="min-w-0 flex-1 truncate" title={c.name}>{c.name}</span>
@@ -152,7 +153,7 @@
           {#snippet action()}<Button variant="outline" size="sm" onclick={() => edit({ kind: "rule", title: "Add a rule", label: "Add" }, {})}>Add a rule</Button>{/snippet}
           <p class="mb-3 text-muted-foreground">A rule gives new payments their category. If two fit, the longer text wins. What you sorted yourself is never changed.</p>
           {#if rules.length}
-            <ul class="-mb-1 divide-y border-t">
+            <ul use:steady class="-mb-1 divide-y border-t">
               {#each rules as r (r.id)}
                 <li class="flex items-center gap-2 py-1">
                   <span class="min-w-0 flex-1 break-words">Name contains "{r.contains}" → <span class="font-medium">{r.category}</span></span>

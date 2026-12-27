@@ -14,7 +14,8 @@
     selected: Set<number>;
     /** Another number each time a sheet has closed. */
     closed: number;
-    onselect: (ids: Set<number>) => void;
+    /** Missing while these are not the rows of the present filter. */
+    onselect?: (ids: Set<number>) => void;
     onpick: (t: Tx, category: string | null) => Promise<boolean>;
     onopen: (t: Tx) => void;
     /** The end of the list is near. */
@@ -34,7 +35,7 @@
   function toggle(id: number) {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
-    onselect(next);
+    onselect?.(next);
   }
 
   // After a change the row can be on another day, or no longer fit the filter. Then it is a new
@@ -83,7 +84,7 @@
     <thead role="rowgroup" class="block border-b text-xs text-muted-foreground">
       <tr role="row" class="{grid} h-9">
         <th role="columnheader" class="flex">
-          <input type="checkbox" class="size-4 accent-primary" aria-label="Select all shown" checked={all} onchange={() => onselect(new Set(all ? [] : rows.map((r) => r.id)))} />
+          <input type="checkbox" class="size-4 accent-primary" aria-label="Select all shown" checked={all} disabled={!onselect} onchange={() => onselect?.(new Set(all ? [] : rows.map((r) => r.id)))} />
         </th>
         <th role="columnheader" class="text-left font-medium">Name</th>
         <th role="columnheader" class="sr-only text-left font-medium @lg:not-sr-only @lg:pl-2">Category</th>
@@ -106,7 +107,7 @@
             onclick={(e) => { if (!(e.target as Element).closest("input, select, button, label")) use(t, onopen); }}
           >
             <td role="cell" class="row-span-2 flex self-start pt-0.5 @lg:row-span-1 @lg:self-center @lg:pt-0">
-              <input type="checkbox" class="size-4 accent-primary" aria-label="Select {t.name}, {day(t.date)}" checked={selected.has(t.id)} onchange={() => toggle(t.id)} />
+              <input type="checkbox" class="size-4 accent-primary" aria-label="Select {t.name}, {day(t.date)}" checked={selected.has(t.id)} disabled={!onselect} onchange={() => toggle(t.id)} />
             </td>
             <td role="cell" class="min-w-0">
               <div class="flex items-center gap-1.5">

@@ -9,7 +9,7 @@
   import { say } from "$lib/stores/toast.svelte";
   import { act, deletePayments, makeRule, payment, tryAct, undo } from "./act";
   import CategorySelect from "./CategorySelect.svelte";
-  import { today } from "./days";
+  import { isDay, today } from "./days";
   import Field from "./Field.svelte";
   import Line from "./Line.svelte";
   import { AMOUNT_HINT, amountText, parseAmount } from "./money";
@@ -59,7 +59,7 @@
   const amount = $derived(parseAmount(form.value.amount, currency));
   const linked = $derived(!!now?.transfer);
   const transfer = $derived(linked || now?.excluded === "transfer");
-  const canSave = $derived(!!amount && amount > 0 && !!form.value.name.trim() && !!form.value.date && !!account);
+  const canSave = $derived(!!amount && amount > 0 && !!form.value.name.trim() && isDay(form.value.date) && !!account);
 
   // Suggestions from earlier names.
   const names = live(async () => {
@@ -89,7 +89,7 @@
   }
 
   async function remove() {
-    if (await deletePayments([now!], linked)) {
+    if (await deletePayments([now!.id], linked)) {
       clearDraft(key);
       open = false;
     }

@@ -17,7 +17,7 @@
   import AccountSheet from "./parts/AccountSheet.svelte";
   import { categorize, deletePayments, MANY, tryAct } from "./parts/act";
   import CategorySelect from "./parts/CategorySelect.svelte";
-  import { daysOf, monthOf } from "./parts/days";
+  import { daysOf, isDay, monthOf } from "./parts/days";
   import Field from "./parts/Field.svelte";
   import MonthPicker from "./parts/MonthPicker.svelte";
   import PageMenu from "./parts/PageMenu.svelte";
@@ -27,6 +27,7 @@
   import Rows from "./parts/Rows.svelte";
   import Select from "./parts/Select.svelte";
   import TransferSheet from "./parts/TransferSheet.svelte";
+  import { steady } from "./parts/steady";
   import { NO_CATEGORY, some } from "./parts/words";
   import { confirm } from "$lib/stores/confirm.svelte";
 
@@ -49,8 +50,18 @@
   const limit = $derived(grown.key === key ? grown.limit : PART);
   const data = live(async () => {
     const [mine, asked] = [filter, limit];
-    return { ...(await ipc.financeQuery("transactions", { filter: mine, offset: 0, limit: asked })), key: JSON.stringify(mine) };
+    const ask = (limit: number) => ipc.financeQuery("transactions", { filter: mine, offset: 0, limit });
+    const answer = await ask(asked);
+    const now = JSON.stringify(mine);
+    // What a change took out of the list is no longer selected.
+    if (chosen.key === now && chosen.ids.size) {
+      const there = answer.rows.length < answer.total ? (await ask(answer.total)).rows : answer.rows;
+      chosen = { key: now, ids: new Set(there.map((r) => r.id).filter((id) => chosen.ids.has(id))) };
+    }
+    return { ...answer, key: now };
   }, "finance");
+  /** The rows belong to these filters, not to the ones before. */
+  const fits = $derived(data.data?.key === key);
   function more() {
     const { rows, total, key: loaded } = data.data!;
     if (loaded === key && rows.length === limit && rows.length < total) grown = { key, limit: limit + PART };
@@ -90,6 +101,10 @@
       : []),
     ...(filter.statementId !== undefined ? [{ text: file.data ?? "One statement", off: { statementId: undefined } }] : []),
   ]);
+  /** While a date is typed, nothing is asked. */
+  const pickDay = (part: "from" | "to", value: string) => (!value || isDay(value)) && show({ [part]: value });
+  // WebKit shows today in an empty field.
+  const date = (value?: string) => (value ? "" : "text-muted-foreground not-focus:text-transparent");
   let filtersOpen = $state(false);
   const NONE = "\0none";
   const kind = $derived(filter.excluded ? "excluded" : (filter.kind ?? ""));
@@ -103,8 +118,10 @@
   const selected = $derived(chosen.key === key ? chosen.ids : new Set<number>());
   const select = (ids: Iterable<number>) => (chosen = { key, ids: new Set(ids) });
   async function selectAll() {
+    const asked = key;
     try {
-      select((await ipc.financeQuery("transactions", { filter, offset: 0, limit: data.data!.total })).rows.map((r) => r.id));
+      const { rows } = await ipc.financeQuery("transactions", { filter, offset: 0, limit: data.data!.total });
+      if (asked === key) select(rows.map((r) => r.id));
     } catch (e) {
       say(String(e));
     }
@@ -185,8 +202,8 @@
   </div>
   {#if filtersOpen}
     <div role="group" aria-label="Filter" class="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 @2xl:grid-cols-5">
-      <Field label="From"><Input type="date" class={filter.from ? "" : "text-muted-foreground"} value={filter.from ?? ""} onchange={(e) => show({ from: e.currentTarget.value })} /></Field>
-      <Field label="To"><Input type="date" class={filter.to ? "" : "text-muted-foreground"} value={filter.to ?? ""} onchange={(e) => show({ to: e.currentTarget.value })} /></Field>
+      <Field label="From"><Input type="date" class={date(filter.from)} value={filter.from ?? ""} onchange={(e) => pickDay("from", e.currentTarget.value)} /></Field>
+      <Field label="To"><Input type="date" class={date(filter.to)} value={filter.to ?? ""} onchange={(e) => pickDay("to", e.currentTarget.value)} /></Field>
       <Field label="Account">
         <Select value={filter.accountIds?.length === 1 ? `${filter.accountIds[0]}` : ""} onchange={(e) => show({ accountIds: e.currentTarget.value ? [Number(e.currentTarget.value)] : undefined })}>
           <option value="">All</option>
@@ -213,8 +230,8 @@
     </div>
   {/if}
   {#if chips.length}
-    <ul aria-label="Active filters" class="flex flex-wrap items-center gap-2">
-      {#each chips as chip (chip.text)}
+    <ul use:steady aria-label="Active filters" class="flex flex-wrap items-center gap-2">
+      {#each chips as chip (Object.keys(chip.off)[0])}
         <li class="flex h-7 max-w-full items-center rounded-full border bg-card pl-3">
           <span class="truncate">{chip.text}</span>
           <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="Remove filter: {chip.text}" title="Remove filter" onclick={() => show(chip.off)}><X /></Button>
@@ -225,7 +242,8 @@
   {/if}
 </PageHeader>
 
-<Loaded from={data}>
+<!-- After an error, old rows would stand under the new filters. -->
+<Loaded from={data.error && !fits ? { data: undefined, error: data.error, reload: data.reload } : data}>
   {#snippet loading()}<Rows count={8} />{/snippet}
   {#snippet children({ rows, total, sums, quality })}
     {#if total}
@@ -249,7 +267,7 @@
                   }}
                 />
                 <Button variant="outline" onclick={exclude}>Don't count</Button>
-                <Button variant="destructive" onclick={async () => { if (await deletePayments(ids.map((id) => ({ id })))) select([]); }}>Delete</Button>
+                <Button variant="destructive" onclick={async () => { if (await deletePayments(ids)) select([]); }}>Delete</Button>
                 <Button variant="ghost" onclick={() => select([])}>Cancel</Button>
               </div>
             {:else}
@@ -275,7 +293,7 @@
             </div>
           {/if}
         </div>
-        <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={select} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} onend={rows.length < total ? more : undefined} />
+        <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} onend={rows.length < total ? more : undefined} />
       </div>
     {:else if key === "{}"}
       <EmptyState icon={List} text="Every payment from your statements, to search, sort and correct.">

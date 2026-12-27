@@ -17,6 +17,7 @@
     onpick: (month: string | null) => void;
   } = $props();
 
+  const shown = $derived(other ? "other" : (month ?? ""));
   const list = $derived([...new Set([...months, ...(month ? [month] : [])])].sort().reverse());
   const at = $derived(month ? list.indexOf(month) : -1);
   const [older, newer] = $derived([month ? list[at + 1] : list[0], month ? list[at - 1] : undefined]);
@@ -27,8 +28,13 @@
   <Select
     aria-label="Month"
     class="w-auto border-transparent bg-transparent font-medium hover:border-input dark:bg-transparent"
-    value={other ? "other" : (month ?? "")}
-    onchange={(e) => onpick(e.currentTarget.value || null)}
+    bind:value={() => shown, () => {}}
+    onchange={(e) => {
+      const chosen = e.currentTarget.value;
+      // It names the month that is on the page: the chosen one only once it is loaded.
+      e.currentTarget.value = shown;
+      onpick(chosen || null);
+    }}
   >
     {#if other}<option value="other" disabled>Chosen days</option>{/if}
     {#if all}<option value="">All months</option>{/if}

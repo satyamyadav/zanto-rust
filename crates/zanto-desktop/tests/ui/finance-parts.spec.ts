@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { daysOf, monthOf, plusDays } from "../../src/lib/finance/parts/days";
 import { currencyHere } from "../../src/lib/finance/parts/money";
-import { load } from "./finance";
+import { load } from "./app";
 
 test("a month is its first and last day", () => {
   expect(daysOf("2026-12")).toEqual({ from: "2026-12-01", to: "2026-12-31" });

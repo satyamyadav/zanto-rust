@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { button, go, row, start, title, toast } from "./finance";
+import { closed } from "./app";
+import { answer, button, go, row, start, title, toast } from "./finance";
 
 test.beforeEach(async ({ page }) => {
   await start(page);
@@ -85,6 +86,11 @@ test("a payment is added, with a rule, and deleted", async ({ page }) => {
   await button(sheet, "Add").click();
   await expect(toast(page)).toContainText("A rule put it in Groceries.");
   await expect(row(page, "Green basket market")).toContainText("−7.50 USD");
+  // The next one begins empty.
+  await button(page, "Add a payment").click();
+  await expect(sheet.getByLabel("Name", { exact: true })).toHaveValue("");
+  await expect(sheet.getByLabel("Amount")).toHaveValue("");
+  await button(sheet, "Close").click();
   await button(page, "Green basket market").click();
   await button(page.getByRole("dialog"), "Delete").click();
   await expect(row(page, "Green basket market")).toHaveCount(0);
@@ -110,6 +116,7 @@ test("more than 20 at once asks first", async ({ page }) => {
   await button(page, "Delete").click();
   const question = page.getByRole("dialog", { name: "Delete 58 payments?" });
   await button(question, "Cancel").click();
+  await closed(question);
   await expect(page.getByText("58 selected")).toBeVisible();
   await button(page, "Delete").click();
   await button(question, "Delete 58 payments").click();
@@ -240,4 +247,108 @@ test("20,000 payments: 100 at a time, and still quick", async ({ page }) => {
     return performance.now() - from;
   });
   expect(took).toBeLessThan(500);
+});
+
+test("a selection ends with another filter, also if it is answered late", async ({ page }) => {
+  const search = page.getByRole("searchbox");
+  await page.getByRole("checkbox", { name: /^Select HARBOR DENTAL/ }).check();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await search.fill("green");
+  await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
+  await expect(page.getByText(/selected/)).toHaveCount(0);
+
+  await search.fill("");
+  await page.getByRole("checkbox", { name: /^Select HARBOR DENTAL/ }).check();
+  // Only the answer with all payments waits.
+  await answer(page, "finance_query", (a, q) => (q.args.limit === 58 ? new Promise((done) => ((window as any).__late = () => done(a))) : a));
+  await button(page, "Select all 58 found").click();
+  await page.waitForFunction(() => (window as any).__late);
+  await search.fill("green");
+  await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).__late());
+  await page.waitForTimeout(100);
+  await expect(page.getByText(/selected/)).toHaveCount(0);
+});
+
+test("a payment that leaves the list leaves the selection", async ({ page }) => {
+  await page.getByRole("searchbox").fill("green");
+  await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  await expect(page.getByText("9 selected")).toBeVisible();
+  await page.evaluate(async () => {
+    const { ipc } = (window as any).app;
+    const { rows } = await ipc.financeQuery("transactions", { filter: { text: "green" }, offset: 0, limit: 1 });
+    await ipc.financeAction("update_transaction", { id: rows[0].id, set: { name: "Another shop" } });
+  });
+  await expect(page.getByText("8 selected")).toBeVisible();
+  await button(page, "Delete").click();
+  await expect(toast(page)).toContainText("Deleted 8 payments");
+});
+
+test("while other filters load, the old rows can't be selected; after an error they are gone", async ({ page }) => {
+  await answer(page, "finance_query", (a, q) => (q.args.filter?.text === "green" ? new Promise((_, fail) => ((window as any).__fail = () => fail("The disk is full."))) : a));
+  await page.getByRole("searchbox").fill("green");
+  await expect(page.getByRole("checkbox", { name: "Select all shown" })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /^Select HARBOR DENTAL/ })).toBeDisabled();
+  await page.waitForFunction(() => (window as any).__fail);
+  await page.evaluate(() => (window as any).__fail());
+  await expect(page.getByRole("alert")).toContainText("The disk is full.");
+  await expect(page.getByRole("table", { name: "Payments" })).toHaveCount(0);
+  await expect(page.getByText("58 payments")).toHaveCount(0);
+});
+
+test("a category for more than 20 asks first", async ({ page }) => {
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  const category = page.getByRole("combobox", { name: "Category for the selected payments" });
+  await category.selectOption("Fun");
+  const question = page.getByRole("dialog", { name: "Move 58 payments to Fun?" });
+  await button(question, "Cancel").click();
+  await closed(question);
+  await expect(page.getByText("58 selected")).toBeVisible();
+  await expect(toast(page)).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Category of CORNER KIOSK 77" })).toHaveValue("");
+  await category.selectOption("Fun");
+  await button(question, "Change 58 payments").click();
+  await expect(page.getByRole("combobox", { name: "Category of CORNER KIOSK 77" })).toHaveValue("Fun");
+});
+
+test("a change that fails says why, and one that changes nothing says so", async ({ page }) => {
+  const category = page.getByRole("combobox", { name: "Category of CORNER KIOSK 77" });
+  await answer(page, "finance_action", () => {
+    throw "The disk is full.";
+  });
+  await category.selectOption("Fun");
+  await expect(toast(page)).toContainText("The disk is full.");
+  await expect(category).toHaveValue("");
+  await answer(page, "finance_action", (a) => ({ ...a, change: null }));
+  await category.selectOption("Fun");
+  await expect(toast(page)).toContainText("Nothing changed. It was like this already.");
+});
+
+test("one side of a transfer: the question says how many payments go", async ({ page }) => {
+  await page.getByRole("checkbox", { name: /^Select CORNER KIOSK 77/ }).check();
+  await page.getByRole("checkbox", { name: /^Select To savings/ }).first().check();
+  await button(page, "Delete").click();
+  const question = page.getByRole("dialog", { name: "Delete 3 payments?" });
+  await expect(question).toContainText("One of them is the other side of a transfer.");
+  await button(question, "Delete 3 payments").click();
+  await expect(toast(page)).toContainText("Deleted 3 payments");
+  await expect(page.getByText("55 payments", { exact: true })).toBeVisible();
+});
+
+test("a day counts only when it is whole", async ({ page }) => {
+  await button(page, "Filter").click();
+  const from = page.getByRole("group", { name: "Filter" }).getByLabel("From");
+  for (const typed of ["0002-12-15", "0202-12-15"]) await from.fill(typed);
+  await expect(page.getByRole("list", { name: chips })).toHaveCount(0);
+  await from.fill("2026-12-15");
+  await expect(page.getByRole("list", { name: chips })).toContainText("from 15 Dec 2026");
+});
+
+test("two filters with the same words don't break the page", async ({ page }) => {
+  await page.evaluate(() => (window as any).app.ipc.financeAction("save_category", { name: "Spending", type: "expense" }));
+  await go(page, { kind: "transactions", filter: { counts: "spending", categories: ["Spending"] } });
+  await expect(button(page, "Remove filter: Spending")).toHaveCount(2);
+  await button(page, "Remove filter: Spending").first().click();
+  await expect(button(page, "Remove filter: Spending")).toHaveCount(1);
 });

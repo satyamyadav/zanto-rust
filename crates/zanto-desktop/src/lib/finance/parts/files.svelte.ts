@@ -1,4 +1,5 @@
 import { ipc, type Balances, type Choices, type ImportAnswer, type Imported, type PickedFile, type Preview, type StatementInfo } from "$lib/ipc";
+import { nav } from "$lib/stores/nav.svelte";
 import { say } from "$lib/stores/toast.svelte";
 import { undo } from "./act";
 import { some } from "./words";
@@ -113,3 +114,9 @@ class Files {
   }
 }
 export const files = new Files();
+
+/** Opens Import, with this account chosen. */
+export function importFor(accountId?: number) {
+  files.account = accountId ?? null;
+  nav.go({ kind: "import" });
+}

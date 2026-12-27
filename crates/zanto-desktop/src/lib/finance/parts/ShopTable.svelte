@@ -2,10 +2,10 @@
   import { Button } from "$lib/components/ui/button";
   import { amount } from "$lib/format";
   import type { Category, Shop } from "$lib/ipc";
-  import { confirm } from "$lib/stores/confirm.svelte";
   import { nav } from "$lib/stores/nav.svelte";
-  import { MANY, tryAct } from "./act";
+  import { makeRule } from "./act";
   import CategorySelect from "./CategorySelect.svelte";
+  import { steady } from "./steady";
   import { some } from "./words";
 
   /** One choice per shop: it sorts the payments and is remembered as a rule. */
@@ -18,12 +18,10 @@
 
   async function pick(s: Shop, category: string | null) {
     if (!category) return false;
-    const what = some(s.count, "payment");
-    if (s.count > MANY && !(await confirm({ title: `Move ${what} of ${s.name} to ${category}?`, action: `Change ${what}` }))) return false;
     const at = shops.indexOf(s);
-    const done = await tryAct("save_rule", { contains: s.shop, category, alsoOlder: true }, `${s.name} is always ${category} from now on, with ${what}`);
+    const done = await makeRule({ contains: s.shop, category, name: s.name }, s.count);
     if (done) next = at;
-    return !!done;
+    return done;
   }
   // The row goes away: the focus goes to the next shop.
   $effect(() => {
@@ -42,7 +40,7 @@
         <th class="w-40 py-2 pr-4 pl-2 text-left font-medium @lg:w-48">Category</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody use:steady>
       {#each shops.slice(0, shown) as s (s.shop)}
         {@const sums = s.sums.map((x) => amount(x.in - x.out, x.currency, { code, plus: true })).join(", ")}
         <tr class="border-b last:border-0">

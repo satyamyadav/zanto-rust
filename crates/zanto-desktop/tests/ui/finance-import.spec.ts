@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { closed } from "./app";
 import { button, choose, drop, file, go, row, start, title, toast } from "./finance";
 
 const importButton = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Import( \d+ files)?$/ });
@@ -203,6 +204,34 @@ test.describe("with accounts", () => {
     await page.keyboard.press("ControlOrMeta+[");
     await button(page.getByRole("group", { name: "Is this a transfer between your accounts?" }), "Yes, a transfer").click();
     await expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(0);
+  });
+
+  test("the second click of a double click answers no other pair; the focus goes on", async ({ page }) => {
+    const pairs = page.getByRole("group", { name: /^Is this/ });
+    const yes = button(pairs.first(), /^(Same, count it once|Yes, a transfer)$/);
+    await expect(pairs).toHaveCount(2);
+    const at = (await yes.boundingBox())!;
+    const click = () => page.mouse.click(at.x + 20, at.y + at.height / 2);
+    await click();
+    await expect(pairs).toHaveCount(1);
+    await click();
+    await page.waitForTimeout(100);
+    await expect(pairs).toHaveCount(1);
+    await yes.focus();
+    await page.keyboard.press("Enter");
+    await expect(pairs).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Needs you" }).locator(":focus")).toHaveCount(1);
+  });
+
+  test("the question before removing says how many the user had changed", async ({ page }) => {
+    await page.evaluate(() => (window as any).app.ipc.financeAction("update_transaction", { id: 34, set: { note: "Mine" } }));
+    await button(page, "More for everyday-november.pdf").click();
+    await page.getByRole("menuitem", { name: "Remove statement…" }).click();
+    const question = page.getByRole("dialog", { name: "Remove everyday-november.pdf?" });
+    await expect(question).toContainText(/\d+ payments will go\. 1 of them was changed by you\./);
+    await button(question, "Cancel").click();
+    await closed(question);
+    await expect(button(page, "More for everyday-november.pdf")).toBeVisible();
   });
 
   test("an import leads to its payments, and can be undone", async ({ page }) => {

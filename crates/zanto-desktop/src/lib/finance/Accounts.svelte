@@ -14,31 +14,29 @@
   import { tryAct } from "./parts/act";
   import BalanceQuestion from "./parts/BalanceQuestion.svelte";
   import Block from "./parts/Block.svelte";
-  import { plusDays } from "./parts/days";
-  import { files } from "./parts/files.svelte";
+  import { importFor } from "./parts/files.svelte";
   import Line from "./parts/Line.svelte";
   import More from "./parts/More.svelte";
   import PageMenu from "./parts/PageMenu.svelte";
   import Quality from "./parts/Quality.svelte";
   import Rows from "./parts/Rows.svelte";
-  import { ACCOUNT_TYPES } from "./parts/words";
+  import { parseNumber } from "./parts/money";
+  import { steady } from "./parts/steady";
+  import { ACCOUNT_TYPES, notExact } from "./parts/words";
 
   let { page }: { page: Extract<Page, { kind: "accounts" }> } = $props();
 
   const data = live(async () => {
-    const [accounts, settings] = await Promise.all([ipc.financeQuery("accounts"), ipc.financeQuery("money_settings")]);
-    return { ...accounts, main: settings.currency ?? accounts.accounts[0]?.currency };
+    const [accounts, { currencies }] = await Promise.all([ipc.financeQuery("accounts"), ipc.financeQuery("overview", {})]);
+    return { ...accounts, main: currencies[0] };
   }, "finance");
   const several = $derived((data.data?.totals.length ?? 0) > 1);
   const money = (value: number, currency: string) => amount(value, currency, { code: several });
 
   let sheet = $state.raw<{ account?: Account } | null>(null);
-  const rows = (a: Account) =>
-    nav.go({ kind: "transactions", filter: { accountIds: [a.id], ...(a.balanceDate && { from: plusDays(a.balanceDate, 1) }) } });
-  function importFor(a: Account) {
-    files.account = a.id;
-    nav.go({ kind: "import" });
-  }
+  /** The day its payments are shown from. Without one since then, all are shown. */
+  const from = (a: Account) => (a.balanceDate && a.asOf && a.asOf >= a.balanceDate ? a.balanceDate : null);
+  const rows = (a: Account) => nav.go({ kind: "transactions", filter: { accountIds: [a.id], ...(from(a) && { from: from(a)! }) } });
 
   /** The one the user came for is brought into view. */
   function show(el: HTMLElement, id: number) {
@@ -48,17 +46,20 @@
   }
 
   const RATE = "Type a number above 0, for example 1.08.";
+  const RATE_DIGITS = 10;
+  const rateText = (rate: number) => new Intl.NumberFormat(undefined, { useGrouping: false, maximumFractionDigits: RATE_DIGITS }).format(rate);
   let badRate = $state<string | null>(null);
   async function saveRate(from: string, input: HTMLInputElement) {
-    const text = input.value.trim().replace(",", ".");
-    const rate = text ? Number(text) : null;
-    badRate = rate !== null && !(rate > 0) ? from : null;
+    const text = input.value.trim();
+    const rate = text ? parseNumber(text, RATE_DIGITS) : null;
+    badRate = text && !(rate && rate > 0) ? from : null;
     if (!badRate) await tryAct("save_rate", { from, rate }, rate === null ? `Removed the rate of ${from}` : `Saved the rate of ${from}`);
   }
 </script>
 
 {#snippet card(a: Account)}
   {@const owed = a.type === "credit" && a.balance < 0}
+  {@const showing = from(a) ? `show the payments from ${day(from(a)!)} on` : "show all payments"}
   <li
     use:show={a.id}
     class={["min-w-0 space-y-3 rounded-xl border bg-card p-4", page.accountId === a.id && "ring-2 ring-ring", a.closed && "bg-transparent"]}
@@ -77,19 +78,19 @@
           label="More for {a.name}"
           items={[
             { label: "Change…", onselect: () => (sheet = { account: a }) },
-            { label: "Import a statement", onselect: () => importFor(a) },
+            { label: "Import a statement", onselect: () => importFor(a.id) },
             { label: "All payments", onselect: () => nav.go({ kind: "transactions", filter: { accountIds: [a.id] } }) },
           ]}
         />
       {/if}
     </div>
     <div>
-      <button type="button" class="rounded-md text-left font-display text-xl font-semibold tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title="Show the payments behind it" aria-label="{a.name}: {owed ? 'you owe ' : ''}{money(Math.abs(a.balance) * (owed || a.balance >= 0 ? 1 : -1), a.currency)}, show the payments" onclick={() => rows(a)}>
+      <button type="button" class="rounded-md text-left font-display text-xl font-semibold tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={showing} aria-label="{a.name}: {owed ? 'you owe ' : ''}{money(Math.abs(a.balance) * (owed || a.balance >= 0 ? 1 : -1), a.currency)}, {showing}" onclick={() => rows(a)}>
         {#if owed}<span class="text-sm font-normal text-muted-foreground">You owe</span>{/if}
         {money(owed ? -a.balance : a.balance, a.currency)}
       </button>
       {#if a.balanceDate}
-        <p class="text-xs text-muted-foreground">Your balance on {day(a.balanceDate)}, and every payment since</p>
+        <p class="text-xs text-muted-foreground">Your balance on {day(a.balanceDate)}{from(a) ? ", and every payment after it" : ". No payment since"}</p>
       {/if}
     </div>
     {#if a.balanceDate === null}
@@ -105,11 +106,13 @@
     {#if a.importDue}
       <Line>
         Newer statements are missing.
-        {#snippet actions()}<Button variant="outline" size="sm" aria-label="Import for {a.name}" onclick={() => importFor(a)}>Import</Button>{/snippet}
+        {#snippet actions()}<Button variant="outline" size="sm" aria-label="Import for {a.name}" onclick={() => importFor(a.id)}>Import</Button>{/snippet}
       </Line>
     {/if}
   </li>
 {/snippet}
+
+{#snippet doubt(text: string)}{#if text}<div class="text-xs break-words text-warning-soft-foreground">{text}</div>{/if}{/snippet}
 
 <PageHeader title="Accounts">
   {#snippet action()}
@@ -127,23 +130,25 @@
     {@const closed = accounts.filter((a) => a.closed)}
     {#if accounts.length}
       <div class="space-y-6">
-        <section aria-label="All accounts together" class="flex flex-wrap items-end gap-x-10 gap-y-3">
+        <section aria-label="All accounts together" class="flex flex-wrap items-start gap-x-10 gap-y-3">
           {#each totals as t (t.currency)}
             <div>
               <div class="text-muted-foreground">{several ? `Together in ${t.currency}` : "Together"}</div>
               <div class="font-display text-2xl font-semibold tabular-nums">{money(t.amount, t.currency)}</div>
+              {@render doubt(notExact(accounts, t.currency))}
             </div>
           {/each}
           {#if combined}
             <div>
               <div class="text-muted-foreground">Everything, at your rates</div>
               <div class="font-display text-2xl font-semibold tabular-nums">{money(combined.amount, combined.currency)}</div>
+              {@render doubt(notExact(accounts))}
             </div>
           {/if}
         </section>
         <Quality {quality} />
 
-        <ul class="grid gap-4 @2xl:grid-cols-2">
+        <ul use:steady class="grid gap-4 @2xl:grid-cols-2">
           {#each open as a (a.id)}{@render card(a)}{/each}
         </ul>
 
@@ -156,7 +161,7 @@
                 <li>
                   <label class="flex flex-wrap items-center gap-2">
                     1 {t.currency} =
-                    <Input class="w-28 text-right tabular-nums" inputmode="decimal" autocomplete="off" aria-label="Rate of {t.currency} in {main}" value={rate?.rate ?? ""} onchange={(e) => saveRate(t.currency, e.currentTarget)} />
+                    <Input class="w-28 text-right tabular-nums" inputmode="decimal" autocomplete="off" aria-label="Rate of {t.currency} in {main}" value={rate ? rateText(rate.rate) : ""} onchange={(e) => saveRate(t.currency, e.currentTarget)} />
                     {main}
                     {#if rate}<span class="text-xs text-muted-foreground">typed on {day(rate.date)}</span>{/if}
                   </label>
@@ -170,7 +175,7 @@
         {#if closed.length}
           <section aria-label="Closed accounts" class="space-y-3">
             <h2 class="text-base font-semibold">Closed</h2>
-            <ul class="grid gap-4 @2xl:grid-cols-2">{#each closed as a (a.id)}{@render card(a)}{/each}</ul>
+            <ul use:steady class="grid gap-4 @2xl:grid-cols-2">{#each closed as a (a.id)}{@render card(a)}{/each}</ul>
           </section>
         {/if}
       </div>

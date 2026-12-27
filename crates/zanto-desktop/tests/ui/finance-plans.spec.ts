@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { button, go, row, start, sumOfRows, title, toast } from "./finance";
+import { closed } from "./app";
+import { answer, button, go, row, start, sumOfRows, title, toast } from "./finance";
 
 const more = async (page: import("@playwright/test").Page, name: string, item: string) => {
   await button(page, `More for ${name}`).click();
@@ -17,9 +18,47 @@ test.describe("Accounts", () => {
 
   test("a balance opens the payments behind it", async ({ page }) => {
     await button(page, /^Blue card: you owe 196\.04 USD/).click();
-    await expect(page.getByRole("list", { name: "Active filters" })).toContainText("from 16 Sep 2026");
+    await expect(page.getByRole("list", { name: "Active filters" })).toContainText("from 15 Sep 2026");
     await expect(page.getByRole("list", { name: "Active filters" })).toContainText("Blue card");
     await expect.poll(() => sumOfRows(page)).not.toBe(0);
+  });
+
+  test("a balance typed today opens all payments, not an empty list", async ({ page }) => {
+    await page.evaluate(() => (window as any).app.ipc.financeAction("save_account", { id: 1, name: "Everyday", type: "checking", currency: "USD", balance: { amount: 6000, date: "2026-12-20" } }));
+    await expect(card(page, "Everyday")).toContainText("Your balance on 20 Dec 2026. No payment since");
+    await button(page, /^Everyday: 6,000\.00 USD, show all payments/).click();
+    await expect(row(page, "HARBOR DENTAL")).toBeVisible();
+  });
+
+  test("You owe is only for a card with a debt", async ({ page }) => {
+    await expect(card(page, "Blue card")).toContainText("You owe 196.04 USD");
+    await expect(card(page, "Wallet")).toContainText("−23.20 USD");
+    await expect(page.getByText("You owe")).toHaveCount(1);
+    await go(page, { kind: "overview" });
+    await expect(page.getByText("You owe")).toHaveCount(1);
+    await expect(page.getByText("−23.20 USD")).toBeVisible();
+    // More was paid than owed.
+    await page.evaluate(() => (window as any).app.ipc.financeAction("save_account", { id: 3, name: "Blue card", type: "credit", currency: "USD", balance: { amount: 12, date: "2026-12-20" } }));
+    await expect(page.getByRole("button", { name: /^Blue card.*12\.00 USD/ })).toBeVisible();
+    await expect(page.getByText("You owe")).toHaveCount(0);
+    await go(page, { kind: "accounts" });
+    await expect(card(page, "Blue card")).toContainText("12.00 USD");
+    await expect(page.getByText("You owe")).toHaveCount(0);
+  });
+
+  test("a total with an unknown balance says so", async ({ page }) => {
+    const all = page.getByRole("region", { name: "All accounts together" });
+    // The dollars and everything together, not the euros.
+    await expect(all.getByText("Not exact: the balance of Wallet is unknown")).toHaveCount(2);
+    await go(page, { kind: "overview" });
+    await expect(page.getByText("Not exact: the balance of Wallet is unknown")).toHaveCount(2);
+  });
+
+  test("the main currency is the one Rust says", async ({ page }) => {
+    await go(page, { kind: "settings" });
+    await answer(page, "finance_query", (a, q) => (q.name === "overview" ? { ...a, currencies: ["EUR", "USD"] } : q.name === "money_settings" ? { ...a, currency: null } : a));
+    await go(page, { kind: "accounts" });
+    await expect(page.getByRole("textbox", { name: "Rate of USD in EUR" })).toBeVisible();
   });
 
   test("add, a name that is taken, rename, balance", async ({ page }) => {
@@ -64,6 +103,17 @@ test.describe("Accounts", () => {
     await rate.blur();
     await expect(page.getByText("Type a number above 0, for example 1.08.")).toBeVisible();
     await expect(all).toContainText("10,224.06 USD");
+    await rate.fill("0");
+    await rate.blur();
+    await expect(page.getByText("Type a number above 0, for example 1.08.")).toBeVisible();
+    await expect(all).toContainText("10,224.06 USD");
+    // A thousand stays a thousand, as in amounts.
+    await rate.fill("1,380");
+    await rate.blur();
+    await expect(rate).toHaveValue("1380");
+    await rate.fill("0,925");
+    await rate.blur();
+    await expect(rate).toHaveValue("0.925");
     await rate.fill("");
     await rate.blur();
     await expect(all).not.toContainText("at your rates");
@@ -102,6 +152,53 @@ test.describe("Budgets and goals", () => {
     await expect(button(page, "More for Groceries")).toHaveCount(0);
     await button(toast(page), "Undo").click();
     await expect(button(page, "More for Groceries")).toBeVisible();
+  });
+
+  test("the numbers keep their month if another one can't be loaded", async ({ page }) => {
+    await answer(page, "finance_query", (a, q) => {
+      if (q.args.month === "2026-11") throw "The disk is full.";
+      return a;
+    });
+    for (const [kind, name] of [["budgets", "Budgets in"], ["overview", "Numbers of"]]) {
+      await go(page, { kind });
+      const month = page.getByRole("combobox", { name: "Month" });
+      await month.selectOption("2026-11");
+      await expect(page.getByRole("alert")).toContainText("The disk is full.");
+      await expect(page.getByRole("region", { name: `${name} December 2026` })).toBeVisible();
+      await expect(month).toHaveValue("2026-12");
+    }
+  });
+
+  test("a typed limit survives another page", async ({ page }) => {
+    await more(page, "Groceries", "Change the amount");
+    const limit = page.getByRole("textbox", { name: "At most in a month for Groceries" });
+    await limit.fill("123");
+    await go(page, { kind: "accounts" });
+    await expect(title(page)).toHaveText("Accounts");
+    await go(page, { kind: "budgets" });
+    await expect(limit).toHaveValue("123");
+    await expect(limit).not.toBeFocused();
+    await limit.press("Escape");
+    await expect(limit).toHaveCount(0);
+    await go(page, { kind: "accounts" });
+    await go(page, { kind: "budgets" });
+    await expect(button(page, "More for Groceries")).toBeVisible();
+    await expect(limit).toHaveCount(0);
+  });
+
+  test("after removing one, the focus is on the next, then on the title", async ({ page }) => {
+    const remove = async (name: string) => {
+      await button(page, `More for ${name}`).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Remove budget" }).click();
+      await expect(button(page, `More for ${name}`)).toHaveCount(0);
+    };
+    const names = await page.getByRole("region", { name: "Budgets in December 2026" }).getByRole("button", { name: /^More for/ }).evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")!.slice(9)));
+    expect(names.length).toBeGreaterThan(2);
+    await remove(names[0]);
+    await expect(page.locator(":focus")).toContainText(names[1]);
+    for (const name of names.slice(1)) await remove(name);
+    await expect(title(page)).toBeFocused();
   });
 
   test("a suggestion becomes a budget", async ({ page }) => {
@@ -162,6 +259,7 @@ test.describe("Categories and rules", () => {
     await expect(question).toContainText("5 payments and 0 rules move to Fun. The budget of Shopping goes away, the one of Fun stays.");
     // No: the sheet is still there, with the choice, and without an error.
     await button(question, "Cancel").click();
+    await closed(question);
     await expect(sheet.getByRole("combobox")).not.toHaveValue("");
     await expect(sheet.getByRole("alert")).toHaveCount(0);
     await button(sheet, "Merge").click();
@@ -189,6 +287,48 @@ test.describe("Categories and rules", () => {
     await expect(page.getByRole("combobox", { name: "Category of Corner kiosk", exact: true })).toHaveValue("");
     await go(page, { kind: "categories" });
     await expect(button(page, "More for kiosk")).toHaveCount(0);
+  });
+
+  test("a rule is deleted: the focus goes on", async ({ page }) => {
+    const rules = page.locator("section").filter({ has: page.getByRole("heading", { name: "Rules" }) });
+    const count = await rules.getByRole("listitem").count();
+    expect(count).toBeGreaterThan(0);
+    for (let left = count - 1; left >= 0; left--) {
+      await rules.getByRole("button", { name: /^More for/ }).first().focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Delete rule" }).click();
+      await expect(rules.getByRole("listitem")).toHaveCount(left);
+      await expect(left ? rules.getByRole("listitem").first() : rules.getByRole("heading", { name: "Rules" })).toBeFocused();
+    }
+  });
+
+  test("Sort by shop asks if the text also fits other shops, or many payments", async ({ page }) => {
+    await page.evaluate(async () => {
+      const { ipc } = (window as any).app;
+      const add = (name: string) => ipc.financeAction("add_transaction", { accountId: 1, direction: "out", name, amount: 5, date: "2026-12-19" });
+      await add("GO");
+      for (let i = 0; i < 25; i++) await add(`MANGO STORE ${i}`);
+    });
+    await button(page, "Sort by shop").click();
+    const go1 = page.getByRole("combobox", { name: "Category for GO", exact: true });
+    await go1.selectOption("Fun");
+    const question = page.getByRole("dialog", { name: "Move 26 payments to Fun?" });
+    await expect(question).toContainText('Only 1 of them is from GO. The others also have "go" in their name.');
+    await expect(toast(page)).toHaveCount(0);
+    await button(question, "Cancel").click();
+    await closed(question);
+    // Nothing happened, not even the rule.
+    await expect(go1).toHaveValue("");
+    const rules = await page.evaluate(async () => (await (window as any).app.ipc.financeQuery("rules")).rules.map((r: any) => r.contains));
+    expect(rules).not.toContain("go");
+    // More than 20 of its own.
+    await page.getByRole("combobox", { name: /^Category for MANGO STORE/ }).selectOption("Shopping");
+    const many = page.getByRole("dialog", { name: "Move 25 payments to Shopping?" });
+    await button(many, "Change 25 payments").click();
+    await expect(toast(page)).toContainText("is always Shopping from now on, with 25 payments");
+    // Now only its own is left.
+    await go1.selectOption("Fun");
+    await expect(toast(page)).toContainText("GO is always Fun from now on, with 1 payment");
   });
 
   test("Sort by shop: one choice per shop, the focus goes on, until nothing is left", async ({ page }) => {

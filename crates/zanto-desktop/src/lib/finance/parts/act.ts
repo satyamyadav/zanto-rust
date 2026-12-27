@@ -40,7 +40,8 @@ export async function act<K extends keyof FinanceActions>(
 ): Promise<ActionAnswer<K>> {
   const answer = await ipc.financeAction(name, args);
   const { change } = answer;
-  if (change !== null) say(typeof text === "function" ? text(answer) : text, () => undo([change]));
+  if (change === null) say("Nothing changed. It was like this already.");
+  else say(typeof text === "function" ? text(answer) : text, () => undo([change]));
   return answer;
 }
 
@@ -61,23 +62,52 @@ export async function categorize(ids: number[], category: string | null) {
   return tryAct("set_category", { ids, category }, (a) => `${some(a.count, "payment")} moved ${to}`);
 }
 
-/** "Always use this category for this shop." */
-export async function makeRule(rule: { contains: string; category: string; name: string }): Promise<boolean> {
+/** "Always use this category for this shop." `own`: all payments of one shop are meant, this many. Then
+ * it asks only if the rule reaches more, and No leaves everything as it was. */
+export async function makeRule(rule: { contains: string; category: string; name: string }, own?: number): Promise<boolean> {
   const { contains, category, name } = rule;
   const text = `${name} is always ${category} from now on`;
-  const first = await tryAct("save_rule", { contains, category, alsoOlder: false }, text);
+  const only = { contains, category, alsoOlder: false };
+  // For a shop, nothing is said before the question.
+  const first = own === undefined ? await tryAct("save_rule", only, text) : await ipc.financeAction("save_rule", only).catch((e) => void say(String(e)));
   if (!first?.older) return !!first;
-  const older = some(first.older, "older payment");
-  if (!(await confirm({ title: `Also change ${older}?`, body: `They have the same name. What you sorted yourself stays.`, action: `Change ${older}`, cancel: "Only new ones" }))) return true;
+  const older = some(first.older, own === undefined ? "older payment" : "payment");
+  if (own === undefined) {
+    if (!(await confirm({ title: `Also change ${older}?`, body: `They have the same name. What you sorted yourself stays.`, action: `Change ${older}`, cancel: "Only new ones" }))) return true;
+  } else if (first.older > own || first.older > MANY) {
+    const body = first.older > own ? `Only ${own} of them ${own === 1 ? "is" : "are"} from ${name}. The others also have "${contains}" in their name.` : undefined;
+    if (!(await confirm({ title: `Move ${older} to ${category}?`, body, action: `Change ${older}` }))) {
+      try {
+        if (first.change !== null) await ipc.financeAction("undo", { ids: [first.change] });
+        say("Nothing was changed.");
+      } catch (e) {
+        say(String(e));
+      }
+      return false;
+    }
+  }
   const second = await tryAct("save_rule", { contains, category, alsoOlder: true }, "");
   if (second && second.change !== null) say(`${text}, with ${older}`, () => undo([first.change, second.change].filter((c) => c !== null)));
   return !!second;
 }
 
-export async function deletePayments(rows: Pick<Tx, "id">[], both = false) {
-  const what = both ? "both sides" : some(rows.length, "payment");
-  if (rows.length > MANY && !(await confirm({ title: `Delete ${what}?`, action: `Delete ${what}`, destructive: true }))) return null;
-  return tryAct("delete_transactions", { ids: rows.map((r) => r.id) }, (a) => (both ? "Deleted both sides" : `Deleted ${some(a.count, "payment")}`));
+/** `both`: the user has been told that the other side goes, too. */
+export async function deletePayments(ids: number[], both = false) {
+  let sides = 0;
+  if (!both) {
+    try {
+      const chosen = new Set(ids);
+      const { rows } = await ipc.financeQuery("transactions", { filter: { kind: "transfer" }, offset: 0, limit: 100_000 });
+      sides = rows.filter((r) => r.transfer && chosen.has(r.transfer.otherId) && !chosen.has(r.id)).length;
+    } catch (e) {
+      say(String(e));
+      return null;
+    }
+  }
+  const what = some(ids.length + sides, "payment");
+  const body = sides ? `${sides === 1 ? "One of them is" : `${sides} of them are`} the other side of a transfer.` : undefined;
+  if ((sides || ids.length > MANY) && !(await confirm({ title: `Delete ${what}?`, body, action: `Delete ${what}`, destructive: true }))) return null;
+  return tryAct("delete_transactions", { ids }, (a) => (both ? "Deleted both sides" : `Deleted ${some(a.count, "payment")}`));
 }
 
 /** As it is now. null: it is gone. shortcut: `transactions` can't look for an id, so this searches
