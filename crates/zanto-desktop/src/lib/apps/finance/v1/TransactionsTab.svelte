@@ -56,9 +56,9 @@
     error = null;
     try {
       const [tx, cats, acc] = await Promise.all([
-        ipc.financeQuery("list_transactions", statement ? { statement: statement.id } : {}),
-        ipc.financeQuery("categories"),
-        ipc.financeQuery("accounts"),
+        ipc.old.query("list_transactions", statement ? { statement: statement.id } : {}),
+        ipc.old.query("categories"),
+        ipc.old.query("accounts"),
       ]);
       rows = (tx?.rows ?? []) as Row[];
       categories = (cats ?? []) as string[];
@@ -92,7 +92,7 @@
   // Only ever called for numeric (transaction) ids — transfers can't be edited.
   async function setRowCategory(id: number, category: string) {
     try {
-      await ipc.financeAction("update_transaction", { id, category });
+      await ipc.old.action("update_transaction", { id, category });
       await load();
     } catch (e) {
       error = `${e}`;
@@ -109,7 +109,7 @@
   async function applyBulk() {
     if (!selected.size || !bulkCategory) return;
     try {
-      await ipc.financeAction("categorize_transactions", {
+      await ipc.old.action("categorize_transactions", {
         ids: [...selected],
         category: bulkCategory,
       });
@@ -149,7 +149,7 @@
     saving = true;
     addError = null;
     try {
-      await ipc.financeAction("add_transaction", {
+      await ipc.old.action("add_transaction", {
         merchant: fMerchant.trim(),
         amount: Number(fAmount),
         type: fType,

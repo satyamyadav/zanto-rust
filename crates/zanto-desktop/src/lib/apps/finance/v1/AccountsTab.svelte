@@ -47,7 +47,7 @@
   async function saveRate(from: string, rate: number) {
     error = null;
     try {
-      show(await ipc.financeAction("save_rate", { from, rate: Number.isNaN(rate) ? null : rate }));
+      show(await ipc.old.action("save_rate", { from, rate: Number.isNaN(rate) ? null : rate }));
     } catch (e) {
       error = `${e}`;
     }
@@ -57,7 +57,7 @@
     loading = true;
     error = null;
     try {
-      show(await ipc.financeQuery("accounts"));
+      show(await ipc.old.query("accounts"));
     } catch (e) {
       error = `${e}`;
     } finally {
@@ -95,7 +95,7 @@
     saving = true;
     sheetError = null;
     try {
-      await ipc.financeAction(action, args);
+      await ipc.old.action(action, args);
       sheetOpen = false;
       await load();
     } catch (e) {

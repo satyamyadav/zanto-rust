@@ -1,0 +1,18 @@
+{
+  "args": {},
+  "answer": {
+    "rules": [
+      {"id": 1, "contains": "oak street rent", "category": "Home", "count": 4},
+      {"id": 2, "contains": "northwind payroll", "category": "Salary", "count": 4},
+      {"id": 3, "contains": "green basket", "category": "Groceries", "count": 9},
+      {"id": 4, "contains": "filmhouse", "category": "Fun", "count": 4},
+      {"id": 5, "contains": "city power", "category": "Utilities", "count": 4},
+      {"id": 6, "contains": "cloudbox", "category": "Other", "count": 6},
+      {"id": 7, "contains": "bistro", "category": "Eating out", "count": 2}
+    ],
+    "shops": [
+      {"shop": "blue card bill", "name": "BLUE CARD BILL", "count": 1, "sums": [{"currency": "USD", "in": 0, "out": 210}]},
+      {"shop": "corner kiosk", "name": "Corner kiosk", "count": 2, "sums": [{"currency": "USD", "in": 0, "out": 20.5}]}
+    ]
+  }
+}

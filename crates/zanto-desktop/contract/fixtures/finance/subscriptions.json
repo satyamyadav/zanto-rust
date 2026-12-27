@@ -1,0 +1,15 @@
+{
+  "args": {},
+  "answer": {
+    "subscriptions": [
+      {"id": "cloudbox:2.99", "shop": "cloudbox", "name": "CLOUDBOX", "category": "Other", "currency": "USD", "amount": 2.99, "min": 2.99, "max": 2.99, "lastDate": "2026-11-24", "nextDate": "2026-12-25", "byHand": false},
+      {"id": "cloudbox:9.99", "shop": "cloudbox", "name": "CLOUDBOX", "category": "Other", "currency": "USD", "amount": 9.99, "min": 9.99, "max": 9.99, "lastDate": "2026-11-24", "nextDate": "2026-12-25", "byHand": false},
+      {"id": "oak street rent:900", "shop": "oak street rent", "name": "OAK STREET RENT", "category": "Home", "currency": "USD", "amount": 900, "min": 900, "max": 900, "lastDate": "2026-12-01", "nextDate": "2026-12-31", "byHand": false},
+      {"id": "filmhouse:12", "shop": "filmhouse", "name": "FILMHOUSE 0812", "category": "Fun", "currency": "USD", "amount": 12, "min": 12, "max": 12, "lastDate": "2026-12-08", "nextDate": "2027-01-07", "byHand": false},
+      {"id": "city power:64.2", "shop": "city power", "name": "CITY POWER", "category": "Utilities", "currency": "USD", "amount": 72.6, "min": 61.75, "max": 72.6, "lastDate": "2026-12-11", "nextDate": "2027-01-10", "byHand": false}
+    ],
+    "totals": [
+      {"currency": "USD", "amount": 997.58}
+    ]
+  }
+}

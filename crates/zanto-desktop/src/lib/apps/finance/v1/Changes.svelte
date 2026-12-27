@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ipc, APP_CHANGED } from "$lib/ipc";
+  import { ipc } from "$lib/ipc";
   import { Button } from "$lib/components/ui/button";
 
   type Change = { id: number; label: string; by: "user" | "ai"; time: string };
@@ -15,26 +15,26 @@
 
   async function load() {
     try {
-      changes = (await ipc.financeQuery("changes")).changes;
+      changes = (await ipc.old.query("changes")).changes;
     } catch (e) {
       error = `${e}`;
     }
   }
 
   onMount(() => {
-    const changed = () => {
+    void load();
+    const un = ipc.onDataChanged((areas) => {
+      if (!areas.includes("finance")) return;
       error = null;
       void load();
-    };
-    void load();
-    window.addEventListener(APP_CHANGED, changed);
-    return () => window.removeEventListener(APP_CHANGED, changed);
+    });
+    return () => void un.then((stop) => stop());
   });
 
   async function undo(id: number) {
     busy = true;
     try {
-      await ipc.financeAction("undo", { id });
+      await ipc.old.action("undo", { id });
       onOutside();
     } catch (e) {
       error = `${e}`;

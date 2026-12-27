@@ -1,0 +1,956 @@
+// The finance backend with the names and shapes of `ipc.ts`, for the pages from 1e on.
+// It starts with the answers in `contract/fixtures/finance/` and keeps changes in memory.
+// Rust has the real rules; here they are short, but totals always equal the rows.
+
+import type {
+  Account, ActionAnswer, Balances, Break, Budget, Change, Choices, FinanceActions, FinanceAnswers, FinanceQueries, Goal,
+  ImportAnswer, Imported, LeftToSpend, Match, Money, Overview, Preview, PrintedRow, Quality, Rate, ReadFile, Shop, Statement,
+  StatementInfo, StatementRow, Subscription, Sum, Tx, TxFields, TxFilter,
+} from "../ipc";
+import accountsFile from "../../../contract/fixtures/finance/accounts.json" with { type: "json" };
+import budgetsFile from "../../../contract/fixtures/finance/budgets.json" with { type: "json" };
+import categoriesFile from "../../../contract/fixtures/finance/categories.json" with { type: "json" };
+import goalsFile from "../../../contract/fixtures/finance/goals.json" with { type: "json" };
+import reviewsFile from "../../../contract/fixtures/finance/reviews.json" with { type: "json" };
+import rulesFile from "../../../contract/fixtures/finance/rules.json" with { type: "json" };
+import settingsFile from "../../../contract/fixtures/finance/money_settings.json" with { type: "json" };
+import statementFile from "../../../contract/fixtures/finance/statement.json" with { type: "json" };
+import statementsFile from "../../../contract/fixtures/finance/statements.json" with { type: "json" };
+import subscriptionsFile from "../../../contract/fixtures/finance/subscriptions.json" with { type: "json" };
+import transactionsFile from "../../../contract/fixtures/finance/transactions.json" with { type: "json" };
+
+/** The fixtures are from this day. */
+export const TODAY = "2026-12-20";
+
+type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "transfer"> & {
+  statements: NonNullable<Tx["statement"]>[]; // the same payment can be in two files
+  pair: number | null; // the transfer
+  afterAnchor: boolean; // typed on the balance's day, after the balance
+};
+type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
+  anchor: { date: string; amount: number; typedToday: boolean } | null;
+};
+type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows">;
+type State = {
+  nextId: number;
+  rows: Row[];
+  accounts: StoredAccount[];
+  statements: StoredStatement[];
+  matches: (Omit<Match, "first" | "second"> & { first: number; second: number })[];
+  budgets: Pick<Budget, "id" | "category" | "currency" | "limit">[];
+  goals: Pick<Goal, "id" | "name" | "kind" | "accountId" | "target" | "targetDate">[];
+  categories: { id: number; name: string; type: "income" | "expense" }[];
+  rules: { id: number; contains: string; category: string }[];
+  rates: Rate[];
+  subscriptions: Subscription[]; // shortcut: not found by a rule, but kept as in the fixture
+  gaps: Quality["gaps"]; // shortcut: as in the fixture
+  layouts: number[];
+  currency: string | null;
+  monthlyIncome: number | null;
+};
+
+// ── Small helpers ────────────────────────────────────────────────────────────
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const total = (list: number[]) => round(list.reduce((a, b) => a + b, 0));
+const signed = (r: { direction: string | null; amount: number }) => (r.direction === "in" ? r.amount : -r.amount);
+const newest = (a: { date: string; id: number }, b: { date: string; id: number }) => b.date.localeCompare(a.date) || b.id - a.id;
+const group = <T,>(list: T[], key: (t: T) => string) => {
+  const out = new Map<string, T[]>();
+  for (const t of list) out.set(key(t), [...(out.get(key(t)) ?? []), t]);
+  return out;
+};
+function plusDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+/** `n` months, the last one is `end`. */
+function monthsUpTo(end: string, n: number): string[] {
+  const last = Number(end.slice(0, 4)) * 12 + Number(end.slice(5, 7)) - 1;
+  return Array.from({ length: n }, (_, i) => last - n + 1 + i).map((m) => `${Math.floor(m / 12)}-${`${(m % 12) + 1}`.padStart(2, "0")}`);
+}
+function realDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) throw `"${date}" is not a date.`;
+  return date;
+}
+const inMonth = (month: string) => {
+  const from = realDay(`${month}-01`);
+  return { from, to: plusDays(`${plusDays(from, 31).slice(0, 7)}-01`, -1) };
+};
+
+/** Rust answers errors as plain text, so these are strings too. */
+function get<T extends { id: number }>(list: T[], id: number, what: string): T {
+  const found = list.find((x) => x.id === id);
+  if (!found) throw `There is no ${what} with the id ${id}.`;
+  return found;
+}
+function positive(amount: number) {
+  if (!(amount > 0)) throw "The amount must be more than 0.";
+}
+
+/** "NETFLIX 0312" = "netflix". A name of digits only stays. */
+const shopOf = (name: string) =>
+  name.toLowerCase().replace(/\d+([-./:]\d+)*|[*#]/g, " ").replace(/\s+/g, " ").trim() || name.trim().toLowerCase();
+const named = (name: string, text: string) => {
+  const t = text.trim().toLowerCase();
+  return name.toLowerCase().includes(t) || shopOf(name).includes(t);
+};
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+let state: State;
+let changes: (Change & { before: State })[];
+let changeId: number;
+
+/** "empty": a first start. */
+export function reset(empty = false): void {
+  changes = [];
+  changeId = 0;
+  const categories = categoriesFile.answer.categories.map(({ id, name, type }) => ({ id, name, type }) as State["categories"][number]);
+  state = {
+    nextId: 1000, rows: [], accounts: [], statements: [], matches: [], budgets: [], goals: [], categories, rules: [],
+    rates: [], subscriptions: [], gaps: [], layouts: [], currency: null, monthlyIncome: null,
+  };
+  if (empty) return;
+
+  state.rows = (transactionsFile.answer.rows as Tx[]).map(({ shop: _s, currency: _c, kind: _k, account: _a, statement, transfer, ...r }) => ({
+    ...r, statements: statement ? [statement] : [], pair: transfer ? Math.min(r.id, transfer.otherId) : null, afterAnchor: false,
+  }));
+  state.accounts = (accountsFile.answer.accounts as Account[]).map(({ id, name, type, currency, closed, question, balance, balanceDate }) => {
+    const since = state.rows.filter((r) => r.accountId === id && r.date > (balanceDate ?? ""));
+    const anchor = balanceDate ? { date: balanceDate, amount: round(balance - total(since.map(signed))), typedToday: false } : null;
+    return { id, name, type, currency, closed, question, anchor };
+  });
+  const held = statementFile.answer as Statement;
+  state.statements = (statementsFile.answer.statements as StatementInfo[]).map(({ account: _a, currency: _c, rowCount: _r, ...s }) => {
+    if (s.id === held.id) return { ...s, opening: held.opening, closing: held.closing, rows: held.rows };
+    const rows = state.rows.flatMap((r) => r.statements.filter((x) => x.id === s.id).map((x) => {
+      const printed = { date: r.date, description: r.name, amount: r.amount, direction: r.direction };
+      return { ...printed, id: 2000 + r.id, page: x.page, line: x.line, added: false, ignored: false, changed: false, balance: null, printed };
+    })).sort((a, b) => a.line - b.line);
+    const a = get(state.accounts, s.accountId, "account");
+    // The file that raised the question says something else than the typed balance.
+    const off = a.question?.statementId === s.id ? (a.question.typed ?? 0) - a.question.statement : 0;
+    const at = (day: string) => (s.status === "verified" ? round(balanceOn(a, day) - off) : null);
+    return { ...s, rows, opening: at(plusDays(s.start, -1)), closing: at(s.end) };
+  });
+  state.matches = (reviewsFile.answer.matches as Match[]).map((m) => ({ ...m, first: m.first.id, second: m.second.id }));
+  state.budgets = budgetsFile.answer.budgets.map(({ id, category, currency, limit }) => ({ id, category, currency, limit }));
+  state.goals = (goalsFile.answer.goals as Goal[]).map(({ id, name, kind, accountId, target, targetDate }) => ({ id, name, kind, accountId, target, targetDate }));
+  state.rules = rulesFile.answer.rules.map(({ id, contains, category }) => ({ id, contains, category }));
+  state.rates = accountsFile.answer.rates;
+  state.subscriptions = subscriptionsFile.answer.subscriptions;
+  state.gaps = accountsFile.answer.quality.gaps;
+  state.layouts = [1];
+  ({ currency: state.currency, monthlyIncome: state.monthlyIncome } = settingsFile.answer);
+  // Never change the imported files themselves.
+  state = structuredClone(state);
+}
+
+const account = (id: number) => get(state.accounts, id, "account");
+const mainCurrency = () => state.currency ?? state.accounts[0]?.currency ?? "USD";
+const currencies = () => [...new Set([mainCurrency(), ...state.accounts.map((a) => a.currency)])];
+
+// ── Rows ─────────────────────────────────────────────────────────────────────
+
+/** What a row counts as (06 section 5.1). */
+function kindOf(r: Row): Tx["kind"] {
+  if (r.pair || r.excluded === "transfer") return "transfer";
+  if (r.direction === "out") return "expense";
+  const type = state.categories.find((c) => c.name === r.category)?.type;
+  if (account(r.accountId).type !== "credit") return type === "expense" ? "refund" : "income";
+  // A bill payment stays one unless the user chose the category.
+  if (/payment|autopay/i.test(r.name) && !(r.categoryBy === "user" && type)) return "payment";
+  return type === "income" ? "income" : "refund";
+}
+
+function otherSide(r: Row): Row | undefined {
+  return r.pair ? state.rows.find((x) => x.pair === r.pair && x !== r) : undefined;
+}
+
+function toTx(r: Row): Tx {
+  const { statements, pair: _pair, afterAnchor: _after, ...rest } = r;
+  const { name, currency } = account(r.accountId);
+  const other = otherSide(r);
+  const there = other && account(other.accountId);
+  return {
+    ...rest, shop: shopOf(r.name), currency, kind: kindOf(r), account: name,
+    ...(statements.length && { statement: statements[0] }),
+    ...(there && { transfer: { otherId: other.id, otherAccount: there.name, otherAmount: other.amount, otherCurrency: there.currency } }),
+  };
+}
+
+const isIncome = (t: Tx) => !t.excluded && t.kind === "income";
+const isSpending = (t: Tx) => !t.excluded && (t.kind === "expense" || t.kind === "refund");
+
+/** All rows of a filter, newest first. Every total below is made from this. */
+function find(f: TxFilter): Tx[] {
+  const text = f.text?.trim().toLowerCase();
+  if (f.from) realDay(f.from);
+  if (f.to) realDay(f.to);
+  return state.rows
+    .filter((r) => f.statementId === undefined || r.statements.some((s) => s.id === f.statementId))
+    .map(toTx)
+    .filter((t) =>
+      (!text || named(t.name, text) || t.note.toLowerCase().includes(text) || Number(text) === t.amount) &&
+      (!f.from || t.date >= f.from) &&
+      (!f.to || t.date <= f.to) &&
+      (!f.accountIds || f.accountIds.includes(t.accountId)) &&
+      (!f.categories || f.categories.includes(t.category)) &&
+      (!f.kind || (f.kind === "transfer" ? t.kind === "transfer" : t.kind !== "transfer" && t.direction === f.kind)) &&
+      (f.min === undefined || t.amount >= f.min) &&
+      (f.max === undefined || t.amount <= f.max) &&
+      (f.excluded === undefined || !!t.excluded === f.excluded) &&
+      (!f.currency || t.currency === f.currency) &&
+      (!f.counts || (f.counts !== "spending" && isIncome(t)) || (f.counts !== "income" && isSpending(t))))
+    .sort(newest);
+}
+
+function sums(list: Tx[]): Sum[] {
+  const of = (currency: string, direction: string) => total(list.filter((t) => t.currency === currency && t.direction === direction).map((t) => t.amount));
+  return currencies().filter((c) => list.some((t) => t.currency === c)).map((currency) => ({ currency, in: of(currency, "in"), out: of(currency, "out") }));
+}
+
+const income = (f: TxFilter) => total(find({ ...f, counts: "income" }).map(signed));
+const spent = (f: TxFilter) => total(find({ ...f, counts: "spending" }).map((t) => -signed(t))) || 0; // never -0
+
+// ── Queries ──────────────────────────────────────────────────────────────────
+
+function balanceOn(a: StoredAccount, day: string): number {
+  const mine = state.rows.filter((r) => r.accountId === a.id);
+  const { date, amount } = a.anchor ?? { date: "", amount: 0 };
+  if (day < date) return round(amount - total(mine.filter((r) => r.date > day && r.date <= date && !r.afterAnchor).map(signed)));
+  const since = mine.filter((r) => (r.date > date && r.date <= day) || (r.date === date && r.afterAnchor));
+  return round(amount + total(since.map(signed)));
+}
+
+/** The end of the last statement that counts, or the last payment. */
+function dataUntil(a: StoredAccount): string | null {
+  const days = [
+    ...state.rows.filter((r) => r.accountId === a.id && r.date <= TODAY).map((r) => r.date),
+    ...state.statements.filter((s) => s.accountId === a.id && s.status !== "held").map((s) => s.end),
+  ];
+  return days.sort().at(-1) ?? null;
+}
+
+const inUse = (id: number) => [...state.rows, ...state.statements, ...state.goals].some((x) => x.accountId === id);
+
+function accountTotals(day = TODAY) {
+  realDay(day);
+  const accounts = [...state.accounts].sort((a, b) => Number(a.closed) - Number(b.closed)).map((a): Account => {
+    const last = state.statements.filter((s) => s.accountId === a.id && s.status !== "held").sort((x, y) => y.end.localeCompare(x.end))[0];
+    return {
+      id: a.id, name: a.name, type: a.type, currency: a.currency, balance: balanceOn(a, day),
+      balanceDate: a.anchor?.date ?? null, asOf: dataUntil(a), closed: a.closed,
+      inUse: inUse(a.id),
+      lastStatement: last ? { id: last.id, file: last.file, end: last.end } : null,
+      importDue: !a.closed && !!last && last.end < plusDays(TODAY, -35),
+      question: a.question,
+    };
+  });
+  const totals: Money[] = currencies()
+    .filter((c) => accounts.some((a) => a.currency === c))
+    .map((currency) => ({ currency, amount: total(accounts.filter((a) => a.currency === currency).map((a) => a.balance)) }));
+  const main = mainCurrency();
+  const converted = totals.map((t) => (t.currency === main ? t.amount : t.amount * (state.rates.find((r) => r.from === t.currency)?.rate ?? NaN)));
+  const combined = totals.length > 1 && !converted.some(Number.isNaN) ? { currency: main, amount: total(converted) } : null;
+  return { accounts, totals, combined, rates: state.rates };
+}
+
+function quality(currency?: string): Quality {
+  const mine = (accountId: number) => !currency || account(accountId).currency === currency;
+  const statements = state.statements.filter((s) => mine(s.accountId));
+  return {
+    matchesWaiting: state.matches.filter((m) => [m.first, m.second].some((id) => mine(get(state.rows, id, "payment").accountId))).length,
+    heldStatements: statements.filter((s) => s.status === "held").length,
+    uncheckedStatements: statements.filter((s) => ["unverified", "accepted"].includes(s.status) && !s.checked).length,
+    gaps: state.gaps.filter((g) => mine(g.accountId)),
+  };
+}
+
+function budgetsOf(month: string): Budget[] {
+  return state.budgets.map((b) => {
+    const used = spent({ ...inMonth(month), currency: b.currency, categories: [b.category] });
+    return { ...b, spent: used, left: round(b.limit - used) };
+  });
+}
+
+function leftToSpend(month: string, currency: string): LeftToSpend | null {
+  if (month !== TODAY.slice(0, 7) || currency !== mainCurrency()) return null;
+  if (state.monthlyIncome === null) return { state: "no_income" };
+  const old = (a: StoredAccount) => !a.closed && ["checking", "credit"].includes(a.type) && (dataUntil(a) ?? "") < plusDays(TODAY, -7);
+  if (state.accounts.some(old)) return { state: "old_data" };
+  const budgets = budgetsOf(month).filter((b) => b.currency === currency);
+  const due = state.subscriptions.filter((s) =>
+    s.currency === currency && s.nextDate.startsWith(month) && !s.lastDate.startsWith(month) && !budgets.some((b) => b.category === s.category));
+  const parts = {
+    income: state.monthlyIncome,
+    spent: spent({ ...inMonth(month), currency }),
+    budgets: total(budgets.map((b) => Math.max(0, b.left))),
+    subscriptions: total(due.map((s) => s.amount)),
+  };
+  return { state: "ok", amount: round(parts.income - parts.spent - parts.budgets - parts.subscriptions), ...parts };
+}
+
+function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { month?: string; currency?: string }): Overview {
+  const thisMonth = TODAY.slice(0, 7);
+  const shown = { ...inMonth(month), currency };
+  const withData = [...new Set(find({ currency }).map((t) => t.date.slice(0, 7)))];
+  const byCategory = [...group(find({ ...shown, counts: "spending" }), (t) => t.category ?? "").values()]
+    .map((list) => ({ category: list[0].category, amount: total(list.map((t) => -signed(t))) }))
+    .sort((a, b) => b.amount - a.amount);
+  const rest = byCategory.slice(5);
+  const subscriptions = state.subscriptions.filter((s) => s.currency === currency).sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+  return {
+    month, thisMonth, months: [...new Set([thisMonth, ...withData])].sort().reverse(), latestMonth: withData[0] ?? null,
+    currency, currencies: currencies(),
+    count: find(shown).length,
+    spent: spent(shown), income: income(shown), net: round(income(shown) - spent(shown)),
+    leftToSpend: leftToSpend(month, currency),
+    byMonth: monthsUpTo(month, 6).map((m) => ({
+      month: m, income: income({ ...inMonth(m), currency }), spent: spent({ ...inMonth(m), currency }),
+    })),
+    categories: byCategory.slice(0, 5),
+    others: rest.length ? { categories: rest.map((c) => c.category), amount: total(rest.map((c) => c.amount)) } : null,
+    budgets: budgetsOf(month).filter((b) => b.currency === currency).sort((a, b) => b.spent / b.limit - a.spent / a.limit).slice(0, 4),
+    subscriptions, subscriptionsTotal: total(subscriptions.map((s) => s.amount)),
+    ...accountTotals(),
+    uncategorized: find({ categories: [null], counts: "both" }).length,
+    quality: quality(currency),
+  };
+}
+
+function goal(g: State["goals"][number]): Goal {
+  const a = state.accounts.find((x) => x.id === g.accountId);
+  const balance = a ? balanceOn(a, TODAY) : 0;
+  const owed = Math.max(0, -balance);
+  const rest = !a ? g.target : g.kind === "debt" ? owed : Math.max(0, round(g.target - balance));
+  // Whole months from today; in the last one everything is needed.
+  const months = g.targetDate
+    ? (Number(g.targetDate.slice(0, 4)) - Number(TODAY.slice(0, 4))) * 12 + Number(g.targetDate.slice(5, 7)) - Number(TODAY.slice(5, 7)) -
+      (g.targetDate.slice(8) < TODAY.slice(8) ? 1 : 0)
+    : 0;
+  return {
+    id: g.id, name: g.name, kind: g.kind, accountId: g.accountId, account: a?.name ?? null, currency: a?.currency ?? mainCurrency(),
+    target: g.target, reached: a ? Math.max(0, g.kind === "debt" ? round(g.target - owed) : balance) : 0, rest, targetDate: g.targetDate,
+    monthly: a && rest > 0 && g.targetDate && g.targetDate > TODAY ? round(rest / Math.max(1, months)) : null,
+    problem: !a ? "no_account" : state.goals.some((x) => x.accountId === g.accountId && x.id < g.id) ? "not_counted" : null,
+  };
+}
+
+function shops(): Shop[] {
+  const size = (s: Shop) => Math.max(...s.sums.map((x) => x.in + x.out));
+  return [...group(find({ categories: [null], counts: "both" }), (t) => shopOf(t.name))]
+    .map(([shop, list]) => ({ shop, name: list[0].name, count: list.length, sums: sums(list) }))
+    .sort((a, b) => size(b) - size(a));
+}
+
+/** The same walk as `statement::check`. */
+function check(s: Pick<StoredStatement, "opening" | "closing" | "rows">): { check: Statement["check"]; break: Break | null } {
+  const rows = s.rows.filter((r) => !r.ignored);
+  const unknown = rows.findIndex((r) => r.direction === null);
+  if (unknown >= 0) return { check: "held", break: { row: unknown, rowId: rows[unknown].id, line: rows[unknown].line, expected: null, printed: null } };
+  if (s.opening === null || (s.closing === null && !rows.some((r) => r.balance !== null))) return { check: "unverified", break: null };
+  let running = s.opening;
+  for (const [row, r] of rows.entries()) {
+    running = round(running + signed(r));
+    if (r.balance !== null && r.balance !== running)
+      return { check: "held", break: { row, rowId: r.id, line: r.line, expected: running, printed: r.balance } };
+  }
+  return s.closing === null || s.closing === running
+    ? { check: "verified", break: null }
+    : { check: "held", break: { row: null, rowId: null, line: null, expected: running, printed: s.closing } };
+}
+
+function statementInfo(s: StoredStatement): StatementInfo {
+  const { name, currency } = account(s.accountId);
+  const { id, file, accountId, start, end, status, checked } = s;
+  return { id, file, accountId, account: name, currency, start, end, status, checked, rowCount: s.rows.filter((r) => !r.ignored).length };
+}
+
+/** Also in another file, or typed by hand: stays when the statement goes. */
+const stays = (r: Row) => r.statements.length > 1 || r.source === "manual";
+
+function statement(id: number): Statement {
+  const s = get(state.statements, id, "statement");
+  const mine = state.rows.filter((r) => r.statements.some((x) => x.id === id));
+  const gone = mine.filter((r) => !stays(r));
+  // Statements from the fixtures have no printed balances, so what was found then still holds.
+  const result = s.status === "held" ? check(s) : { check: s.status === "accepted" ? ("held" as const) : s.status, break: null };
+  return {
+    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, rows: s.rows,
+    removal: s.status === "held" ? null : { removed: gone.length, edited: gone.filter((r) => r.edited).length, stay: mine.length - gone.length },
+  };
+}
+
+const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) => FinanceQueries[K]["answer"] } = {
+  transactions({ filter, offset, limit }) {
+    const found = find(filter);
+    return { rows: found.slice(offset, offset + limit), total: found.length, sums: sums(found), quality: quality() };
+  },
+  overview,
+  accounts: ({ on }) => ({ ...accountTotals(on), quality: quality() }),
+  budgets({ month }) {
+    const currency = mainCurrency();
+    const months = monthsUpTo(TODAY, 4).slice(0, 3);
+    const full = months.every((m) => find({ ...inMonth(m), currency }).length);
+    const free = state.categories.filter((c) => c.type === "expense" && !state.budgets.some((b) => b.category === c.name && b.currency === currency));
+    const suggestions = free
+      .map((c) => ({ category: c.name, currency, amount: round(total(months.map((m) => spent({ ...inMonth(m), currency, categories: [c.name] }))) / 3) }))
+      .filter((s) => full && s.amount > 0);
+    return { budgets: budgetsOf(month), suggestions, quality: quality() };
+  },
+  goals: () => ({ goals: state.goals.map(goal) }),
+  categories: () => ({
+    categories: state.categories.map((c) => ({
+      ...c,
+      count: state.rows.filter((r) => r.category === c.name).length,
+      budgets: state.budgets.filter((b) => b.category === c.name).length,
+      rules: state.rules.filter((r) => r.category === c.name).length,
+    })),
+  }),
+  rules: () => ({
+    rules: state.rules.map((r) => ({ ...r, count: state.rows.filter((t) => named(t.name, r.contains)).length })),
+    shops: shops(),
+  }),
+  subscriptions: () => ({
+    subscriptions: state.subscriptions,
+    totals: [...group(state.subscriptions, (s) => s.currency)].map(([currency, list]) => ({ currency, amount: total(list.map((s) => s.amount)) })),
+  }),
+  statements: () => ({
+    statements: state.statements
+      .map(statementInfo)
+      .sort((a, b) => Number(b.status === "held") - Number(a.status === "held") || b.end.localeCompare(a.end) || b.id - a.id),
+  }),
+  statement: ({ id }) => statement(id),
+  reviews: () => ({
+    matches: state.matches.map((m) => ({ ...m, first: toTx(get(state.rows, m.first, "payment")), second: toTx(get(state.rows, m.second, "payment")) })),
+    quality: quality(),
+  }),
+  changes: () => ({ changes: changes.slice(0, 50).map(({ before: _before, ...c }) => c) }),
+  money_settings: () => ({ currency: state.currency, monthlyIncome: state.monthlyIncome }),
+};
+
+export async function financeQuery<K extends keyof FinanceQueries>(name: K, args: FinanceQueries[K]["args"]): Promise<FinanceQueries[K]["answer"]> {
+  if (!queries[name]) throw `unknown query: ${name}`;
+  return structuredClone(queries[name](args));
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
+/** The longest text wins; of equal length, the older rule. */
+function ruleFor(name: string, rules = state.rules) {
+  return rules.filter((r) => named(name, r.contains)).sort((a, b) => b.contains.length - a.contains.length || a.id - b.id)[0];
+}
+
+/** Rows this rule changes, or would change: never one the user has categorized. */
+function older(rule: State["rules"][number]): Row[] {
+  const rules = [...state.rules.filter((r) => r.id !== rule.id), rule];
+  return state.rows.filter((r) =>
+    r.category !== rule.category && r.categoryBy !== "user" && !["transfer", "payment"].includes(kindOf(r)) && ruleFor(r.name, rules) === rule);
+}
+
+function checkCategory(name: string) {
+  if (!state.categories.some((c) => c.name === name)) throw `There is no category "${name}".`;
+}
+
+function categorize(r: Row, category: string | null | undefined) {
+  if (category) {
+    checkCategory(category);
+    Object.assign(r, { category, categoryBy: "user" });
+  } else {
+    const rule = category === null ? undefined : ruleFor(r.name);
+    Object.assign(r, { category: rule?.category ?? null, categoryBy: rule ? "rule" : null });
+  }
+}
+
+function addRow(f: TxFields, more: Partial<Row> = {}): Row {
+  positive(f.amount);
+  realDay(f.date);
+  const { anchor } = account(f.accountId);
+  const row: Row = {
+    id: state.nextId++, date: f.date, name: f.name, note: f.note ?? "", amount: f.amount, direction: f.direction, accountId: f.accountId,
+    category: null, categoryBy: null, excluded: null, edited: false, source: "manual", statements: [], pair: null,
+    afterAnchor: !!anchor?.typedToday && anchor.date === f.date, ...more,
+  };
+  state.rows.push(row);
+  return row;
+}
+
+function removeRows(ids: Set<number>) {
+  for (const r of state.rows) if (ids.has(r.id) && r.pair) for (const o of state.rows) if (o !== r && o.pair === r.pair) o.pair = null;
+  state.rows = state.rows.filter((r) => !ids.has(r.id));
+  state.matches = state.matches.filter((m) => !ids.has(m.first) && !ids.has(m.second));
+}
+
+function pairUp(a: Row, b: Row) {
+  if (a.pair || b.pair) throw "This payment is already part of a transfer.";
+  if (a.accountId === b.accountId || a.direction === b.direction) throw "A transfer needs money out of one account and into another.";
+  if (account(a.accountId).currency === account(b.accountId).currency && a.amount !== b.amount) throw "Both sides must have the same amount.";
+  a.pair = b.pair = state.nextId++;
+  a.excluded = b.excluded = null;
+  state.matches = state.matches.filter((m) => ![a.id, b.id].some((id) => id === m.first || id === m.second));
+}
+
+function renameCategory(from: string, to: string | null) {
+  for (const r of state.rows) if (r.category === from) Object.assign(r, { category: to, categoryBy: to && r.categoryBy });
+  if (to) for (const r of state.rules) if (r.category === from) r.category = to;
+  state.rules = state.rules.filter((r) => r.category !== from);
+}
+
+/** Puts a statement's rows into the ledger. `afterBalance`: lines the user says came after the typed balance. */
+function file(s: StoredStatement, status: StoredStatement["status"], afterBalance: number[] = []): Omit<Imported, "change"> {
+  s.status = status;
+  const a = account(s.accountId);
+  if (!a.anchor && status === "verified") a.anchor = { date: plusDays(s.start, -1), amount: s.opening!, typedToday: false };
+  const before = state.rows.filter((r) => r.accountId === a.id);
+  const near = (r: Row, date: string) => r.date >= plusDays(date, -3) && r.date <= plusDays(date, 3);
+  const out = { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0 };
+  for (const p of s.rows.filter((r) => !r.ignored)) {
+    const ref = { id: s.id, file: s.file, page: p.page, line: p.line, text: p.added ? "" : `${p.printed.date} ${p.printed.description} ${signed(p.printed).toFixed(2)}` };
+    const like = before.filter((r) => r.amount === p.amount && r.direction === p.direction && !r.statements.some((x) => x.id === s.id));
+    const same = like.find((r) => r.date === p.date && r.name === p.description);
+    if (same) {
+      same.statements.push(ref);
+      out.alreadyThere++;
+      continue;
+    }
+    const row = addRow(
+      { accountId: a.id, direction: p.direction!, name: p.description, amount: p.amount, date: p.date },
+      { source: "import", statements: [ref], afterAnchor: afterBalance.includes(p.line) },
+    );
+    categorize(row, undefined);
+    out.added++;
+    if (row.category) out.categorized++;
+    const twin = like.find((r) => near(r, p.date));
+    if (twin) {
+      state.matches.push({ id: state.nextId++, kind: "same", reason: "near", first: twin.id, second: row.id });
+      out.toReview++;
+    }
+  }
+  return out;
+}
+
+function heldStatement(id: number): StoredStatement {
+  const s = get(state.statements, id, "statement");
+  if (s.status !== "held") throw "This statement is already in your payments.";
+  return s;
+}
+
+function waiting(ids: number[]) {
+  const found = state.matches.filter((m) => ids.includes(m.id));
+  if (!found.length) throw "This was already decided.";
+  state.matches = state.matches.filter((m) => !ids.includes(m.id));
+  return found;
+}
+
+type Extra<K extends keyof FinanceActions> = K extends keyof FinanceAnswers ? FinanceAnswers[K] : void;
+
+const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceActions[K]) => Extra<K> } = {
+  add_transaction(f) {
+    const row = addRow(f);
+    categorize(row, f.category ?? undefined);
+    const { anchor } = account(f.accountId);
+    return { id: row.id, beforeBalance: !!anchor && f.date <= anchor.date && !row.afterAnchor };
+  },
+  update_transaction({ id, set }) {
+    const r = get(state.rows, id, "payment");
+    const { category, ...fields } = set;
+    if (r.pair && (fields.amount ?? r.amount) !== r.amount) throw "Unlink the transfer first.";
+    if (r.pair && ((fields.accountId ?? r.accountId) !== r.accountId || (fields.direction ?? r.direction) !== r.direction)) throw "Unlink the transfer first.";
+    if (fields.amount !== undefined) positive(fields.amount);
+    if (fields.date !== undefined) realDay(fields.date);
+    if (account(fields.accountId ?? r.accountId).currency !== account(r.accountId).currency) throw "That account has another currency.";
+    Object.assign(r, fields);
+    if (Object.keys(fields).length) r.edited = true;
+    if (category !== undefined) categorize(r, category);
+    return { count: 1 };
+  },
+  delete_transactions({ ids }) {
+    const rows = state.rows.filter((r) => ids.includes(r.id));
+    const gone = new Set(rows.flatMap((r) => [r.id, otherSide(r)?.id ?? r.id]));
+    removeRows(gone);
+    return { count: gone.size };
+  },
+  set_category({ ids, category }) {
+    const rows = state.rows.filter((r) => ids.includes(r.id) && kindOf(r) !== "transfer");
+    for (const r of rows) categorize(r, category);
+    const shop = rows.length ? shopOf(rows[0].name) : "";
+    const one = !!shop && rows.every((r) => shopOf(r.name) === shop);
+    if (!category || !one || ruleFor(rows[0].name)?.category === category) return { count: rows.length, offer: null };
+    const id = state.rules.find((r) => r.contains === shop)?.id ?? state.nextId;
+    return { count: rows.length, offer: { shop, name: rows[0].name, more: older({ id, contains: shop, category }).length } };
+  },
+  set_excluded({ ids, value }) {
+    const rows = state.rows.filter((r) => ids.includes(r.id) && !r.pair);
+    for (const r of rows) r.excluded = value;
+    return { count: rows.length };
+  },
+  link_transfer(a) {
+    const r = get(state.rows, a.id, "payment");
+    if ("outside" in a) {
+      if (r.pair) throw "This payment is already part of a transfer.";
+      r.excluded = "transfer";
+    } else if ("otherId" in a) {
+      pairUp(r, get(state.rows, a.otherId, "payment"));
+    } else {
+      const sameCurrency = account(a.accountId).currency === account(r.accountId).currency;
+      if (!sameCurrency && !a.otherAmount) throw "The accounts have different currencies. How much arrived?";
+      const direction = r.direction === "in" ? "out" : "in";
+      pairUp(r, addRow({ accountId: a.accountId, direction, name: r.name, amount: sameCurrency ? r.amount : a.otherAmount!, date: r.date }));
+    }
+  },
+  unlink_transfer({ id }) {
+    const r = get(state.rows, id, "payment");
+    if (!r.pair && r.excluded !== "transfer") throw "This payment isn't a transfer.";
+    const other = otherSide(r);
+    r.pair = r.excluded = null;
+    if (other) other.pair = null;
+  },
+  save_account({ id, name, type, currency, balance }) {
+    if (state.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase() && a.id !== id)) throw `There is already an account "${name}".`;
+    if (balance && realDay(balance.date) > TODAY) throw "The day of the balance can't be in the future.";
+    let a: StoredAccount;
+    if (id === undefined) {
+      a = { id: state.nextId++, name, type, currency, closed: false, question: null, anchor: null };
+      state.accounts.push(a);
+    } else {
+      a = account(id);
+      if (a.currency !== currency && inUse(id)) throw "The currency can't change, because this account is in use.";
+      Object.assign(a, { name, type, currency });
+    }
+    if (balance) {
+      a.anchor = { ...balance, typedToday: balance.date === TODAY };
+      a.question = null;
+      for (const r of state.rows) if (r.accountId === a.id) r.afterAnchor = false;
+    }
+    return { id: a.id };
+  },
+  close_account: ({ id }) => void (account(id).closed = true),
+  reopen_account: ({ id }) => void (account(id).closed = false),
+  delete_account({ id }) {
+    account(id);
+    if (inUse(id)) throw "This account is in use. Close it instead.";
+    state.accounts = state.accounts.filter((a) => a.id !== id);
+  },
+  use_statement_balance({ accountId }) {
+    const a = account(accountId);
+    if (!a.question) throw "There is no open question about this account.";
+    a.anchor = { date: a.question.date, amount: a.question.statement, typedToday: false };
+    a.question = null;
+  },
+  save_rate({ from, rate }) {
+    if (from === mainCurrency()) throw `${from} is already the main currency.`;
+    state.rates = state.rates.filter((r) => r.from !== from);
+    if (rate === null) return;
+    positive(rate);
+    state.rates.push({ from, rate, date: TODAY });
+  },
+  save_budget({ category, currency, limit }) {
+    checkCategory(category);
+    positive(limit);
+    const b = state.budgets.find((x) => x.category === category && x.currency === currency);
+    if (b) b.limit = limit;
+    else state.budgets.push({ id: state.nextId++, category, currency, limit });
+  },
+  delete_budget({ id }) {
+    get(state.budgets, id, "budget");
+    state.budgets = state.budgets.filter((b) => b.id !== id);
+  },
+  save_goal({ id, ...g }) {
+    account(g.accountId);
+    positive(g.target);
+    if (g.targetDate) realDay(g.targetDate);
+    if (state.goals.some((x) => x.accountId === g.accountId && x.id !== id)) throw "This account already has a goal.";
+    if (id !== undefined) Object.assign(get(state.goals, id, "goal"), g);
+    else state.goals.push({ id: (id = state.nextId++), ...g });
+    return { id };
+  },
+  delete_goal({ id }) {
+    get(state.goals, id, "goal");
+    state.goals = state.goals.filter((g) => g.id !== id);
+  },
+  save_category(a) {
+    const id = "id" in a ? a.id : undefined;
+    if (state.categories.some((c) => c.name.toLowerCase() === a.name.toLowerCase() && c.id !== id)) throw `There is already a category "${a.name}".`;
+    if ("type" in a) {
+      state.categories.push({ id: state.nextId, name: a.name, type: a.type });
+      return { id: state.nextId++ };
+    }
+    const c = get(state.categories, a.id, "category");
+    for (const b of state.budgets) if (b.category === c.name) b.category = a.name;
+    if (c.name !== a.name) renameCategory(c.name, a.name);
+    c.name = a.name;
+    return { id: a.id };
+  },
+  merge_category({ id, intoId }) {
+    const [from, into] = [get(state.categories, id, "category"), get(state.categories, intoId, "category")];
+    if (from === into || from.type !== into.type) throw "Only two categories of the same type can be merged.";
+    renameCategory(from.name, into.name);
+    state.budgets = state.budgets.filter((b) => b.category !== from.name);
+    state.categories = state.categories.filter((c) => c !== from);
+  },
+  delete_category({ id }) {
+    const c = get(state.categories, id, "category");
+    renameCategory(c.name, null);
+    state.budgets = state.budgets.filter((b) => b.category !== c.name);
+    state.categories = state.categories.filter((x) => x !== c);
+  },
+  save_rule({ id, contains, category, alsoOlder }) {
+    const text = contains.trim().toLowerCase();
+    if (!text) throw "Type a part of the name.";
+    checkCategory(category);
+    const known = state.rules.find((r) => r.contains === text);
+    if (known && id !== undefined && known.id !== id) throw `There is already a rule for "${text}".`;
+    let rule = id !== undefined ? get(state.rules, id, "rule") : known;
+    if (rule) Object.assign(rule, { contains: text, category });
+    else state.rules.push((rule = { id: state.nextId++, contains: text, category }));
+    const rows = older(rule);
+    if (alsoOlder) for (const r of rows) Object.assign(r, { category, categoryBy: "rule" });
+    return { id: rule.id, older: rows.length };
+  },
+  delete_rule({ id }) {
+    get(state.rules, id, "rule");
+    state.rules = state.rules.filter((r) => r.id !== id);
+  },
+  remove_statement({ id }) {
+    const s = get(state.statements, id, "statement");
+    if (s.status === "held") throw "This statement isn't in your payments yet.";
+    const mine = state.rows.filter((r) => r.statements.some((x) => x.id === id));
+    removeRows(new Set(mine.filter((r) => !stays(r)).map((r) => r.id)));
+    for (const r of mine) r.statements = r.statements.filter((x) => x.id !== id);
+    state.statements = state.statements.filter((x) => x !== s);
+    const a = account(s.accountId);
+    if (a.question?.statementId === id) a.question = null;
+    if (a.anchor?.date === plusDays(s.start, -1) && a.anchor.amount === s.opening) {
+      const next = state.statements.filter((x) => x.accountId === a.id && x.status === "verified").sort((x, y) => x.start.localeCompare(y.start))[0];
+      a.anchor = next ? { date: plusDays(next.start, -1), amount: next.opening!, typedToday: false } : null;
+    }
+  },
+  mark_checked: ({ id }) => void (get(state.statements, id, "statement").checked = true),
+  dismiss({ kind, key }) {
+    const asked = state.accounts.find((a) => a.question?.key === key);
+    if (kind === "balance" && asked) asked.question = null;
+    else if (kind === "gap" && state.gaps.some((g) => g.key === key)) state.gaps = state.gaps.filter((g) => g.key !== key);
+    else if (kind === "recurring" && state.subscriptions.some((s) => s.id === key)) state.subscriptions = state.subscriptions.filter((s) => s.id !== key);
+    else if (kind === "bill") {
+      const t = toTx(get(state.rows, Number(key), "payment"));
+      const { shop } = t;
+      // Up to 20 % apart is the same one.
+      if (state.subscriptions.some((s) => s.shop === shop && s.currency === t.currency && t.amount <= s.min * 1.2 && t.amount * 1.2 >= s.max)) return;
+      state.subscriptions.push({
+        id: `${shop}:${t.amount}`, shop, name: t.name, category: t.category, currency: t.currency, amount: t.amount, min: t.amount, max: t.amount,
+        lastDate: t.date, nextDate: plusDays(t.date, 30), byHand: true,
+      });
+    } else throw "This is no longer open.";
+  },
+  forget_layout: ({ id }) => void (state.layouts = state.layouts.filter((l) => l !== id)),
+  fix_statement_row({ id, ...fix }) {
+    if (fix.date !== undefined) realDay(fix.date);
+    const s = state.statements.find((x) => x.rows.some((r) => r.id === id));
+    if (!s) throw `There is no statement row with the id ${id}.`;
+    const r = heldStatement(s.id).rows.find((x) => x.id === id)!;
+    Object.assign(r, fix);
+    r.changed = (["date", "description", "amount", "direction"] as const).some((k) => r[k] !== r.printed[k]);
+    return { statement: statement(s.id) };
+  },
+  add_statement_row({ id, after, ...printed }) {
+    positive(printed.amount);
+    realDay(printed.date);
+    const { rows } = heldStatement(id);
+    const row = { ...printed, id: state.nextId++, page: 0, line: 0, added: true, ignored: false, changed: false, balance: null, printed };
+    rows.splice(rows.findIndex((r) => r.id === after) + 1, 0, row);
+    return { statement: statement(id) };
+  },
+  finish_statement({ id, accept }) {
+    const s = heldStatement(id);
+    if (s.rows.some((r) => !r.ignored && r.direction === null)) throw "Some rows don't say if money came in or went out.";
+    const result = check(s).check;
+    if (result === "held" && !accept) throw "The balance doesn't add up yet.";
+    return file(s, result === "held" ? "accepted" : result);
+  },
+  discard_statement({ id }) {
+    const s = heldStatement(id);
+    state.statements = state.statements.filter((x) => x !== s);
+  },
+  confirm_matches({ ids }) {
+    for (const m of waiting(ids)) {
+      const [first, second] = [m.first, m.second].map((id) => state.rows.find((r) => r.id === id));
+      if (!first || !second) continue; // settled by an earlier one in the list
+      if (m.kind === "transfer") {
+        pairUp(first, second);
+        continue;
+      }
+      // What the user typed comes first; the other one fills what is missing.
+      const [a, b] = second.source === "manual" ? [second, first] : [first, second];
+      const { category, categoryBy } = a.category ? a : b;
+      Object.assign(first, { source: a.source, note: a.note || b.note, excluded: a.excluded ?? b.excluded, category, categoryBy });
+      first.statements.push(...second.statements);
+      removeRows(new Set([second.id]));
+    }
+  },
+  reject_matches: ({ ids }) => void waiting(ids),
+  save_money_settings({ currency, monthlyIncome }) {
+    if (currency && currency !== state.currency) Object.assign(state, { currency, monthlyIncome: null, rates: [] });
+    if (monthlyIncome !== undefined) state.monthlyIncome = monthlyIncome;
+  },
+};
+
+/** Runs `f` as one change that can be undone, or not at all. */
+function recorded<T>(label: string, isImport: boolean, f: () => T): { change: number | null; out: T } {
+  const before = structuredClone(state);
+  let out: T;
+  try {
+    out = f();
+  } catch (e) {
+    state = before;
+    throw e;
+  }
+  const text = (r: Row) => JSON.stringify(r);
+  const old = new Map(before.rows.map((r) => [r.id, text(r)]));
+  const now = new Map(state.rows.map((r) => [r.id, text(r)]));
+  const count = [...new Set([...old.keys(), ...now.keys()])].filter((id) => old.get(id) !== now.get(id)).length;
+  if (JSON.stringify(before) === JSON.stringify(state)) return { change: null, out };
+  changes.unshift({ id: ++changeId, label, by: "user", time: `${TODAY} 10:00`, count, import: isImport, before });
+  return { change: changeId, out };
+}
+
+/** shortcut: only the newest changes, in one piece. Rust allows more: only later changes to the same rows are in the way. */
+function undo({ ids }: FinanceActions["undo"]): ActionAnswer<"undo"> {
+  if (!ids.length || ids.some((id) => !changes.some((c) => c.id === id))) throw "This change can no longer be undone.";
+  const last = changes.findIndex((c) => c.id === Math.min(...ids));
+  const blockedBy = changes.slice(0, last).filter((c) => !ids.includes(c.id)).map(({ before: _before, ...c }) => c);
+  if (!blockedBy.length) {
+    state = changes[last].before;
+    changes = changes.slice(last + 1);
+  }
+  return { change: null, blockedBy };
+}
+
+export async function financeAction<K extends keyof FinanceActions>(name: K, args: FinanceActions[K]): Promise<ActionAnswer<K>> {
+  if (name === "undo") return undo(args as FinanceActions["undo"]) as unknown as ActionAnswer<K>;
+  const act = actions[name as keyof typeof actions] as ((args: FinanceActions[K]) => object | void) | undefined;
+  if (!act) throw `unknown action: ${name}`;
+  const words = name.replaceAll("_", " ");
+  const { change, out } = recorded(words[0].toUpperCase() + words.slice(1), name === "finish_statement", () => act(structuredClone(args)));
+  return structuredClone({ change, ...out }) as ActionAnswer<K>;
+}
+
+// ── Files ────────────────────────────────────────────────────────────────────
+// The file name picks the case:
+//   scan, locked (password "secret")   refused
+//   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
+//   broken                             held
+//   nodirection                        held: one row doesn't say if money came in or went out
+//   nobalance                          no balances; with typed ones (1000 and 903.80) it is checked
+//   overlap                            one payment is there already, one is maybe
+//   pending                            3 left out, the first rows of the file
+//   known                              read with a remembered layout, which also suggests the account
+// Anything else is fine.
+
+const FIRST_LINE = 2; // the header is line 1
+export type FileArgs = { path: string; accountId: number | null; choices: Choices; password: string | null; balances: Balances | null };
+
+type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" };
+
+/** All rows of the file. A row's place in here is its position, whatever is left out later. */
+function fileRows(path: string): FileRow[] {
+  const out = (date: string, description: string, amount: number, special?: FileRow["special"]): FileRow => ({ date, description, amount, direction: "out", special });
+  if (path.includes("overlap")) return [out("2026-12-12", "GREEN BASKET 1212", 81.9), out("2026-12-17", "KIOSK AT THE CORNER", 17.3)];
+  return [
+    ...(path.includes("pending") ? [1, 2, 3].map((n) => out("2026-12-20", `PENDING ${n}`, n, "pending")) : []),
+    ...(path.includes("foreign") ? [out("2026-12-18", "FJORD HOTEL", 40, "foreign")] : []),
+    out("2026-12-18", "GREEN BASKET 1812", 31.2),
+    { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), ...(path.includes("nodirection") && { direction: null }) },
+    out("2026-12-19", "STREET PIANO", 5),
+    ...(path.includes("totals") ? [out("2026-12-19", "Total", 96.2, "total")] : []),
+  ];
+}
+
+function read(a: FileArgs): Preview & { stored?: StoredStatement } {
+  const name = a.path.split("/").pop()!;
+  const problem = (code: string, text: string) => ({ problem: { code, text } });
+  if (state.statements.some((s) => s.file === name)) return problem("already_imported", "this file was already imported");
+  if (name.includes("scan")) return problem("no_text", "this PDF is a scan. zanto can't read it safely yet");
+  if (name.includes("locked") && a.password !== "secret")
+    return a.password ? problem("wrong_password", "the password is not correct") : problem("password_needed", "this file needs a password");
+
+  const mine = a.accountId === null ? null : account(a.accountId);
+  const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
+  const known = name.includes("known") && state.layouts.includes(1);
+  const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
+  const left = { pending: true, foreign: a.choices.otherCurrency === "skip", total: a.choices.totalRows !== "import" };
+  const kept = all.filter((r) => !r.special || !left[r.special]);
+  const rows = kept.map((r) => r.printed);
+  const noBalance = name.includes("nobalance");
+  const day = noBalance && !a.balances ? mine?.anchor?.date : undefined;
+  const sameDay = day && rows.some((r) => r.date === day)
+    ? { date: day, balance: mine!.anchor!.amount, rows: kept.filter((r) => r.printed.date === day).map((r) => ({ ...r.printed, position: r.position })) }
+    : null;
+  const asks: ReadFile["asks"] = [
+    ...(mine ? [] : ["account" as const]),
+    ...(name.includes("unclear") && a.choices.dayFirst === undefined ? ["dayFirst" as const] : []),
+    ...(amounts && a.choices.columns?.amount === undefined ? ["amountColumn" as const] : []),
+    ...(foreign && !a.choices.otherCurrency ? ["otherCurrency" as const] : []),
+    ...(totals && !a.choices.totalRows ? ["totalRows" as const] : []),
+    ...(sameDay && !a.choices.afterBalance ? ["afterBalance" as const] : []),
+  ];
+  const head: ReadFile = {
+    problem: null, file: name, account: mine?.name ?? null, currency: mine?.currency ?? null,
+    suggestedAccountId: known ? (state.accounts[0]?.id ?? null) : null,
+    columns: ["Date", "Description", "Amount", amounts ? "Amount (AED)" : "Balance", foreign ? "Currency" : "Branch"],
+    unusedColumns: foreign ? [] : [4],
+    sample: [["18/12/2026", "GREEN BASKET 1812", "-31.20", amounts ? "-114.60" : "968.80", foreign ? "SEK" : "12"]],
+    choices: { columns: { date: 0, description: 1, amount: 2, ...(!amounts && { balance: 3 }) }, dayFirst: true, decimal: ".", ...a.choices },
+    layoutId: known ? 1 : null, asks, amountColumns: amounts ? [2, 3] : [], otherCurrencies: foreign ? ["SEK"] : [],
+    totalRows: all.filter((r) => r.special === "total").map((r) => r.printed), sameDay, result: null,
+  };
+  if (!mine || asks.length) return head;
+
+  let running = 1000;
+  const stored: StoredStatement = {
+    id: 0, file: name, accountId: mine.id, start: rows[0].date, end: rows.at(-1)!.date, status: "held", checked: false,
+    opening: noBalance ? (a.balances?.opening ?? null) : running, closing: noBalance ? (a.balances?.closing ?? null) : null,
+    rows: kept.map(({ printed: r, position }): StatementRow => {
+      // "broken": the balance knows that it was 60.
+      running = round(running + (r.description === "HARBOR DENTAL" ? -60 : signed(r)));
+      return { ...r, id: 0, page: 1, line: position + FIRST_LINE, added: false, ignored: false, changed: false, balance: noBalance ? null : running, printed: r };
+    }),
+  };
+  const result = check(stored);
+  if (!noBalance) stored.closing = running;
+  const sum = (d: string) => total(rows.filter((r) => r.direction === d).map((r) => r.amount));
+  const until = mine.anchor?.date;
+  return {
+    ...head, stored,
+    result: {
+      status: result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
+      moneyIn: sum("in"), moneyOut: sum("out"), opening: stored.opening, openingConfirmed: stored.opening !== null, closing: stored.closing,
+      rows, pending: all.filter((r) => r.special === "pending").length,
+      beforeBalance: until ? kept.filter((r) => r.printed.date <= until && !a.choices.afterBalance?.includes(r.position)).length : 0,
+    },
+  };
+}
+
+export async function previewStatement(a: FileArgs): Promise<Preview> {
+  const { stored: _stored, ...answer } = read(a);
+  return structuredClone(answer) as Preview;
+}
+
+export async function importStatement(a: FileArgs): Promise<ImportAnswer> {
+  const { stored, ...answer } = read(a);
+  if (!stored) return structuredClone(answer.problem ? answer : { ...answer, imported: null }) as ImportAnswer;
+  const { change, out } = recorded(`Imported ${stored.file}`, true, () => {
+    const s = { ...stored, id: state.nextId++, rows: stored.rows.map((r) => ({ ...r, id: state.nextId++ })) };
+    state.statements.push(s);
+    const { check: status } = check(s);
+    return status === "held"
+      ? { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0 }
+      : file(s, status, a.choices.afterBalance?.map((position) => position + FIRST_LINE));
+  });
+  return structuredClone({ ...answer, imported: { change, ...out } }) as ImportAnswer;
+}
+
+reset();

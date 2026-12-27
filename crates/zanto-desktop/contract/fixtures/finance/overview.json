@@ -1,0 +1,65 @@
+{
+  "args": {
+    "month": "2026-12"
+  },
+  "answer": {
+    "month": "2026-12",
+    "thisMonth": "2026-12",
+    "months": ["2026-12", "2026-11", "2026-10", "2026-09"],
+    "latestMonth": "2026-12",
+    "currency": "USD",
+    "currencies": ["USD", "EUR"],
+    "count": 20,
+    "spent": 1499.6,
+    "income": 2600,
+    "net": 1100.4,
+    "leftToSpend": {"state": "ok", "amount": 876.72, "income": 2600, "spent": 1499.6, "budgets": 210.7, "subscriptions": 12.98},
+    "byMonth": [
+      {"month": "2026-07", "income": 0, "spent": 0},
+      {"month": "2026-08", "income": 0, "spent": 0},
+      {"month": "2026-09", "income": 2600, "spent": 1148.73},
+      {"month": "2026-10", "income": 2600, "spent": 1228.78},
+      {"month": "2026-11", "income": 2603.1, "spent": 1417.93},
+      {"month": "2026-12", "income": 2600, "spent": 1499.6}
+    ],
+    "categories": [
+      {"category": "Home", "amount": 900},
+      {"category": null, "amount": 230.5},
+      {"category": "Groceries", "amount": 128.7},
+      {"category": "Utilities", "amount": 72.6},
+      {"category": "Shopping", "amount": 47.2}
+    ],
+    "others": {"categories": ["Transport", "Eating out", "Gifts", "Fun"], "amount": 120.6},
+    "budgets": [
+      {"id": 3, "category": "Shopping", "currency": "USD", "limit": 40, "spent": 47.2, "left": -7.2},
+      {"id": 2, "category": "Eating out", "currency": "USD", "limit": 45, "spent": 38.6, "left": 6.4},
+      {"id": 5, "category": "Transport", "currency": "USD", "limit": 60, "spent": 45, "left": 15},
+      {"id": 1, "category": "Groceries", "currency": "USD", "limit": 300, "spent": 128.7, "left": 171.3}
+    ],
+    "subscriptions": [
+      {"id": "cloudbox:2.99", "shop": "cloudbox", "name": "CLOUDBOX", "category": "Other", "currency": "USD", "amount": 2.99, "min": 2.99, "max": 2.99, "lastDate": "2026-11-24", "nextDate": "2026-12-25", "byHand": false},
+      {"id": "cloudbox:9.99", "shop": "cloudbox", "name": "CLOUDBOX", "category": "Other", "currency": "USD", "amount": 9.99, "min": 9.99, "max": 9.99, "lastDate": "2026-11-24", "nextDate": "2026-12-25", "byHand": false},
+      {"id": "oak street rent:900", "shop": "oak street rent", "name": "OAK STREET RENT", "category": "Home", "currency": "USD", "amount": 900, "min": 900, "max": 900, "lastDate": "2026-12-01", "nextDate": "2026-12-31", "byHand": false},
+      {"id": "filmhouse:12", "shop": "filmhouse", "name": "FILMHOUSE 0812", "category": "Fun", "currency": "USD", "amount": 12, "min": 12, "max": 12, "lastDate": "2026-12-08", "nextDate": "2027-01-07", "byHand": false},
+      {"id": "city power:64.2", "shop": "city power", "name": "CITY POWER", "category": "Utilities", "currency": "USD", "amount": 72.6, "min": 61.75, "max": 72.6, "lastDate": "2026-12-11", "nextDate": "2027-01-10", "byHand": false}
+    ],
+    "subscriptionsTotal": 997.58,
+    "accounts": [
+      {"id": 1, "name": "Everyday", "type": "checking", "currency": "USD", "balance": 6704.2, "balanceDate": "2026-08-31", "asOf": "2026-12-17", "closed": false, "inUse": true, "lastStatement": {"id": 4, "file": "everyday-december.csv", "end": "2026-12-17"}, "importDue": false, "question": null},
+      {"id": 2, "name": "Rainy day", "type": "savings", "currency": "USD", "balance": 2803.1, "balanceDate": "2026-10-31", "asOf": "2026-12-03", "closed": false, "inUse": true, "lastStatement": {"id": 8, "file": "rainy-day.csv", "end": "2026-11-10"}, "importDue": true, "question": null},
+      {"id": 3, "name": "Blue card", "type": "credit", "currency": "USD", "balance": -196.04, "balanceDate": "2026-09-15", "asOf": "2026-12-15", "closed": false, "inUse": true, "lastStatement": {"id": 7, "file": "blue-card-december.pdf", "end": "2026-12-15"}, "importDue": false, "question": null},
+      {"id": 4, "name": "Euro account", "type": "checking", "currency": "EUR", "balance": 468, "balanceDate": "2026-12-10", "asOf": "2026-12-15", "closed": false, "inUse": true, "lastStatement": {"id": 10, "file": "euro-december.csv", "end": "2026-12-15"}, "importDue": false, "question": {"key": "4:500:480", "date": "2026-12-10", "typed": 500, "statement": 480, "statementId": 10, "file": "euro-december.csv"}},
+      {"id": 5, "name": "Wallet", "type": "cash", "currency": "USD", "balance": -23.2, "balanceDate": null, "asOf": "2026-12-18", "closed": false, "inUse": true, "lastStatement": null, "importDue": false, "question": null}
+    ],
+    "totals": [
+      {"currency": "USD", "amount": 9288.06},
+      {"currency": "EUR", "amount": 468}
+    ],
+    "combined": {"currency": "USD", "amount": 9802.86},
+    "rates": [
+      {"from": "EUR", "rate": 1.1, "date": "2026-12-01"}
+    ],
+    "uncategorized": 3,
+    "quality": {"matchesWaiting": 2, "heldStatements": 1, "uncheckedStatements": 1, "gaps": []}
+  }
+}

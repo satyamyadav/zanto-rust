@@ -1,0 +1,9 @@
+{
+  "args": {},
+  "answer": {
+    "changes": [
+      {"id": 2, "label": "Set category", "by": "user", "time": "2026-12-20 10:00", "count": 1, "import": false},
+      {"id": 1, "label": "Imported june.pdf", "by": "user", "time": "2026-12-20 10:00", "count": 3, "import": true}
+    ]
+  }
+}

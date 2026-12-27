@@ -112,7 +112,7 @@
   async function load(currency: string | undefined = overview?.currency, month: string | undefined = overview?.month) {
     error = null;
     try {
-      overview = await ipc.financeQuery("overview", { currency, month });
+      overview = await ipc.old.query("overview", { currency, month });
     } catch (e) {
       error = `${e}`;
     }
@@ -130,7 +130,7 @@
   async function openBudget() {
     if (!categories.length) {
       try {
-        categories = (await ipc.financeQuery("categories")) ?? [];
+        categories = (await ipc.old.query("categories")) ?? [];
       } catch {
         categories = [];
       }
@@ -155,7 +155,7 @@
       }));
       const merged = existing.filter((b) => b.category !== budgetCategory);
       merged.push({ category: budgetCategory, limit: Number(budgetLimit) });
-      await ipc.financeAction("save_budgets", { budgets: merged, currency });
+      await ipc.old.action("save_budgets", { budgets: merged, currency });
       budgetOpen = false;
       await load();
     } catch (e) {

@@ -14,6 +14,7 @@ export default defineConfig(async ({ mode }) => {
   const mockAlias = mock
     ? {
         "@tauri-apps/api/core": r("src/lib/mock/core.ts"),
+        "@tauri-apps/api/event": r("src/lib/mock/event.ts"),
         "@tauri-apps/api/webviewWindow": r("src/lib/mock/webviewWindow.ts"),
       }
     : {};
@@ -29,6 +30,8 @@ export default defineConfig(async ({ mode }) => {
       port: mock ? Number(process.env.ZANTO_TEST_PORT || 1430) : Number(process.env.ZANTO_DEV_PORT || 1420),
       strictPort: true,
       host: host || false,
+      // The mock starts with the answers in there.
+      fs: { allow: mock ? ["contract"] : [] },
       hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
       watch: {
         // 3. tell Vite to ignore watching `src-tauri`

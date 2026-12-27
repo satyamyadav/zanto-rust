@@ -1,0 +1,9 @@
+{
+  "args": {},
+  "answer": {
+    "goals": [
+      {"id": 1, "name": "Safety net", "kind": "savings", "accountId": 2, "account": "Rainy day", "currency": "USD", "target": 5000, "reached": 2803.1, "rest": 2196.9, "targetDate": "2027-06-30", "monthly": 366.15, "problem": null},
+      {"id": 2, "name": "Pay off the card", "kind": "debt", "accountId": 3, "account": "Blue card", "currency": "USD", "target": 1200, "reached": 1003.96, "rest": 196.04, "targetDate": "2027-03-31", "monthly": 65.35, "problem": null}
+    ]
+  }
+}

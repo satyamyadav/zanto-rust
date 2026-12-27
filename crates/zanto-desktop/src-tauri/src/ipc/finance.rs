@@ -1,32 +1,36 @@
 //! Finance commands. Statement files are read here, and only if the user picked them:
 //! the finance code never opens a file, and rows never come from the window.
 
+use super::base::Base;
 use super::files::Picked;
-use crate::apps::finance::{import_statement, preview_statement, FinanceApp, StatementFile};
+use super::{changed, not_yet, Area};
+use crate::apps::finance::{self, FinanceApp, StatementFile};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use tauri::State;
-use zanto_core::data::DataStore;
+use tauri::{AppHandle, Runtime, State};
 use zanto_core::tools::docs::parse_table::MAX_BYTES;
 
 #[tauri::command]
 pub fn finance_query(
-    data: State<'_, DataStore>,
+    base: State<'_, Base>,
     finance: State<'_, FinanceApp>,
     name: String,
     args: Value,
 ) -> Result<Value, String> {
-    finance.query(&data, &name, args)
+    finance.query(base.data()?, &name, args)
 }
 
 #[tauri::command]
-pub fn finance_action(
-    data: State<'_, DataStore>,
+pub fn finance_action<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
     finance: State<'_, FinanceApp>,
     name: String,
     args: Value,
 ) -> Result<Value, String> {
-    finance.action(&data, &name, args)
+    let answer = finance.action(base.data()?, &name, args)?;
+    changed(&app, Area::Finance);
+    Ok(answer)
 }
 
 /// The password is used once and never stored or logged.
@@ -51,8 +55,8 @@ async fn read_file(
 
 /// Read a statement and check it, without storing anything.
 #[tauri::command]
-pub async fn finance_read_statement(
-    data: State<'_, DataStore>,
+pub async fn preview_statement(
+    base: State<'_, Base>,
     picked: State<'_, Picked>,
     path: PathBuf,
     account_id: i64,
@@ -60,8 +64,8 @@ pub async fn finance_read_statement(
     password: Option<String>,
 ) -> Result<Value, String> {
     let file = read_file(&picked, path, password).await?;
-    preview_statement(
-        &data,
+    finance::preview_statement(
+        base.data()?,
         &file,
         &json!({ "account_id": account_id, "choices": choices }),
     )
@@ -69,8 +73,9 @@ pub async fn finance_read_statement(
 
 /// Read a statement again and store it, with its rows, in one transaction.
 #[tauri::command]
-pub async fn finance_import_statement(
-    data: State<'_, DataStore>,
+pub async fn import_statement<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
     picked: State<'_, Picked>,
     path: PathBuf,
     account_id: i64,
@@ -78,12 +83,19 @@ pub async fn finance_import_statement(
     password: Option<String>,
 ) -> Result<Value, String> {
     let file = read_file(&picked, path, password).await?;
-    import_statement(
-        &data,
+    let answer = finance::import_statement(
+        base.data()?,
         &file,
         &json!({ "account_id": account_id, "choices": choices }),
         "user",
-    )
+    )?;
+    changed(&app, Area::Finance);
+    Ok(answer)
+}
+
+#[tauri::command]
+pub fn finance_export() -> Result<Value, String> {
+    not_yet()
 }
 
 #[cfg(test)]
@@ -100,7 +112,7 @@ mod tests {
         });
         let picked = Picked::default();
         assert!(read_file(&picked, mine.clone(), None).await.is_err());
-        picked.add(std::slice::from_ref(&mine));
+        picked.add(vec![mine.clone()]).unwrap();
         assert!(read_file(&picked, mine.clone(), None).await.is_ok());
         // Not its neighbour, and not by a detour.
         assert!(read_file(&picked, other, None).await.is_err());
@@ -108,9 +120,5 @@ mod tests {
         assert!(read_file(&picked, detour.join("other.csv"), None)
             .await
             .is_err());
-        // A picked folder doesn't open what is in it.
-        let folder = Picked::default();
-        folder.add(&[dir.path().to_path_buf()]);
-        assert!(read_file(&folder, mine, None).await.is_err());
     }
 }

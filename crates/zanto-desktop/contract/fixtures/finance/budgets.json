@@ -1,0 +1,21 @@
+{
+  "args": {
+    "month": "2026-12"
+  },
+  "answer": {
+    "budgets": [
+      {"id": 1, "category": "Groceries", "currency": "USD", "limit": 300, "spent": 128.7, "left": 171.3},
+      {"id": 2, "category": "Eating out", "currency": "USD", "limit": 45, "spent": 38.6, "left": 6.4},
+      {"id": 3, "category": "Shopping", "currency": "USD", "limit": 40, "spent": 47.2, "left": -7.2},
+      {"id": 4, "category": "Fun", "currency": "USD", "limit": 30, "spent": 12, "left": 18},
+      {"id": 5, "category": "Transport", "currency": "USD", "limit": 60, "spent": 45, "left": 15}
+    ],
+    "suggestions": [
+      {"category": "Home", "currency": "USD", "amount": 900},
+      {"category": "Utilities", "currency": "USD", "amount": 65.45},
+      {"category": "Health", "currency": "USD", "amount": 46.67},
+      {"category": "Other", "currency": "USD", "amount": 12.98}
+    ],
+    "quality": {"matchesWaiting": 2, "heldStatements": 1, "uncheckedStatements": 1, "gaps": [{"key": "4:2026-10-31:2026-12-01", "accountId": 4, "account": "Euro account", "from": "2026-10-31", "to": "2026-12-01"}]}
+  }
+}

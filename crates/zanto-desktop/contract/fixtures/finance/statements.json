@@ -1,0 +1,18 @@
+{
+  "args": {},
+  "answer": {
+    "statements": [
+      {"id": 11, "file": "everyday-august.csv", "accountId": 1, "account": "Everyday", "currency": "USD", "start": "2026-08-01", "end": "2026-08-31", "status": "held", "checked": false, "rowCount": 3},
+      {"id": 4, "file": "everyday-december.csv", "accountId": 1, "account": "Everyday", "currency": "USD", "start": "2026-12-01", "end": "2026-12-17", "status": "verified", "checked": false, "rowCount": 11},
+      {"id": 10, "file": "euro-december.csv", "accountId": 4, "account": "Euro account", "currency": "EUR", "start": "2026-12-01", "end": "2026-12-15", "status": "verified", "checked": false, "rowCount": 3},
+      {"id": 7, "file": "blue-card-december.pdf", "accountId": 3, "account": "Blue card", "currency": "USD", "start": "2026-11-16", "end": "2026-12-15", "status": "verified", "checked": false, "rowCount": 8},
+      {"id": 3, "file": "everyday-november.pdf", "accountId": 1, "account": "Everyday", "currency": "USD", "start": "2026-11-01", "end": "2026-11-30", "status": "verified", "checked": false, "rowCount": 9},
+      {"id": 6, "file": "blue-card-november.pdf", "accountId": 3, "account": "Blue card", "currency": "USD", "start": "2026-10-16", "end": "2026-11-15", "status": "verified", "checked": false, "rowCount": 3},
+      {"id": 8, "file": "rainy-day.csv", "accountId": 2, "account": "Rainy day", "currency": "USD", "start": "2026-11-01", "end": "2026-11-10", "status": "unverified", "checked": false, "rowCount": 2},
+      {"id": 9, "file": "euro-october.csv", "accountId": 4, "account": "Euro account", "currency": "EUR", "start": "2026-10-01", "end": "2026-10-31", "status": "verified", "checked": false, "rowCount": 1},
+      {"id": 2, "file": "everyday-october.pdf", "accountId": 1, "account": "Everyday", "currency": "USD", "start": "2026-10-01", "end": "2026-10-31", "status": "verified", "checked": false, "rowCount": 7},
+      {"id": 5, "file": "blue-card-october.pdf", "accountId": 3, "account": "Blue card", "currency": "USD", "start": "2026-09-16", "end": "2026-10-15", "status": "verified", "checked": false, "rowCount": 3},
+      {"id": 1, "file": "everyday-september.pdf", "accountId": 1, "account": "Everyday", "currency": "USD", "start": "2026-09-01", "end": "2026-09-30", "status": "verified", "checked": false, "rowCount": 6}
+    ]
+  }
+}

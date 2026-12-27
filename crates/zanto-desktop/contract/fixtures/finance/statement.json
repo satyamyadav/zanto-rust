@@ -1,0 +1,27 @@
+{
+  "args": {
+    "id": 11
+  },
+  "answer": {
+    "id": 11,
+    "file": "everyday-august.csv",
+    "accountId": 1,
+    "account": "Everyday",
+    "currency": "USD",
+    "start": "2026-08-01",
+    "end": "2026-08-31",
+    "status": "held",
+    "checked": false,
+    "rowCount": 3,
+    "check": "held",
+    "opening": 2000,
+    "closing": 1850,
+    "break": {"row": 1, "rowId": 902, "line": 3, "expected": 1935.9, "printed": 1930.9},
+    "rows": [
+      {"id": 901, "page": 1, "line": 2, "added": false, "ignored": false, "changed": false, "date": "2026-08-04", "description": "GREEN BASKET 0408", "amount": 11, "direction": "out", "balance": 1989, "printed": {"date": "2026-08-04", "description": "GREEN BASKET 0408", "amount": 11, "direction": "out"}},
+      {"id": 902, "page": 1, "line": 3, "added": false, "ignored": false, "changed": false, "date": "2026-08-11", "description": "CITY POWER", "amount": 53.1, "direction": "out", "balance": 1930.9, "printed": {"date": "2026-08-11", "description": "CITY POWER", "amount": 53.1, "direction": "out"}},
+      {"id": 903, "page": 1, "line": 4, "added": false, "ignored": false, "changed": false, "date": "2026-08-22", "description": "CORNER KIOSK 77", "amount": 80.9, "direction": "out", "balance": 1850, "printed": {"date": "2026-08-22", "description": "CORNER KIOSK 77", "amount": 80.9, "direction": "out"}}
+    ],
+    "removal": null
+  }
+}

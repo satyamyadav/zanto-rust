@@ -5,16 +5,12 @@ mod ipc;
 pub use apps::finance::{compare as compare_statement, describe as describe_statement};
 
 use apps::finance::FinanceApp;
-use ipc::files::Picked;
-use tauri::{DragDropEvent, Manager, WindowEvent};
-use zanto_core::data::DataStore;
-
-/// The data has belonged to this workspace since the first version.
-const WORKSPACE: &str = "default";
+use ipc::{base::Base, files::Picked};
+use tauri::{Builder, DragDropEvent, Manager, Runtime, Window, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = Builder::default()
         // single-instance MUST be registered first: a relaunch routes through this
         // callback, which surfaces and focuses the existing main window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -26,25 +22,147 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            app.manage(DataStore::open(WORKSPACE).expect("open data engine"));
-            app.manage(FinanceApp::default());
-            app.manage(Picked::default());
+            let folder = zanto_core::config::data_dir().ok_or("no home folder")?;
+            let database = zanto_core::store::db_path().ok_or("no home folder")?;
+            let base = Base::new(&folder, database);
+            // The window asks `start_state` whether it worked.
+            base.start();
+            app.manage(base);
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                if let Some(picked) = window.try_state::<Picked>() {
-                    picked.add(paths);
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            ipc::files::pick_files,
-            ipc::finance::finance_query,
-            ipc::finance::finance_action,
-            ipc::finance::finance_read_statement,
-            ipc::finance::finance_import_statement,
-        ])
+        });
+    with_commands(builder)
         .run(tauri::generate_context!())
         .expect("error while running zanto desktop");
+}
+
+fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder
+        .manage(FinanceApp::default())
+        .manage(Picked::default())
+        .on_window_event(window_event)
+        .invoke_handler(tauri::generate_handler![
+            ipc::base::start_state,
+            ipc::base::start_empty,
+            ipc::base::reset_settings,
+            ipc::base::close_old_data_notice,
+            ipc::base::get_settings,
+            ipc::base::set_look,
+            ipc::base::about,
+            ipc::base::check_update,
+            ipc::backup::make_backup,
+            ipc::backup::inspect_backup,
+            ipc::backup::restore_backup,
+            ipc::backup::list_copies,
+            ipc::backup::delete_copy,
+            ipc::backup::delete_everything,
+            ipc::files::pick_files,
+            ipc::files::accept_dropped,
+            ipc::files::open_url,
+            ipc::files::show_in_finder,
+            ipc::finance::finance_query,
+            ipc::finance::finance_action,
+            ipc::finance::preview_statement,
+            ipc::finance::import_statement,
+            ipc::finance::finance_export,
+        ])
+}
+
+fn window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+        window.state::<Picked>().drop_event(paths);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::{sync::mpsc, time::Duration};
+    use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
+    use tauri::{ipc::CallbackFn, webview::InvokeRequest, Listener, WebviewWindowBuilder};
+
+    /// The commands as the window calls them, with names and arguments in JSON.
+    #[test]
+    fn the_window_can_call_the_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("zanto.db");
+        // Something else is in its place for now.
+        std::fs::create_dir(&database).unwrap();
+        let app = with_commands(mock_builder())
+            .manage(Base::new(dir.path(), database.clone()))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let call = |cmd: &str, args: Value| -> Result<Value, Value> {
+            let request = InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: args.into(),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            };
+            get_ipc_response(&window, request).map(|a| a.deserialize().unwrap())
+        };
+        let (send, events) = mpsc::channel();
+        app.listen_any("data_changed", move |e| {
+            send.send(e.payload().to_string()).unwrap()
+        });
+
+        let told = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // Without data nothing of finance works, but the look does.
+        let accounts = || call("finance_query", json!({"name": "accounts", "args": {}}));
+        assert_eq!(call("start_state", json!({})).unwrap()["state"], "locked");
+        assert_eq!(accounts(), Err(json!("Your data isn't open yet.")));
+        let look = call("set_look", json!({"theme": "dark", "hideAmounts": true})).unwrap();
+        assert_eq!(look, call("get_settings", json!({})).unwrap());
+        assert_eq!(
+            look,
+            json!({"theme": "dark", "density": "normal", "hideAmounts": true,
+                   "lastBackup": null, "remindBackup": true})
+        );
+        assert_eq!(told(), r#"{"areas":["settings"]}"#);
+
+        std::fs::remove_dir(&database).unwrap();
+        let start = call("start_state", json!({})).unwrap();
+        assert_eq!(
+            (&start["state"], &start["message"]),
+            (&json!("ok"), &json!(null))
+        );
+        assert!(accounts().is_ok());
+
+        // A dropped file, from the drop event to the import.
+        let file = dir.path().join("mine.csv");
+        std::fs::write(&file, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+        let accept = || {
+            call(
+                "accept_dropped",
+                json!({"paths": [&file], "purpose": "statement"}),
+            )
+        };
+        assert!(accept().is_err());
+        let drop = DragDropEvent::Drop {
+            paths: vec![file.clone()],
+            position: Default::default(),
+        };
+        window_event(&window.as_ref().window(), &WindowEvent::DragDrop(drop));
+        assert_eq!(accept().unwrap()[0]["name"], "mine.csv");
+        let account = json!({"name": "Everyday", "type": "checking", "currency": "USD"});
+        let account = call(
+            "finance_action",
+            json!({"name": "save_account", "args": account}),
+        );
+        assert!(account.is_ok(), "{account:?}");
+        assert_eq!(told(), r#"{"areas":["finance"]}"#);
+        let id = accounts().unwrap()["accounts"][0]["id"].clone();
+        let import = json!({"path": &file, "accountId": id, "choices": {}, "password": null});
+        call("preview_statement", import.clone()).unwrap();
+        assert!(events.try_recv().is_err(), "a preview changes nothing");
+        call("import_statement", import).unwrap();
+        assert_eq!(told(), r#"{"areas":["finance"]}"#);
+    }
 }

@@ -1,0 +1,21 @@
+{
+  "args": {},
+  "answer": {
+    "accounts": [
+      {"id": 1, "name": "Everyday", "type": "checking", "currency": "USD", "balance": 6704.2, "balanceDate": "2026-08-31", "asOf": "2026-12-17", "closed": false, "inUse": true, "lastStatement": {"id": 4, "file": "everyday-december.csv", "end": "2026-12-17"}, "importDue": false, "question": null},
+      {"id": 2, "name": "Rainy day", "type": "savings", "currency": "USD", "balance": 2803.1, "balanceDate": "2026-10-31", "asOf": "2026-12-03", "closed": false, "inUse": true, "lastStatement": {"id": 8, "file": "rainy-day.csv", "end": "2026-11-10"}, "importDue": true, "question": null},
+      {"id": 3, "name": "Blue card", "type": "credit", "currency": "USD", "balance": -196.04, "balanceDate": "2026-09-15", "asOf": "2026-12-15", "closed": false, "inUse": true, "lastStatement": {"id": 7, "file": "blue-card-december.pdf", "end": "2026-12-15"}, "importDue": false, "question": null},
+      {"id": 4, "name": "Euro account", "type": "checking", "currency": "EUR", "balance": 468, "balanceDate": "2026-12-10", "asOf": "2026-12-15", "closed": false, "inUse": true, "lastStatement": {"id": 10, "file": "euro-december.csv", "end": "2026-12-15"}, "importDue": false, "question": {"key": "4:500:480", "date": "2026-12-10", "typed": 500, "statement": 480, "statementId": 10, "file": "euro-december.csv"}},
+      {"id": 5, "name": "Wallet", "type": "cash", "currency": "USD", "balance": -23.2, "balanceDate": null, "asOf": "2026-12-18", "closed": false, "inUse": true, "lastStatement": null, "importDue": false, "question": null}
+    ],
+    "totals": [
+      {"currency": "USD", "amount": 9288.06},
+      {"currency": "EUR", "amount": 468}
+    ],
+    "combined": {"currency": "USD", "amount": 9802.86},
+    "rates": [
+      {"from": "EUR", "rate": 1.1, "date": "2026-12-01"}
+    ],
+    "quality": {"matchesWaiting": 2, "heldStatements": 1, "uncheckedStatements": 1, "gaps": [{"key": "4:2026-10-31:2026-12-01", "accountId": 4, "account": "Euro account", "from": "2026-10-31", "to": "2026-12-01"}]}
+  }
+}

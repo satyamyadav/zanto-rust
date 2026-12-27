@@ -1,0 +1,22 @@
+{
+  "args": {},
+  "answer": {
+    "matches": [
+      {
+        "id": 1,
+        "kind": "same",
+        "reason": "near",
+        "first": {"id": 44, "date": "2026-12-05", "name": "Green Basket", "shop": "green basket", "note": "", "amount": 23.4, "currency": "USD", "direction": "out", "kind": "expense", "accountId": 1, "account": "Everyday", "category": "Groceries", "categoryBy": "user", "excluded": null, "edited": false, "source": "manual"},
+        "second": {"id": 45, "date": "2026-12-06", "name": "GREEN BASKET 0612", "shop": "green basket", "note": "", "amount": 23.4, "currency": "USD", "direction": "out", "kind": "expense", "accountId": 1, "account": "Everyday", "category": "Groceries", "categoryBy": "rule", "excluded": null, "edited": false, "source": "import", "statement": {"id": 4, "file": "everyday-december.csv", "page": 1, "line": 6, "text": "2026-12-06 GREEN BASKET 0612 -23.40"}}
+      },
+      {
+        "id": 2,
+        "kind": "transfer",
+        "reason": "transfer",
+        "first": {"id": 37, "date": "2026-12-01", "name": "BLUE CARD BILL", "shop": "blue card bill", "note": "", "amount": 210, "currency": "USD", "direction": "out", "kind": "expense", "accountId": 1, "account": "Everyday", "category": null, "categoryBy": null, "excluded": null, "edited": false, "source": "import", "statement": {"id": 4, "file": "everyday-december.csv", "page": 1, "line": 3, "text": "2026-12-01 BLUE CARD BILL -210.00"}},
+        "second": {"id": 39, "date": "2026-12-02", "name": "PAYMENT RECEIVED, THANK YOU", "shop": "payment received, thank you", "note": "", "amount": 210, "currency": "USD", "direction": "in", "kind": "payment", "accountId": 3, "account": "Blue card", "category": null, "categoryBy": null, "excluded": null, "edited": false, "source": "import", "statement": {"id": 7, "file": "blue-card-december.pdf", "page": 1, "line": 12, "text": "2026-12-02 PAYMENT RECEIVED, THANK YOU 210.00"}}
+      }
+    ],
+    "quality": {"matchesWaiting": 2, "heldStatements": 1, "uncheckedStatements": 1, "gaps": [{"key": "4:2026-10-31:2026-12-01", "accountId": 4, "account": "Euro account", "from": "2026-10-31", "to": "2026-12-01"}]}
+  }
+}

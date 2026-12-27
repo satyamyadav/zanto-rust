@@ -42,21 +42,21 @@
 
   async function load() {
     try {
-      accounts = (await ipc.financeQuery("accounts"))?.accounts ?? [];
+      accounts = (await ipc.old.query("accounts"))?.accounts ?? [];
       account ??= accounts[0]?.id ?? null;
-      statements = (await ipc.financeQuery("statements"))?.statements ?? [];
-      ({ matches, quality } = await ipc.financeQuery("reviews"));
+      statements = (await ipc.old.query("statements"))?.statements ?? [];
+      ({ matches, quality } = await ipc.old.query("reviews"));
     } catch (e) {
       error = `${e}`;
     }
   }
   onMount(() => {
     const loaded = load();
-    const un = ipc.onFileDrop((paths) => loaded.then(() => add(paths)));
+    const un = ipc.onFileDrop((paths) => loaded.then(() => take(() => ipc.acceptDropped(paths))));
     return () => void un.then((stop) => stop());
   });
 
-  async function run(item: Item, command: typeof ipc.financeReadStatement) {
+  async function run(item: Item, command: typeof ipc.old.previewStatement) {
     item.busy = true;
     item.error = null;
     try {
@@ -81,12 +81,12 @@
     for (const path of new Set(fresh)) {
       items.push({ path, account, choices: {}, password: "", result: null, error: null, busy: false, done: false });
     }
-    for (const item of items.slice(first)) await run(item, ipc.financeReadStatement);
+    for (const item of items.slice(first)) await run(item, ipc.old.previewStatement);
   }
 
-  async function pick() {
+  async function take(files: typeof ipc.pickFiles) {
     try {
-      await add(await ipc.pickFiles());
+      await add((await files()).map((f) => f.path));
     } catch (e) {
       error = `${e}`;
     }
@@ -101,7 +101,7 @@
     // Oldest first: each statement is compared with the one before it.
     const list = [...ready].sort((a, b) => a.result!.start.localeCompare(b.result!.start));
     for (const item of list) {
-      await run(item, ipc.financeImportStatement);
+      await run(item, ipc.old.importStatement);
       const r = item.result;
       if (item.error || !r?.statement_id) continue;
       item.done = true;
@@ -114,7 +114,7 @@
 
   async function useOpening(id: number, use: boolean) {
     try {
-      if (use) await ipc.financeAction("use_statement_opening", { id });
+      if (use) await ipc.old.action("use_statement_opening", { id });
       openings = openings.filter((o) => o.id !== id);
     } catch (e) {
       error = `${e}`;
@@ -152,7 +152,7 @@
               {#each accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
             </select>
           </label>
-          <Button size="sm" onclick={pick} disabled={reading || importing}><Upload class="size-4" /> Choose files</Button>
+          <Button size="sm" onclick={() => take(ipc.pickFiles)} disabled={reading || importing}><Upload class="size-4" /> Choose files</Button>
         </div>
       {:else}
         <p class="text-sm text-destructive">Create an account first, in the Accounts tab.</p>
@@ -196,7 +196,7 @@
         {:else if r?.problem}
           <div role="alert" class="text-sm text-destructive">Not imported: {r.problem.text}.</div>
           {#if r.problem.code === "password_needed" || r.problem.code === "wrong_password"}
-            <form class="flex items-end gap-2" onsubmit={(e) => { e.preventDefault(); run(item, ipc.financeReadStatement); }}>
+            <form class="flex items-end gap-2" onsubmit={(e) => { e.preventDefault(); run(item, ipc.old.previewStatement); }}>
               <label class="block flex-1 space-y-1">
                 <span class="text-xs font-medium text-muted-foreground">Password (used once, not saved)</span>
                 <input class={inputClass} type="password" autocomplete="off" bind:value={item.password} />
@@ -210,7 +210,7 @@
               result={r}
               given={item.choices}
               busy={item.busy}
-              onAnswer={(c) => { item.choices = c; run(item, ipc.financeReadStatement); }}
+              onAnswer={(c) => { item.choices = c; run(item, ipc.old.previewStatement); }}
             />
           {/key}
         {:else if r?.status}

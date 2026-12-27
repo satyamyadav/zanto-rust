@@ -1,0 +1,23 @@
+{
+  "args": {},
+  "answer": {
+    "categories": [
+      {"id": 1, "name": "Groceries", "type": "expense", "count": 9, "budgets": 1, "rules": 1},
+      {"id": 2, "name": "Eating out", "type": "expense", "count": 4, "budgets": 1, "rules": 1},
+      {"id": 3, "name": "Transport", "type": "expense", "count": 3, "budgets": 1, "rules": 0},
+      {"id": 4, "name": "Home", "type": "expense", "count": 4, "budgets": 0, "rules": 1},
+      {"id": 5, "name": "Utilities", "type": "expense", "count": 4, "budgets": 0, "rules": 1},
+      {"id": 6, "name": "Health", "type": "expense", "count": 1, "budgets": 0, "rules": 0},
+      {"id": 7, "name": "Shopping", "type": "expense", "count": 5, "budgets": 1, "rules": 0},
+      {"id": 8, "name": "Fun", "type": "expense", "count": 5, "budgets": 1, "rules": 1},
+      {"id": 9, "name": "Travel", "type": "expense", "count": 0, "budgets": 0, "rules": 0},
+      {"id": 10, "name": "Insurance", "type": "expense", "count": 0, "budgets": 0, "rules": 0},
+      {"id": 11, "name": "Fees", "type": "expense", "count": 0, "budgets": 0, "rules": 0},
+      {"id": 12, "name": "Cash", "type": "expense", "count": 0, "budgets": 0, "rules": 0},
+      {"id": 13, "name": "Gifts", "type": "expense", "count": 1, "budgets": 0, "rules": 0},
+      {"id": 14, "name": "Other", "type": "expense", "count": 6, "budgets": 0, "rules": 1},
+      {"id": 15, "name": "Salary", "type": "income", "count": 4, "budgets": 0, "rules": 1},
+      {"id": 16, "name": "Other income", "type": "income", "count": 1, "budgets": 0, "rules": 0}
+    ]
+  }
+}
