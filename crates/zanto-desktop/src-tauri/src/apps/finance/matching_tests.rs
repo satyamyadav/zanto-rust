@@ -266,13 +266,13 @@ fn every_transfer_candidate_is_listed_and_one_reference_decides() {
     import(
         &f.1,
         bank,
-        &file("2026-12-13,Out,FT1,-50.00\n2026-12-14,Out,,-70.00\n"),
+        &file("2026-12-13,Out,FT2611,-50.00\n2026-12-14,Out,,-70.00\n"),
         json!({}),
     );
     let r = import(
         &f.1,
         savings,
-        &file("2026-12-13,In,FT1,50.00\n2026-12-14,In,,70.00\n2026-12-15,In,,70.00\n"),
+        &file("2026-12-13,In,FT2611,50.00\n2026-12-14,In,,70.00\n2026-12-15,In,,70.00\n"),
         json!({ "unsignedIs": "in" }),
     );
     assert_eq!(r["toReview"], json!(2));
@@ -432,5 +432,291 @@ fn a_monthly_bill_stays_one_when_its_payment_is_merged() {
         assert_eq!(count(), 1);
         act(&f, "undo", json!({ "ids": [change] }));
         assert_eq!(count(), if both { 2 } else { 1 });
+    }
+}
+
+/// Two accounts, one file each, and what the second import says.
+fn both_sides(currency: &str, out: &str, into: &str) -> (Finance, Value) {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let other = json!({ "name": "Savings", "type": "savings", "currency": currency });
+    let savings = save_account(&f.0, &f.1, other);
+    let file = |rows: &str| format!("Date,Description,Reference,Amount\n{rows}");
+    import(&f.1, bank, &file(out), json!({}));
+    let answer = import(&f.1, savings, &file(into), json!({ "unsignedIs": "in" }));
+    (f, answer)
+}
+
+#[test]
+fn a_transfer_links_by_itself_only_with_one_clear_reference() {
+    let out = "2026-12-13,Out,FT2611,-50.00\n";
+    let into = "2026-12-13,In,FT2611,50.00\n";
+    for (why, currency, out, into, linked) in [
+        ("clear", "USD", out, into, true),
+        (
+            "too short",
+            "USD",
+            "2026-12-13,Out,12345,-50.00\n",
+            "2026-12-13,In,12345,50.00\n",
+            false,
+        ),
+        ("another currency", "EUR", out, into, false),
+        (
+            "two candidates",
+            "USD",
+            out,
+            "2026-12-13,In,FT2611,50.00\n2026-12-14,In,FT2611,50.00\n",
+            false,
+        ),
+        (
+            "on another payment too",
+            "USD",
+            out,
+            "2026-12-13,In,FT2611,50.00\n2026-12-14,In,FT2611,7.00\n",
+            false,
+        ),
+    ] {
+        let (f, _) = both_sides(currency, out, into);
+        let is_transfer = ledger(&f).iter().any(|r| r.contains("transfer"));
+        assert_eq!(is_transfer, linked, "{why}");
+    }
+}
+
+#[test]
+fn a_payment_moved_to_another_account_is_found_there() {
+    let rows = "Date,Description,Amount\n2026-12-01,Pay,900.00\n2026-12-13,Tea,-5.00\n2026-12-20,Bus,-2.00\n";
+    // Moved before the other account's file came, and after.
+    for moved_first in [true, false] {
+        let f = app_and_store();
+        let a = save_account(&f.0, &f.1, json!({ "name": "A" }));
+        let b = save_account(&f.0, &f.1, json!({ "name": "B" }));
+        import(
+            &f.1,
+            a,
+            "Date,Description,Amount\n2026-12-13,Tea,-5.00\n",
+            json!({}),
+        );
+        let tea = found(&f, json!({}))[0]["id"].clone();
+        let go = || {
+            act(
+                &f,
+                "update_transaction",
+                json!({ "id": tea, "set": { "accountId": b } }),
+            )
+        };
+        if moved_first {
+            go();
+        }
+        import(&f.1, b, rows, json!({}));
+        if !moved_first {
+            go();
+        }
+        let open = reviews(&f);
+        assert_eq!(open.len(), 1, "moved first: {moved_first}");
+        act(&f, "confirm_matches", json!({ "ids": [open[0]["id"]] }));
+        assert_eq!(ledger(&f).len(), 3);
+        assert_eq!(
+            (balance(&f.0, &f.1, "A"), balance(&f.0, &f.1, "B")),
+            (0.0, 893.0)
+        );
+    }
+}
+
+#[test]
+fn a_deleted_payment_stays_deleted_and_nobody_is_asked() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    import(&f.1, bank, &file("2026-12-01,Pay,900.00\n2026-12-13,Tea,-5.00\n2026-12-13,Tea,-5.00\n2026-12-20,Bus,-2.00\n"), json!({}));
+    for name in ["Tea", "Bus"] {
+        let id = found(&f, json!({ "text": name }))[0]["id"].clone();
+        act(&f, "delete_transactions", json!({ "ids": [id] }));
+    }
+    assert_eq!(ledger(&f).len(), 2);
+    // The same month in another format: other names, and one tea more.
+    let r = import(&f.1, bank, &file("2026-12-01,PAY LTD,900.00\n2026-12-13,TEA HOUSE,-5.00\n2026-12-13,TEA HOUSE,-5.00\n2026-12-13,TEA HOUSE,-5.00\n2026-12-20,Bus,-2.00\n"), json!({}));
+    // One tea and the bus are the deleted ones. The bus and the tea are only the days that both cover.
+    assert_eq!(r["alreadyThere"], json!(2));
+    let open = reviews(&f);
+    assert_eq!(open.len(), 2); // pay and tea
+    for m in &open {
+        act(&f, "confirm_matches", json!({ "ids": [m["id"]] }));
+    }
+    assert_eq!(ledger(&f).len(), 3); // pay, the tea that was kept, and the new one
+
+    // On the last day of the first file, another name is another payment.
+    let r = import(
+        &f.1,
+        bank,
+        &file("2026-12-20,Lunch,-2.00\n2026-12-28,Gas,-30.00\n"),
+        json!({}),
+    );
+    assert_eq!((&r["alreadyThere"], &r["added"]), (&json!(0), &json!(2)));
+}
+
+#[test]
+fn different_balances_are_different_payments() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |balance: &str| {
+        format!("Date,Description,Amount,Balance\n2026-12-01,Pay,900.00,\n2026-12-13,Tea,-5.00,{balance}\n2026-12-20,Bus,-2.00,\n")
+    };
+    import(&f.1, bank, &file("895.00"), json!({}));
+    let r = import(&f.1, bank, &file("695.00"), json!({}));
+    assert_eq!(r["alreadyThere"], json!(0));
+    let teas = reviews(&f)
+        .iter()
+        .filter(|m| m["first"]["name"] == "Tea")
+        .count();
+    assert_eq!(teas, 1);
+}
+
+#[test]
+fn a_repeated_reference_proves_no_conflict() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |a: &str, b: &str| {
+        format!("Date,Description,Reference,Amount\n2026-12-13,Hotel,FT881,-{a}\n2026-12-13,Hotel fee,FT881,-{b}\n")
+    };
+    import(&f.1, bank, &file("80.00", "3.00"), json!({}));
+    let r = import(&f.1, bank, &file("95.00", "4.00"), json!({}));
+    assert_eq!(r["toReview"], json!(0));
+}
+
+#[test]
+fn what_the_user_corrected_survives_whichever_entry_stays() {
+    // One month in two files that say it differently. The user corrects the first or the second.
+    for corrected in [0, 1] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        import(
+            &f.1,
+            bank,
+            "Date,Description,Amount\n2026-12-13,SHOP 1,-5.00\n",
+            json!({}),
+        );
+        import(
+            &f.1,
+            bank,
+            "Date,Description,Amount\n2026-12-13,SHOP 2,-5.00\n",
+            json!({}),
+        );
+        let open = reviews(&f)[0].clone();
+        let ids = [&open["first"]["id"], &open["second"]["id"]];
+        let set = json!({ "name": "Bakery", "amount": 6, "date": "2026-12-12", "category": "Fun", "note": "mine" });
+        act(
+            &f,
+            "update_transaction",
+            json!({ "id": ids[corrected], "set": set }),
+        );
+        act(
+            &f,
+            "set_excluded",
+            json!({ "ids": [ids[corrected]], "value": "other" }),
+        );
+        act(
+            &f,
+            "update_transaction",
+            json!({ "id": ids[1 - corrected], "set": { "note": "other note" } }),
+        );
+        act(
+            &f,
+            "confirm_matches",
+            json!({ "ids": [reviews(&f)[0]["id"]] }),
+        );
+        let kept = found(&f, json!({}));
+        assert_eq!(kept.len(), 1);
+        let kept = &kept[0];
+        assert_eq!(
+            (
+                &kept["name"],
+                &kept["amount"],
+                &kept["date"],
+                &kept["category"],
+                &kept["excluded"]
+            ),
+            (
+                &json!("Bakery"),
+                &json!(6.0),
+                &json!("2026-12-12"),
+                &json!("Fun"),
+                &json!("other")
+            ),
+            "corrected: {corrected}"
+        );
+        let note = kept["note"].as_str().unwrap();
+        assert!(
+            note.contains("mine") && note.contains("other note"),
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn a_transfer_always_counts_as_one_after_a_merge() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let savings = save_account(&f.0, &f.1, json!({ "name": "Savings", "type": "savings" }));
+    let sent = typed(&f, bank, "2026-12-13", "", -50.0);
+    act(
+        &f,
+        "link_transfer",
+        json!({ "id": sent, "accountId": savings }),
+    );
+    import(
+        &f.1,
+        bank,
+        "Date,Description,Amount\n2026-12-13,Move,-50.00\n",
+        json!({}),
+    );
+    let open = reviews(&f)[0].clone();
+    act(
+        &f,
+        "set_excluded",
+        json!({ "ids": [open["second"]["id"]], "value": "other" }),
+    );
+    act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
+    let wrong: i64 = sql(&f.1, |c| {
+        let both = "SELECT COUNT(*) FROM fin_transactions WHERE transfer_id IS NOT NULL AND excluded IS NOT NULL";
+        c.query_row(both, [], |r| r.get(0))
+    })
+    .unwrap();
+    assert_eq!(wrong, 0);
+}
+
+#[test]
+fn a_payment_after_the_typed_balance_stays_after_it_when_merged() {
+    for extra_is_after in [true, false] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        import(
+            &f.1,
+            bank,
+            "Date,Description,Amount\n2026-12-13,Tea,-5.00\n",
+            json!({}),
+        );
+        import(
+            &f.1,
+            bank,
+            "Date,Description,Amount\n2026-12-13,TEA,-5.00\n",
+            json!({}),
+        );
+        let open = reviews(&f)[0].clone();
+        let side = if extra_is_after { "second" } else { "first" };
+        sql(&f.1, |c| {
+            c.execute(
+                "UPDATE fin_transactions SET after_anchor = 1 WHERE id = ?1",
+                [open[side]["id"].as_i64()],
+            )
+        })
+        .unwrap();
+        act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
+        let after: i64 = sql(&f.1, |c| {
+            c.query_row("SELECT SUM(after_anchor) FROM fin_transactions", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+        assert_eq!(after, 1);
     }
 }

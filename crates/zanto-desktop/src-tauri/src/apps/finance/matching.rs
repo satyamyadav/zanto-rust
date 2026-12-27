@@ -17,7 +17,8 @@ struct Period {
     end: i64,
 }
 
-/// What one statement row, or a typed transaction (`statement: None`), says.
+/// What one statement row says, or a payment that no statement of this account holds
+/// (`statement: None`).
 #[derive(Debug, Clone)]
 struct Fact {
     txn: i64,
@@ -62,6 +63,18 @@ fn by_day(facts: &[Fact]) -> HashMap<i64, Vec<&Fact>> {
     out
 }
 
+/// The file has the whole day, not only the part before or after it was made.
+fn inside(f: &Fact) -> bool {
+    f.statement
+        .as_ref()
+        .is_some_and(|p| p.start < f.day && f.day < p.end)
+}
+
+/// Both have a reference or a balance, so these tell if they are the same.
+fn comparable(a: &Fact, b: &Fact) -> bool {
+    (a.reference.is_some() && b.reference.is_some()) || (a.balance.is_some() && b.balance.is_some())
+}
+
 /// Pairs `(old, new)` that are surely one transaction. `new` is one statement's rows,
 /// `old` everything else in that account.
 fn same(new: &[Fact], old: &[Fact]) -> Vec<(i64, i64)> {
@@ -87,17 +100,8 @@ fn same(new: &[Fact], old: &[Fact]) -> Vec<(i64, i64)> {
     }
 
     // Without a reference or balance to compare, only a whole day that is equal in both files.
-    let inside = |f: &Fact| {
-        f.statement
-            .as_ref()
-            .is_some_and(|p| p.start < f.day && f.day < p.end)
-    };
     let alike = |a: &Fact, b: &Fact| {
         (a.amount, a.is_in, &a.description) == (b.amount, b.is_in, &b.description)
-    };
-    let comparable = |a: &Fact, b: &Fact| {
-        (a.reference.is_some() && b.reference.is_some())
-            || (a.balance.is_some() && b.balance.is_some())
     };
     let new_by_day = by_day(new);
     for n in rest {
@@ -120,6 +124,50 @@ fn same(new: &[Fact], old: &[Fact]) -> Vec<(i64, i64)> {
         }
     }
     pairs
+}
+
+/// Pairs `(old, new)` of what is left where the user deleted `old`: it doesn't come back. A
+/// payment that is still there goes first, so an equal one that was never deleted is not lost.
+fn deleted(new: &[Fact], old: &[Fact], pairs: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let mut out = Vec::new();
+    if !old.iter().any(|f| f.deleted) {
+        return out;
+    }
+    let mut used: HashSet<i64> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    let old_by_day = by_day(old);
+    // First those with the same text. Another text only where the other file has the whole day.
+    for same_text in [true, false] {
+        for n in new {
+            let equal = |f: &Fact| {
+                !used.contains(&f.txn) && (f.day, f.amount, f.is_in) == (n.day, n.amount, n.is_in)
+            };
+            let on_day = || {
+                old_by_day
+                    .get(&n.day)
+                    .into_iter()
+                    .flatten()
+                    .filter(|o| equal(o))
+            };
+            let kept = on_day().filter(|o| !o.deleted).count();
+            if used.contains(&n.txn) || new.iter().filter(|n| equal(n)).count() <= kept {
+                continue;
+            }
+            let gone = on_day().find(|o| {
+                o.deleted
+                    && !comparable(o, n)
+                    && if same_text {
+                        o.description == n.description
+                    } else {
+                        inside(o)
+                    }
+            });
+            if let Some(o) = gone {
+                out.push((o.txn, n.txn));
+                used.extend([o.txn, n.txn]);
+            }
+        }
+    }
+    out
 }
 
 /// Could these two be one transaction at all? Statements that share no day can't show
@@ -197,7 +245,7 @@ fn likely(
 }
 
 /// Possible transfers `(out, in, sure)` between `new` and all `sides`. Every candidate is
-/// listed; one is sure only if nothing else shares its reference.
+/// listed; one is sure only by a reference that nothing else has.
 fn transfers(
     new: &HashSet<i64>,
     sides: &[Side],
@@ -217,6 +265,18 @@ fn transfers(
             .get(&a.currency, &b.currency)
             .is_some_and(|rate| (major(a) * rate - major(b)).abs() <= 0.05 * major(b))
     };
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for r in sides.iter().filter_map(|s| s.reference.as_deref()) {
+        *uses.entry(r).or_default() += 1;
+    }
+    // Long enough to be no accident, and only on these two.
+    let identifies = |s: &Side| {
+        let is_long = |r: &&str| r.chars().filter(|c| c.is_alphanumeric()).count() >= 6;
+        s.reference
+            .as_deref()
+            .filter(is_long)
+            .is_some_and(|r| uses[r] == 2)
+    };
     let mut seen = HashSet::new();
     let mut found: Vec<(&Side, &Side, bool)> = Vec::new();
     for n in sides.iter().filter(|s| new.contains(&s.txn)) {
@@ -231,25 +291,16 @@ fn transfers(
                 found.push((
                     from,
                     to,
-                    from.currency == to.currency && equal(&from.reference, &to.reference),
+                    from.currency == to.currency
+                        && equal(&from.reference, &to.reference)
+                        && identifies(from),
                 ));
             }
         }
     }
-    let mut proofs: HashMap<i64, usize> = HashMap::new();
-    for (from, to, _) in found.iter().filter(|f| f.2) {
-        *proofs.entry(from.txn).or_default() += 1;
-        *proofs.entry(to.txn).or_default() += 1;
-    }
     found
         .into_iter()
-        .map(|(from, to, proof)| {
-            (
-                from.txn,
-                to.txn,
-                proof && proofs[&from.txn] == 1 && proofs[&to.txn] == 1,
-            )
-        })
+        .map(|(from, to, sure)| (from.txn, to.txn, sure))
         .collect()
 }
 
@@ -282,7 +333,8 @@ pub(super) fn link_statement(
     let (mut new, mut old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &start, &end)?
         .into_iter()
         .partition(|f| f.statement.as_ref().is_some_and(|p| p.id == statement_id));
-    let pairs = same(&new, &old);
+    let mut pairs = same(&new, &old);
+    pairs.extend(deleted(&new, &old, &pairs));
     for (keep, extra) in &pairs {
         merge(c, *keep, *extra)?;
     }
@@ -311,19 +363,25 @@ pub(super) fn recheck(c: &Connection, ws: &str, txn: i64) -> rusqlite::Result<()
         [txn],
     )?;
     // Its statement rows keep the day and account of the file, whatever the user changed.
-    let (account, start, end): (i64, String, String) = c.query_row(
-        "SELECT COALESCE(s.account_id, t.account_id), MIN(t.transaction_date, COALESCE(MIN(r.row_date), '9')),
+    let (mut accounts, start, end): (Vec<i64>, String, String) = c.query_row(
+        "SELECT t.account_id, s.account_id, MIN(t.transaction_date, COALESCE(MIN(r.row_date), '9')),
                 MAX(t.transaction_date, COALESCE(MAX(r.row_date), ''))
          FROM fin_transactions t LEFT JOIN fin_statement_rows r ON r.transaction_id = t.id
          LEFT JOIN fin_statements s ON s.id = r.statement_id WHERE t.id = ?1",
         [txn],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| {
+            let accounts = [r.get(0)?, r.get::<_, Option<i64>>(1)?];
+            Ok((accounts.into_iter().flatten().collect(), r.get(2)?, r.get(3)?))
+        },
     )?;
-    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &start, &end)?
-        .into_iter()
-        .filter(|f| !f.deleted)
-        .partition(|f| f.txn == txn);
-    suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
+    accounts.dedup();
+    for account in accounts {
+        let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &start, &end)?
+            .into_iter()
+            .filter(|f| !f.deleted)
+            .partition(|f| f.txn == txn);
+        suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
+    }
     tidy(c, txn)?;
     link_transfers(c, ws, Some(HashSet::from([txn])), &start, &end)?;
     Ok(())
@@ -335,8 +393,8 @@ pub(super) fn recheck_transfers(c: &Connection, ws: &str) -> rusqlite::Result<()
     link_transfers(c, ws, None, "0000-01-04", "9999-12-28").map(|_| ())
 }
 
-/// Every row and typed transaction of an account from `WINDOW` days before `start` to as
-/// many after `end`.
+/// Every row, and every payment that was typed or moved into an account, from `WINDOW` days
+/// before `start` to as many after `end`.
 fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Result<Vec<Fact>> {
     let day = |text: String| date_ordinal(&text).unwrap_or_default();
     let words = |text: String| {
@@ -374,7 +432,8 @@ fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Resu
         .prepare(
             "SELECT t.id, t.transaction_date, t.merchant, t.amount_minor, t.direction = 'in' FROM fin_ledger t
              WHERE t.account_id = ?1 AND t.transaction_date BETWEEN date(?2, ?4) AND date(?3, ?5)
-               AND NOT EXISTS(SELECT 1 FROM fin_statement_rows r WHERE r.transaction_id = t.id)
+               AND NOT EXISTS(SELECT 1 FROM fin_statement_rows r JOIN fin_statements s ON s.id = r.statement_id
+                              WHERE r.transaction_id = t.id AND s.account_id = ?1)
              ORDER BY t.id",
         )?
         .query_map(params![account, start, end, format!("-{WINDOW} days"), format!("+{WINDOW} days")], |r| {
@@ -481,23 +540,66 @@ fn link_transfers(
     Ok(waiting)
 }
 
-/// Two entries are one transaction: keep the first with its date and text, and let it
-/// stand for the rows of both.
-fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
+/// Whatever the user typed or corrected in `extra` goes to `keep`, unless it was corrected
+/// there too. Before the rows of `extra` move: they show what was printed.
+fn keep_corrections(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
+    let is_transfer =
+        "EXISTS(SELECT 1 FROM fin_transactions WHERE id IN (?1, ?2) AND transfer_id IS NOT NULL)";
+    for (field, printed) in [
+        ("merchant", "r.description"),
+        ("transaction_date", "r.row_date"),
+        ("amount_minor", "r.amount_minor"),
+        ("direction", "r.direction"),
+        (
+            "account_id",
+            "(SELECT account_id FROM fin_statements WHERE id = r.statement_id)",
+        ),
+    ] {
+        let by_user = |t: &str| {
+            format!(
+                "({t}.{field} != '' AND ({t}.source = 'manual' OR NOT EXISTS(SELECT 1 FROM fin_statement_rows r
+                 WHERE r.transaction_id = {t}.id AND {printed} = {t}.{field})))"
+            )
+        };
+        // Both sides of a transfer agree on these: the side that is in one decides.
+        let takes = match field {
+            "merchant" | "transaction_date" => format!(
+                "k.{field} = '' OR ({} AND NOT {})",
+                by_user("x"),
+                by_user("k")
+            ),
+            _ => format!(
+                "CASE WHEN {is_transfer} THEN k.transfer_id IS NULL ELSE {} AND NOT {} END",
+                by_user("x"),
+                by_user("k")
+            ),
+        };
+        c.prepare_cached(&format!(
+            "UPDATE fin_transactions AS k SET {field} = x.{field} FROM fin_transactions x WHERE k.id = ?1 AND x.id = ?2 AND ({takes})"
+        ))?
+        .execute([keep, extra])?;
+    }
     c.prepare_cached(
-        "UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2",
+        "UPDATE fin_transactions AS k SET
+           source = CASE x.source WHEN 'manual' THEN x.source ELSE k.source END,
+           notes = CASE WHEN x.notes IN ('', k.notes) THEN k.notes WHEN k.notes = '' THEN x.notes
+                        ELSE k.notes || char(10) || x.notes END,
+           excluded = COALESCE(k.excluded, x.excluded), edited_at = COALESCE(k.edited_at, x.edited_at),
+           after_anchor = MAX(k.after_anchor, x.after_anchor), category_id = g.category_id, category_by = g.category_by
+         FROM fin_transactions x, fin_transactions g
+         WHERE k.id = ?1 AND x.id = ?2
+           AND g.id = (SELECT id FROM fin_transactions WHERE id IN (?1, ?2)
+                       ORDER BY category_by IS 'user' DESC, category_id IS NOT NULL DESC, source = 'manual' DESC, id = ?1 DESC LIMIT 1)",
     )?
     .execute([keep, extra])?;
-    // What the user typed comes first (`a`); the other one fills what is missing.
+    Ok(())
+}
+
+/// Two entries are one transaction: keep the first, and let it stand for the rows of both.
+fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
+    keep_corrections(c, keep, extra)?;
     c.prepare_cached(
-        "UPDATE fin_transactions AS t SET source = a.source,
-           notes = CASE a.notes WHEN '' THEN b.notes ELSE a.notes END,
-           excluded = COALESCE(a.excluded, b.excluded), edited_at = COALESCE(t.edited_at, a.edited_at, b.edited_at),
-           after_anchor = MAX(a.after_anchor, b.after_anchor), category_id = COALESCE(a.category_id, b.category_id),
-           category_by = CASE WHEN a.category_id IS NULL THEN b.category_by ELSE a.category_by END
-         FROM fin_transactions a, fin_transactions b
-         WHERE t.id = ?1 AND a.id IN (?1, ?2) AND b.id = ?1 + ?2 - a.id
-           AND a.id = (SELECT id FROM fin_transactions WHERE id IN (?1, ?2) ORDER BY source = 'manual' DESC, id = ?1 DESC LIMIT 1)",
+        "UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2",
     )?
     .execute([keep, extra])?;
 
@@ -521,6 +623,12 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
                 .execute([transfer])?;
         }
     }
+
+    // What goes to another account of the user is never "not counted".
+    c.prepare_cached(
+        "UPDATE fin_transactions SET excluded = NULL WHERE id = ?1 AND transfer_id IS NOT NULL",
+    )?
+    .execute([keep])?;
 
     // "This is a monthly bill" goes to the one that stays.
     c.prepare_cached("UPDATE OR IGNORE fin_marks SET key = ?1 WHERE kind = 'bill' AND key = ?2")?
