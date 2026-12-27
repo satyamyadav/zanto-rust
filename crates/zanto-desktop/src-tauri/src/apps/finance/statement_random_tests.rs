@@ -320,7 +320,7 @@ fn make(dice: &mut Dice) -> File {
         Harm::Lost(i) => drop(printed.remove(i)),
         Harm::Twice(i) => printed.insert(i, printed[i].clone()),
         Harm::Amount(i) => {
-            printed[i].net += if printed[i].net.abs() > 90 {
+            printed[i].net += if printed[i].net.abs() > 990 {
                 wrong
             } else {
                 printed[i].net

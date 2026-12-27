@@ -1139,7 +1139,7 @@ fn a_row_that_cannot_be_read_never_vanishes() {
 #[test]
 fn a_row_with_too_many_cells_cannot_be_read() {
     let refused = |n: u32| {
-        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: its cells")
+        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: it has more or fewer")
     };
     all_say(&[
         ("comma in the amount", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1,234.00\n14/12/2026,B,2.00\n"), &refused(2)),

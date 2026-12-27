@@ -1042,6 +1042,9 @@ fn grid<'a>(
                 if is_new_sheet {
                     page = table.lines[i].page;
                 }
+                // It holds no number, so nothing gets lost with it.
+                let mut cells = table.lines[i].cells.iter();
+                is_header[i] = is_unknown && cells.any(|c| header_field(&c.text) == Some(Date));
                 if is_unknown || is_new_sheet {
                     let last = &parts[parts.len() - 1];
                     parts.push(Part {
@@ -3530,7 +3533,16 @@ pub(super) fn read(
             let plain = kept
                 .iter()
                 .filter(|r| r.column == Amount && r.value > 0 && r.row.direction.is_none());
-            out.unsigned_row = plain.max_by_key(|r| r.value).map(|r| r.row.clone());
+            // Without a start balance the oldest one is the only one that no balance can show.
+            let oldest = match kept.first().zip(kept.last()) {
+                Some((a, b)) if a.row.date > b.row.date => Some(b),
+                ends => ends.map(|e| e.0),
+            };
+            let has_balance = kept.iter().any(|r| r.row.balance.is_some());
+            let oldest = oldest.filter(|r| r.row.direction.is_none() && r.value > 0);
+            let asked = oldest.filter(|_| opening.is_none() && has_balance);
+            let asked = asked.or(plain.max_by_key(|r| r.value));
+            out.unsigned_row = asked.map(|r| r.row.clone());
             for raw in kept
                 .iter()
                 .filter(|r| r.row.direction.is_none() && r.unclear_type)
@@ -3900,7 +3912,14 @@ fn in_order(
             if found.as_ref().is_some_and(|(_, rows)| verified(rows)) {
                 return found;
             }
-            best = best.or(found);
+            // Nor can one that the balances contradict be the best.
+            let is_wrong =
+                |f: &(Option<String>, Rows)| check_rows(opening, None, &f.1).status == "held";
+            if best.as_ref().is_none_or(is_wrong) && !found.as_ref().is_some_and(is_wrong) {
+                best = found.or(best);
+            } else {
+                best = best.or(found);
+            }
         }
     }
     best
@@ -4006,7 +4025,10 @@ fn directions(
             _ => return None,
         }
     } else if guess && has("in") && !has("out")
-        || is_card && is_owed && (opening.is_some() || !has_balances) && verified(&by_sign("out").1)
+        || is_card
+            && is_owed
+            && (opening.is_some() || raws.iter().all(|r| r.row.balance.is_none()))
+            && verified(&by_sign("out").1)
     {
         "out"
     } else if guess && has("out") && !has("in") {
