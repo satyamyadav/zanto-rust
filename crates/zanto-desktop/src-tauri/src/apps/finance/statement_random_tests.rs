@@ -162,15 +162,19 @@ fn make(dice: &mut Dice) -> File {
         Style::OnlyBalance,
     ]);
     let is_card = dice.percent(25);
-    // A card prints what is owed. Its amounts are changes of that, or of what the user owns.
-    let owed = if is_card { -1 } else { 1 };
+    // Without words for it nobody can tell, and zanto asks.
+    let says_card = is_card && dice.percent(70);
+    // A card prints what is owed, or what the user has. Its amounts are changes of one of them.
+    let owed = if says_card || is_card && dice.percent(60) {
+        -1
+    } else {
+        1
+    };
     let turned = if is_card && style == Style::Signed && dice.percent(60) {
         -1
     } else {
         1
     };
-    // Without words for it nobody can tell, and zanto asks.
-    let says_card = is_card && dice.percent(70);
     let balances = dice.below(10); // 0-1: none, 2-3: once a day, else all
     let has_balances = balances > 1 || style == Style::OnlyBalance;
     if (2..4).contains(&balances) {
@@ -585,6 +589,24 @@ fn make(dice: &mut Dice) -> File {
             .map(|p| p.iter().map(|(x, y, t)| (*x, *y, t.as_str())).collect())
             .collect();
         pdf(&pages)
+    } else if harm == Harm::None && dice.percent(10) {
+        // A second sheet without a header, with the payments of something else.
+        let rows = lines.iter().filter(|(l, _)| l.len() == columns.len());
+        let mut row = rows.map(|(l, _)| l.clone()).nth(1 + dice.below(2)).unwrap();
+        for (cell, c) in row.iter_mut().zip(&columns) {
+            if [Col::Name, Col::Date].contains(c) {
+                *cell = if *c == Col::Name {
+                    "WRONGSHEET".into()
+                } else {
+                    date(last)
+                };
+            }
+        }
+        let row = row.iter().map(quote).collect::<Vec<_>>().join(",");
+        text += &format!("{row}\n");
+        let mut table = csv(&text);
+        table.lines.last_mut().unwrap().page += 1;
+        table
     } else {
         csv(&text)
     };
@@ -741,6 +763,14 @@ fn judge(file: &File) -> (Option<String>, String) {
     if file.harm == Harm::None && check.status == "held" && !is_unknown {
         problems.push(format!("held without a reason: {check:?}"));
     }
+    let is_against = match file.harm {
+        Harm::Start => file.start.is_some(),
+        Harm::End => file.end.is_some(),
+        _ => false,
+    };
+    if is_checked && is_against {
+        problems.push("checked against a balance that doesn't fit".into());
+    }
     if is_checked && !file.has_balances {
         problems.push("checked without a balance".into());
     }
@@ -755,10 +785,15 @@ fn judge(file: &File) -> (Option<String>, String) {
                 .truth
                 .iter()
                 .filter(|t| (t.day, t.net) == (p.day, p.net));
-            let lines = twins.flat_map(|t| &t.name);
+            let lines = twins.clone().flat_map(|t| &t.name);
             let own: Vec<&str> = lines.flat_map(|l| l.split(' ')).collect();
             let words: Vec<&str> = r.description.split_whitespace().collect();
-            if words.is_empty() || words.iter().any(|w| !own.contains(w)) {
+            let has = |t: &Payment| {
+                t.name
+                    .iter()
+                    .all(|l| l.split(' ').all(|w| words.contains(&w)))
+            };
+            if words.iter().any(|w| !own.contains(w)) || !twins.clone().any(has) {
                 problems.push(format!("name {:?} of {:?}", r.description, p.name));
             }
         }

@@ -33,7 +33,10 @@ pub(super) fn owners(
 ) -> (Vec<Option<usize>>, bool) {
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     let line = |i: usize| lines[i].0;
-    let left = |i: usize| line(i).cells.first().map_or(0.0, |c| c.x0);
+    let left = |i: usize| {
+        let mut cells = line(i).cells.iter();
+        cells.find(|c| !c.text.is_empty()).map_or(0.0, |c| c.x0)
+    };
     // A sentence below the table runs through the columns beside the name.
     let next_column = raws
         .iter()
@@ -193,7 +196,10 @@ pub(super) fn owners(
     let mut more = Vec::new();
     for run in &runs {
         let (k, is_below) = match (run.above, run.below) {
-            (Some(k), None) if is_pdf || k + 1 < raws.len() => (k, true),
+            // Below the last payment of a CSV, the first column can hold a note.
+            (Some(k), None) if is_pdf || k + 1 < raws.len() || left(run.lines.start) > 0.0 => {
+                (k, true)
+            }
             (None, Some(k)) => (k, false),
             _ => continue,
         };
@@ -251,6 +257,18 @@ pub(super) fn owners(
     let last = raws.last().map_or(0, |r| r.at);
     let first = raws.first().map_or(0, |r| r.first);
     let is_open = |i: &usize| is_text(i) && owner[*i].is_none();
-    let is_unsure = (first..last).any(|i| is_open(&i));
+    // Right beside a payment and in line with its name, it can be the rest of that.
+    let is_rest = |r: &Run| {
+        let i = r.lines.start;
+        let width = |i: usize| line(i).cells.len();
+        let is_beside = |k: usize| {
+            let at = raws[k].at;
+            column(at, left(i)).is_some() && (left(i) > 0.0 || !is_pdf && width(i) == width(at))
+        };
+        r.above.or(r.below).is_some_and(is_beside)
+            && !is_sentence(r)
+            && r.lines.clone().any(|i| is_open(&i))
+    };
+    let is_unsure = (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
     (owner, is_unsure)
 }

@@ -2780,13 +2780,15 @@ pub(super) fn read(
         let kept = raws.iter().filter(|r| !r.not_booked && !r.is_total);
         kept.cloned().collect()
     };
-    let fits = |raws: &[Raw], opening: Option<i64>, closing: Option<i64>| {
+    let status = |raws: &[Raw], opening: Option<i64>, closing: Option<i64>| {
         let kept = booked(raws);
-        let verified = |rows: &[Row]| check_rows(opening, closing, rows).status == "verified";
+        let status = |rows: &[Row]| check_rows(opening, closing, rows).status;
+        let verified = |rows: &[Row]| status(rows) == "verified";
         let kept: Vec<&Raw> = kept.iter().collect();
         in_order(&kept, choices, is_card, true, opening, &verified)
-            .is_some_and(|(_, rows)| verified(&rows))
+            .map_or("held", |(_, rows)| status(&rows))
     };
+    let fits = |raws: &[Raw], opening, closing| status(raws, opening, closing) == "verified";
     for (column, usual, back) in [(Debit, "out", "in"), (Credit, "in", "out")] {
         let count = |minus: bool| {
             let same = raws.iter().filter(|r| r.column == column && !r.is_total);
@@ -2825,7 +2827,12 @@ pub(super) fn read(
     }
     // A card prints what is owed. Without words for it, it can also be what is left, and then
     // each reading of the amounts has a mirrored one that adds up as well.
-    let words = words_around(table, &row_lines);
+    // "Purchases" below a payment is a part of its name.
+    let is_name = |i: usize| {
+        let at = grid.at.binary_search(&i);
+        at.is_ok_and(|n| matches!(kinds[n], Kind::Text | Kind::Transaction(_)))
+    };
+    let words = words_around(table, &is_name);
     let is_marked = |p: Option<Printed>| p.is_some_and(|p| p.1.is_some());
     let is_owed = !is_card
         || words.owed
@@ -2853,12 +2860,13 @@ pub(super) fn read(
             }
         };
         let is_said = choices.unsigned_is.is_some() && !is_owed
-            || raws
-                .iter()
-                .all(|r| r.row.direction.is_some() || r.not_booked);
-        if is_said && !fits(&raws, out.opening, out.closing) {
+            // "CR" on some of them says what the others are.
+            || raws.iter().any(|r| r.row.direction.is_some());
+        let owed = status(&raws, out.opening, out.closing);
+        if is_said && owed != "verified" {
             flip(&mut raws, &mut out);
-            if !fits(&raws, out.opening, out.closing) {
+            let own = status(&raws, out.opening, out.closing);
+            if own != "verified" && (owed != "held" || own == "held") {
                 flip(&mut raws, &mut out);
             }
         }
@@ -3489,9 +3497,9 @@ struct Words {
     bank: bool,
 }
 
-fn words_around(table: &Table, row_lines: &[usize]) -> Words {
+fn words_around(table: &Table, is_name: &dyn Fn(usize) -> bool) -> Words {
     let lines = table.lines.iter().enumerate();
-    let around = lines.filter(|(i, _)| row_lines.binary_search(i).is_err());
+    let around = lines.filter(|(i, _)| !is_name(*i));
     let text: Vec<String> = around.map(|(_, l)| text_of(l).to_lowercase()).collect();
     let any = |words: List| text.iter().any(|t| words.is_in(t));
     let card = any(CARD);
