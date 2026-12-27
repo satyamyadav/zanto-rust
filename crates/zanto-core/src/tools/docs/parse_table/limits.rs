@@ -3,6 +3,7 @@
 //! afterwards. This is checked before a library sees the file.
 
 use super::ReadError;
+use flate2::{Decompress, FlushDecompress, Status};
 
 /// What all packed parts of a file may hold together. Less in tests, which pack that much.
 pub(in crate::tools::docs) const MAX_UNPACKED: usize =
@@ -36,172 +37,26 @@ fn u32_at(b: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-// ---- DEFLATE (RFC 1951), because the libraries unpack without a limit ----
-
-struct Bits<'a> {
-    data: &'a [u8],
-    at: usize,
-    hold: u32,
-    count: u32,
-}
-
-impl Bits<'_> {
-    fn take(&mut self, n: u32) -> Option<usize> {
-        while self.count < n {
-            self.hold |= u32::from(*self.data.get(self.at)?) << self.count;
-            self.at += 1;
-            self.count += 8;
-        }
-        let value = self.hold & ((1 << n) - 1);
-        self.hold >>= n;
-        self.count -= n;
-        Some(value as usize)
-    }
-}
-
-struct Codes {
-    counts: [usize; 16],
-    symbols: Vec<usize>,
-}
-
-impl Codes {
-    fn new(lengths: &[usize]) -> Self {
-        let mut counts = [0; 16];
-        lengths.iter().for_each(|l| counts[*l] += 1);
-        counts[0] = 0;
-        let mut symbols: Vec<usize> = (0..lengths.len()).filter(|s| lengths[*s] > 0).collect();
-        symbols.sort_by_key(|s| lengths[*s]);
-        Self { counts, symbols }
-    }
-
-    fn read(&self, bits: &mut Bits) -> Option<usize> {
-        let (mut code, mut first, mut index) = (0, 0, 0);
-        for count in &self.counts[1..] {
-            code |= bits.take(1)?;
-            if code < first + count {
-                return self.symbols.get(index + code - first).copied();
-            }
-            index += count;
-            first = (first + count) << 1;
-            code <<= 1;
-        }
-        None
-    }
-}
-
 /// The unpacked data and how many bytes it took. Broken data ends early, as it does in the
-/// libraries.
+/// libraries, which unpack without a limit.
 pub(in crate::tools::docs) fn inflate(
     data: &[u8],
     limit: usize,
 ) -> Result<(Vec<u8>, usize), ReadError> {
-    let (mut out, mut bits) = (
-        Vec::new(),
-        Bits {
-            data,
-            at: 0,
-            hold: 0,
-            count: 0,
-        },
-    );
-    // `None`: broken, or over the limit.
-    let _ = blocks(&mut bits, &mut out, limit);
-    if out.len() > limit {
-        return Err(too_large());
-    }
-    Ok((out, bits.at))
-}
-
-fn blocks(bits: &mut Bits, out: &mut Vec<u8>, limit: usize) -> Option<()> {
-    const ORDER: [usize; 19] = [
-        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
-    ];
+    let mut unpacker = Decompress::new(false);
+    let mut out = Vec::new();
     loop {
-        let last = bits.take(1)? == 1;
-        let (literals, distances) = match bits.take(2)? {
-            0 => {
-                (bits.hold, bits.count) = (0, 0);
-                let length = u16_at(bits.data, bits.at)?;
-                bits.at += 4;
-                out.extend_from_slice(bits.data.get(bits.at..bits.at + length)?);
-                bits.at += length;
-                (None, None)
-            }
-            1 => {
-                let mut lengths = [8; 288];
-                lengths[144..256].fill(9);
-                lengths[256..280].fill(7);
-                (Some(Codes::new(&lengths)), Some(Codes::new(&[5; 30])))
-            }
-            2 => {
-                let (literals, distances) = (bits.take(5)? + 257, bits.take(5)? + 1);
-                let count = bits.take(4)? + 4;
-                let mut lengths = [0; 19];
-                for at in &ORDER[..count] {
-                    lengths[*at] = bits.take(3)?;
-                }
-                let codes = Codes::new(&lengths);
-                let mut lengths: Vec<usize> = Vec::new();
-                while lengths.len() < literals + distances {
-                    let (value, times) = match codes.read(bits)? {
-                        16 => (*lengths.last()?, 3 + bits.take(2)?),
-                        17 => (0, 3 + bits.take(3)?),
-                        18 => (0, 11 + bits.take(7)?),
-                        length => (length, 1),
-                    };
-                    lengths.extend(std::iter::repeat_n(value, times));
-                }
-                (
-                    Some(Codes::new(&lengths[..literals])),
-                    Some(Codes::new(&lengths[literals..literals + distances])),
-                )
-            }
-            _ => return None,
-        };
-        if let (Some(literals), Some(distances)) = (literals, distances) {
-            symbols(bits, out, limit, &literals, &distances)?;
+        let (taken, before) = (unpacker.total_in() as usize, out.len());
+        out.reserve(32 * 1024);
+        let state = unpacker.decompress_vec(&data[taken..], &mut out, FlushDecompress::None);
+        if out.len() > limit {
+            return Err(too_large());
         }
-        if last || out.len() > limit {
-            return Some(());
+        let stuck = out.len() == before && unpacker.total_in() as usize == taken;
+        if stuck || !matches!(state, Ok(Status::Ok | Status::BufError)) {
+            return Ok((out, unpacker.total_in() as usize));
         }
     }
-}
-
-fn symbols(
-    bits: &mut Bits,
-    out: &mut Vec<u8>,
-    limit: usize,
-    literals: &Codes,
-    distances: &Codes,
-) -> Option<()> {
-    while out.len() <= limit {
-        let length = match literals.read(bits)? {
-            byte @ 0..=255 => {
-                out.push(byte as u8);
-                continue;
-            }
-            256 => break,
-            symbol @ 257..=264 => symbol - 254,
-            285 => 258,
-            symbol @ 265..=284 => {
-                let extra = (symbol - 261) / 4;
-                ((4 + (symbol - 265) % 4) << extra) + 3 + bits.take(extra as u32)?
-            }
-            _ => return None,
-        };
-        let distance = match distances.read(bits)? {
-            symbol @ 0..=3 => symbol + 1,
-            symbol => {
-                let extra = symbol / 2 - 1;
-                ((2 + symbol % 2) << extra) + 1 + bits.take(extra as u32)?
-            }
-        };
-        let from = out.len().checked_sub(distance)?;
-        for i in from..from + length {
-            out.push(out[i]);
-        }
-    }
-    Some(())
 }
 
 // ---- spreadsheets ----

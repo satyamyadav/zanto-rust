@@ -165,15 +165,14 @@ fn read_spreadsheet(bytes: &[u8]) -> Result<(Vec<Rows>, bool), ReadError> {
 
 fn sheets(bytes: &[u8]) -> Result<(Vec<Rows>, bool), ReadError> {
     use calamine::{Data, Reader, SheetType, SheetVisible, Sheets};
-    let damaged =
-        |e: String| ReadError::Damaged(format!("This spreadsheet could not be read: {e}"));
+    let damaged = || ReadError::Damaged("This spreadsheet is damaged.".to_string());
     let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(|_| {
         // An Excel file with a password is an old container around the new format.
         let utf16: Vec<u8> = "EncryptedPackage".bytes().flat_map(|b| [b, 0]).collect();
         if limits::find(bytes, &utf16).is_some() {
             ReadError::Unsupported("Remove the password from this spreadsheet first.".to_string())
         } else {
-            damaged("it is not an Excel file".to_string())
+            damaged()
         }
     })?;
     let mut typed = false;
@@ -188,8 +187,8 @@ fn sheets(bytes: &[u8]) -> Result<(Vec<Rows>, bool), ReadError> {
             ($book:expr) => {{
                 let mut reader = $book
                     .worksheet_cells_reader(&sheet.name)
-                    .map_err(|e| damaged(e.to_string()))?;
-                while let Some(cell) = reader.next_cell().map_err(|e| damaged(e.to_string()))? {
+                    .map_err(|_| damaged())?;
+                while let Some(cell) = reader.next_cell().map_err(|_| damaged())? {
                     cells.insert(cell.get_position(), cell.get_value().clone().into());
                     if cells.len() as u64 > limits::MAX_CELLS {
                         return Err(limits::sheet_too_large());
@@ -201,9 +200,7 @@ fn sheets(bytes: &[u8]) -> Result<(Vec<Rows>, bool), ReadError> {
             Sheets::Xlsx(book) => collect!(book),
             Sheets::Xlsb(book) => collect!(book),
             other => {
-                let range = other
-                    .worksheet_range(&sheet.name)
-                    .map_err(|e| damaged(e.to_string()))?;
+                let range = other.worksheet_range(&sheet.name).map_err(|_| damaged())?;
                 let (row, column) = range.start().unwrap_or_default();
                 cells.extend(
                     range
@@ -293,6 +290,54 @@ mod tests {
         );
         assert_eq!(cells("s.tsv", "a\tb\n1\t2,5\n")[1], ["1", "2,5"]);
         assert_eq!(cells("s.csv", "a,b,c\n1,x;y,3\n")[1], ["1", "x;y", "3"]);
+    }
+
+    #[test]
+    fn a_quotation_mark_never_swallows_rows() {
+        let read = |rows: &str| {
+            read_table(
+                "s.csv",
+                format!("Date,Text,Amount\n{rows}").as_bytes(),
+                None,
+            )
+        };
+        for (rows, line) in [
+            ("1,\"A,-1\n2,B,2\n3,C,3\n", 2),
+            ("1,A,-1\n2,\"B,2\n3,C,3\n4,\"D\",4\n", 3),
+            ("1,\"A,-1\n2,\"B\",2\n", 2),
+            ("1,\"A,-1\n2,B,2\n3,\",3\n", 2),
+        ] {
+            let refused = read(rows).unwrap_err().to_string();
+            assert!(
+                refused.contains(&format!("on line {line} ")),
+                "{rows}: {refused}"
+            );
+        }
+        for (rows, count) in [
+            ("1,\"1 Main St, Dubai\nUAE\",-1\n2,B,2\n", 3),
+            ("1,\"A \"\"big\"\" shop\",-1\n2,5\" pipe,2\n", 3),
+            ("1,\"Joe\"s shop,-1\n2,B,2\n", 3),
+        ] {
+            assert_eq!(read(rows).unwrap().lines.len(), count, "{rows}");
+        }
+    }
+
+    #[test]
+    fn millions_of_empty_cells_are_refused() {
+        let commas = (",".repeat(999) + "x\n").repeat(3000);
+        let refused = read_table("s.csv", commas.as_bytes(), None).unwrap_err();
+        assert_eq!(refused.code(), "too_large");
+    }
+
+    #[test]
+    fn an_error_says_nothing_of_a_library() {
+        for (name, bytes) in [
+            ("x.xlsx", &b"PK\x03\x04 no spreadsheet"[..]),
+            ("x.pdf", b"%PDF-1.4 no pdf"),
+        ] {
+            let text = read_table(name, bytes, None).unwrap_err().to_string();
+            assert!(text.ends_with(" is damaged."), "{text}");
+        }
     }
 
     #[test]

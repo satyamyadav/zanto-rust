@@ -36,6 +36,12 @@ struct Glyphs {
     until: Instant,
 }
 
+impl Glyphs {
+    fn is_full(&self) -> bool {
+        self.all.len() >= MAX_GLYPHS || Instant::now() > self.until
+    }
+}
+
 impl OutputDev for Glyphs {
     fn begin_page(
         &mut self,
@@ -55,8 +61,8 @@ impl OutputDev for Glyphs {
         font_size: f64,
         text: &str,
     ) -> Result<(), OutputError> {
-        if self.all.len() >= MAX_GLYPHS || Instant::now() > self.until {
-            return Err(std::io::Error::other("this PDF has too much text").into());
+        if self.is_full() {
+            return Err(std::io::Error::other("too much text").into());
         }
         // Slanted or turned text is a watermark or a margin note.
         if t.m11 <= 0.0 || t.m12.abs() > 0.05 * t.m11 {
@@ -95,7 +101,6 @@ pub(super) fn read_pdf(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>
 }
 
 fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
-    let failed = |e: String| ReadError::Damaged(format!("This PDF could not be read: {e}"));
     checks::before_loading(bytes)?;
     // The password has to be given while loading: decrypting afterwards gives 0 pages.
     let options = password.map(LoadOptions::with_password).unwrap_or_default();
@@ -108,7 +113,7 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
         Err(Error::InvalidPassword | Error::Decryption(_)) => {
             return Err(ReadError::PasswordNeeded);
         }
-        Err(e) => return Err(failed(e.to_string())),
+        Err(_) => return Err(damaged()),
     };
     let pages = doc.get_pages();
     if pages.is_empty() {
@@ -131,7 +136,13 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
         all: Vec::new(),
         until: Instant::now() + MAX_TIME,
     };
-    pdf_extract::output_doc(&doc, &mut glyphs).map_err(|e| failed(e.to_string()))?;
+    if pdf_extract::output_doc(&doc, &mut glyphs).is_err() {
+        return Err(if glyphs.is_full() {
+            ReadError::TooLarge("This PDF has too much text.".to_string())
+        } else {
+            damaged()
+        });
+    }
     let with_text: std::collections::HashSet<u32> = glyphs
         .all
         .iter()
@@ -152,12 +163,13 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
                 .map_or(true, |images| !images.is_empty())
         })
         .collect();
-    if !scans.is_empty() || no_text.len() == pages.len() {
-        return Err(ReadError::NoText(if scans.is_empty() {
-            no_text
-        } else {
-            scans
-        }));
+    if !scans.is_empty() {
+        return Err(ReadError::NoText(scans));
+    }
+    if no_text.len() == pages.len() {
+        return Err(ReadError::Damaged(
+            "This PDF has no text. Ask your bank's website for the CSV or Excel file.".to_string(),
+        ));
     }
     Ok(lines(glyphs.all))
 }
@@ -381,7 +393,9 @@ mod tests {
     #[test]
     fn a_page_without_text_refuses_the_file() {
         let blank = make_pdf(&[vec![]]);
-        assert_eq!(read_pdf(&blank, None), Err(ReadError::NoText(vec![1])));
+        // Nothing is on it, so it is no scan either.
+        let refused = read_pdf(&blank, None).unwrap_err().to_string();
+        assert!(refused.starts_with("This PDF has no text."), "{refused}");
 
         // An image on page 2 and no text: a scan.
         let mut doc = Document::load_mem(&make_pdf(&[vec![(40.0, 50.0, "Text")], vec![]])).unwrap();

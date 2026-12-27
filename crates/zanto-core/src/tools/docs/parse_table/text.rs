@@ -65,49 +65,95 @@ fn windows_1252(byte: u8) -> char {
 
 /// The separator is the one that gives the most lines the same number of cells.
 fn read_delimited(text: &str) -> Result<Rows, ReadError> {
-    let bytes = text.as_bytes();
-    let read = |delimiter: u8| -> Result<Rows, String> {
+    let reader = |delimiter: u8| {
         csv::ReaderBuilder::new()
             .delimiter(delimiter)
             .flexible(true)
             .has_headers(false)
-            .from_reader(bytes)
-            .records()
-            .map(|r| {
-                let r = r.map_err(|e| e.to_string())?;
-                // The reported position is before any blank lines; count those too.
-                let (line, byte) = r
-                    .position()
-                    .map_or((0, 0), |p| (p.line() as u32, p.byte() as usize));
-                let blank = bytes[byte..]
-                    .iter()
-                    .take_while(|b| matches!(b, b'\n' | b'\r'))
-                    .filter(|b| **b == b'\n')
-                    .count();
-                Ok((
-                    line + blank as u32,
-                    r.iter().map(|s| s.trim().to_string()).collect(),
-                ))
-            })
-            .collect()
+            .from_reader(text.as_bytes())
     };
-    let score = |rows: &Rows| {
+    let unreadable = || ReadError::Damaged("This file could not be read as a table.".to_string());
+    // Counted first and kept later: 25 MB of commas are 25 million cells.
+    let score = |delimiter: u8| {
+        let (mut reader, mut record) = (reader(delimiter), csv::StringRecord::new());
         let mut counts = HashMap::new();
-        for (_, cells) in rows.iter().filter(|(_, cells)| cells.len() > 1) {
-            *counts.entry(cells.len()).or_insert(0usize) += 1;
+        while reader.read_record(&mut record).ok()? {
+            if record.len() > 1 {
+                *counts.entry(record.len()).or_insert(0usize) += 1;
+            }
         }
-        counts
-            .into_iter()
-            .map(|(cells, lines)| (lines, cells))
-            .max()
-            .unwrap_or_default()
+        let most = counts.into_iter().map(|(cells, lines)| (lines, cells));
+        Some((most.max().unwrap_or_default(), delimiter))
     };
-    b",;\t|"
-        .iter()
-        .filter_map(|d| read(*d).ok())
-        .rev()
-        .max_by_key(score)
-        .ok_or_else(|| ReadError::Damaged("This file could not be read as a table.".to_string()))
+    let scores = b",;\t|".iter().filter_map(|d| score(*d)).rev();
+    let ((_, usual), delimiter) = scores.max_by_key(|s| s.0).ok_or_else(unreadable)?;
+    if let Some(line) = open_quote(text.as_bytes(), delimiter, usual) {
+        return Err(ReadError::Damaged(format!(
+            "A quotation mark on line {line} is not closed, so the lines below it can't be told apart. Download the file again."
+        )));
+    }
+
+    let (mut rows, mut cells) = (Rows::new(), 0);
+    for record in reader(delimiter).records() {
+        let record = record.map_err(|_| unreadable())?;
+        cells += record.len() as u64;
+        if cells > MAX_CELLS {
+            return Err(sheet_too_large());
+        }
+        // The reported position is before any blank lines; count those too.
+        let (line, byte) = record
+            .position()
+            .map_or((0, 0), |p| (p.line() as u32, p.byte() as usize));
+        let blank = text.as_bytes()[byte..]
+            .iter()
+            .take_while(|b| matches!(b, b'\n' | b'\r'))
+            .filter(|b| **b == b'\n')
+            .count();
+        rows.push((
+            line + blank as u32,
+            record.iter().map(|s| s.trim().to_string()).collect(),
+        ));
+    }
+    Ok(rows)
+}
+
+/// The line of a quotation mark that swallows the lines after it: it is never closed, closed
+/// in the middle of another cell, or has a whole row of `usual` cells inside.
+fn open_quote(text: &[u8], delimiter: u8, usual: usize) -> Option<u32> {
+    let (mut line, mut at, mut cell_starts) = (1, 0, true);
+    while let Some(&byte) = text.get(at) {
+        at += 1;
+        if byte != b'"' || !cell_starts {
+            line += u32::from(byte == b'\n');
+            cell_starts = byte == delimiter || matches!(byte, b'\n' | b'\r');
+            continue;
+        }
+        cell_starts = false;
+        // Delimiters of each line inside: the first and the last are only parts.
+        let (start, mut inside) = (line, vec![0]);
+        let closed = loop {
+            match (text.get(at), text.get(at + 1)) {
+                (None, _) => break false,
+                (Some(b'"'), Some(b'"')) => at += 1,
+                (Some(b'"'), next) => {
+                    break next.is_none_or(|b| *b == delimiter || matches!(b, b'\n' | b'\r'));
+                }
+                (Some(b'\n'), _) => inside.push(0),
+                (Some(b), _) if *b == delimiter => *inside.last_mut()? += 1,
+                _ => {}
+            }
+            at += 1;
+        };
+        at += 1;
+        line += inside.len() as u32 - 1;
+        let has_row = usual > 2
+            && inside.len() > 2
+            && inside[1..inside.len() - 1].iter().any(|n| n + 1 >= usual);
+        if inside.len() > 1 && (!closed || has_row) {
+            return Some(start);
+        }
+    }
+    None
 }
 
 /// The rows of every table of a web page. Line numbers count the rows.

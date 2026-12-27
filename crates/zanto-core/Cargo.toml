@@ -39,6 +39,8 @@ docx-rust = "0.1"
 # csv: cells of statement files for the finance import
 # (read_document flattens them to text).
 csv = "1"
+# Unpacks parts of statement files up to a limit, before the libraries above see them.
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"

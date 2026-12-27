@@ -226,8 +226,24 @@ pub(super) fn after_loading(
     Ok(hidden)
 }
 
-/// What draws one page or form. In memory it takes about 50 times as much.
+/// What draws one page or form.
 const MAX_CONTENT: usize = 16 * 1024 * 1024;
+/// The parts of it: in memory each takes about 200 bytes. A full page has some ten thousand.
+const MAX_PARTS: usize = 1_000_000;
+/// Drawings inside each other. The library copies all its settings for each.
+const MAX_SAVED: usize = 1000;
+
+fn parts(content: &[u8]) -> usize {
+    let is_mark = |b: u8| b"[]<>(){}/".contains(&b);
+    let mut before = b' ';
+    let starts = |b: &&u8| {
+        let starts = is_mark(**b)
+            || (!b.is_ascii_whitespace() && (before.is_ascii_whitespace() || is_mark(before)));
+        before = **b;
+        starts
+    };
+    content.iter().filter(starts).count()
+}
 
 fn is_named(dict: &Dictionary, key: &[u8], name: &[u8]) -> bool {
     dict.get(key)
@@ -291,7 +307,7 @@ impl<'a> Walk<'a> {
         if depth > 20 {
             return Err(damaged());
         }
-        if content.len() > MAX_CONTENT {
+        if content.len() > MAX_CONTENT || parts(content) > MAX_PARTS {
             return Err(too_large());
         }
         self.left = self
@@ -311,6 +327,7 @@ impl<'a> Walk<'a> {
                 .filter_map(|o| Some(f64::from(o.as_float().ok()?)))
                 .collect();
             match (op.operator.as_str(), numbers.as_slice()) {
+                ("q", _) if saved.len() >= MAX_SAVED => return Err(damaged()),
                 ("q", _) => saved.push(now),
                 ("Q", _) => now = saved.pop().unwrap_or(now),
                 ("cm", &[a, b, c, d, e, f]) => now.0 = times([a, b, c, d, e, f], now.0),
@@ -431,6 +448,27 @@ mod tests {
             page.set("Contents", vec![Object::Reference(id); 1000]);
         });
         assert_eq!(code(&named), "too_large");
+    }
+
+    #[test]
+    fn many_small_parts_are_refused() {
+        let drawn = |content: &str| {
+            pdf(|doc, page| {
+                let content = content.as_bytes().to_vec();
+                doc.change_page_content(page, content).unwrap();
+            })
+        };
+        let text = "BT /F1 10 Tf 40 50 Td (Tea 5.00) Tj ET ";
+        assert_eq!(
+            code(&drawn(&(text.to_string() + &"q Q ".repeat(1000)))),
+            "read"
+        );
+        assert_eq!(code(&drawn(&"q Q ".repeat(MAX_PARTS))), "too_large");
+        assert_eq!(code(&drawn(&"[".repeat(MAX_PARTS + 1))), "too_large");
+        assert_eq!(
+            code(&drawn(&(text.to_string() + &"q ".repeat(MAX_SAVED + 1)))),
+            "damaged"
+        );
     }
 
     #[test]
