@@ -1,7 +1,7 @@
 //! Undo is tested by comparing every finance table before and after.
 
-use super::super::matching::tests::{act, ledger, reviews, with_balance, Finance, LONG};
-use super::super::tests::{app_and_store, balance, import, save_account, typed, BROKEN};
+use super::super::matching::tests::{act, found, ledger, reviews, with_balance, Finance, LONG};
+use super::super::tests::{app_and_store, balance, import, save_account, typed, BROKEN, NOVEMBER};
 use super::*;
 
 /// Every row of every table that undo covers.
@@ -276,12 +276,76 @@ fn undoing_an_import_keeps_what_another_statement_also_has() {
     // The account now starts where the remaining statement starts.
     let end = 10000 + LONG[..6].iter().map(|r| r.2).sum::<i64>();
     assert_eq!(balance(&f.0, &f.1, "Bank"), end as f64 / 100.0);
+    // Without the second file nothing has them any more. A change since then is in the way.
+    let second = all(&f)[0]["id"].clone();
+    let one = found(&f, json!({}))[0]["id"].clone();
+    let note = json!({ "id": one, "set": { "note": "mine" } });
+    let note = act(&f, "update_transaction", note)["change"].clone();
+    let blocked = act(&f, "undo", json!({ "ids": [second] }));
+    assert_eq!(blocked["blockedBy"][0]["id"], note);
+    assert_eq!(ledger(&f).len(), 3);
+    act(&f, "undo", json!({ "ids": [note] }));
+    act(&f, "undo", json!({ "ids": [second] }));
+    assert_eq!((ledger(&f).len(), balance(&f.0, &f.1, "Bank")), (0, 0.0));
+    import(
+        &f.1,
+        bank,
+        &with_balance(10000 + first, &LONG[3..6]),
+        json!({}),
+    );
     // And the file can be imported again.
     assert_eq!(
         import(&f.1, bank, &with_balance(10000, LONG), json!({}))["already_there"],
         json!(3)
     );
     assert_eq!(ledger(&f).len(), 7);
+}
+
+#[test]
+fn undoing_a_change_brings_its_question_back() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let films = typed(&f, bank, "2026-11-14", "Films", -10.0);
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let open = reviews(&f);
+    assert_eq!(open.len(), 1);
+    let note = json!({ "id": films, "set": { "note": "with Ann" } });
+    act(&f, "update_transaction", note);
+    undo_last(&f).unwrap();
+    assert_eq!(reviews(&f), open);
+
+    // But not if one of the two was deleted since.
+    let note = json!({ "id": films, "set": { "note": "with Ann" } });
+    let note = act(&f, "update_transaction", note)["change"].clone();
+    act(
+        &f,
+        "delete_transactions",
+        json!({ "ids": [open[0]["second"]["id"]] }),
+    );
+    let undone = act(&f, "undo", json!({ "ids": [note] }));
+    assert_eq!(undone["blockedBy"], json!([]));
+    assert_eq!(reviews(&f).len(), 0);
+}
+
+#[test]
+fn no_payment_stays_without_a_statement_after_its_import_was_undone() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let same = "Date,Description,Amount\n2026-11-14,Films,-10.00\n";
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let november = last(&f)["id"].clone();
+    import(&f.1, bank, same, json!({}));
+    act(
+        &f,
+        "confirm_matches",
+        json!({ "ids": [reviews(&f)[0]["id"]] }),
+    );
+    let undone = act(&f, "undo", json!({ "ids": [november] }));
+    assert_eq!(undone["blockedBy"], json!([]));
+    assert_eq!(ledger(&f).len(), 1, "the other file has it too");
+    undo_last(&f).unwrap();
+    let left = found(&f, json!({}));
+    assert_eq!((left.len(), &left[0]["name"]), (1, &json!("Films")));
 }
 
 #[test]

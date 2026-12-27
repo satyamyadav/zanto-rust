@@ -1,3 +1,4 @@
+use super::overview::Dice;
 use super::*;
 
 /// The first day of the month `n` months ago.
@@ -112,14 +113,14 @@ fn goals_show_what_is_reached_and_needed() {
             )
         })
         .unwrap();
-    let id = act(&f, "save_goal", goal(bank, "savings", 1250.0, json!(date)))["id"].clone();
+    let id = act(&f, "save_goal", goal(bank, "savings", 1250.05, json!(date)))["id"].clone();
     act(&f, "save_goal", goal(card, "debt", 1000.0, Value::Null));
     let goals = ask(&f, "goals", json!({}))["goals"].clone();
     let months = if today().ends_with("-01") { 11 } else { 10 };
     assert_eq!(
         goals[0],
-        json!({ "id": id, "name": "G", "kind": "savings", "accountId": bank, "account": "Bank", "currency": "USD", "target": 1250.0,
-                "reached": 250.0, "rest": 1000.0, "targetDate": date, "monthly": if months == 10 { 100.0 } else { 90.91 }, "problem": null })
+        json!({ "id": id, "name": "G", "kind": "savings", "accountId": bank, "account": "Bank", "currency": "USD", "target": 1250.05,
+                "reached": 250.0, "rest": 1000.05, "targetDate": date, "monthly": if months == 10 { 100.01 } else { 90.92 }, "problem": null })
     );
     assert_eq!(
         [
@@ -225,7 +226,7 @@ fn subscriptions_are_found() {
     charge(&f, bank, "Ended", &[5.0, 5.0, 5.0], &[131, 101, 71]);
     charge(&f, bank, "Just", &[5.0, 5.0, 5.0], &[130, 100, 70]);
     charge(&f, bank, "Middle", &[5.0, 5.0, 5.0], &[61, 31, 6]); // 30 and 25: the longer
-    charge(&f, bank, "Planned", &[5.0, 5.0, 5.0], &[30, 0, -30]);
+    charge(&f, bank, "Planned", &[5.0, 5.0, 5.0], &[30, 0, -31]);
     let one = |shop: &str, amount: i64| (shop.to_string(), amount, false);
     assert_eq!(
         list(&f),
@@ -308,4 +309,93 @@ fn a_monthly_bill_is_added_by_hand() {
         "dismiss",
         json!({ "kind": "bill", "key": pay.to_string() }),
     );
+}
+
+#[test]
+fn a_goal_of_another_workspace_is_left_alone() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    f.1.with_conn(|c| {
+        c.execute_batch(
+            "INSERT INTO fin_goals (id, workspace, name, kind, currency, target_minor) VALUES (7, '/other', 'Theirs', 'savings', 'USD', 100)",
+        )
+    })
+    .unwrap();
+    let goal = json!({ "id": 7, "name": "Mine", "kind": "savings", "accountId": bank, "target": 5, "targetDate": null });
+    assert_eq!(
+        refused(&f, "save_goal", goal),
+        "There is no goal with the id 7."
+    );
+}
+
+#[test]
+fn a_bill_beside_a_subscription_takes_none_of_its_charges() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    charge(
+        &f,
+        bank,
+        "Power",
+        &[11.0, 10.0, 12.0, 10.5],
+        &[100, 70, 40, 10],
+    );
+    let more = typed(&f, bank, &days_ago(&f, 5), "Power", -13.0);
+    act(
+        &f,
+        "dismiss",
+        json!({ "kind": "bill", "key": more.to_string() }),
+    );
+    let all = ask(&f, "subscriptions", json!({}))["subscriptions"].clone();
+    let bill = find(&all, "byHand", true);
+    assert_eq!(
+        [&bill["min"], &bill["id"]],
+        [&json!(13.0), &json!("power:USD:1300")]
+    );
+    assert_eq!(all.as_array().unwrap().len(), 2);
+
+    // Charges up to 20 % below and above the bill: "not a subscription" still works.
+    charge(&f, bank, "Water", &[12.0, 8.4], &[90, 50]);
+    let water = typed(&f, bank, &days_ago(&f, 5), "Water", -10.0);
+    act(
+        &f,
+        "dismiss",
+        json!({ "kind": "bill", "key": water.to_string() }),
+    );
+    act(
+        &f,
+        "dismiss",
+        json!({ "kind": "recurring", "key": "water:USD:1200" }),
+    );
+    assert!(list(&f).iter().all(|s| s.0 != "water"));
+}
+
+#[test]
+fn subscriptions_never_share_an_id() {
+    let f = app_and_store();
+    save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let mut dice = Dice(20261227);
+    for round in 0..500 {
+        let ids = f.1.with_conn(|c| {
+            c.execute_batch("DELETE FROM fin_marks; DELETE FROM fin_transactions")?;
+            for _ in 0..12 {
+                c.execute(
+                    "INSERT INTO fin_transactions (workspace, account_id, amount_minor, direction, merchant, transaction_date, created_at)
+                     VALUES ('/ws', 1, ?1, 'out', 'Power', date(?2, ?3), 0)",
+                    params![800 + dice.roll(80) as i64 * 10, today(), format!("-{} days", dice.roll(130))],
+                )?;
+                if dice.roll(2) == 0 {
+                    add_mark(c, "/ws", "bill", &c.last_insert_rowid().to_string())?;
+                }
+            }
+            Ok(find_subscriptions(c, "/ws").map_err(|e| e.0))
+        });
+        let ids: Vec<String> = ids
+            .unwrap()
+            .unwrap()
+            .iter()
+            .map(Subscription::key)
+            .collect();
+        let different: HashSet<&String> = ids.iter().collect();
+        assert_eq!(different.len(), ids.len(), "round {round}: {ids:?}");
+    }
 }

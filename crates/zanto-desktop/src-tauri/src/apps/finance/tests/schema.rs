@@ -311,3 +311,78 @@ fn data_of_a_newer_zanto_is_refused_unchanged() {
     assert!(std::fs::read(&file).unwrap() == before);
     assert_eq!(copies(&dir).len(), 1, "only the one of the update before");
 }
+
+/// Income and spending per account and month: `(account, month, income, spent)`.
+type Totals = Vec<(i64, String, i64, i64)>;
+
+#[test]
+fn an_update_keeps_the_totals_of_each_month() {
+    let (_, ds, _dir) = version_1();
+    // Cashback on a card. "Friend paid back" with the category dining is there already.
+    let cashback = "INSERT INTO fin_transactions (workspace, account_id, category_id, amount_minor, direction, merchant, transaction_date, created_at)
+                    VALUES ('/ws', 2, 8, 500, 'in', 'Cashback', '2026-12-10', 0)";
+    ds.with_conn(|c| c.execute_batch(cashback)).unwrap();
+    let read = |c: &Connection, query: &str| -> rusqlite::Result<Totals> {
+        c.prepare(query)?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect()
+    };
+    // The rules of version 1: all money in is income, on a card a refund or a payment.
+    let before = "SELECT t.account_id, substr(t.transaction_date, 1, 7),
+                         SUM(CASE WHEN t.direction = 'in' AND a.type != 'credit' THEN t.amount_minor ELSE 0 END),
+                         SUM(CASE WHEN t.direction = 'out' THEN t.amount_minor WHEN a.type = 'credit' THEN -t.amount_minor ELSE 0 END)
+                  FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+                  WHERE t.transfer_id IS NULL AND NOT (a.type = 'credit' AND t.direction = 'in' AND t.merchant LIKE '%payment%')
+                  GROUP BY 1, 2 ORDER BY 1, 2";
+    let mut want = ds.with_conn(|c| read(c, before)).unwrap();
+    open(&ds).unwrap();
+    let counted = Filter {
+        counts: Some("both".into()),
+        ..Default::default()
+    };
+    let after = ds.with_conn(|c| {
+        let found = Found::new(c, "/ws", &counted).map_err(|e| e.0).unwrap();
+        let columns = "account_id, substr(date, 1, 7), SUM(CASE kind WHEN 'income' THEN amount ELSE 0 END),
+                       SUM(CASE WHEN kind = 'income' THEN 0 WHEN direction = 'out' THEN amount ELSE -amount END)";
+        found.read(c, columns, "GROUP BY 1, 2 ORDER BY 1, 2", |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+    });
+    // The two exceptions: the friend's money is a refund now, and the cashback is income.
+    for (account, income, spent) in [(4, -2000, -2000), (2, 500, 500)] {
+        let row = want
+            .iter_mut()
+            .find(|t| t.0 == account && t.1 == "2026-12")
+            .unwrap();
+        row.2 += income;
+        row.3 += spent;
+    }
+    assert_eq!(after.unwrap(), want);
+    assert!(want.len() >= 6, "{want:?}");
+}
+
+#[test]
+fn an_update_keeps_the_main_currency_that_was_shown() {
+    let profile = "SELECT currency, monthly_income_minor FROM fin_profile";
+    for (change, want) in [
+        ("SELECT 1", "USD|335000"),
+        ("UPDATE fin_profile SET currency = 'GBP'", "USD|-"),
+        ("UPDATE fin_profile SET currency = 'EUR'", "EUR|335000"),
+        ("UPDATE fin_profile SET monthly_income_minor = 0", "USD|-"),
+    ] {
+        let (_, ds, _dir) = version_1();
+        ds.with_conn(|c| c.execute_batch(change)).unwrap();
+        open(&ds).unwrap();
+        assert_eq!(rows(&ds, profile), want, "{change}");
+    }
+}
+
+#[test]
+fn a_held_statement_gives_no_balance_in_the_update() {
+    let (_, ds, _dir) = version_1();
+    ds.with_conn(|c| c.execute_batch("UPDATE fin_statements SET status = 'held' WHERE id = 1"))
+        .unwrap();
+    open(&ds).unwrap();
+    let anchor = "SELECT anchor_minor, anchor_statement_id FROM fin_accounts WHERE id = 1";
+    assert_eq!(rows(&ds, anchor), "880867|-");
+}

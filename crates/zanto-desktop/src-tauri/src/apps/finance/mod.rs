@@ -45,6 +45,7 @@ pub struct FinanceApp {}
 impl FinanceApp {
     pub fn query(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
         ensure(data)?;
+        check_types(&args)?;
         let args = &args;
         match name {
             "statements" => import::list_statements(data),
@@ -70,6 +71,7 @@ impl FinanceApp {
     /// `undo`, or null if nothing changed.
     pub fn action(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {
         ensure(data)?;
+        check_types(&args)?;
         if name == "undo" {
             return undo::undo(data, &args);
         }
@@ -288,6 +290,33 @@ fn delete_row(c: &Connection, ws: &str, table: &str, what: &str, args: &Value) -
         0 => Err(missing(what, id)),
         _ => Ok(json!({})),
     }
+}
+
+/// Refuse arguments of the wrong type, for all queries and actions: otherwise `category: 5`
+/// would be read as no category. Null is like left out. `ids` and `filter` have their own check.
+fn check_types(args: &Value) -> Result<(), String> {
+    for (key, value) in args.as_object().into_iter().flatten() {
+        let fits = match key.as_str() {
+            _ if value.is_null() => true,
+            "id" | "accountId" | "otherId" | "intoId" | "after" => value.is_i64(),
+            "amount" | "otherAmount" | "rate" | "limit" | "target" | "monthlyIncome" => {
+                value.is_number()
+            }
+            "outside" | "alsoOlder" | "ignored" | "accept" => value.is_boolean(),
+            "set" | "balance" => {
+                check_types(value)?;
+                value.is_object()
+            }
+            "name" | "note" | "description" | "date" | "targetDate" | "month" | "on"
+            | "direction" | "category" | "currency" | "from" | "type" | "kind" | "value"
+            | "contains" | "key" => value.is_string(),
+            _ => true,
+        };
+        if !fits {
+            return Err(format!("`{key}` has the wrong type."));
+        }
+    }
+    Ok(())
 }
 
 /// A non-empty text argument, trimmed.

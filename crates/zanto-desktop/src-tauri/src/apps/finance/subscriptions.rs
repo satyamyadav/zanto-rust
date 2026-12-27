@@ -88,7 +88,8 @@ fn made_of(
 pub(super) fn find_subscriptions(c: &Connection, ws: &str) -> Res<Vec<Subscription>> {
     let now = date_ordinal(&today()).unwrap_or(0);
     let spending = Filter {
-        to: Some(today()),
+        // One typed ahead for a later day of this month is in "spent", so it isn't due again.
+        to: Some(month_days(&today()[..7])?.1),
         kind: Some("out".into()),
         counts: Some("spending".into()),
         ..Default::default()
@@ -121,6 +122,8 @@ pub(super) fn find_subscriptions(c: &Connection, ws: &str) -> Res<Vec<Subscripti
     let bills = marks(c, ws, "bill")?;
     let mut out: Vec<Subscription> = Vec::new();
     for ((shop, currency), charges) in &by_shop {
+        // Each charge is in one subscription only, or two could get the same `key`.
+        let mut used: HashSet<i64> = HashSet::new();
         // From the smallest amount up, one joins while it is near the smallest of its group.
         let mut sorted: Vec<&Charge> = charges.iter().collect();
         sorted.sort_by_key(|c| c.amount);
@@ -134,6 +137,7 @@ pub(super) fn find_subscriptions(c: &Connection, ws: &str) -> Res<Vec<Subscripti
                 && (26..=35).contains(&gaps[gaps.len() / 2])
                 && now - group[group.len() - 1].day <= 70;
             if is_monthly {
+                used.extend(group.iter().map(|c| c.id));
                 out.push(made_of(
                     c,
                     shop,
@@ -145,11 +149,15 @@ pub(super) fn find_subscriptions(c: &Connection, ws: &str) -> Res<Vec<Subscripti
             }
         }
         for bill in charges.iter().filter(|c| bills.contains(&c.id.to_string())) {
-            if !out.iter().any(|s| s.covers(shop, currency, bill.amount)) {
-                let near_it =
-                    |c: &&Charge| near(c.amount, bill.amount) && near(bill.amount, c.amount);
+            if !used.contains(&bill.id) {
+                let near_it = |c: &&Charge| {
+                    near(c.amount, bill.amount)
+                        && near(bill.amount, c.amount)
+                        && !used.contains(&c.id)
+                };
                 let charges: Vec<&Charge> = charges.iter().filter(near_it).collect();
                 out.push(made_of(c, shop, currency, &charges, 30, true)?);
+                used.extend(charges.iter().map(|c| c.id));
             }
         }
     }
@@ -164,6 +172,10 @@ pub(super) fn find_subscriptions(c: &Connection, ws: &str) -> Res<Vec<Subscripti
 
 /// `key` (of this one, or of an earlier state of it) is a "not a subscription" of the user.
 fn hides(key: &str, s: &Subscription) -> bool {
+    // The amounts of a bill can be more than 20 % apart, then it doesn't cover its own first.
+    if key == s.key() {
+        return true;
+    }
     let parts: Vec<&str> = key.rsplitn(3, ':').collect();
     let [amount, currency, shop] = parts[..] else {
         return false;

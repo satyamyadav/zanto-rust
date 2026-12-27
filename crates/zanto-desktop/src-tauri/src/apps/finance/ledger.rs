@@ -135,18 +135,23 @@ impl Found {
         let wanted = f.text.as_deref().unwrap_or("").trim().to_lowercase();
         if !wanted.is_empty() || f.min.is_some() || f.max.is_some() {
             let digits = !wanted.contains(char::is_alphabetic);
-            let mut amounts: HashMap<String, Option<i64>> = HashMap::new();
+            // "1.234" can be meant both ways. The sign doesn't matter.
+            let typed = |dec: u32| -> Vec<i64> {
+                let read = |separator| parse_amount(&wanted, dec, separator).ok().map(i64::abs);
+                ['.', ','].into_iter().filter_map(read).collect()
+            };
+            let mut amounts: HashMap<String, Vec<i64>> = HashMap::new();
             let ids = found.read(c, "id, name, note, amount, currency", "", |r| {
                 let (id, name, note): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
                 let (amount, currency): (i64, String) = (r.get(3)?, r.get(4)?);
                 let dec = decimals(&currency);
                 let is_text = named(&name, &wanted)
                     || note.to_lowercase().contains(&wanted)
-                    || *amounts.entry(currency).or_insert_with(|| {
-                        amount_from_json(&json!(wanted), dec)
-                            .ok()
-                            .filter(|_| digits)
-                    }) == Some(amount);
+                    || digits
+                        && amounts
+                            .entry(currency)
+                            .or_insert_with(|| typed(dec))
+                            .contains(&amount);
                 let shown = to_major(amount, dec);
                 let fits = is_text
                     && f.min.is_none_or(|min| shown >= min)

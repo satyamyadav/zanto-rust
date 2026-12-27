@@ -106,6 +106,30 @@ fn only_subscriptions_still_due_this_month_are_subtracted() {
 }
 
 #[test]
+fn a_bill_typed_ahead_is_not_subtracted_twice() {
+    let (f, bank) = ready();
+    let (_, end) = month_days(&today()[..7]).unwrap();
+    let before = |days: i64| {
+        let args = params![end, format!("-{days} days")];
+        f.1.with_conn(|c| c.query_row("SELECT date(?1, ?2)", args, |r| r.get::<_, String>(0)))
+            .unwrap()
+    };
+    for days in [91, 61, 31] {
+        typed(&f, bank, &before(days), "Rent", -300.0);
+    }
+    let parts = || {
+        [
+            left(&f)["spent"].clone(),
+            left(&f)["subscriptions"].clone(),
+            left(&f)["amount"].clone(),
+        ]
+    };
+    assert_eq!(parts(), [10.0, 300.0, 690.0]);
+    typed(&f, bank, &end, "Rent", -300.0);
+    assert_eq!(parts(), [310.0, 0.0, 690.0]);
+}
+
+#[test]
 fn left_to_spend_needs_data_of_every_open_bank_and_card_account() {
     let (f, _) = ready();
     let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
@@ -201,10 +225,10 @@ fn a_month_shows_its_own_numbers() {
 }
 
 /// A small random generator, so that a failure can be repeated.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, sides: u64) -> u64 {
+    pub(super) fn roll(&mut self, sides: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;

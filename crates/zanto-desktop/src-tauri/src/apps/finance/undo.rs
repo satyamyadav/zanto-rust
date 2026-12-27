@@ -326,12 +326,16 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
             restore(c, table, *row, before.as_deref().unwrap_or_default(), "")?;
         }
     }
-    // Suggestions may be gone since, together with the entries they were about.
-    for (row, (before, _)) in of("fin_matches") {
+    // Suggestions may be gone since, together with the payments they were about.
+    // All new ones go first: an old one can be about the same two.
+    for (row, _) in of("fin_matches") {
         c.execute("DELETE FROM fin_matches WHERE id = ?1", [row])?;
+    }
+    for (row, (before, _)) in of("fin_matches") {
         if let Some(before) = before {
             let both = "WHERE (SELECT COUNT(*) FROM fin_transactions
-                               WHERE id IN (json_extract(?2, '$.first_id'), json_extract(?2, '$.second_id'))) = 2";
+                               WHERE id IN (json_extract(?2, '$.first_id'), json_extract(?2, '$.second_id'))
+                                 AND (deleted_at IS NULL OR json_extract(?2, '$.status') != 'suggested')) = 2";
             restore(c, "fin_matches", *row, before, both)?;
         }
     }
@@ -341,6 +345,9 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
         .filter_map(|(_, (b, a))| a.as_ref().or(b.as_ref()))
         .collect();
     if !kept.is_empty() && statements.is_empty() {
+        return Ok(false);
+    }
+    if !delete_orphans(c, id)? {
         return Ok(false);
     }
     for txn in kept {
@@ -358,6 +365,28 @@ fn revert(c: &Connection, ws: &str, id: i64) -> rusqlite::Result<bool> {
             |r| r.get(0),
         )?;
         import::restore_anchor(c, account)?;
+    }
+    Ok(true)
+}
+
+/// Payments of an import undone earlier, which only this operation's rows still had, go too. Returns
+/// false if another operation touched one: that one has to be undone first.
+fn delete_orphans(c: &Connection, id: i64) -> rusqlite::Result<bool> {
+    let orphans: Vec<(i64, bool)> = c
+        .prepare(
+            "SELECT DISTINCT t.id, EXISTS(SELECT 1 FROM fin_changes o WHERE o.table_name = 'fin_transactions'
+                                          AND o.row_id = t.id AND o.operation_id != ?1)
+             FROM fin_changes x JOIN fin_transactions t ON t.id = json_extract(x.after_json, '$.transaction_id')
+             WHERE x.operation_id = ?1 AND x.table_name = 'fin_statement_rows' AND t.source = 'import'
+               AND NOT EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = t.id)",
+        )?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (txn, touched) in orphans {
+        if touched {
+            return Ok(false);
+        }
+        c.execute("DELETE FROM fin_transactions WHERE id = ?1", [txn])?;
     }
     Ok(true)
 }

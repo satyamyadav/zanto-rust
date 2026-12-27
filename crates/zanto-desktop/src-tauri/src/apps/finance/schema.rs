@@ -260,6 +260,14 @@ CREATE INDEX idx_fin_txn_newest ON fin_transactions(workspace, transaction_date 
 -- Everything except matching and import reads this.
 CREATE VIEW fin_ledger AS SELECT * FROM fin_transactions WHERE deleted_at IS NULL;
 
+-- Version 1 showed the first account's currency if no account had the chosen one. An
+-- income of 0 was none.
+UPDATE fin_profile AS p SET monthly_income_minor = NULL,
+    currency = (SELECT currency FROM fin_accounts WHERE workspace = p.workspace ORDER BY id LIMIT 1)
+    WHERE EXISTS(SELECT 1 FROM fin_accounts WHERE workspace = p.workspace)
+      AND currency NOT IN (SELECT currency FROM fin_accounts WHERE workspace = p.workspace);
+UPDATE fin_profile SET monthly_income_minor = NULL WHERE monthly_income_minor <= 0;
+
 -- The old entries don't know the new columns.
 DELETE FROM fin_operations;
 ";

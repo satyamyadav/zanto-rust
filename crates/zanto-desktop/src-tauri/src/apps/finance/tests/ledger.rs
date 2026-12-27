@@ -163,6 +163,8 @@ fn every_part_of_a_filter() {
         (json!({ "kind": "out" }), json!([c, a])),
         (json!({ "kind": "transfer" }), json!([])),
         (json!({ "min": 12.5, "max": 1249.99 }), json!([a])),
+        (json!({ "max": 12.5 }), json!([a])),
+        (json!({ "text": "-12.50" }), json!([a])),
         (json!({ "min": 1250 }), json!([c, b])),
         (json!({ "currency": "JPY", "text": "tea" }), json!([c])),
         (json!({ "excluded": false, "counts": "income" }), json!([b])),
@@ -684,4 +686,87 @@ fn sums_are_exact() {
     }
     let ov = ask(&f, "overview", json!({}));
     assert_eq!((&ov["spent"], worth(&f, "USD")), (&json!(1.0), -1.0)); // 0.9999999999999999 with floats
+}
+
+#[test]
+fn an_amount_with_three_decimals_is_found() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank", "currency": "KWD" }));
+    let row = json!({ "accountId": bank, "direction": "out", "name": "Tea", "amount": 1.234, "date": "2026-11-01" });
+    act(&f, "add_transaction", row);
+    for text in ["1.234", "1,234", "-1.234"] {
+        assert_eq!(found(&f, json!({ "text": text })).len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn a_transfer_is_never_also_not_counted() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let cash = save_account(&f.0, &f.1, json!({ "name": "Cash", "type": "cash" }));
+    let sent = typed(&f, bank, "2026-11-01", "Move", -5.0);
+    let not_counted = json!({ "ids": [sent], "value": "other" });
+    act(&f, "set_excluded", not_counted.clone());
+    act(
+        &f,
+        "link_transfer",
+        json!({ "id": sent, "accountId": cash }),
+    );
+    assert_eq!(one(&f, &sent)["excluded"], Value::Null);
+    assert_eq!(act(&f, "set_excluded", not_counted)["count"], 0);
+    assert_eq!(one(&f, &sent)["excluded"], Value::Null);
+}
+
+#[test]
+fn arguments_of_the_wrong_type_are_refused() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let id = typed(&f, bank, "2026-11-01", "Tea", -5.0);
+    act(
+        &f,
+        "set_category",
+        json!({ "ids": [id], "category": "Fun" }),
+    );
+    let before = one(&f, &id);
+    for (key, action, args) in [
+        (
+            "category",
+            "set_category",
+            json!({ "ids": [id], "category": 5 }),
+        ),
+        (
+            "category",
+            "update_transaction",
+            json!({ "id": id, "set": { "category": 5 } }),
+        ),
+        (
+            "accountId",
+            "update_transaction",
+            json!({ "id": id, "set": { "accountId": "x" } }),
+        ),
+        ("set", "update_transaction", json!({ "id": id, "set": "x" })),
+        ("value", "set_excluded", json!({ "ids": [id], "value": 3 })),
+        (
+            "id",
+            "save_account",
+            json!({ "id": "x", "name": "New", "type": "cash", "currency": "USD" }),
+        ),
+        (
+            "alsoOlder",
+            "save_rule",
+            json!({ "contains": "tea", "category": "Home", "alsoOlder": "yes" }),
+        ),
+        (
+            "monthlyIncome",
+            "save_money_settings",
+            json!({ "monthlyIncome": "5" }),
+        ),
+    ] {
+        assert_eq!(
+            refused(&f, action, args),
+            format!("`{key}` has the wrong type.")
+        );
+    }
+    assert!(f.0.query(&f.1, "overview", json!({ "month": 5 })).is_err());
+    assert_eq!(one(&f, &id), before);
 }

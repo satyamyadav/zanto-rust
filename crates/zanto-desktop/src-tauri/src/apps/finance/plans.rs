@@ -223,8 +223,8 @@ pub(super) fn save_goal(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         Some(id) => {
             let changed = c.execute(
                 "UPDATE fin_goals SET name = ?2, kind = ?3, account_id = ?4, currency = ?5, target_minor = ?6, target_date = ?7
-                 WHERE id = ?1",
-                params![id, name, kind, a.id, a.currency, target, date],
+                 WHERE id = ?1 AND workspace = ?8",
+                params![id, name, kind, a.id, a.currency, target, date, ws],
             )?;
             if changed == 0 {
                 return Err(missing("goal", id));

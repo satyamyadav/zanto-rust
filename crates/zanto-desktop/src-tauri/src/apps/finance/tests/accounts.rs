@@ -139,6 +139,14 @@ fn a_statement_that_disagrees_with_the_typed_balance_asks() {
         "a file never moves a balance by itself"
     );
 
+    // Only a checked statement asks, and without the rows that the user left out.
+    let sql = |sql: &str| f.1.with_conn(|c| c.execute_batch(sql)).unwrap();
+    sql("UPDATE fin_statements SET status = 'accepted'");
+    assert_eq!(question(&f, bank), Value::Null);
+    sql("UPDATE fin_statements SET status = 'verified'; UPDATE fin_statement_rows SET ignored = 1");
+    assert_eq!(question(&f, bank)["statement"], 100.0);
+    sql("UPDATE fin_statement_rows SET ignored = 0");
+
     let keep = json!({ "kind": "balance", "key": asked["key"] });
     let kept = act(&f, "dismiss", keep.clone());
     assert_eq!(question(&f, bank), Value::Null);
@@ -289,6 +297,10 @@ fn a_new_main_currency_clears_the_income_and_the_rates() {
         settings(),
         json!({ "currency": "EUR", "monthlyIncome": null })
     );
+    let stored = f
+        .1
+        .with_conn(|c| c.query_row("SELECT COUNT(*) FROM fin_rates", [], |r| r.get::<_, i64>(0)));
+    assert_eq!(stored.unwrap(), 0);
     act(&f, "undo", json!({ "ids": [change] }));
     assert_eq!(
         (
@@ -301,5 +313,26 @@ fn a_new_main_currency_clears_the_income_and_the_rates() {
     assert_eq!(
         settings(),
         json!({ "currency": "USD", "monthlyIncome": null })
+    );
+}
+
+/// "Not in the balance yet" was about the balance of the first account.
+#[test]
+fn a_payment_that_moves_to_another_account_is_in_the_balance_there() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    set_balance(&f, bank, 100.0, &today());
+    let lunch = typed(&f, bank, &today(), "Lunch", -20.0);
+    assert_eq!(balance_of(&f, bank, None), 8000);
+    let balance = json!({ "amount": 50, "date": today() });
+    let other = save_account(&f.0, &f.1, json!({ "name": "Other", "balance": balance }));
+    act(
+        &f,
+        "update_transaction",
+        json!({ "id": lunch, "set": { "accountId": other } }),
+    );
+    assert_eq!(
+        [balance_of(&f, bank, None), balance_of(&f, other, None)],
+        [10000, 5000]
     );
 }

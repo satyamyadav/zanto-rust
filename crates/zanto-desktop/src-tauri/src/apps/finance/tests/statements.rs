@@ -180,3 +180,24 @@ fn the_user_can_end_the_warnings() {
     });
     assert_eq!(left.unwrap(), 0);
 }
+
+#[test]
+fn a_deleted_typed_payment_goes_with_its_statement() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let films = typed(&f, bank, "2026-11-13", "Films", -10.0);
+    let id = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    act(
+        &f,
+        "confirm_matches",
+        json!({ "ids": [reviews(&f)[0]["id"]] }),
+    );
+    act(&f, "delete_transactions", json!({ "ids": [films] }));
+    remove(&f, &id);
+    let left = f.1.with_conn(|c| {
+        c.query_row("SELECT COUNT(*) FROM fin_transactions", [], |r| {
+            r.get::<_, i64>(0)
+        })
+    });
+    assert_eq!(left.unwrap(), 0);
+}
