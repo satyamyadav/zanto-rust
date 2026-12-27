@@ -312,7 +312,7 @@ fn header_field(cell: &str) -> Option<Field> {
             "time" if found == Some(Date) => continue,
             "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing"
             | "running" | "available" | "in" | "of" | "or" | "the" | "no" | "number" | "id"
-            | "and" | "payment" | "type" | "rs" | "billing" | "billed" | "local" => continue,
+            | "and" | "payment" | "type" | "rs" | "billing" | "billed" => continue,
             // The same again in Arabic or Hindi.
             w if w.chars().all(|c| !c.is_ascii()) => continue,
             // A currency code, like "Debit (AED)".
@@ -2320,7 +2320,7 @@ pub(super) fn read(
     if let Some(code) = file_currency {
         for raw in raws.iter_mut().filter(|r| r.foreign.is_none()) {
             let own = cell(&raw.row.cells, fields.get(&Currency)).to_uppercase();
-            raw.foreign = Some(code.clone()).filter(|_| !own.contains(currency));
+            raw.foreign = (!own.contains(currency)).then(|| code.clone());
         }
     }
 

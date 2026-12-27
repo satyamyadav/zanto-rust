@@ -696,6 +696,20 @@ fn a_layout_is_remembered_only_if_it_was_right_or_answered() {
 }
 
 #[test]
+fn a_later_file_can_prove_a_remembered_answer_wrong() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    let read = |rows: &str, choices: Value| import(&f.1, bank, &file(rows), choices);
+    let month_first = json!({ "dayFirst": false });
+    read("11/12/2026,Tea,-1.00\n12/12/2026,Bus,-2.00\n", month_first);
+    // There is no 13th month, so this bank writes the day first.
+    read("13/12/2026,Gas,-3.00\n", json!({}));
+    let r = read("01/02/2027,Rent,-4.00\n", json!({}));
+    assert_eq!(r["start"], "2027-02-01");
+}
+
+#[test]
 fn a_held_statement_opens_no_other() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));

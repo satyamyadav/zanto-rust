@@ -267,7 +267,9 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         for (position, r) in s.rows.iter().enumerate() {
             insert_row(c, id, position as i64, r)?;
         }
-        if result.status == "verified" || user != Choices::default() {
+        // A remembered layout learns what this file shows, like a day after the 12th.
+        let is_known = layout_id.is_some() && result.status != "held";
+        if result.status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
