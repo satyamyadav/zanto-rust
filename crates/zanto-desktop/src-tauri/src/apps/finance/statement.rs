@@ -654,9 +654,7 @@ fn place(
         // "CR" printed apart from its amount. Without an amount on this line it makes the
         // line unreadable, so it is never lost.
         // Where text starts it is a kind of payment, "CR" next to "DD" and "SO".
-        // Behind an amount that stands right of the column for marks, it is about that amount.
-        let is_behind = fields.get(&Mark).is_none_or(|i| last_amount > Some(*i));
-        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && is_behind {
+        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) {
             let is_text = (0..spans.len()).any(|i| {
                 (spans[i].0 - cell.x0).abs() < 0.5 * line.size
                     && !MONEY.iter().any(|f| fields.get(f) == Some(&i))
@@ -2713,7 +2711,7 @@ pub(super) fn read(
                 return problem(
                     "mixed_dates",
                     format!(
-                        "Some dates are real dates and others are text, like in {}, so day and month can be the wrong way round. Download the file again, as CSV or PDF.",
+                        "Some dates are real dates and others are text, like in {}, so day and month can be the wrong way round. Take the CSV or PDF of this statement from your bank instead.",
                         where_is(grid.lines[text.at].0)
                     ),
                 );
@@ -3085,23 +3083,6 @@ pub(super) fn read(
             {
                 out.fee_row = fee;
                 out.asks.push("feeInside");
-            }
-            // Two columns printed so close to each other that they were read as one.
-            let is_glued = |i: &usize| {
-                let amounts = |r: &&Raw| {
-                    let cell = cell(&r.row.cells, Some(i));
-                    let words = cell.split_whitespace();
-                    let is_money = |w: &&str| w.contains(['.', ',']) && is_amount(w) && !is_date(w);
-                    words.filter(is_money).count()
-                };
-                kept.iter().any(|r| amounts(r) > 1)
-            };
-            if table.is_pdf
-                && found.status != "verified"
-                && !choices.trying
-                && out.unused_columns.iter().any(is_glued)
-            {
-                return problem("unknown_layout", cant_read(table));
             }
             // Every balance around the payments is one that they lead to, or it isn't understood.
             let mut known: Vec<i64> = found.opening.into_iter().collect();

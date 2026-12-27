@@ -91,7 +91,7 @@ fn read_delimited(text: &str) -> Result<Rows, ReadError> {
     let ((_, usual), delimiter) = scores.max_by_key(|s| s.0).ok_or_else(unreadable)?;
     if let Some(line) = open_quote(text.as_bytes(), delimiter, usual) {
         return Err(ReadError::Damaged(format!(
-            "A quotation mark on line {line} is not closed, so the lines below it can't be told apart. Download the file again."
+            "A quotation mark on line {line} is not closed, so the lines below it can't be told apart. If the file isn't complete, download it again."
         )));
     }
 

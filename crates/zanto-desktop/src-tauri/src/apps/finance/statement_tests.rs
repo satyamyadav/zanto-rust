@@ -1848,3 +1848,15 @@ fn text_that_could_belong_to_two_payments_joins_none() {
     // Text below the last payment shows that it goes below.
     assert_eq!(names("Line 7"), ["Tea Fern", "Bus Line 7"]);
 }
+
+/// The balances show that the first one is a sum, but say nothing about the last one.
+#[test]
+fn a_line_below_the_last_balance_is_not_left_out_with_another() {
+    let s = read_bank(&csv("Date,Description,Amount,Balance\n\
+        01/12/2026,Shop A,-10.00,90.00\n\
+        ,Total Fuel Shop,-10.00,\n\
+        13/12/2026,Shop B,-5.00,85.00\n\
+        ,Total Books Shop,-3.00,\n"));
+    assert_eq!(s.asks, ["totalRows"]);
+    assert_eq!(s.total_rows.len(), 2);
+}

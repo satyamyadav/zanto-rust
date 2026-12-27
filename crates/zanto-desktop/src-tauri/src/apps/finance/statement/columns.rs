@@ -1,7 +1,7 @@
 //! Every column of the file is used, or known to do no harm. What a column holds counts as
 //! much as its header.
 
-use super::{cell, header_field, is_amount, is_date, mark, only_mark, type_mark, Field, Line, Raw};
+use super::{cell, header_field, is_amount, is_date, mark, only_mark, Field, Line, Raw};
 use std::collections::BTreeMap;
 
 /// A cell that says only in or out: "CR", "D", "+".
@@ -44,14 +44,6 @@ pub(super) fn settle(
         if all(at, &is_amount) {
             fields.remove(&Mark);
             fields.entry(Amount).or_insert(at);
-        }
-    }
-    // "Transaction type" can hold anything, while another column has the marks.
-    let says = |i: usize| column(i).any(|c| type_mark(c).is_some());
-    if fields.get(&Mark).is_some_and(|i| !says(*i)) {
-        let has_other = |i: usize| all(i, &is_mark) && !fields.values().any(|f| *f == i);
-        if (0..columns.len()).any(has_other) {
-            fields.remove(&Mark);
         }
     }
     // Behind the balance, where the amounts say in or out themselves, it is the balance's.
