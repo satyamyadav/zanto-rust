@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
+use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 /// Remembered until zanto closes.
@@ -26,10 +26,14 @@ impl Picked {
 
 /// Let the user choose files. Empty if they cancel.
 #[tauri::command]
-pub async fn pick_files(app: AppHandle, picked: State<'_, Picked>) -> Result<Vec<PathBuf>, String> {
-    let paths: Vec<PathBuf> = app
+pub async fn pick_files(
+    window: WebviewWindow,
+    picked: State<'_, Picked>,
+) -> Result<Vec<PathBuf>, String> {
+    let paths: Vec<PathBuf> = window
         .dialog()
         .file()
+        .set_parent(&window)
         .blocking_pick_files()
         .unwrap_or_default()
         .into_iter()

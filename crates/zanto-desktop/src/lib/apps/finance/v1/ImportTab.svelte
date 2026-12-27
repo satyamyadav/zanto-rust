@@ -43,16 +43,16 @@
   async function load() {
     try {
       accounts = (await ipc.financeQuery("accounts"))?.accounts ?? [];
+      account ??= accounts[0]?.id ?? null;
       statements = (await ipc.financeQuery("statements"))?.statements ?? [];
       ({ matches, quality } = await ipc.financeQuery("reviews"));
-      account ??= accounts[0]?.id ?? null;
     } catch (e) {
       error = `${e}`;
     }
   }
   onMount(() => {
-    void load();
-    const un = ipc.onFileDrop(add);
+    const loaded = load();
+    const un = ipc.onFileDrop((paths) => loaded.then(() => add(paths)));
     return () => void un.then((stop) => stop());
   });
 
@@ -69,14 +69,16 @@
   }
 
   async function add(paths: string[]) {
-    error = null;
     if (account === null) {
-      error = "Create an account first, in the Accounts tab.";
+      error ??= "Create an account first, in the Accounts tab.";
       return;
     }
+    error = null;
+    // A file imported earlier is read again, in place of its old result.
+    const fresh = paths.filter((path) => !items.some((i) => i.path === path && !i.done));
+    items = items.filter((i) => !fresh.includes(i.path));
     const first = items.length;
-    for (const path of paths) {
-      if (items.some((i) => i.path === path && !i.done)) continue;
+    for (const path of new Set(fresh)) {
       items.push({ path, account, choices: {}, password: "", result: null, error: null, busy: false, done: false });
     }
     for (const item of items.slice(first)) await run(item, ipc.financeReadStatement);

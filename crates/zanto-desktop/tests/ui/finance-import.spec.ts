@@ -32,6 +32,14 @@ test("several files at once: each gets its own result", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
 });
 
+test("choosing an imported file again says so, without leaving the tab", async ({ page }) => {
+  await choose(page, "june.pdf");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("Added to Checking");
+  await choose(page, "june.pdf");
+  await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("already imported");
+});
+
 test("a password is asked for, and a wrong one can be corrected", async ({ page }) => {
   await choose(page, "locked.pdf");
   const file = page.getByLabel("locked.pdf", { exact: true });
@@ -114,9 +122,14 @@ test("an import can be undone, and the open tab follows", async ({ page }) => {
 });
 
 test("dropped files are read like chosen ones", async ({ page }) => {
-  await expect(page.getByLabel("Account of these files")).toBeVisible();
   await page.evaluate(async () => {
     const mock = await import(/* @vite-ignore */ "/src/lib/mock/webviewWindow.ts" as string);
+    // Right after the tab opens, before its accounts are there.
+    const tab = (name: string) => [...document.querySelectorAll<HTMLElement>("[role=tab]")].find((t) => t.textContent!.trim() === name)!;
+    tab("Dashboard").click();
+    await new Promise((r) => setTimeout(r));
+    tab("Import").click();
+    await Promise.resolve();
     mock.emitDrop({ type: "drop", paths: ["/home/user/june.pdf", "/home/user/scan.pdf"] });
   });
   await expect(page.getByLabel("june.pdf", { exact: true })).toContainText("Balance checked");

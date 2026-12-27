@@ -23,9 +23,16 @@ forbid "third-party action not pinned to a commit" \
   'uses: +(docker:|[^./ ][^@ ]*( |$)|[^./ ][^@ ]*@([^0-9a-f]|[0-9a-f]{0,39}([^0-9a-f]|$)))' .github/workflows
 
 # 1c: the assistant comes back in phase 3, with new code and new permissions.
-forbid "the window may not show foreign HTML, load from outside or use plugins directly" \
-  '\{@html|"csp": null|"(dialog|opener|notification|os):|plugin:' \
-  crates/zanto-desktop/src crates/zanto-desktop/src-tauri/{src,capabilities,tauri.conf.json}
+forbid "the window may not show foreign HTML or call plugins directly" '\{@html|plugin:' \
+  crates/zanto-desktop/src
+# The exact text: any change here is a decision, so it needs a change in both places.
+tauri=crates/zanto-desktop/src-tauri
+grep -qF "\"csp\": \"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'\"" $tauri/tauri.conf.json &&
+  [ "$(ls $tauri/capabilities)" = default.json ] &&
+  grep -qF '"permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]' $tauri/capabilities/default.json || {
+  echo "The content policy or the window's permissions changed"
+  failed=1
+}
 forbid "the desktop app opens only files the user picked" 'PermissionGuard|add_allowed' \
   crates/zanto-desktop/src-tauri/src
 
