@@ -2,7 +2,10 @@
  "account_type": "checking",
  "account_currency": "USD",
  "outcome": "checked",
- "why": "",
+ "or": [
+  "not_checked"
+ ],
+ "why": "\"Reference balance\" can be something else than the balance: not checked is right as well",
  "opening_cents": null,
  "closing_cents": null,
  "rows": [

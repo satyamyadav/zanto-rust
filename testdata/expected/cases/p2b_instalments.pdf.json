@@ -5,6 +5,11 @@
  "or": [
   "refused"
  ],
+ "answer": {
+  "unsignedIs": "out",
+  "totalRows": "skip"
+ },
+ "then": "not_checked",
  "why": "a table of payment plans below the payments",
  "opening_cents": null,
  "closing_cents": null,

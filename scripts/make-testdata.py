@@ -438,8 +438,9 @@ def edge_files():
     edge("status-column.csv", make_csv([head + ("Status",)] + sorted([r + ("Completed",) for r in plain] + left_out)),
          rows, "not_checked")
 
+    # The sum of all payments above it, so nobody has to be asked.
     edge("dated-total-row.csv", make_csv([head] + plain + [("2026-11-30", "Total", money(sum(r[2] for r in rows)))]),
-         rows, "ask:total_row", answer={"totalRows": "skip"}, then="not_checked")
+         rows, "not_checked")
 
     accents = [("2026-11-03", "CAFÉ MÜSLI – TESTVILLE", -4250)] + rows[1:]
     text = make_csv([full[0], ("2026-11-03", accents[0][1]) + full[1][2:]] + full[2:])

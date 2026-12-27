@@ -63,5 +63,9 @@
    "cents": -2099,
    "currency": "GBP"
   }
- ]
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "held"
 }

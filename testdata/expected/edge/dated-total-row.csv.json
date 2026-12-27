@@ -1,11 +1,7 @@
 {
  "account_type": "checking",
  "account_currency": "USD",
- "outcome": "ask:total_row",
- "answer": {
-  "totalRows": "skip"
- },
- "then": "not_checked",
+ "outcome": "not_checked",
  "opening_cents": null,
  "closing_cents": null,
  "rows": [

@@ -1,7 +1,7 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
-use super::{cell, is_date, Field, Kind, Line, Raw, MONEY};
+use super::{cell, is_amount, is_date, Field, Kind, Line, Raw, MONEY};
 use std::collections::BTreeMap;
 
 /// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
@@ -102,7 +102,8 @@ pub(super) fn cut_line(
             || others(i).any(is_word_cut)
             || others(i).any(|o| has_alike(i, o))
             || is_name(i)
-            || cells(i).iter().any(|c| is_date(c))
+            // "6.11" is an amount.
+            || cells(i).iter().any(|c| is_date(c) && !is_amount(c))
             // The rest of a name, or half a payment: all the other lines are whole.
             || begins(i).is_empty() && (first..i).all(|j| cells(j).len() >= width)
     };
