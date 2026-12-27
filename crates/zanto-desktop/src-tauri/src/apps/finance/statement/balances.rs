@@ -169,9 +169,31 @@ fn date_in(label: &str) -> Option<String> {
     })
 }
 
+/// Nothing but the words of a balance, and maybe a date.
+pub(super) fn is_plain(label: &str) -> bool {
+    let mut rest = label.to_string();
+    if let Some(date) = date_in(label) {
+        rest = rest.replace(&date, " ");
+    }
+    role(&rest).is_some() && words(&rest).iter().all(|w| is_known(w) || is_month(w))
+}
+
+fn is_month(word: &str) -> bool {
+    is_date(&format!("1 {word} 2024")) || is_date(&format!("1 {word}"))
+}
+
+fn is_known(word: &str) -> bool {
+    const CARRIED: [&str; 9] = [
+        "b/f", "b/d", "bf", "c/f", "cf", "brought", "carried", "forward", "fwd",
+    ];
+    [BALANCE, START, END, PLAIN, NOW, &CARRIED]
+        .iter()
+        .any(|l| l.contains(&word))
+        || CURRENCIES.contains(&word.to_uppercase().as_str())
+}
+
 /// What the label says. `None`: it isn't about the balance of the account.
 pub(super) fn role(label: &str) -> Option<Role> {
-    let is_month = |w: &str| is_date(&format!("1 {w} 2024")) || is_date(&format!("1 {w}"));
     let words: Vec<String> = words(label)
         .into_iter()
         .filter(|w| !w.contains(|c: char| c.is_ascii_digit()) && !is_month(w))
@@ -186,17 +208,7 @@ pub(super) fn role(label: &str) -> Option<Role> {
     }
     let start = any(START) || (forward && !carried && !brought);
     let end = any(END);
-    let is_known = |w: &String| {
-        [BALANCE, START, END, PLAIN, NOW]
-            .iter()
-            .any(|l| l.contains(&w.as_str()))
-            || [
-                "b/f", "b/d", "bf", "c/f", "cf", "brought", "carried", "forward", "fwd",
-            ]
-            .contains(&w.as_str())
-            || CURRENCIES.contains(&w.to_uppercase().as_str())
-    };
-    let all_known = words.iter().all(is_known);
+    let all_known = words.iter().all(|w| is_known(w));
     // "Opening balance of savings pot 2" starts like one. In a long sentence it says nothing.
     let starts_with = |list: &[&str]| {
         let first = words.iter().take(2).map(String::as_str);

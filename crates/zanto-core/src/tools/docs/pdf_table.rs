@@ -171,7 +171,17 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
             "This PDF has no text. Ask your bank's website for the CSV or Excel file.".to_string(),
         ));
     }
-    Ok(lines(glyphs.all))
+    Ok(lines(readable(glyphs.all)))
+}
+
+/// Some banks print hidden words for screen readers, like "blank." in an empty column. Nobody
+/// can read text that is much smaller than the rest.
+fn readable(mut glyphs: Vec<Glyph>) -> Vec<Glyph> {
+    let mut sizes: Vec<f64> = glyphs.iter().map(|g| g.size).collect();
+    sizes.sort_by(f64::total_cmp);
+    let usual = sizes.get(sizes.len() / 2).copied().unwrap_or(0.0);
+    glyphs.retain(|g| 3.0 * g.size >= usual);
+    glyphs
 }
 
 /// Fonts list letter widths as `first [w w w]` or `first last w`. pdf-extract 0.12

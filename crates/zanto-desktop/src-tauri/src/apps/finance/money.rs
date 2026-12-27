@@ -94,6 +94,14 @@ pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<Option
 /// Parse one signed amount. Money out is negative: `-5`, `5-`, `(5)`, `$-5`, `5 Dr`.
 pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64, String> {
     let bad = || format!("\"{}\" is not a readable amount", s.trim());
+    // "1,234.00(Dr)"
+    let plain = s.trim_end().strip_suffix(')').and_then(|t| {
+        let (number, mark) = t.rsplit_once('(')?;
+        ["CR", "DR"]
+            .contains(&mark.trim().to_uppercase().as_str())
+            .then(|| format!("{number} {mark}"))
+    });
+    let s = plain.as_deref().unwrap_or(s);
     let first = s.find(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let last = s.rfind(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let (mut before, body, after) = (&s[..first], &s[first..=last], &s[last + 1..]);

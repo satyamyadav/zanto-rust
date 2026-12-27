@@ -897,7 +897,11 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
         .collect();
     if let Some(rows) = found["rows"].as_array() {
         for key in ["opening_cents", "closing_cents"] {
-            if found[key] != expected[key] && !says("any_balance") {
+            // Without a line for it, the last balance beside a payment is the end.
+            let is_end = key == "closing_cents"
+                && found[key].is_null()
+                && found["end_cents"] == expected[key];
+            if found[key] != expected[key] && !is_end && !says("any_balance") {
                 out.push(key.replace("_cents", " balance"));
             }
         }
@@ -1024,6 +1028,7 @@ fn examine(
         })
         .collect();
     let found = json!({ "outcome": outcome, "rows": rows,
-                        "opening_cents": s.opening, "closing_cents": s.closing, "notes": s.notes });
+                        "opening_cents": s.opening, "closing_cents": s.closing, "end_cents": s.check().end,
+                        "notes": s.notes });
     (text, found)
 }
