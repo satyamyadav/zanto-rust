@@ -146,7 +146,7 @@
             </div>
           {/if}
         </section>
-        <Quality {quality} />
+        <Quality {quality} {accounts} />
 
         <ul use:steady class="grid gap-4 @2xl:grid-cols-2">
           {#each open as a (a.id)}{@render card(a)}{/each}

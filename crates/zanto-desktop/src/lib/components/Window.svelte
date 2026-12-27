@@ -106,7 +106,11 @@
     else if (e.key === "b") fold();
     else if (e.key === "[") nav.back();
     else if (e.key === "]") nav.forward();
-    else if (e.key === "f" && search) search.select();
+    else if (e.key === "f" && search) {
+      // In a low window it is scrolled away.
+      if (main) main.scrollTop = 0;
+      search.select();
+    }
     else if (e.key === "z" && !typing) undoLast();
     else return;
     e.preventDefault();
@@ -118,20 +122,24 @@
 <div class="flex h-screen bg-background text-sm text-foreground">
   {#if ready && start.data}
     <LeftMenu {folded} attention={start.data.settings !== "ok"} onfold={fold} />
-    <main bind:this={main} aria-labelledby="page-title" class="min-w-0 flex-1 scroll-pt-(--page-header) scroll-pb-(--page-bar) overflow-y-auto">
-      <div class="@container mx-auto max-w-[1120px] px-6 pb-6">
-        <div class="*:first:mt-6"><Notice start={start.data} /></div>
-        {#key nav.page.kind}
-          {@const View = PAGES[nav.page.kind]}
-          <svelte:boundary onerror={(e) => console.error(e)}>
-            <View page={nav.page} />
-            {#snippet failed(_, reset)}
-              <div class="pt-6"><ErrorState text="This page has stopped working." onretry={reset} /></div>
-            {/snippet}
-          </svelte:boundary>
-        {/key}
-      </div>
-    </main>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <main bind:this={main} aria-labelledby="page-title" class="min-h-0 flex-1 scroll-pt-(--page-header) overflow-y-auto">
+        <div class="@container mx-auto max-w-[1120px] px-6 pb-6">
+          <div class="*:first:mt-6"><Notice start={start.data} /></div>
+          {#key nav.page.kind}
+            {@const View = PAGES[nav.page.kind]}
+            <svelte:boundary onerror={(e) => console.error(e)}>
+              <View page={nav.page} />
+              {#snippet failed(_, reset)}
+                <div class="pt-6"><ErrorState text="This page has stopped working." onretry={reset} /></div>
+              {/snippet}
+            </svelte:boundary>
+          {/key}
+        </div>
+      </main>
+      <!-- For `PageBar`. -->
+      <div id="page-bar"></div>
+    </div>
   {:else}
     <main class="m-auto w-full max-w-lg p-6">
       {#if start.error}

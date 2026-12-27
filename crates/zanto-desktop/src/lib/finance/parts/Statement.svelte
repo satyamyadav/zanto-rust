@@ -9,7 +9,7 @@
   import { confirm } from "$lib/stores/confirm.svelte";
   import { clearDraft, Draft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { nav } from "$lib/stores/nav.svelte";
+  import { nav, type Page } from "$lib/stores/nav.svelte";
   import { act, tryAct } from "./act";
   import Field from "./Field.svelte";
   import { files } from "./files.svelte";
@@ -18,30 +18,32 @@
   import More from "./More.svelte";
   import Rows from "./Rows.svelte";
   import Select from "./Select.svelte";
+  import { steady } from "./steady";
   import { some, statementState, unchecked } from "./words";
 
-  /** One statement line by line. One that doesn't add up can be corrected here. */
-  let { id, onremove }: { id: number; onremove: (s: StatementInfo) => void } = $props();
+  /** One statement line by line. One that doesn't add up can be corrected here. `group`: where the user came from. */
+  let { id, group, onremove }: { id: number; group?: Extract<Page, { kind: "import" }>["group"]; onremove: (s: StatementInfo) => void } = $props();
 
   const data = live(() => ipc.financeQuery("statement", { id }), "finance");
   const s = $derived(data.data);
   const held = $derived(s?.status === "held");
   /** The user has something to do here. */
   const waits = $derived(!!s && (held || unchecked(s)));
+  const from = $derived(group ?? (held ? "statements" : waits ? "unchecked" : undefined));
   const money = (value: number, plus = false) => amount(value, s!.currency, { plus });
 
   async function finish(accept: boolean) {
     const done = await tryAct("finish_statement", { id, accept }, (a) =>
       [`${some(a.added, "payment")} added`, a.alreadyThere && `${a.alreadyThere} already there`, a.toReview && `${some(a.toReview, "pair")} to decide`].filter(Boolean).join(", "),
     );
-    if (done) nav.replace({ kind: "import", tab: "todo" });
+    if (done) nav.replace({ kind: "import", tab: "todo", group: from });
   }
   async function accept() {
     if (await confirm({ title: "Add it although it doesn't add up?", body: "Your totals and your balance may be wrong then. The statement stays marked as accepted by you.", action: "Add anyway", destructive: true })) await finish(true);
   }
   async function discard() {
     if (!(await confirm({ title: `Discard ${s!.file}?`, body: "The statement and your corrections go. Nothing of it was counted yet, and you can import the file again.", action: "Discard statement", destructive: true }))) return;
-    if (await tryAct("discard_statement", { id }, `Discarded ${s!.file}`)) nav.replace({ kind: "import", tab: "todo" });
+    if (await tryAct("discard_statement", { id }, `Discarded ${s!.file}`)) nav.replace({ kind: "import", tab: "todo", group: from });
   }
 
   // ── Correct a row, or add a missing one ──
@@ -72,11 +74,11 @@
   const statusOf = (s: Statement) => (s.checked || s.status === "verified" ? "text-success-soft-foreground" : "text-warning-soft-foreground");
 </script>
 
-<PageHeader title={s?.file ?? "Statement"} back={waits ? { name: "Needs you", go: () => nav.go({ kind: "import", tab: "todo" }) } : { name: "Imported", go: () => nav.go({ kind: "import", tab: "imported" }) }}>
+<PageHeader title={s?.file ?? "Statement"} back={from ? { name: "Needs you", go: () => nav.go({ kind: "import", tab: "todo", group: from }) } : { name: "Imported", go: () => nav.go({ kind: "import", tab: "imported" }) }}>
   {#if s}<p class="text-muted-foreground">{s.account} · {day(s.start)} to {day(s.end)} · <span class={["font-medium", statusOf(s)]}>{statementState(s)}</span></p>{/if}
   {#snippet stay()}
     {#if s}
-      <div class="flex flex-wrap items-center gap-2">
+      <div use:steady class="flex flex-wrap items-center gap-2">
         {#if held}
           {#if broken}<Button variant="outline" onclick={accept}>Add anyway…</Button>{:else}<Button onclick={() => finish(false)}>Add to my payments</Button>{/if}
           <Button variant="outline" onclick={() => edit(null, null)}>Add a missing first payment</Button>

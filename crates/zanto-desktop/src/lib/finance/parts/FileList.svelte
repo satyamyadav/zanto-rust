@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick, type Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import PageBar from "$lib/components/PageBar.svelte";
   import { ipc, type Account, type Imported, type StatementInfo } from "$lib/ipc";
@@ -10,12 +11,14 @@
   import { some } from "./words";
 
   /** The place for files, the files, and "Import". */
-  let { accounts, statements, next, onimported }: {
+  let { accounts, statements, next, other, onimported }: {
     /** Open ones. */
     accounts: Account[];
     statements: StatementInfo[];
     /** What to do after an import. */
     next?: { text: string; go: () => void };
+    /** Another way on. */
+    other?: Snippet;
     onimported?: (done: Imported[]) => void;
   } = $props();
 
@@ -23,11 +26,10 @@
   const ready = $derived(files.ready.length);
   const reading = $derived(files.items.filter((i) => i.busy).length);
   const asked = $derived(files.items.filter(needsAnswer));
-  const imported = $derived(files.items.flatMap((i) => i.imported ?? []));
-  const payments = $derived(imported.reduce((n, i) => n + i.added, 0));
-  const over = $derived(!ready && !reading && !asked.length && imported.length > 0);
+  const over = $derived(!ready && !reading && !asked.length ? files.last : null);
 
   let list = $state<HTMLElement>();
+  let result = $state<HTMLElement>();
   /** To the first file that waits for an answer. */
   function answer() {
     const card = list?.querySelectorAll<HTMLElement>(":scope > section")[files.items.indexOf(asked[0])];
@@ -37,6 +39,9 @@
   // `onimported?.(await …)` would import nothing without a listener.
   async function run() {
     const done = await files.importAll();
+    // The button is gone.
+    await tick();
+    if (document.activeElement === document.body) result?.focus();
     onimported?.(done);
   }
 
@@ -65,18 +70,19 @@
     <FileCard bind:item={() => item, () => {}} {accounts} statement={statements.find((s) => s.id === item.imported?.statementId)} onaccount={() => (forNew = { path: item.path })} />
   {/each}
 
-  {#if ready || reading || asked.length || (over && next)}
+  {#if ready || reading || asked.length || (over && next) || other}
     <PageBar>
-      <p class="flex min-w-40 flex-1 flex-wrap items-center gap-x-1.5">
+      {@render other?.()}
+      <p bind:this={result} tabindex="-1" class="flex min-w-40 flex-1 flex-wrap items-center gap-x-1.5 outline-none">
         {#if files.importing}
           Importing…
         {:else if reading}
           Reading {some(reading, "file")}…
         {:else if over}
-          {payments ? `${some(payments, "payment")} added.` : "No new payments."}
+          {over.added ? `${some(over.added, "payment")} added.` : over.held ? "Nothing is counted yet." : "No new payments."}
         {:else}
           {#if ready}<span>{some(ready, "file")} ready{asked.length ? "," : "."}</span>{/if}
-          {#if asked.length}<Button variant="link" class="h-auto px-0" onclick={answer}>{asked.length} {asked.length === 1 ? "needs" : "need"} an answer</Button>{/if}
+          {#if asked.length}<Button variant="link" class="h-auto px-0" onclick={answer}>{ready ? asked.length : some(asked.length, "file")} {asked.length === 1 ? "needs" : "need"} an answer</Button>{/if}
         {/if}
       </p>
       {#if ready || files.importing}

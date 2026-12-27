@@ -11,6 +11,7 @@
   import FileQuestions from "./FileQuestions.svelte";
   import { files, resultOf, type Item } from "./files.svelte";
   import { AMOUNT_HINT, parseAmount } from "./money";
+  import { steady } from "./steady";
   import { sentence, some, statementState } from "./words";
 
   let { item = $bindable(), accounts, statement, onaccount }: {
@@ -79,7 +80,7 @@
   }
 </script>
 
-<section aria-label={item.name} class="space-y-3 rounded-xl border bg-card p-4 dark:scheme-dark">
+<section use:steady aria-label={item.name} data-file={item.path} class="space-y-3 rounded-xl border bg-card p-4 dark:scheme-dark">
   <div class="flex items-center gap-3">
     <FileText class="size-4 shrink-0 text-muted-foreground" />
     <h3 class="min-w-0 flex-1 truncate text-sm font-medium" title={item.name}>{item.name}</h3>

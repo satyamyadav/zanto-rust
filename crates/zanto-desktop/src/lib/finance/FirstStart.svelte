@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import ErrorState from "$lib/components/ErrorState.svelte";
   import Loaded from "$lib/components/Loaded.svelte";
+  import PageBar from "$lib/components/PageBar.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -93,8 +94,7 @@
   <h2 bind:this={heading} tabindex="-1" class="text-base font-semibold outline-none">{text}</h2>
 {/snippet}
 
-<!-- Room at the end: "Undo" for the import must not cover the main button. -->
-<div class="mx-auto max-w-2xl pb-16">
+<div class="mx-auto max-w-2xl">
   <PageHeader title="Welcome to zanto">
     {#snippet action()}<Button variant="ghost" onclick={() => nav.replace({ kind: "overview" })}>Skip</Button>{/snippet}
     <p class="text-muted-foreground">See where your money goes, from your own bank and card statements. Everything stays on this Mac.</p>
@@ -138,8 +138,9 @@
           </form>
         {:else if step === 3}
           {@render title(`The statements of ${account?.name ?? "your account"}`)}
-          <FileList accounts={accounts.filter((a) => !a.closed)} {statements} onimported={(done) => { if (done.some((d) => d.status !== "held")) go(4); }} />
-          <Button variant="ghost" onclick={() => go(4)}>{imported.length ? "Continue" : "I'll type payments myself"}</Button>
+          <FileList accounts={accounts.filter((a) => !a.closed)} {statements} onimported={(done) => { if (done.some((d) => d.status !== "held")) go(4); }}>
+            {#snippet other()}<Button variant="ghost" onclick={() => go(4)}>{imported.length ? "Continue" : "I'll type payments myself"}</Button>{/snippet}
+          </FileList>
         {:else}
           <div class="flex items-center gap-3">
             <CircleCheck class="size-6 shrink-0 text-success" />
@@ -169,10 +170,11 @@
           {:else if !count}
             <p>You can now add your payments one by one, or import a statement later.</p>
           {/if}
-          <div class="flex flex-wrap gap-2">
-            <Button size="lg" class="px-4" onclick={finish}>See your overview</Button>
+          <PageBar>
+            <span class="flex-1"></span>
             {#if !count}<Button size="lg" variant="outline" onclick={() => nav.replace({ kind: "transactions" })}>Add a payment</Button>{/if}
-          </div>
+            <Button size="lg" class="px-4" onclick={finish}>See your overview</Button>
+          </PageBar>
         {/if}
       </div>
     {/snippet}

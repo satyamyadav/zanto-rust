@@ -240,59 +240,64 @@
       <li><Button variant="ghost" size="sm" onclick={() => nav.replace({ kind: "transactions" })}>Clear all</Button></li>
     </ul>
   {/if}
+  <!-- What is selected, or a question about the last change, stays in view while scrolling. -->
+  {#snippet stay()}
+    {#if data.data?.total && !(data.error && !fits)}
+      {@const { total, sums } = data.data}
+      <div class="space-y-2">
+        <div class="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+          {#if selected.size}
+            <span class="font-medium">{selected.size.toLocaleString()} selected</span>
+            {#if selected.size < total}<Button variant="link" class="px-0" onclick={selectAll}>Select all {total.toLocaleString()} found</Button>{/if}
+            <div class="flex flex-wrap items-center gap-2">
+              <CategorySelect
+                label="Category for the selected payments"
+                value={null}
+                none="Set a category…"
+                {categories}
+                onpick={async (c) => {
+                  if (await categorize(ids, c)) select([]);
+                  return false;
+                }}
+              />
+              <Button variant="outline" onclick={exclude}>Don't count</Button>
+              <Button variant="destructive" onclick={async () => { if (await deletePayments(ids)) select([]); }}>Delete</Button>
+              <Button variant="ghost" onclick={() => select([])}>Cancel</Button>
+            </div>
+          {:else}
+            <p class="flex flex-wrap gap-x-4 text-muted-foreground tabular-nums">
+              <span>{some(total, "payment")}</span>
+              {#each sums as s (s.currency)}
+                {@const [out, back] = [amount(s.out, s.currency, { code }), amount(s.in, s.currency, { code })]}
+                <span>{out} out</span><span>{back} in</span>
+                {#if filter.counts === "spending" && s.in}
+                  <span class="font-medium text-foreground">= {amount(s.out - s.in, s.currency, { code })} spent</span>
+                {:else if filter.counts === "both" && s.in && s.out}
+                  <span class="font-medium text-foreground">= {amount(s.in - s.out, s.currency, { code, plus: true })}</span>
+                {/if}
+              {/each}
+            </p>
+          {/if}
+        </div>
+        {#if offer}
+          <div role="group" aria-label="Always for this shop?" class="flex flex-wrap items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-accent-foreground">
+            <span class="min-w-40 flex-1 break-words">Always use {offer.category} for {offer.name}?{offer.more ? ` ${some(offer.more, "more payment")}.` : ""}</span>
+            <Button size="sm" variant="outline" class="text-foreground" onclick={always}>Always</Button>
+            <Button size="sm" variant="ghost" onclick={() => (offer = null)}>Not now</Button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
 </PageHeader>
 
 <!-- After an error, old rows would stand under the new filters. -->
 <Loaded from={data.error && !fits ? { data: undefined, error: data.error, reload: data.reload } : data}>
   {#snippet loading()}<Rows count={8} />{/snippet}
-  {#snippet children({ rows, total, sums, quality })}
+  {#snippet children({ rows, total, quality })}
     {#if total}
       <div class="space-y-3">
-        <Quality {quality} />
-        <!-- What is selected, or a question about the last change, stays in view while scrolling. -->
-        <div class="sticky top-(--page-header) z-10 space-y-2 bg-background py-2">
-          <div class="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
-            {#if selected.size}
-              <span class="font-medium">{selected.size.toLocaleString()} selected</span>
-              {#if selected.size < total}<Button variant="link" class="px-0" onclick={selectAll}>Select all {total.toLocaleString()} found</Button>{/if}
-              <div class="flex flex-wrap items-center gap-2">
-                <CategorySelect
-                  label="Category for the selected payments"
-                  value={null}
-                  none="Set a category…"
-                  {categories}
-                  onpick={async (c) => {
-                    if (await categorize(ids, c)) select([]);
-                    return false;
-                  }}
-                />
-                <Button variant="outline" onclick={exclude}>Don't count</Button>
-                <Button variant="destructive" onclick={async () => { if (await deletePayments(ids)) select([]); }}>Delete</Button>
-                <Button variant="ghost" onclick={() => select([])}>Cancel</Button>
-              </div>
-            {:else}
-              <p class="flex flex-wrap gap-x-4 text-muted-foreground tabular-nums">
-                <span>{some(total, "payment")}</span>
-                {#each sums as s (s.currency)}
-                  {@const [out, back] = [amount(s.out, s.currency, { code }), amount(s.in, s.currency, { code })]}
-                  <span>{out} out</span><span>{back} in</span>
-                  {#if filter.counts === "spending" && s.in}
-                    <span class="font-medium text-foreground">= {amount(s.out - s.in, s.currency, { code })} spent</span>
-                  {:else if filter.counts === "both" && s.in && s.out}
-                    <span class="font-medium text-foreground">= {amount(s.in - s.out, s.currency, { code, plus: true })}</span>
-                  {/if}
-                {/each}
-              </p>
-            {/if}
-          </div>
-          {#if offer}
-            <div role="group" aria-label="Always for this shop?" class="flex flex-wrap items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-accent-foreground">
-              <span class="min-w-40 flex-1 break-words">Always use {offer.category} for {offer.name}?{offer.more ? ` ${some(offer.more, "more payment")}.` : ""}</span>
-              <Button size="sm" variant="outline" class="text-foreground" onclick={always}>Always</Button>
-              <Button size="sm" variant="ghost" onclick={() => (offer = null)}>Not now</Button>
-            </div>
-          {/if}
-        </div>
+        <Quality {quality} {accounts} />
         <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} onend={rows.length < total ? more : undefined} />
       </div>
     {:else if key === "{}"}

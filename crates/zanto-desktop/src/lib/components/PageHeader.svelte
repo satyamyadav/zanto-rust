@@ -36,9 +36,9 @@
   <div class="space-y-4 pb-4">
     <div>
       {#if back}<Button variant="ghost" size="sm" class="mb-2 -ml-2" onclick={back.go}><ArrowLeft /> {back.name}</Button>{/if}
-      <div class="flex min-h-8 items-center justify-between gap-4">
+      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <!-- The window moves the focus here when the page changes. -->
-        <h1 id="page-title" tabindex="-1" class="min-w-0 text-[1.375rem] leading-tight font-semibold break-words outline-none">{title}</h1>
+        <h1 id="page-title" tabindex="-1" class="max-w-full text-[1.375rem] leading-tight font-semibold break-words outline-none">{title}</h1>
         {@render action?.()}
       </div>
     </div>

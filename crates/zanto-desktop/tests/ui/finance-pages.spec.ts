@@ -117,7 +117,7 @@ test("only the content scrolls: title, main button, filters, tabs and the menu o
   const main = page.getByRole("main");
   const stays = {
     Overview: [PAGES.Overview, [button(page, "Import a statement"), button(page, "Hide amounts")]],
-    Transactions: [PAGES.Transactions, [button(page, "Add a payment"), page.getByRole("searchbox")]],
+    Transactions: [PAGES.Transactions, [button(page, "Add a payment"), page.getByRole("searchbox"), page.getByText("58 payments", { exact: true })]],
     Accounts: [PAGES.Accounts, [button(page, "Add an account")]],
     Budgets: [PAGES.Budgets, [button(page, "Add a budget")]],
     Import: [PAGES["Import: Needs you"], [button(main, /^Add files/), button(main, /^Imported/)]],
@@ -126,7 +126,7 @@ test("only the content scrolls: title, main button, filters, tabs and the menu o
     Settings: [{ kind: "settings", section: "data" }, [button(main, "General"), button(main, "About")]],
   } as const;
   const end = () => main.evaluate((el) => {
-    const page = el.querySelector("nav[aria-label=Settings] + div") ?? el.firstElementChild!;
+    const page = el.querySelector("[class*='max-w-2xl']") ?? el.firstElementChild!;
     // The one of the page before is still there.
     el.querySelector(".more")?.remove();
     page.append(Object.assign(document.createElement("div"), { className: "more", style: "height: 900px" }));
@@ -174,6 +174,35 @@ test("another filter or section starts at the top, and nothing focused hides beh
   await main.evaluate((el) => (el.scrollTop = 400));
   await button(main, "Money").click();
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+// WebKit in the test stops only at fields with Tab unless Option is held, as Safari does.
+test("in the smallest window nothing with the focus is covered, and ⌘F shows the search", async ({ page, browserName }) => {
+  const back = browserName === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab";
+  await page.setViewportSize({ width: 900, height: 600 });
+  await start(page);
+  const main = page.getByRole("main");
+  for (const to of [{ kind: "settings", section: "data" }, { kind: "transactions" }]) {
+    await go(page, to);
+    await expect(to.kind === "settings" ? button(page, "Delete everything…") : row(page, "HARBOR DENTAL")).toBeVisible();
+    await main.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await main.locator("button:visible, input:visible").last().focus();
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press(back);
+      const over = await page.evaluate(() => {
+        const e = document.activeElement!;
+        const { x, y, width, height } = e.getBoundingClientRect();
+        const top = document.elementFromPoint(x + width / 2, y + height / 2);
+        return top && (e.contains(top) || top.contains(e) || top.closest("label")?.contains(e)) ? "" : e.outerHTML.slice(0, 120);
+      });
+      expect(over, `${to.kind}, step ${i}`).toBe("");
+    }
+  }
+  await button(page, "Filter").click();
+  await main.evaluate((el) => (el.scrollTop = 900));
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(page.getByRole("searchbox")).toBeInViewport({ ratio: 1 });
 });
 
 test("typed text survives another page", async ({ page }) => {

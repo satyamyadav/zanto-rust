@@ -35,13 +35,16 @@ class Files {
   importing = $state(false);
   /** Where the user came from: the next files belong to this account. */
   account = $state<number | null>(null);
-  ready = $derived(this.items.filter((i) => !i.busy && !i.imported && resultOf(i)));
+  /** What the last import brought, until something else begins. */
+  last = $state.raw<{ added: number; held: boolean } | null>(null);
+  ready = $derived(this.items.filter((i) => !i.busy && !i.error && !i.imported && resultOf(i)));
   waiting = $derived(this.items.filter((i) => !i.imported).length);
 
   async add(choose: () => Promise<PickedFile[]>) {
     try {
       const picked = await choose();
       if (!picked.length) return;
+      this.last = null;
       const open = (await ipc.financeQuery("accounts")).accounts.filter((a) => !a.closed);
       const accountId = open.find((a) => a.id === this.account)?.id ?? (open.length === 1 ? open[0].id : null);
       // A file imported earlier is read again, in place of its old result.
@@ -64,12 +67,15 @@ class Files {
     }
   }
 
-  /** `item` goes after the first `n` files of `among`. */
+  /** `item` goes after the first `n` files of `among`, but not above the one the user is in. */
   #raise(item: Item, among: Item[], n: number) {
     if (!this.items.includes(item)) return;
     const rest = this.items.filter((i) => i !== item);
     const others = rest.flatMap((i, at) => (among.includes(i) ? [at] : []));
-    if (others[n] !== undefined) this.items = rest.toSpliced(others[n], 0, item);
+    if (others[n] === undefined) return;
+    const used = document.activeElement?.closest<HTMLElement>("[data-file]")?.dataset.file;
+    const at = Math.max(others[n], rest.findIndex((i) => i.path === used) + 1);
+    if (at < this.items.indexOf(item)) this.items = rest.toSpliced(at, 0, item);
   }
 
   async read(item: Item) {
@@ -110,6 +116,7 @@ class Files {
     this.importing = false;
     const changes = done.flatMap((d) => d.change ?? []);
     const added = done.reduce((n, d) => n + d.added, 0);
+    if (done.length) this.last = { added, held: done.some((d) => d.status === "held") };
     if (changes.length) say(`${some(added, "payment")} added from ${some(done.length, "file")}`, () => undo(changes));
     return done;
   }
@@ -119,6 +126,7 @@ class Files {
   forget(known: number[], statements: StatementInfo[]) {
     const there = new Set(statements.map((s) => s.id));
     if (known.some((id) => !there.has(id))) {
+      this.last = null;
       this.items = this.items.filter((i) => !i.imported || !known.includes(i.imported.statementId) || there.has(i.imported.statementId));
     }
   }
@@ -130,6 +138,7 @@ class Files {
   /** The page is left. */
   leave() {
     this.account = null;
+    this.last = null;
     for (const item of this.items) item.password = "";
   }
 }

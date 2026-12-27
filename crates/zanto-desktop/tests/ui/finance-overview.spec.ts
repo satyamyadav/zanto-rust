@@ -105,7 +105,7 @@ test("one line opens the list, and every row leads to exactly its thing", async 
 test("several statements open their list instead of one of them", async ({ page }) => {
   await answer(page, "finance_query", (a: any, q: any) => {
     if (q.name === "overview") return { ...a, quality: { ...a.quality, heldStatements: 2 } };
-    if (q.name === "statements") return { statements: a.statements.map((s: any) => (s.file === "everyday-november.pdf" ? { ...s, status: "held" } : s)) };
+    if (q.name === "statements") return { statements: a.statements.map((s: any) => (s.file === "everyday-november.pdf" ? { ...s, status: "held", currency: (window as any).__other ?? s.currency } : s)) };
     return a;
   });
   await go(page, { kind: "budgets" });
@@ -114,6 +114,12 @@ test("several statements open their list instead of one of them", async ({ page 
   await button(line(page), "Show").click();
   await button(page.getByRole("dialog").getByRole("listitem").filter({ hasText: "2 statements are not counted yet" }), "Check").click();
   await expect(page.getByRole("region", { name: "Statements that don't add up" }).getByRole("button", { name: /^Check / })).toHaveCount(2);
+  // The Overview counts one currency: then only that one is meant.
+  await page.evaluate(() => ((window as any).__other = "EUR"));
+  await go(page, { kind: "overview" });
+  await button(line(page), "Show").click();
+  await button(page.getByRole("dialog").getByRole("listitem").filter({ hasText: "not counted yet" }), "Check").click();
+  await expect(title(page)).toHaveText("everyday-august.csv");
 });
 
 test("hidden amounts are hidden everywhere on the page", async ({ page }) => {
@@ -213,7 +219,12 @@ test("Import it at a gap has the account chosen, and the focus goes on after I k
   const why = page.getByRole("group", { name: "What may change these numbers" });
   const list = page.getByRole("dialog", { name: "What may change these numbers" });
   const gap = list.getByRole("listitem").filter({ hasText: "Euro account: a statement may be missing" });
-  await expect(why).toContainText("4 things may still change these numbers.");
+  // The same on each of these pages, and all of the Overview but shops and backup.
+  for (const kind of ["transactions", "budgets", "accounts"]) {
+    await go(page, { kind });
+    await expect(why).toContainText("6 things");
+  }
+  await expect(why).toContainText("6 things may still change these numbers.");
   await button(why, "Show").click();
   await button(gap, "Import it").click();
   await expect(page.getByText("Drop the statements of Euro account here.")).toBeVisible();
@@ -225,6 +236,6 @@ test("Import it at a gap has the account chosen, and the focus goes on after I k
   await expect(gap).toHaveCount(0);
   await expect(list.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await expect(why).toContainText("3 things may still change these numbers.");
+  await expect(why).toContainText("5 things may still change these numbers.");
   await expect(button(why, "Show")).toBeFocused();
 });

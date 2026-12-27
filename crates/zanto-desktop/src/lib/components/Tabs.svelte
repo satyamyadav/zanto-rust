@@ -13,7 +13,7 @@
       type="button"
       aria-current={open === id ? "true" : undefined}
       class={[
-        "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "-mb-px flex items-center gap-2 border-b-2 px-2 py-2 @md:px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         open === id ? "border-primary font-medium" : "border-transparent text-muted-foreground hover:text-foreground",
       ]}
       onclick={() => onpick(id)}

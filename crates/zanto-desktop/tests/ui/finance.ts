@@ -29,6 +29,10 @@ export const drop = (page: Page, ...files: string[]) =>
   page.evaluate((paths) => (window as any).app.emitDrop({ type: "drop", paths }), files.map((f) => `/files/${f}`));
 export const file = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
+/** Below what scrolls: how far a job is, and what finishes it. */
+export const bar = (page: Page) => page.getByRole("group", { name: "Next step" });
+/** One of the groups in "Needs you". */
+export const group = (page: Page, name: string) => page.getByRole("navigation", { name: "What needs you" }).getByRole("button", { name: new RegExp(`^${name}`) });
 /** One of the three tabs of Import. */
 export const tab = (page: Page, name: "Add files" | "Needs you" | "Imported") =>
   page.getByRole("navigation", { name: "Import" }).getByRole("button", { name: new RegExp(`^${name}`) });

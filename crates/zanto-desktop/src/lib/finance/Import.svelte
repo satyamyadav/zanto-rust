@@ -105,7 +105,7 @@
 </script>
 
 {#if page.statementId !== undefined}
-  {#key page.statementId}<Statement id={page.statementId} onremove={remove} />{/key}
+  {#key page.statementId}<Statement id={page.statementId} group={page.group} onremove={remove} />{/key}
 {:else}
   <PageHeader title="Import">
     {#snippet action()}<PageMenu />{/snippet}

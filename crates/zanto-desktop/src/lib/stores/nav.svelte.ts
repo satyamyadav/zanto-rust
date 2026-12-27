@@ -19,6 +19,9 @@ let at = $state(0);
 let visit = $state(0);
 let scrolled = () => 0;
 
+/** What a page shows, whatever its filters and tabs. */
+const place = (page: Page) => `${page.kind} ${page.kind === "import" ? page.statementId : ""}`;
+
 function move(to: number, list = steps) {
   steps[at].scroll = scrolled();
   steps = list;
@@ -57,7 +60,7 @@ export const nav = {
   },
   /** No new step: for other filters on the same page, or a page nobody should go back to. */
   replace(page: Page) {
-    if (page.kind !== steps[at].page.kind) visit += 1;
+    if (place(page) !== place(steps[at].page)) visit += 1;
     steps = steps.with(at, { page, scroll: 0 });
   },
   /** The window says how to read its scroll position. */

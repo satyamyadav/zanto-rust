@@ -85,7 +85,7 @@
   {#snippet children({ month, budgets, suggestions, goals, accounts, currency, quality })}
     <div class="space-y-6">
       {#if budgets.length}
-        <Quality {quality} />
+        <Quality {quality} {accounts} />
         <section aria-label="Budgets in {monthName(month)}" class="rounded-xl border bg-card">
           <ul use:steady class="divide-y">
             {#each budgets as b (b.id)}

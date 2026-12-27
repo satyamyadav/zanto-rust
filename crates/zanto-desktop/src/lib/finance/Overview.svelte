@@ -56,10 +56,7 @@
   // ── What needs the user, the most important first ──
   const todos = $derived.by(() => {
     if (!o) return [];
-    const list: Todo[] = qualityTodos(o.quality, o.accounts);
-    for (const a of o.accounts) {
-      if (a.importDue) list.push({ key: `due${a.id}`, text: `${a.name}: your statements end on ${day(a.lastStatement!.end)}.`, button: `Import ${missing(a.lastStatement!.end)}`, go: () => importFor(a.id) });
-    }
+    const list: Todo[] = qualityTodos(o.quality, o.accounts, o.currency);
     if (o.uncategorized) list.push({ key: "sort", text: `${some(o.uncategorized, "payment")} without a category.`, button: "Sort by shop", go: () => nav.go({ kind: "categories", section: "shops" }) });
     const s = settings.data;
     if (o.latestMonth && s?.remindBackup && (!s.lastBackup || s.lastBackup.slice(0, 10) < plusDays(today(), -30))) {
@@ -76,8 +73,6 @@
 
   let explain = $state(false);
   let allSubscriptions = $state(false);
-  /** What a statement would bring that isn't there yet. */
-  const missing = (end: string) => monthName(plusDays(end, 1).slice(0, 7));
 
   // The months before the first payment say nothing.
   const months = $derived(o ? o.byMonth.slice(Math.max(0, o.byMonth.findIndex((m) => m.income || m.spent))) : []);

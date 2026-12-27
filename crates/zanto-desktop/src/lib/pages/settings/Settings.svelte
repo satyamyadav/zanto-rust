@@ -46,7 +46,27 @@
     });
 </script>
 
-<PageHeader title="Settings" />
+{#snippet menu()}
+  <nav aria-label="Settings" class="flex flex-wrap gap-0.5 @3xl:flex-col">
+    {#each SECTIONS as { id, name, Icon } (id)}
+      <button
+        type="button"
+        aria-current={open === id ? "true" : undefined}
+        class={[
+          "flex h-9 items-center gap-2 rounded-md px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          open === id ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted",
+        ]}
+        onclick={() => nav.replace({ kind: "settings", section: id })}
+      >
+        <Icon class="hidden size-4 shrink-0 @md:block" />{name}
+      </button>
+    {/each}
+  </nav>
+{/snippet}
+
+<PageHeader title="Settings">
+  <div class="@3xl:hidden">{@render menu()}</div>
+</PageHeader>
 <Loaded from={start}>
   {#snippet children(start)}
     {@const readonly = start.settings !== "ok"}
@@ -62,22 +82,8 @@
         {/if}
       </Banner>
     {/if}
-    <div class="flex flex-col gap-6 @3xl:flex-row @3xl:gap-8">
-      <nav aria-label="Settings" class="sticky top-(--page-header) z-10 flex shrink-0 flex-wrap gap-0.5 bg-background pb-2 @3xl:w-[180px] @3xl:flex-col @3xl:self-start">
-        {#each SECTIONS as { id, name, Icon } (id)}
-          <button
-            type="button"
-            aria-current={open === id ? "true" : undefined}
-            class={[
-              "flex h-9 items-center gap-2 rounded-md px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              open === id ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted",
-            ]}
-            onclick={() => nav.replace({ kind: "settings", section: id })}
-          >
-            <Icon class="hidden size-4 shrink-0 @md:block" />{name}
-          </button>
-        {/each}
-      </nav>
+    <div class="flex gap-8">
+      <div class="sticky top-(--page-header) hidden w-[180px] shrink-0 self-start @3xl:block">{@render menu()}</div>
       <div class="@container min-w-0 flex-1 @3xl:max-w-2xl">
         {#if open === "general"}
           <General {readonly} />
