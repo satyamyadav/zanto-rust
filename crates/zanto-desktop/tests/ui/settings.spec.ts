@@ -161,6 +161,34 @@ test("the income is saved when it is typed, and can be removed", async ({ page }
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("an income typed while the last one is saved isn't lost", async ({ page }) => {
+  await open(page, "Money");
+  const income = page.getByRole("textbox", { name: "Monthly income" });
+  await page.evaluate(async () => {
+    const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+    const save = commands.finance_action;
+    const seen: unknown[] = ((window as any).calls = []);
+    commands.finance_action = async (args: any) => {
+      seen.push(args.args.monthlyIncome);
+      await new Promise((go) => ((window as any).go = go));
+      return save(args);
+    };
+  });
+  const go = () => page.evaluate(() => (window as any).go());
+  await income.fill("3000");
+  await income.press("Enter");
+  // Enter also reports a change: saved once.
+  expect(await calls(page)).toEqual([3000]);
+  await income.fill("4000");
+  await go();
+  await expect(saved(page)).toBeVisible();
+  await expect(income).toHaveValue("4000");
+  await income.press("Enter");
+  expect(await calls(page)).toEqual([3000, 4000]);
+  await go();
+  await expect(income).toHaveValue("4,000.00");
+});
+
 test("typed amounts are read as people write them", async ({ page }) => {
   await page.goto("/");
   const read = (list: (string | number)[][]) =>
@@ -281,7 +309,7 @@ test("a refused backup says why", async ({ page }) => {
 test("copies: size, show, delete after a question", async ({ page }) => {
   await open(page, "Data");
   const copy = page.getByRole("listitem").filter({ hasText: "Before an update" });
-  await expect(copy).toContainText("1 Dec 2026 · 2.4 MB");
+  await expect(copy).toContainText("1 Dec 2026, 09:00 · 2.4 MB");
   await set(page, "show_in_finder", {});
   await copy.getByRole("button", { name: /^Show/ }).click();
   expect(await calls(page)).toEqual([["show_in_finder", { path: "/mock/before-update-2026-12-01-0900.db" }]]);
@@ -301,7 +329,7 @@ for (const keep of [true, false]) {
     await set(page, "delete_everything", {});
     if (!keep) await page.getByRole("switch", { name: "Keep a safety copy on this Mac" }).click();
     await button(page, "Delete everything…").click();
-    await expect(dialog(page)).toContainText(keep ? "One safety copy stays." : "All copies zanto made are deleted too.");
+    await expect(dialog(page)).toContainText(keep ? "The copies zanto made stay on this Mac, with a new one of today." : "All copies zanto made are deleted too.");
     await page.keyboard.type("delet");
     await expect(button(page, "Delete everything")).toBeDisabled();
     await page.keyboard.type("e");
@@ -401,11 +429,19 @@ test("damaged data: restore a backup", async ({ page }) => {
   await expect(page.getByText("made by a newer zanto")).toBeVisible();
   await set(page, "inspect_backup", { answer: { id: "7", date: "2026-12-01 09:00", accounts: 1, transactions: 1, chats: 0 } });
   await button(page, "Restore a backup…").click();
+  await expect(dialog(page)).toContainText("Restore the backup of 1 Dec 2026, 09:00?");
   await expect(dialog(page)).toContainText("1 account and 1 transaction,");
   await page.keyboard.type("restore");
   await button(page, "Restore").click();
   await expect(page.getByRole("status").filter({ hasText: "zanto starts again" })).toBeVisible();
   await expect(button(page, "Start empty…")).toHaveCount(0);
+});
+
+test("trying again without success says so", async ({ page }) => {
+  await start(page, { state: "locked", message: TROUBLE.locked });
+  await page.goto("/");
+  await button(page, "Try again").click();
+  await expect(page.getByText("It still doesn't work.")).toBeVisible();
 });
 
 test("damaged data: start empty asks first", async ({ page }) => {

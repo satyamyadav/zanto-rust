@@ -75,7 +75,7 @@ pub fn copies(database: &Path) -> Vec<Copy> {
 /// The copies to offer when the data can't be opened: only those a restore accepts.
 pub fn for_restore(database: &Path) -> Vec<Copy> {
     let mut found = copies(database);
-    found.retain(|c| !c.name.starts_with(DAMAGED) && !c.name.starts_with(OLD_FINANCE));
+    found.retain(|c| open_backup(&database.with_file_name(&c.name)).is_ok());
     found
 }
 
@@ -108,9 +108,27 @@ pub fn move_database(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn remove_database(path: &Path) -> std::io::Result<()> {
     for ending in BESIDE.into_iter().chain([""]) {
-        unless_missing(std::fs::remove_file(beside(path, ending)))?;
+        remove(&beside(path, ending))?;
     }
     Ok(())
+}
+
+/// The error names the file: the user may have locked it in the Finder.
+fn remove(path: &Path) -> std::io::Result<()> {
+    unless_missing(std::fs::remove_file(path)).map_err(|e| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        std::io::Error::new(e.kind(), format!("{name}: {e}"))
+    })
+}
+
+/// Really on the disk. Some network drives can't promise that, which is no error.
+fn to_disk(file: &Path) -> std::io::Result<()> {
+    const ENOTSUP: i32 = 45;
+    let synced = std::fs::File::options().write(true).open(file)?.sync_all();
+    match synced {
+        Err(e) if e.kind() == ErrorKind::Unsupported || e.raw_os_error() == Some(ENOTSUP) => Ok(()),
+        synced => synced,
+    }
 }
 
 /// Keep a damaged database under another name, which is the answer.
@@ -174,7 +192,7 @@ fn write_copy(
         }
         check_whole(&copy)?;
         close(copy)?;
-        std::fs::File::options().write(true).open(to)?.sync_all()?;
+        to_disk(to)?;
         Ok(())
     };
     let written = write();
@@ -184,7 +202,7 @@ fn write_copy(
     written
 }
 
-/// The user's own skill files.
+/// The user's own skill files, also those that are links to a file elsewhere.
 fn skills(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
     let files = match folder.join("skills").read_dir() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -193,7 +211,7 @@ fn skills(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for file in files {
         let file = file?;
-        if file.file_type()?.is_file() && is_skill(&file.file_name().to_string_lossy()) {
+        if file.path().is_file() && is_skill(&file.file_name().to_string_lossy()) {
             found.push(file.path());
         }
     }
@@ -257,7 +275,7 @@ fn back_up(base: &Base, target: &Path) -> Result<(), String> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let part = target.with_file_name(format!(".{name}.part"));
     let saved = std::fs::copy(&made, &part)
-        .and_then(|_| std::fs::File::options().write(true).open(&part)?.sync_all())
+        .and_then(|_| to_disk(&part))
         .and_then(|()| std::fs::rename(&part, target));
     let _ = std::fs::remove_file(made);
     saved.map_err(|e| {
@@ -293,6 +311,10 @@ pub struct BackupInfo {
     chats: i64,
 }
 
+/// The only view in zanto's own data.
+const LEDGER: &str =
+    "CREATE VIEW fin_ledger AS SELECT * FROM fin_transactions WHERE deleted_at IS NULL";
+
 /// Open a file only if it can take the place of the data. The error is for the user.
 fn open_backup(path: &Path) -> Result<Connection, String> {
     let broken = "This file is damaged, or it isn't a backup of zanto.";
@@ -301,9 +323,19 @@ fn open_backup(path: &Path) -> Result<Connection, String> {
         OpenError::Newer => "This backup was made by a newer zanto. Please update zanto first.",
         e => plain(&e).1,
     })?;
-    if tables == 0 || check_whole(&conn).is_err() {
+    // First: a trigger or view of someone else would run in all that follows, also later.
+    let foreign: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type IN ('trigger', 'view') AND sql IS NOT ?1)",
+            [LEDGER],
+            |r| r.get(0),
+        )
+        .map_err(|_| broken)?;
+    let ours = conn.prepare("SELECT title, workspace, created_at FROM sessions");
+    if tables == 0 || foreign || ours.is_err() || check_whole(&conn).is_err() {
         return Err(broken.into());
     }
+    drop(ours);
     let of_a_beta: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fin_transactions') WHERE name = 'amount')",
@@ -427,6 +459,8 @@ fn prepare_restore(base: &Base, id: &str, typed: &str) -> Result<(), String> {
 /// Called before the database is opened: put a prepared restore in its place.
 /// Answers what the user must know if that failed.
 pub fn finish_restore(base: &Base) -> Option<String> {
+    // Left if zanto ended before the user confirmed it.
+    let _ = remove_database(&base.path.with_file_name(CHECKED));
     let pending = base.path.with_file_name(PENDING);
     if !pending.exists() {
         return None;
@@ -439,8 +473,8 @@ pub fn finish_restore(base: &Base) -> Option<String> {
     if !pending.exists() {
         return None;
     }
-    let files = match replace_data(base, &pending) {
-        Ok(files) => files,
+    let written = match replace_data(base, &pending) {
+        Ok(written) => written,
         Err(why) => {
             // Not again at each start: by then there may be new data.
             let _ = remove_database(&pending);
@@ -449,7 +483,7 @@ pub fn finish_restore(base: &Base) -> Option<String> {
             ));
         }
     };
-    write_files(base, files).err().map(|e| {
+    written.err().map(|e| {
         eprintln!("restored without all settings: {e}");
         "Your data was restored, but not all of your settings.".into()
     })
@@ -463,15 +497,14 @@ struct Files {
     replace: bool,
 }
 
-/// Until the last rename the old data is in its place, whole.
-fn replace_data(base: &Base, pending: &Path) -> Result<Files, String> {
+/// Until the last rename the old data is in its place, whole. If zanto is stopped before it,
+/// the next start does everything again, so the settings must stay in the backup until they
+/// are written. The inner error: all is restored, but not the settings.
+fn replace_data(base: &Base, pending: &Path) -> Result<Result<(), String>, String> {
     let text = |e: OpenError| plain(&e).1.to_string();
     // Again: it may have been cut off since, or zanto is an older one now.
     let new = open_backup(pending)?;
     let mut files = saved_files(&new).map_err(|e| text(e.into()))?;
-    new.execute_batch("DROP TABLE IF EXISTS backup_files")
-        .map_err(|e| text(e.into()))?;
-    close(new).map_err(text)?;
 
     let old = match base.path.exists() {
         true => open_checked(&base.path),
@@ -491,13 +524,19 @@ fn replace_data(base: &Base, pending: &Path) -> Result<Files, String> {
         Err(e) => return Err(text(e)),
     };
     files.replace = aside.is_none();
-    if let Err(e) = std::fs::rename(pending, &base.path) {
+    let written = write_files(base, files);
+    let finish = || {
+        new.execute_batch("DROP TABLE IF EXISTS backup_files")?;
+        close(new)?;
+        Ok(std::fs::rename(pending, &base.path)?)
+    };
+    if let Err(e) = finish() {
         if let Some(aside) = aside {
             let _ = move_database(&aside, &base.path);
         }
-        return Err(text(e.into()));
+        return Err(text(e));
     }
-    Ok(files)
+    Ok(written)
 }
 
 fn saved_files(conn: &Connection) -> rusqlite::Result<Files> {
@@ -529,8 +568,11 @@ fn write_files(base: &Base, files: Files) -> Result<(), String> {
     for (name, text) in files.skills.iter().filter(|(name, _)| is_skill(name)) {
         let path = folder.join(name);
         if replace(&path) {
+            // A new file takes the place of a link. Its target isn't zanto's.
+            let new = folder.join(format!("{name}.new"));
             std::fs::create_dir_all(&folder)
-                .and_then(|()| std::fs::write(path, text))
+                .and_then(|()| std::fs::write(&new, text))
+                .and_then(|()| std::fs::rename(&new, path))
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -589,7 +631,8 @@ fn prepare_delete(
             if let Some(copy) = copy {
                 let _ = std::fs::remove_file(copy);
             }
-            format!("Nothing was deleted. {e}")
+            // Some keys may be gone already.
+            format!("Your data was not deleted. {e}")
         })
 }
 
@@ -627,13 +670,18 @@ fn delete_all(base: &Base, mark: &Path) -> Result<(), String> {
         for name in ["update", "restore", "delete"] {
             remove_database(&base.path.with_file_name(format!("before-{name}.part")))?;
         }
+        let folder = base.folder.join("skills");
+        if folder.is_symlink() {
+            // What it leads to isn't zanto's.
+            remove(&folder)?;
+        }
         for path in skills(&base.folder)? {
-            std::fs::remove_file(path)?;
+            remove(&path)?;
         }
         // Stays if the user keeps something else in it.
-        let _ = std::fs::remove_dir(base.folder.join("skills"));
+        let _ = std::fs::remove_dir(folder);
         for name in ["settings.json", "settings.json.new"] {
-            unless_missing(std::fs::remove_file(base.folder.join(name)))?;
+            remove(&base.folder.join(name))?;
         }
         if copies_too {
             for copy in copies(&base.path) {
@@ -645,7 +693,7 @@ fn delete_all(base: &Base, mark: &Path) -> Result<(), String> {
                 let ours =
                     name.starts_with("settings-damaged-") || name.starts_with("settings-beta");
                 if ours && name.ends_with(".json") && file.file_type()?.is_file() {
-                    std::fs::remove_file(file.path())?;
+                    remove(&file.path())?;
                 }
             }
         }

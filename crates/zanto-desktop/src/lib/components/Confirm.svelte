@@ -24,7 +24,7 @@
         {#if q.body}<Dialog.Description>{q.body}</Dialog.Description>{/if}
       </Dialog.Header>
       {#if q.word}
-        <label class="space-y-1">
+        <label class="grid gap-2">
           <span>Type "{q.word}" to go on</span>
           <Input bind:ref={input} bind:value={typed} autocomplete="off" autocapitalize="off" spellcheck={false} />
         </label>

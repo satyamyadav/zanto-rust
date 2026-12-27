@@ -57,15 +57,24 @@
   });
   let form = $derived(draft(INCOME, { text: income }));
   let wrong = $state(false);
+  /** Enter sends the form and also reports a change. */
+  let sending: string | null = null;
 
   async function saveIncome(e: Event, currency: string, run: Run) {
     e.preventDefault();
     const text = form.value.text.trim();
     const monthlyIncome = text ? readAmount(text, currency) : null;
     wrong = !!text && monthlyIncome === null;
-    if (wrong || !form.changed) return;
+    if (wrong || !form.changed || sending === text) return;
     await run(async () => {
-      await ipc.financeAction("save_money_settings", { monthlyIncome });
+      sending = text;
+      try {
+        await ipc.financeAction("save_money_settings", { monthlyIncome });
+      } finally {
+        sending = null;
+      }
+      // More was typed meanwhile: that is saved next.
+      if (form.value.text.trim() !== text) return;
       clearDraft(INCOME);
       form = draft(INCOME, { text: monthlyIncome ? amount(monthlyIncome, currency) : "" });
     });

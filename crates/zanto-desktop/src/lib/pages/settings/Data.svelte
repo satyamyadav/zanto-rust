@@ -6,7 +6,7 @@
   import { confirm } from "$lib/stores/confirm.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { announce, say } from "$lib/stores/toast.svelte";
-  import { besides } from "./files";
+  import { besides, time } from "./files";
   import Group from "./Group.svelte";
   import { restore } from "./restore";
   import Row from "./Row.svelte";
@@ -62,7 +62,7 @@
   async function deleteCopy(copy: Copy) {
     const yes = await confirm({
       title: "Delete this copy?",
-      body: `${kind(copy)}, ${day(copy.date)}. It can't be brought back. Your present data stays.`,
+      body: `${kind(copy)}, ${time(copy.date)}. It can't be brought back. Your present data stays.`,
       action: "Delete the copy",
       destructive: true,
     });
@@ -82,7 +82,7 @@
         body:
           "All accounts, transactions, budgets and settings are removed from this Mac, and zanto starts as new. " +
           (keep
-            ? "One safety copy stays. You find it here later, under “Copies made by zanto”."
+            ? "The copies zanto made stay on this Mac, with a new one of today. You find them here later, under “Copies made by zanto”."
             : "All copies zanto made are deleted too. Only backups you saved yourself can bring your data back."),
         action: "Delete everything",
         destructive: true,
@@ -154,9 +154,9 @@
         {#snippet children(copies)}
           <ul class="divide-y rounded-xl border bg-card">
             {#each copies as copy (copy.name)}
-              {@const name = `${kind(copy)}, ${day(copy.date)}`}
+              {@const name = `${kind(copy)}, ${time(copy.date)}`}
               <li>
-                <Row title={kind(copy)} hint="{day(copy.date)} · {size(copy.bytes)}">
+                <Row title={kind(copy)} hint="{time(copy.date)} · {size(copy.bytes)}">
                   {#snippet children(run)}
                     <Button
                       variant="outline"
@@ -181,7 +181,7 @@
     </section>
 
     <Group title="Delete everything">
-      <Row title="Keep a safety copy on this Mac" hint={keep ? undefined : "All copies zanto made are deleted too."}>
+      <Row title="Keep a safety copy on this Mac" hint={keep ? "The older copies zanto made stay too." : "All copies zanto made are deleted too."}>
         {#snippet children(_, label)}<Toggle {label} checked={keep} onchange={(on) => (keep = on)} />{/snippet}
       </Row>
       <Row title="Start as new" hint="Removes all accounts, transactions, budgets and settings from this Mac.">

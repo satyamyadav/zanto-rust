@@ -266,6 +266,22 @@ fn a_file_that_is_no_good_backup_changes_nothing() {
     refused("isn't a backup of zanto");
     changed("INSERT INTO backup_files VALUES ('skills/a.md', 1)");
     refused("is damaged");
+    changed("CREATE TRIGGER t AFTER INSERT ON fin_transactions BEGIN UPDATE fin_transactions SET amount_minor = 1; END");
+    refused("is damaged");
+    changed("CREATE VIEW fin_ledger AS SELECT 1");
+    refused("is damaged");
+    // Never ends if anyone reads it.
+    changed("DROP TABLE sessions; CREATE VIEW sessions AS WITH RECURSIVE n(title) AS (SELECT 1 UNION ALL SELECT 1 FROM n) SELECT title, 1 AS workspace, 1 AS created_at FROM n");
+    refused("is damaged");
+    changed("DROP TABLE sessions; CREATE TABLE sessions (host TEXT)");
+    refused("is damaged");
+    // An index that doesn't fit its table: only the full check finds this.
+    changed(
+        "UPDATE sessions SET title = 'x'; CREATE INDEX i ON sessions (title);
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = 'CREATE INDEX i ON sessions (workspace)' WHERE name = 'i'",
+    );
+    refused("is damaged");
     fs::write(&file, &good).unwrap();
     let wal = beside(&file, "-wal");
     fs::write(&wal, "the latest changes").unwrap();
@@ -346,6 +362,88 @@ fn if_a_step_fails_the_present_data_stays() {
         drop(base);
         assert_eq!(totals(&home.start()), LATER);
     }
+}
+
+#[test]
+fn settings_stay_in_the_backup_until_they_are_written() {
+    let home = prepared();
+    let base = Base::new(home.0.path(), home.path("zanto.db"));
+    // Stops it while the present data is copied, which takes longest.
+    fs::create_dir_all(home.path("before-restore.part/x")).unwrap();
+    assert!(replace_data(&base, &home.path(PENDING)).is_err());
+    fs::remove_dir_all(home.path("before-restore.part")).unwrap();
+    assert_restored(&home);
+
+    // Stopped after they were written: the next start keeps them.
+    let home = prepared();
+    let conn = Connection::open(home.path(PENDING)).unwrap();
+    let files = saved_files(&conn).unwrap();
+    write_files(&Base::new(home.0.path(), home.path("zanto.db")), files).unwrap();
+    conn.execute_batch("DROP TABLE backup_files").unwrap();
+    drop(conn);
+    assert_restored(&home);
+}
+
+#[test]
+fn settings_that_cant_be_read_dont_stop_a_restore() {
+    let home = prepared();
+    let conn = Connection::open(home.path(PENDING)).unwrap();
+    let change = "UPDATE backup_files SET content = ?1 WHERE name = 'settings.json'";
+    conn.execute(change, [b"{".as_slice()]).unwrap();
+    let (base, state) = home.try_start();
+    assert_eq!((state.state, totals(&base)), ("ok", BEFORE));
+    assert!(state.message.unwrap().contains("not all of your settings"));
+
+    // What zanto doesn't know isn't taken over.
+    let home = prepared();
+    let conn = Connection::open(home.path(PENDING)).unwrap();
+    let foreign = br#"{"version": 1, "theme": "dark", "surprise": "on"}"#;
+    conn.execute(change, [foreign.as_slice()]).unwrap();
+    drop(conn);
+    assert_restored(&home);
+    let settings = fs::read_to_string(home.path("settings.json")).unwrap();
+    assert!(!settings.contains("surprise"), "{settings}");
+}
+
+#[test]
+fn what_a_link_leads_to_is_not_changed() {
+    use std::os::unix::fs::symlink;
+    let elsewhere = tempfile::tempdir().unwrap();
+    let (home, base) = Home::with_data();
+    let file = elsewhere.path().join("mine.zantobackup");
+    let theirs = elsewhere.path().join("theirs.md");
+    back_up(&base, &file).unwrap();
+    fs::write(&theirs, "their text").unwrap();
+    fs::remove_file(home.path("skills/mine.md")).unwrap();
+    symlink(&theirs, home.path("skills/mine.md")).unwrap();
+    let info = inspect(&base, &file).unwrap();
+    prepare_restore(&base, &info.id, "restore").unwrap();
+    drop(base);
+    assert_restored(&home);
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "their text");
+    // The copy made before has the text of the link.
+    let copy = Connection::open(home.only("before-restore-")).unwrap();
+    assert_eq!(saved_file(&copy, "skills/mine.md").unwrap(), b"their text");
+
+    // The folder itself is a link.
+    fs::remove_dir_all(home.path("skills")).unwrap();
+    symlink(elsewhere.path(), home.path("skills")).unwrap();
+    let base = home.start();
+    prepare_delete(&base, "delete", false, || Ok(())).unwrap();
+    drop(base);
+    home.start();
+    assert!(theirs.exists());
+    assert!(!home.path("skills").is_symlink());
+}
+
+#[test]
+fn a_database_is_moved_after_what_lies_beside_it() {
+    let home = Home::new();
+    fs::write(home.path("a.db"), "data").unwrap();
+    fs::write(home.path("a.db-wal"), "latest").unwrap();
+    fs::create_dir_all(home.path("b.db-wal/x")).unwrap();
+    assert!(move_database(&home.path("a.db"), &home.path("b.db")).is_err());
+    assert!(home.path("a.db").exists() && home.path("a.db-wal").exists());
 }
 
 #[test]
@@ -535,9 +633,17 @@ fn delete_everything_leaves_only_what_isnt_zantos() {
     let locked = || Err("The keychain can't be changed".to_string());
     for keep in [true, false] {
         let error = prepare_delete(&base, "delete", keep, locked).unwrap_err();
-        assert!(error.starts_with("Nothing was deleted."), "{error}");
+        assert!(error.starts_with("Your data was not deleted."), "{error}");
     }
+    // Without the copy the user wants, nothing is deleted.
+    let in_the_way = home.path("before-delete.part");
+    fs::create_dir_all(in_the_way.join("x")).unwrap();
+    let error = prepare_delete(&base, "delete", true, delete_keys).unwrap_err();
+    assert!(error.starts_with("Nothing was deleted."), "{error}");
+    assert_eq!(keys.get(), 0);
+    fs::remove_dir_all(in_the_way).unwrap();
     assert!(home.files() == before);
+    fs::write(home.path("before-restore.part"), "half").unwrap();
 
     prepare_delete(&base, "delete", false, delete_keys).unwrap();
     assert_eq!(keys.get(), 1);
@@ -590,10 +696,9 @@ fn while_something_cant_be_deleted_the_data_stays_closed() {
     fs::create_dir(&in_the_way).unwrap();
     let (base, state) = home.try_start();
     assert_eq!(state.state, "locked");
-    assert!(state
-        .message
-        .unwrap()
-        .contains("could not delete everything"));
+    let message = state.message.unwrap();
+    assert!(message.contains("could not delete everything"));
+    assert!(message.contains("settings.json.new"), "{message}");
     assert!(base.data().is_err());
     // "Try again".
     fs::remove_dir(in_the_way).unwrap();
@@ -679,7 +784,36 @@ fn only_copies_zanto_made_are_listed() {
     ];
     assert_eq!(names(all)[..3], good);
     assert_eq!(names(copies(&home.path("zanto.db"))).len(), 5);
-    assert_eq!(names(for_restore(&home.path("zanto.db"))), good);
+}
+
+#[test]
+fn only_copies_a_restore_accepts_are_offered() {
+    let (home, base) = Home::with_data();
+    let data = data_now(&base).unwrap();
+    let good = keep_copy(&base, &data, "before-update").unwrap();
+    let again = keep_copy(&base, &data, "before-update").unwrap();
+    assert_ne!(good, again, "two in one second");
+    let of_a_beta = Connection::open(&again).unwrap();
+    of_a_beta
+        .execute_batch("ALTER TABLE fin_transactions ADD amount REAL")
+        .unwrap();
+    drop(of_a_beta);
+    fs::write(home.path("before-delete-x.db"), "broken").unwrap();
+    let offered = for_restore(&base.path);
+    assert_eq!(offered.len(), 1);
+    assert_eq!(home.path(&offered[0].name), good);
+}
+
+#[test]
+fn a_choice_that_was_never_confirmed_is_removed() {
+    let (home, base) = Home::with_data();
+    let file = home.path("mine.zantobackup");
+    back_up(&base, &file).unwrap();
+    inspect(&base, &file).unwrap();
+    assert!(home.path(CHECKED).exists());
+    drop(base);
+    home.start();
+    assert!(!home.path(CHECKED).exists());
 }
 
 /// Names and arguments as `ipc.ts` sends them.

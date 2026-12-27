@@ -12,7 +12,7 @@
 
   const TITLES = {
     ok: "",
-    damaged: "zanto can't open your data",
+    damaged: "Something is wrong with your data",
     newer: "Please update zanto",
     locked: "Your data can't be opened right now",
     no_space: "Your disk is full",
@@ -32,6 +32,12 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function retry() {
+    const before = start.state;
+    await onretry();
+    if (start.state === before) error = "It still doesn't work.";
   }
 
   async function startEmpty() {
@@ -66,14 +72,14 @@
       <Button class="w-full" disabled={busy} onclick={() => run(async () => (leaving = await restore()))}>Restore a backup…</Button>
     </div>
     <div class="flex flex-wrap justify-center gap-2">
-      <Button variant="ghost" disabled={busy} onclick={() => run(onretry)}>Try again</Button>
+      <Button variant="ghost" disabled={busy} onclick={() => run(retry)}>Try again</Button>
       <Button variant="ghost" onclick={() => run(() => ipc.showInFinder(start.path))}>Show the file</Button>
       <Button variant="ghost" disabled={busy} onclick={() => run(startEmpty)}>Start empty…</Button>
     </div>
   {:else if start.state === "newer"}
     <div class="@container rounded-xl border bg-card"><UpdateCheck title="Your data is safe" /></div>
   {:else}
-    <div class="flex justify-center"><Button disabled={busy} onclick={() => run(onretry)}>Try again</Button></div>
+    <div class="flex justify-center"><Button disabled={busy} onclick={() => run(retry)}>Try again</Button></div>
   {/if}
   {#if error}<p role="alert" class="text-center text-destructive-soft-foreground">{error}</p>{/if}
 </div>

@@ -75,7 +75,11 @@ impl Base {
         StartState {
             state,
             path: self.path.clone(),
-            backups: backup::for_restore(&self.path),
+            // Only the trouble screen offers them, and each is read as a whole.
+            backups: match state {
+                "ok" => Vec::new(),
+                _ => backup::for_restore(&self.path),
+            },
             settings: self.settings.state(),
             old_data_copy: self.old_data_copy(),
             message: message.clone(),
