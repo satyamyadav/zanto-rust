@@ -71,7 +71,8 @@ test("amount, date, account and category are corrected in the sheet", async ({ p
   await expect(changed).toContainText("−1,150.25 USD");
   await expect(changed).toContainText("Rainy day");
   await expect(changed.getByRole("combobox")).toHaveValue("Insurance");
-  await expect(button(page, "HARBOR DENTAL")).toBeFocused();
+  // It went far down: the focus is on the one now in its place, in view.
+  await expect(page.locator("[data-name]:focus")).toBeInViewport();
   await button(toast(page), "Undo").click();
   await expect(changed).toContainText("−140.00 USD");
 });
@@ -317,6 +318,80 @@ test("pages: from the top, to the end and back, and another filter begins at 1",
   await page.getByRole("searchbox").fill("SHOP 11");
   await expect(page.getByText("11 payments", { exact: true })).toBeVisible();
   await expect(pages(page)).toHaveCount(0);
+});
+
+test("after paging the focus is on nothing unseen, and Enter opens nothing", async ({ page }) => {
+  await many(page, 250);
+  await button(page, "SHOP 90").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button(pages(page), "Next").click();
+  await expect(pages(page)).toContainText("101–200");
+  await button(pages(page), "Next").focus();
+  await page.keyboard.press("Enter");
+  await expect(pages(page)).toContainText("201–250");
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("an error on the next page keeps this one, and Try again goes on", async ({ page }) => {
+  await many(page, 250);
+  await page.evaluate(() => {
+    const w = window as any;
+    const real = w.app.commands.finance_query;
+    w.__fail = true;
+    w.app.commands.finance_query = async (a: any) => {
+      if (w.__fail && a.name === "transactions" && a.args.offset === 100) throw "the disk is slow";
+      return real(a);
+    };
+  });
+  await button(pages(page), "Next").click();
+  await expect(page.getByRole("main")).toContainText("disk is slow");
+  await expect(row(page, "SHOP 5").first()).toBeVisible();
+  await expect(pages(page)).toContainText("1–100 of 250");
+  await page.evaluate(() => ((window as any).__fail = false));
+  await button(page, "Try again").click();
+  await expect(pages(page)).toContainText("101–200 of 250");
+});
+
+test("quick clicks on Next all count, and a low window doesn't jump up", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await many(page, 500);
+  await button(page, "Filter").click();
+  const main = page.getByRole("main");
+  await main.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const top = await main.evaluate((el) => el.scrollTop);
+  expect(top).toBeGreaterThan(20);
+  await page.evaluate(() => {
+    const w = window as any;
+    const real = w.app.commands.finance_query;
+    w.app.commands.finance_query = async (a: any) => (await new Promise((r) => setTimeout(r, a.name === "transactions" ? 300 : 0)), real(a));
+  });
+  for (let i = 0; i < 3; i++) await button(pages(page), "Next").click();
+  await expect(pages(page)).toContainText("301–400 of 500");
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(top);
+  await page.getByRole("searchbox").fill("SHOP");
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test("a payment that moves far down doesn't take the focus out of view", async ({ page }) => {
+  await many(page, 90);
+  await page.evaluate(() => {
+    const w = window as any;
+    const real = w.app.commands.finance_action;
+    w.app.commands.finance_action = async (a: any) => {
+      const moved = w.__all.splice(2, 1)[0];
+      w.__all.push({ ...moved, date: "2026-01-01" });
+      return real(a);
+    };
+  });
+  await row(page, "SHOP 2").first().getByRole("combobox").selectOption("Groceries");
+  await expect(page.getByRole("rowheader").last()).toContainText("1 Jan 2026");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(page.locator("[data-fill] :focus, [data-fill]:focus")).toHaveCount(1);
+  await expect(page.locator("[data-fill] :focus, [data-fill]:focus")).toBeInViewport();
 });
 
 test("a selection goes over several pages", async ({ page }) => {

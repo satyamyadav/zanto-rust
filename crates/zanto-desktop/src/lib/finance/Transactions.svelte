@@ -61,11 +61,15 @@
       const { rows } = parts > 1 ? await ipc.financeQuery("transactions", { filter: mine, offset: 0, limit: answer.total }) : answer;
       chosen = { ...chosen, ids: new Set(rows.map((r) => r.id).filter((id) => chosen.ids.has(id))) };
     }
-    return { ...answer, part: shown, parts, asked: now };
+    return { ...answer, part: shown, parts, asked: now, key: JSON.stringify(mine) };
   }, "finance");
   /** The rows belong to these filters and this page, not to the ones before. */
   const fits = $derived(data.data?.asked === asked);
-  const turn = (to: number) => nav.replace({ kind: "transactions", ...(page.filter && { filter: page.filter }), ...(to > 1 && { part: to }) });
+  /** Rows of other filters. Those of another page stay after an error, with the way back. */
+  const other = $derived(data.data?.key !== key);
+  /** From the page asked for last, so that quick clicks count. */
+  const step = (by: number) => turn(Math.min(Math.max(Math.min(part, data.data!.parts) + by, 1), data.data!.parts));
+  const turn = (to: number) => nav.replace({ kind: "transactions", ...(page.filter && { filter: page.filter }), part: to });
 
   const lists = live(async () => {
     const [{ accounts }, { categories }, { months }] = await Promise.all([
@@ -242,7 +246,7 @@
   {/if}
   <!-- What is selected, or a question about the last change, stays in view while scrolling. -->
   {#snippet stay()}
-    {#if data.data?.total && !(data.error && !fits)}
+    {#if data.data?.total && !(data.error && other)}
       {@const { total, sums } = data.data}
       <div class="space-y-2">
         <div class="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
@@ -292,25 +296,28 @@
 </PageHeader>
 
 <!-- After an error, old rows would stand under the new filters. -->
-<Loaded from={data.error && !fits ? { data: undefined, error: data.error, reload: data.reload } : data}>
+<Loaded from={data.error && other ? { data: undefined, error: data.error, reload: data.reload } : data}>
   <!-- `data-fill`: the place in the list is found again in the list, not in this. -->
   {#snippet loading()}<div data-fill class="overflow-clip"><Rows count={8} /></div>{/snippet}
   {#snippet children({ rows, total, quality, part, parts })}
     {#if total}
       <div class="flex min-h-64 flex-1 flex-col gap-3">
         <Quality {quality} {accounts} />
-        <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} />
+        <!-- Another page is another list: no payment of the last one gets the focus. -->
+        {#key part}
+          <PaymentTable {rows} {categories} {code} {selected} {closed} onselect={fits ? select : undefined} onpick={pick} onopen={(tx) => (sheet = { kind: "payment", tx })} />
+        {/key}
       </div>
       {#if parts > 1}
         <PageBar label="Pages">
           <p class="flex-1 whitespace-nowrap text-muted-foreground tabular-nums">{((part - 1) * PART + 1).toLocaleString()}–{((part - 1) * PART + rows.length).toLocaleString()} of {total.toLocaleString()}</p>
           <div class="flex items-center gap-2">
-            <Button variant="outline" disabled={part === 1} onclick={() => turn(part - 1)}><ChevronLeft /> Previous</Button>
+            <Button variant="outline" disabled={part === 1} onclick={() => step(-1)}><ChevronLeft /> Previous</Button>
             <!-- It names the page that is shown: the chosen one only once it is loaded. -->
             <Select aria-label="Page" class="w-auto tabular-nums" bind:value={() => part, () => {}} onchange={(e) => { const to = e.currentTarget.selectedIndex + 1; e.currentTarget.selectedIndex = part - 1; turn(to); }}>
               {#each { length: parts }, i}<option value={i + 1}>Page {(i + 1).toLocaleString()} of {parts.toLocaleString()}</option>{/each}
             </Select>
-            <Button variant="outline" disabled={part === parts} onclick={() => turn(part + 1)}>Next <ChevronRight /></Button>
+            <Button variant="outline" disabled={part === parts} onclick={() => step(1)}>Next <ChevronRight /></Button>
           </div>
         </PageBar>
       {/if}
