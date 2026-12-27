@@ -170,7 +170,7 @@ test("what doesn't count is said, and can count again", async ({ page }) => {
 test("a change made meanwhile is noticed", async ({ page }) => {
   await button(page, "HARBOR DENTAL").click();
   await page.evaluate(async () => {
-    const { ipc } = await import(/* @vite-ignore */ "/src/lib/ipc.ts" as string);
+    const { ipc } = (window as any).app;
     await ipc.financeAction("update_transaction", { id: 34, set: { amount: 99 } });
   });
   const sheet = page.getByRole("dialog");
@@ -207,7 +207,7 @@ test("20,000 payments: 100 at a time, and still quick", async ({ page }) => {
   await go(page, { kind: "budgets" });
   await expect(title(page)).toHaveText("Budgets");
   const sizes = await page.evaluateHandle(async () => {
-    const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+    const { commands } = (window as any).app;
     const real = commands.finance_query;
     const one = (await real({ name: "transactions", args: { filter: {}, offset: 0, limit: 1 } })).rows[0];
     const all = Array.from({ length: 20_000 }, (_, i) => ({ ...one, id: 50_000 + i, name: `SHOP ${i}`, date: `2026-${`${12 - Math.floor(i / 2000)}`.padStart(2, "0")}-15` }));

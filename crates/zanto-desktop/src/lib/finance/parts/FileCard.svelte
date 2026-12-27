@@ -13,7 +13,7 @@
   import { AMOUNT_HINT, parseAmount } from "./money";
   import { sentence, some, statementState } from "./words";
 
-  let { item, accounts, statement, onaccount }: {
+  let { item = $bindable(), accounts, statement, onaccount }: {
     item: Item;
     /** Open ones. */
     accounts: Account[];

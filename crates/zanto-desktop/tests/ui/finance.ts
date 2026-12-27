@@ -12,14 +12,24 @@ export async function start(page: Page, set: object = {}) {
   await page.addInitScript((s) => Object.assign(window, s), set);
   await page.goto("/");
   await expect(title(page)).toBeVisible();
+  await load(page);
 }
+/**
+ * Parts of the app for `page.evaluate`, as `window.app`. Loaded once, by a script tag: Chrome sometimes drops
+ * the promise of an `evaluate` that waits for an `import()`, and Playwright then speaks of a navigation.
+ */
+export const load = (page: Page) =>
+  page.addScriptTag({ type: "module", content: `
+    import { nav } from "/src/lib/stores/nav.svelte.ts";
+    import { ipc } from "/src/lib/ipc.ts";
+    import { commands } from "/src/lib/mock/core.ts";
+    import { emitDrop } from "/src/lib/mock/webviewWindow.ts";
+    import { parseAmount } from "/src/lib/finance/parts/money.ts";
+    window.app = { nav, ipc, commands, emitDrop, parseAmount };` }).then(() => page.waitForFunction(() => "app" in window));
 
 /** Opens a page as a link in the app would. */
 export const go = (page: Page, to: object) =>
-  page.evaluate(async (to) => {
-    const { nav } = await import(/* @vite-ignore */ "/src/lib/stores/nav.svelte.ts" as string);
-    nav.go(to);
-  }, to);
+  page.evaluate((to) => (window as any).app.nav.go(to), to);
 
 /** The mock picks the case from the file name (see mock/ledger.ts). */
 export async function choose(page: Page, ...files: string[]) {
@@ -27,10 +37,7 @@ export async function choose(page: Page, ...files: string[]) {
   await button(page, "Choose files").click();
 }
 export const drop = (page: Page, ...files: string[]) =>
-  page.evaluate(async (paths) => {
-    const mock = await import(/* @vite-ignore */ "/src/lib/mock/webviewWindow.ts" as string);
-    mock.emitDrop({ type: "drop", paths });
-  }, files.map((f) => `/files/${f}`));
+  page.evaluate((paths) => (window as any).app.emitDrop({ type: "drop", paths }), files.map((f) => `/files/${f}`));
 export const file = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
 /** "−1,204.50 USD" as a number. */

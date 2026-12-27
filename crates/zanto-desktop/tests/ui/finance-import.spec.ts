@@ -118,18 +118,17 @@ test.describe("with accounts", () => {
     await go(page, { kind: "overview" });
     await expect(title(page)).toHaveText("Overview");
     await page.evaluate(async () => {
-      const { nav } = await import(/* @vite-ignore */ "/src/lib/stores/nav.svelte.ts" as string);
-      const mock = await import(/* @vite-ignore */ "/src/lib/mock/webviewWindow.ts" as string);
+      const { nav, emitDrop } = (window as any).app;
       nav.go({ kind: "import" });
       // The page is there, its accounts aren't.
       while (document.querySelector("h1")?.textContent !== "Import") await Promise.resolve();
-      mock.emitDrop({ type: "drop", paths: ["/files/june.pdf", "/files/scan.pdf"] });
+      emitDrop({ type: "drop", paths: ["/files/june.pdf", "/files/scan.pdf"] });
     });
     await expect(file(page, "scan.pdf")).toContainText("This PDF is a scan.");
     await pickAccount(page, "june.pdf");
     // The import takes a moment: the next file comes meanwhile.
     await page.evaluate(async () => {
-      const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+      const { commands } = (window as any).app;
       const real = commands.import_statement;
       commands.import_statement = async (a: unknown) => {
         await new Promise((r) => ((window as any).__go = r));
@@ -246,7 +245,7 @@ test.describe("with accounts", () => {
 
   test("an error while reading keeps the file, and Try again reads it", async ({ page }) => {
     await page.evaluate(async () => {
-      const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+      const { commands } = (window as any).app;
       const real = commands.preview_statement;
       commands.preview_statement = () => {
         commands.preview_statement = real;

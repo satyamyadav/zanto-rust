@@ -36,7 +36,7 @@ test("loading and error: the title stays, the reason is said, Try again works", 
   await expect(title(page)).toHaveText("Settings");
   const answer = (how: "wait" | "fail" | "work") =>
     page.evaluate(async (how) => {
-      const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+      const { commands } = (window as any).app;
       const w = window as any;
       w.__real ??= commands.finance_query;
       commands.finance_query =
@@ -81,7 +81,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await start(page);
     await page.evaluate(async () => {
-      const { ipc } = await import(/* @vite-ignore */ "/src/lib/ipc.ts" as string);
+      const { ipc } = (window as any).app;
       const long = "A very long name that never ends ".repeat(4).trim();
       const word = "Donaudampfschifffahrtsgesellschaftskapitaensmuetze".repeat(2);
       await ipc.financeAction("save_account", { id: 1, name: word, type: "checking", currency: "USD" });

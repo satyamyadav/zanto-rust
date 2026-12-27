@@ -44,7 +44,8 @@
   </div>
 
   {#each files.items as item (item.path)}
-    <FileCard {item} {accounts} statement={statements.find((s) => s.id === item.imported?.statementId)} onaccount={() => (forNew = { path: item.path })} />
+    <!-- The card writes into the item, which stays in the list. -->
+    <FileCard bind:item={() => item, () => {}} {accounts} statement={statements.find((s) => s.id === item.imported?.statementId)} onaccount={() => (forNew = { path: item.path })} />
   {/each}
 
   {#if ready || files.importing}

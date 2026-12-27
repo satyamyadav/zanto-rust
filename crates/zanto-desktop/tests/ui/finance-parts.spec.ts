@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { daysOf, monthOf, plusDays } from "../../src/lib/finance/parts/days";
 import { currencyHere } from "../../src/lib/finance/parts/money";
+import { load } from "./finance";
 
 test("a month is its first and last day", () => {
   expect(daysOf("2026-12")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
@@ -21,11 +22,9 @@ for (const [locale, thousand] of [["en-US", 1234], ["de-DE", null]] as const) {
   test(`typed amounts are never guessed (${locale})`, async ({ browser }) => {
     const page = await (await browser.newContext({ locale })).newPage();
     await page.goto("/");
+    await load(page);
     const read = (list: [string, string][]) =>
-      page.evaluate(async (list) => {
-        const { parseAmount } = await import(/* @vite-ignore */ "/src/lib/finance/parts/money.ts" as string);
-        return list.map(([text, currency]) => parseAmount(text, currency));
-      }, list);
+      page.evaluate((list) => list.map(([text, currency]) => (window as any).app.parseAmount(text, currency)), list);
     const good: [string, string, number][] = [
       ["12", "USD", 12], ["12.5", "USD", 12.5], ["12,50", "USD", 12.5], ["1,234.50", "USD", 1234.5], ["1.234,50", "USD", 1234.5],
       ["1 234,5", "USD", 1234.5], ["1'234.50", "USD", 1234.5], ["1,234,567", "USD", 1234567], ["12,34,567.80", "INR", 1234567.8],
