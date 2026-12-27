@@ -22,6 +22,13 @@ forbid "personal folder or e-mail address in test data" \
 forbid "third-party action not pinned to a commit" \
   'uses: +(docker:|[^./ ][^@ ]*( |$)|[^./ ][^@ ]*@([^0-9a-f]|[0-9a-f]{0,39}([^0-9a-f]|$)))' .github/workflows
 
+# 1c: the assistant comes back in phase 3, with new code and new permissions.
+forbid "the window may not show foreign HTML, load from outside or use plugins directly" \
+  '\{@html|"csp": null|"(dialog|opener|notification|os):|plugin:' \
+  crates/zanto-desktop/src crates/zanto-desktop/src-tauri/{src,capabilities,tauri.conf.json}
+forbid "the desktop app opens only files the user picked" 'PermissionGuard|add_allowed' \
+  crates/zanto-desktop/src-tauri/src
+
 scripts/make-testdata.py --check || failed=1
 
 # One version everywhere, and equal to the tag when there is one.

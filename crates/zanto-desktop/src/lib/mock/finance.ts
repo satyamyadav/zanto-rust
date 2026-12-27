@@ -1,6 +1,6 @@
 // Stateful mock finance backend for dev:mock — lets the new 4-tab finance UI be
 // walked end-to-end without the Rust backend. Mirrors the SHAPES the real
-// query_app("finance", …) / run_app_action("finance", …) return, with enough
+// finance_query / finance_action return, with enough
 // in-memory state to exercise add/edit/categorize/budget/goal/import flows.
 //
 // This is a MOCK: numbers are computed here in TS for the prototype. The real

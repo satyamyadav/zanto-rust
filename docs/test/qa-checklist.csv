@@ -1,5 +1,5 @@
 Area,ID,Feature / Workflow,How to test,Expected,Status,Severity,Notes,Model used,Automation
-Setup,S1,Launch app,cd crates/zanto-desktop && pnpm dev,"Window opens, lands in Chat",pass,,,,manual-only: real app/keychain
+Setup,S1,Launch app,cd crates/zanto-desktop && pnpm dev,"Window opens with the Dashboard",pass,,,,manual-only: real app/keychain
 Setup,S2,Pick provider + key,"Settings -> set provider (Gemini/Claude/OpenAI) + API key, or use Ollama",Key saved (keychain); next turn uses chosen model,pass,,,,manual-only: real app/keychain
 Window,W-1,Window state persistence,"Resize/move window, quit, relaunch",Reopens at same size + position,pass,,,,manual-only: tauri window/OS
 Window,W-2,Single instance,Launch the app a second time,"Existing window is focused, no 2nd window",pass,,,,manual-only: tauri window/OS
@@ -242,8 +242,6 @@ Documents,DOC-2,Read document,"With a doc attached, ask 'summarize it'",Agent ca
 Documents,DOC-3,Attach button,"Click paperclip, pick files",File dialog opens; files attach (FLAG if dialog fails),pass,,,,
 Documents,DOC-4,Vision,"(Gemini/Claude) attach an image, ask 'what is in this image?'",Model describes the image; Ollama -> degrade note,,,,,manual-only: live multimodal model
 Finance,F-1,Onboarding / empty state,Mount Finance with no data,Empty-state CTAs / onboarding,,,,,
-Finance,F-2,Add + summarize,Add transactions via chat; 'this month summary',Persisted; KPIs + chart,fixed-retest,,HARDENED 2026-06-18: add_transaction now coerces string amounts (e.g. '$12.50') to numbers (was silently stored as 0); merchant no longer required; monthly_summary/query_transactions render inline without a tool-call card. RETEST add-via-chat + 'this month summary'.,,
-Finance,F-3,Widgets / resources,Edit dashboard widgets; open resources panel,Add/remove/reorder widgets; browse resource files,,,,,
 HITL,H-1,Permission approval,Ask to write/read a file outside granted folders,Approval overlay above composer (once/session/forever/deny),pass,,,,
 HITL,H-2,Agent ask form,Trigger a clarifying question from the agent,Multi-field form above composer; answers return to agent,pass,,multi step and complete keyboard support will be good  to have,,
 Core,CO-1,Skills,"Create <project>/.zanto/skills/x.md, select in Settings, ask",Selected skill steers the reply,fixed-retest,,"FIXED 2026-06-18: skill selection now persisted to Settings (selected_skill) and seeded into state on startup, so it survives an app restart (was runtime-only). RETEST: select skill, restart, confirm still active.",,manual-only: live model steering
@@ -300,5 +298,3 @@ Finance v0.5,FG-3,Forecast,Dashboard -> Forecast card (with a few months of hist
 Finance v0.5,FG-4,Pace nudge,Budget dining 200; spend ~160 partway through the month,Amber 'on track to exceed' chip + one native nudge per month/category,,,v0.5 new,,manual-only: OS notification
 Finance v0.5,FG-5,Goals/forecast widgets,Edit -> add Goals / Forecast widgets; projected net worth KPI,New widget kinds render; projected net worth KPI available,,,v0.5 new,,
 Finance v2,FT-1,Undo,"Change a category, import a file, then press Undo for each in the bar under the tabs",Totals are exactly as before each change,,,2026-12-26 new,,auto: undo_tests.rs + tests/ui/finance-import.spec.ts
-Finance v2,FT-2,AI import,"In Finance chat: import <path> into Checking","It asks first with file, count and dates; after Yes the ledger equals an import in the tab",,,2026-12-26 new,,auto: ipc/finance.rs
-Finance v2,FT-3,AI delete asks,Ask the AI to delete a transaction; press No; ask again and press Stop,Nothing is deleted either time; after Yes it is deleted and can be undone,,,2026-12-26 new,,auto: catalogue.rs + tests/ui/hitl.spec.ts
