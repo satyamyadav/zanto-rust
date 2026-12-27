@@ -12,7 +12,6 @@ use std::future::Future;
 use std::sync::Arc;
 use zanto_core::chat::{AppDispatcher, AppResult, GenaiTool, Target};
 use zanto_core::data::DataStore;
-use zanto_core::permissions::PermissionGuard;
 
 const CATALOGUE_JSON: &str = include_str!("../catalogue.json");
 
@@ -222,7 +221,6 @@ pub struct SharedDispatcher {
     app: Arc<dyn App>,
     data: Arc<DataStore>,
     interactor: TauriInteractor,
-    permissions: Arc<PermissionGuard>,
 }
 
 /// Run an app's own tool, after the user's yes if the app wants one.
@@ -257,14 +255,12 @@ impl SharedDispatcher {
         app: Arc<dyn App>,
         data: Arc<DataStore>,
         interactor: TauriInteractor,
-        permissions: Arc<PermissionGuard>,
     ) -> Self {
         Self {
             catalogue,
             app,
             data,
             interactor,
-            permissions,
         }
     }
 }
@@ -391,21 +387,6 @@ impl AppDispatcher for SharedDispatcher {
                     })))),
                 }
             }
-            "import_statement" if self.app.manifest().id == "finance" => Some(
-                crate::ipc::finance::import_from_chat(&self.permissions, &self.data, &args, |q| {
-                    self.interactor.ask_yes(q)
-                })
-                .await
-                .map(AppResult::Data),
-            ),
-            "open_view" if self.app.manifest().id == "finance" => {
-                let view = args["view"].as_str().unwrap_or_default();
-                if !crate::apps::finance::VIEWS.contains(&view) {
-                    return Some(Err(format!("no view \"{view}\"")));
-                }
-                self.interactor.open_view(view);
-                Some(Ok(AppResult::Data(json!({ "opened": view }))))
-            }
             _ => {
                 run_app_tool(self.app.as_ref(), &self.data, name, args, |q| {
                     self.interactor.ask_yes(q)
@@ -462,75 +443,6 @@ mod tests {
         Catalogue::load()
             .validate("chart", &data)
             .expect("explicit datasets chart must validate");
-    }
-
-    #[tokio::test]
-    async fn a_risky_tool_runs_only_after_a_yes_to_what_was_shown() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = DataStore::open_at(&dir.path().join("t.db"), "/ws").unwrap();
-        let app = crate::apps::finance::FinanceApp::new();
-        let add = |merchant: &str| {
-            app.action(
-                &data,
-                "add_transaction",
-                json!({ "amount": 5, "merchant": merchant }),
-            )
-            .unwrap()["id"]
-                .clone()
-        };
-        let count = || {
-            app.query(&data, "list_transactions", json!({})).unwrap()["rows"]
-                .as_array()
-                .unwrap()
-                .len()
-        };
-        let id = add("Tea");
-        let run = |answer: bool| {
-            run_app_tool(
-                app.as_ref(),
-                &data,
-                "delete_transaction",
-                json!({ "id": id }),
-                move |_| async move { answer },
-            )
-        };
-        assert!(run(false).await.unwrap().is_err()); // also what Stop answers
-        assert_eq!(count(), 1);
-
-        // Changed while the question was open.
-        let edit = |_| async {
-            app.action(
-                &data,
-                "update_transaction",
-                json!({ "id": id, "amount": 900 }),
-            )
-            .unwrap();
-            true
-        };
-        assert!(run_app_tool(
-            app.as_ref(),
-            &data,
-            "delete_transaction",
-            json!({ "id": id }),
-            edit
-        )
-        .await
-        .unwrap()
-        .is_err());
-        assert_eq!(count(), 1);
-
-        assert!(run(true).await.unwrap().is_ok());
-        assert_eq!(count(), 0);
-        // No question for what needs none.
-        let args = json!({ "amount": 5 });
-        assert!(
-            run_app_tool(app.as_ref(), &data, "add_transaction", args, |_| async {
-                panic!("asked")
-            })
-            .await
-            .unwrap()
-            .is_ok()
-        );
     }
 
     #[test]

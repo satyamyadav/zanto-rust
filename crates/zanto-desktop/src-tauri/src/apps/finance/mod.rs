@@ -1,5 +1,5 @@
 //! Personal Finance — the first micro-app. Full-stack: this Rust backend (stores,
-//! deterministic flows, agent tools, component decls) + a Svelte frontend slice.
+//! deterministic flows, component decls) + a Svelte frontend slice.
 //! Aggregation is deterministic Rust (never the LLM).
 //!
 //! Storage (W5): typed SQLite `fin_*` tables (see `schema.rs`), not the schemaless
@@ -7,19 +7,18 @@
 //! ordinary numbers only in the JSON sent to the UI and the AI (see `money.rs`).
 //! Every total is for one currency.
 
-use crate::app::{App, AppManifest, ComponentDecl, StartAction};
+use crate::app::{App, AppManifest, ComponentDecl};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use zanto_core::chat::{AppResult, GenaiTool, Target};
+use zanto_core::chat::{AppResult, GenaiTool};
 use zanto_core::data::{DataStore, Query};
 use zanto_core::rusqlite::{self, params, Connection, OptionalExtension};
 use zanto_core::session::{format_ts_display, unix_now_pub};
 
 mod accounts;
 mod aggregate;
-mod assistant;
 mod categories;
 mod import;
 mod ledger;
@@ -34,10 +33,9 @@ mod undo;
 
 use accounts::*;
 use aggregate::*;
-pub(crate) use assistant::VIEWS;
 use categories::*;
-pub(crate) use import::{account_named, import_statement, preview_statement, StatementFile};
 pub use import::{compare, describe};
+pub(crate) use import::{import_statement, preview_statement, StatementFile};
 use ledger::*;
 use money::{amount_from_json, currency_code, decimals, to_major, valid_date};
 use plans::*;
@@ -79,30 +77,7 @@ impl FinanceApp {
                     }),
                 },
             ],
-            start_actions: vec![
-                StartAction { label: "Add a transaction".into(), prompt: "Add a transaction".into() },
-                StartAction { label: "This month's summary".into(), prompt: "Show me this month's spending summary".into() },
-                StartAction { label: "Recent transactions".into(), prompt: "Show my recent transactions".into() },
-                StartAction { label: "Set a budget".into(), prompt: "Help me set a monthly budget".into() },
-                // F6 — canned multi-step workflows. Each prompt asks the agent to run a
-                // sequence of finance tools (≥2 tool calls), so the C6 workflow view groups them.
-                StartAction {
-                    label: "Auto-categorize my transactions".into(),
-                    prompt: "Categorize my uncategorized transactions: call query_transactions \
-                             with category=\"uncategorized\" to list them, infer the best fit for \
-                             each from its merchant (using ONLY my existing categories), then call \
-                             categorize_transactions to apply them in bulk. For any merchant you're \
-                             confident about, also call add_category_rule so future imports \
-                             auto-apply it. Finish with a one-line summary of what you changed.".into(),
-                },
-                StartAction {
-                    label: "Monthly review".into(),
-                    prompt: "Run my monthly review: call monthly_summary for the current month, then \
-                             query_transactions for that month to list the underlying transactions, \
-                             and finish with a short written takeaway of where my money went, and \
-                             mention any goals progress and the rest-of-month forecast.".into(),
-                },
-            ],
+            start_actions: Vec::new(),
         };
         Arc::new(FinanceApp {
             manifest,
@@ -140,12 +115,12 @@ impl FinanceApp {
                 given("category"),
                 many()
             ),
-            "save_account" | "add_account" => format!("Saved the account {}", given("name")),
+            "save_account" => format!("Saved the account {}", given("name")),
             "delete_account" => "Deleted an account".to_string(),
             "add_transfer" => format!("Added a transfer to {}", given("to_account")),
-            "save_budgets" | "set_budget" => "Changed budgets".to_string(),
-            "save_goals" | "set_goal" => "Changed goals".to_string(),
-            "save_category_rule" | "add_category_rule" => {
+            "save_budgets" => "Changed budgets".to_string(),
+            "save_goals" => "Changed goals".to_string(),
+            "save_category_rule" => {
                 format!("Added a rule for {}", given("merchant_contains"))
             }
             "delete_category_rule" => "Deleted a category rule".to_string(),
@@ -155,7 +130,7 @@ impl FinanceApp {
             "finish_statement" => "Added a held statement".to_string(),
             "discard_statement" => "Discarded a held statement".to_string(),
             "use_statement_opening" => "Changed an opening balance".to_string(),
-            "confirm_matches" | "confirm_match" => "Confirmed a match".to_string(),
+            "confirm_matches" => "Confirmed a match".to_string(),
             "reject_matches" => "Rejected a match".to_string(),
             other => other.replace('_', " "),
         }
@@ -183,9 +158,7 @@ impl FinanceApp {
             "delete_account" => self.do_delete_account(data, args),
             "add_transfer" => self.do_add_transfer(data, args),
             "save_goals" => self.do_save_goals(data, args),
-            // FinanceV1's bulk-recategorize calls this via runAppAction (the UI
-            // path), the same handler the agent's tool uses.
-            "categorize_transactions" => self.agent_categorize(data, args),
+            "categorize_transactions" => self.do_categorize(data, args),
             "migrate_transactions" => {
                 // No-op since W5: storage is typed from the first write, so there is
                 // nothing to backfill. Kept for action-name compatibility.
@@ -203,24 +176,17 @@ impl App for FinanceApp {
     }
 
     fn skill(&self) -> String {
-        assistant::skill()
+        // The AI gets new finance tools in phase 2.
+        "You can't read or change the user's finances. Say so, and point to the finance pages."
+            .to_string()
     }
 
     fn agent_tools(&self) -> Vec<GenaiTool> {
-        assistant::tools()
+        Vec::new()
     }
 
-    fn dispatch_tool(
-        &self,
-        data: &DataStore,
-        name: &str,
-        args: Value,
-    ) -> Option<Result<AppResult, String>> {
-        self.run_for_ai(data, name, args)
-    }
-
-    fn confirmation(&self, data: &DataStore, name: &str, args: &Value) -> Option<String> {
-        self.question(data, name, args)
+    fn dispatch_tool(&self, _: &DataStore, _: &str, _: Value) -> Option<Result<AppResult, String>> {
+        None
     }
 
     fn query(&self, data: &DataStore, name: &str, args: Value) -> Result<Value, String> {

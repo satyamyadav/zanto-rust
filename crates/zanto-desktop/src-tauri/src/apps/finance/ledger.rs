@@ -189,7 +189,7 @@ impl FinanceApp {
         })
     }
 
-    pub(super) fn agent_categorize(&self, data: &DataStore, args: Value) -> Result<Value, String> {
+    pub(super) fn do_categorize(&self, data: &DataStore, args: Value) -> Result<Value, String> {
         let ids: Vec<i64> = args
             .get("ids")
             .and_then(|v| v.as_array())

@@ -54,24 +54,6 @@ pub(crate) fn import_statement(
     })?
 }
 
-/// The id of the account called `name`, or an error that lists the names.
-pub(crate) fn account_named(data: &DataStore, name: &str) -> Result<i64, String> {
-    ensure(data)?;
-    let ws = data.workspace().to_string();
-    let accounts = sql(data, |c| load_accounts(c, &ws))?;
-    accounts
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(name.trim()))
-        .map(|a| a.id)
-        .ok_or_else(|| {
-            let names: Vec<&str> = accounts.iter().map(|a| a.name.as_str()).collect();
-            format!(
-                "no account named \"{name}\". The accounts are: {}",
-                names.join(", ")
-            )
-        })
-}
-
 fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Result<Value, String> {
     ensure(data)?;
     let ws = data.workspace().to_string();

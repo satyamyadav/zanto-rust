@@ -128,37 +128,22 @@ fn add_transfer_neutral_to_balance_moves_between_accounts() {
 
 #[test]
 fn categorize_reports_resolved_not_requested_category() {
-    // Regression: agent_categorize returned the REQUESTED category and counted every
-    // row as updated, even when an unknown category silently fell back to uncategorized.
+    // An unknown category falls back to "uncategorized"; that isn't reported as done.
     let (app, ds, _dir) = app_and_store();
-    let m = today_month();
-    app.dispatch_tool(
-        &ds,
-        "add_account",
-        json!({ "name": "Checking", "type": "checking", "opening_balance": 0 }),
-    )
-    .unwrap()
-    .unwrap();
-    let added = app.dispatch_tool(&ds, "add_transaction", json!({ "amount": 5, "merchant": "X", "account": "Checking", "date": format!("{m}-10") })).unwrap().unwrap();
-    let id = match added {
-        AppResult::Data(v) => v["id"].as_i64(),
-        _ => None,
-    }
-    .unwrap();
-
-    // A bogus category with no matching rule resolves to "uncategorized".
-    let res = match app
-        .dispatch_tool(
+    let id = app
+        .action(
             &ds,
-            "categorize_transactions",
-            json!({ "ids": [id], "category": "not_a_real_category" }),
+            "add_transaction",
+            json!({ "amount": 5, "merchant": "X" }),
         )
-        .unwrap()
-        .unwrap()
-    {
-        AppResult::Data(v) => v,
-        _ => panic!("expected data"),
+        .unwrap()["id"]
+        .clone();
+    let set = |category: &str| {
+        let args = json!({ "ids": [id], "category": category });
+        app.action(&ds, "categorize_transactions", args).unwrap()
     };
+    assert_eq!(set("groceries")["updated"], 1);
+    let res = set("not_a_real_category");
     assert_eq!(
         res["updated"], 0,
         "no row actually landed in the bogus category"

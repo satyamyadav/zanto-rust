@@ -213,8 +213,8 @@ impl FinanceApp {
 /// (`checking|savings|credit|cash|investment`). `card` is accepted as a legacy
 /// alias for `credit`. Anything unrecognized → `cash`, matching the JSON era's
 /// lenient default. This set is the single source of truth — it must match the
-/// `fin_accounts.type` CHECK in schema.rs, the `add_account` agent-tool enum, and
-/// the AccountsTab dropdown.
+/// `fin_accounts.type` CHECK in schema.rs and the
+/// AccountsTab dropdown.
 pub(super) fn normalize_account_type(t: &str) -> &'static str {
     match t.to_lowercase().as_str() {
         "checking" => "checking",

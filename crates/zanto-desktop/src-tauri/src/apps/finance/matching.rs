@@ -594,37 +594,6 @@ pub(super) fn list_reviews(data: &DataStore) -> Result<Value, String> {
     })
 }
 
-/// The question to ask before the AI confirms the match `id`.
-pub(super) fn question(data: &DataStore, id: i64) -> Option<String> {
-    let open = list_reviews(data).ok()?;
-    let m = open["matches"]
-        .as_array()?
-        .iter()
-        .find(|m| m["id"] == json!(id))?
-        .clone();
-    let side = |s: &Value| {
-        let text = |k: &str| s[k].as_str().unwrap_or_default().to_string();
-        format!(
-            "{} {}, {} {} ({})",
-            text("date"),
-            text("description"),
-            s["amount"],
-            text("currency"),
-            text("account")
-        )
-    };
-    let ask = if m["kind"] == json!("same") {
-        "Count these as one transaction?"
-    } else {
-        "Is this a transfer between your accounts?"
-    };
-    Some(format!(
-        "{ask}\n{}\n{}",
-        side(&m["first"]),
-        side(&m["second"])
-    ))
-}
-
 /// Confirm the matches `args.ids`. One that an earlier one in the list settled is skipped.
 pub(super) fn confirm(data: &DataStore, args: &Value) -> Result<Value, String> {
     decide(data, args, |c, ws, _, kind, first, second| match kind {

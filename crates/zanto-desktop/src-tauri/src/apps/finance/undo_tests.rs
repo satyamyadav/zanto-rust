@@ -1,7 +1,7 @@
 //! Undo is tested by comparing every finance table before and after.
 
 use super::super::matching::tests::{act, ledger, reviews, with_balance, Finance, LONG};
-use super::super::tests::{app_and_store, balance, import, save_account, BROKEN, NOVEMBER};
+use super::super::tests::{app_and_store, balance, import, save_account, BROKEN};
 use super::*;
 
 /// Every row of every table that undo covers.
@@ -264,79 +264,10 @@ fn a_large_import_is_undone_quickly() {
 }
 
 #[test]
-fn the_ai_must_ask_before_risky_changes() {
+fn the_list_of_changes_says_what_was_deleted() {
     let f = app_and_store();
-    save_account(&f.0, &f.1, json!({ "name": "Bank", "opening_balance": 5 }));
-    let t = act(
-        &f,
-        "add_transaction",
-        json!({ "amount": 5, "merchant": "Tea", "account": "Bank", "date": "2026-12-01" }),
-    )["id"]
-        .clone();
-    let ask = |name: &str, args: Value| f.0.confirmation(&f.1, name, &args);
-    assert_eq!(
-        ask("delete_transaction", json!({ "id": t })).unwrap(),
-        "Delete Tea, 5 USD, 2026-12-01?"
-    );
-    assert!(ask(
-        "categorize_transactions",
-        json!({ "ids": [t, 2], "category": "rent" })
-    )
-    .is_some());
-    assert!(ask(
-        "add_account",
-        json!({ "name": "Bank", "opening_balance": 9 })
-    )
-    .is_some());
-    for zero in [json!(0), json!("0.00")] {
-        assert!(ask("set_budget", json!({ "category": "rent", "limit": zero })).is_some());
-    }
-    assert!(ask(
-        "add_account",
-        json!({ "name": "Bank", "opening_balance": 5.125, "currency": "BHD" })
-    )
-    .is_some());
-    assert!(ask(
-        "add_account",
-        json!({ "name": "Bank", "opening_balance": "9.00" })
-    )
-    .is_some());
-    assert!(f
-        .0
-        .dispatch_tool(&f.1, "confirm_match", json!({ "id": 99 }))
-        .unwrap()
-        .is_err());
-    assert!(ask("undo_last", json!({})).unwrap().contains("Added Tea"));
-    for (name, args) in [
-        ("add_transaction", json!({ "amount": 5 })),
-        (
-            "categorize_transactions",
-            json!({ "ids": [t], "category": "rent" }),
-        ),
-        (
-            "add_account",
-            json!({ "name": "Bank", "opening_balance": 5 }),
-        ),
-        (
-            "add_account",
-            json!({ "name": "Other", "opening_balance": 9 }),
-        ),
-        ("set_budget", json!({ "category": "rent", "limit": 5 })),
-    ] {
-        assert_eq!(ask(name, args), None, "{name}");
-    }
-    // What the AI does is in the list too, and its undo gives back the exact totals.
-    let before = dump(&f);
-    f.0.dispatch_tool(&f.1, "delete_transaction", json!({ "id": t }))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (&last(&f)["by"], &last(&f)["label"]),
-        (&json!("ai"), &json!("Deleted Tea, 5 USD, 2026-12-01"))
-    );
-    f.0.dispatch_tool(&f.1, "undo_last", json!({}))
-        .unwrap()
-        .unwrap();
-    assert_eq!(before, dump(&f));
-    import(&f.1, 1, NOVEMBER, json!({}));
+    let args = json!({ "amount": 5, "merchant": "Tea", "date": "2026-12-01" });
+    let id = act(&f, "add_transaction", args)["id"].clone();
+    act(&f, "delete_transaction", json!({ "id": id }));
+    assert_eq!(last(&f)["label"], "Deleted Tea, 5 USD, 2026-12-01");
 }

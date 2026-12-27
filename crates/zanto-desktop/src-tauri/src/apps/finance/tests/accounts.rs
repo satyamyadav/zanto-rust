@@ -131,23 +131,19 @@ fn accounts_are_saved_one_at_a_time_by_id() {
     );
     assert_eq!(find(&list, "id", card)["opening_balance"], -650.0);
 
-    // The AI changes an account by name; a balance it leaves out is kept, 0 is not.
-    app.dispatch_tool(
+    // A balance that is left out is kept, 0 is not.
+    save_account(
+        &app,
         &ds,
-        "add_account",
-        json!({ "name": "Main bank", "type": "savings" }),
-    )
-    .unwrap()
-    .unwrap();
+        json!({ "id": bank, "name": "Main bank", "type": "savings" }),
+    );
     let list = app.query(&ds, "accounts", json!({})).unwrap()["accounts"].clone();
     assert_eq!(find(&list, "id", bank)["opening_balance"], 1000.0);
-    app.dispatch_tool(
+    save_account(
+        &app,
         &ds,
-        "add_account",
-        json!({ "name": "Main bank", "opening_balance": 0 }),
-    )
-    .unwrap()
-    .unwrap();
+        json!({ "id": bank, "name": "Main bank", "opening_balance": 0 }),
+    );
     let list = app.query(&ds, "accounts", json!({})).unwrap()["accounts"].clone();
     assert_eq!(find(&list, "id", bank)["opening_balance"], 0.0);
     assert_eq!(find(&list, "id", bank)["type"], "savings");

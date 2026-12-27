@@ -223,7 +223,6 @@ pub async fn send_message(
                     Arc::clone(app),
                     Arc::clone(&state.data),
                     state.interactor.clone(),
-                    Arc::clone(&state.permissions),
                 ))),
                 sink: None,
                 cancel: None,
