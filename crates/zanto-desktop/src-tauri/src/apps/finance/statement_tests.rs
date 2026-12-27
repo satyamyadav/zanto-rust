@@ -724,6 +724,8 @@ fn two_amounts_in_a_row_are_asked_about() {
         (status(&s).status, signed(&s)),
         ("verified", vec![-500, -200])
     );
+    let billed = "Date,Description,Transaction Amount,Billing Amount (AED)\n2026-11-13,Tea,USD 5.00,-18.35\n";
+    assert_eq!(said(&csv(billed), "bank AED", "{}"), "unverified -18.35");
     // The account's own currency is in the header.
     let s = read(&csv(&unclear), &Choices::default(), false, "AED").unwrap();
     assert_eq!((s.asks.len(), signed(&s)), (0, vec![-1_835, -734]));
@@ -1087,6 +1089,9 @@ fn a_row_that_cannot_be_read_never_vanishes() {
         ("below, but only the closing balance is known", "bank USD", &format!("Closing balance,70.00\n{BANK}13/12/2026,Rent,20.00,,70.00\n01/12/2026,Tea,10.00,,90.00\n30/11/2026,Car,5..00,,\n"), &line(5)),
         // Nothing is missing between 90 and 70, and one row alone can't hide anything there.
         ("proved empty", "bank USD", &bank("01/12/2026,Tea,10.00,,90.00\n05/12/2026,Note,see below,,\n13/12/2026,Rent,20.00,,70.00\n"), "verified -10.00 -20.00"),
+        // Only a balance: the opening one if it says so, or a payment whose amount can't be seen.
+        ("first row without its amount", "bank USD", &format!("{BANK}01/12/2026,Tea,,,90.00\n13/12/2026,Rent,20.00,,70.00\n15/12/2026,Bus,5.00,,65.00\n"), &line(2)),
+        ("not the balance of the row above", "bank USD", &format!("{BANK}01/12/2026,Tea,10.00,,\n13/12/2026,Rent,,,70.00\n15/12/2026,Bus,5.00,,65.00\n"), &line(3)),
         ("two can cancel each other", "bank USD", &bank("01/12/2026,Tea,10.00,,90.00\n05/12/2026,A,5O.00,,\n05/12/2026,B,,5O.00,\n13/12/2026,Rent,20.00,,70.00\n"), &line(3)),
         ("before any question", "bank USD", "Date,Description,Amount\n01/02/2026,Tea,10.00\n01/03/2026,Bus,1O.00\n", &line(3)),
     ]);
@@ -1102,6 +1107,17 @@ fn a_row_with_too_many_cells_cannot_be_read() {
         ("empty cells at the end", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1.00,,\n14/12/2026,B,2.00,\n"), "unverified -1.00 +2.00"),
         ("whole amounts", "bank USD", "Date,Description,Amount,Balance\n2026-12-01,Pay,100,110.00\n2026-12-02,Tea,-5,105.00\n", "verified +100.00 -5.00"),
     ]);
+}
+
+#[test]
+fn every_word_for_not_booked_is_known() {
+    for word in NOT_BOOKED {
+        let text = format!("Date,Description,Amount,Status\n13/12/2026,A,-1.00,Completed\n14/12/2026,B,-2.00,{word}\n");
+        let found = said(&csv(&text), "bank USD", "{}");
+        assert_eq!(found, "unverified -1.00, 1 pending", "{word}");
+    }
+    let words = "processing authorised authorized cancelled canceled declined failed rejected reverted voided pending refused expired";
+    assert!(words.split(' ').all(|w| NOT_BOOKED.contains(&w)));
 }
 
 #[test]
@@ -1481,6 +1497,49 @@ fn sections_of_a_pdf_say_what_their_payments_are() {
         ["01/12/2026", "", ">3.50", ""],
     ];
     assert_eq!(below(&rates), "unverified -10.00 +5.00");
+    // A table that says nothing about itself: an amount, or nothing, where the name should be.
+    let plans = [["16/12/2026", "620.00", ">103.00", ""]];
+    assert_eq!(below(&plans), "ask totalRows");
+    let nameless = [["16/12/2026", "", ">103.00", ""]];
+    assert_eq!(below(&nameless), "ask totalRows");
+}
+
+#[test]
+fn a_file_without_names_is_asked_for_its_columns() {
+    let text = "Date,Shop or person,Amount\n13/12/2026,Tea,-5.00\n14/12/2026,Bus,2.00\n";
+    let reference = text.replace("Shop or person", "Check #");
+    for text in [text, reference.as_str()] {
+        assert_eq!(said(&csv(text), "bank USD", "{}"), "ask columns");
+        let answer = r#"{"columns":{"date":0,"description":1,"amount":2}}"#;
+        assert_eq!(
+            said(&csv(text), "bank USD", answer),
+            "unverified -5.00 +2.00"
+        );
+    }
+}
+
+#[test]
+fn an_amount_can_reach_into_the_column_beside_it() {
+    // Centred headings, and a long amount that starts below none of them.
+    let table = pdf(&[vec![
+        (40.0, 100.0, "Date"),
+        (120.0, 100.0, "Description"),
+        (320.0, 100.0, "Reference"),
+        (427.0, 100.0, "Debit"),
+        (550.0, 100.0, "Balance"),
+        (40.0, 112.0, "14/12/2026"),
+        (120.0, 112.0, "Shop"),
+        (455.0, 112.0, ">50.00"),
+        (590.0, 112.0, ">950.00"),
+        (40.0, 124.0, "15/12/2026"),
+        (120.0, 124.0, "Cash"),
+        (456.0, 124.0, ">1,910,000.00"),
+        (590.0, 124.0, ">-1,909,050.00"),
+    ]]);
+    assert_eq!(
+        said(&table, "bank USD", "{}"),
+        "verified -50.00 -1910000.00"
+    );
 }
 
 #[test]

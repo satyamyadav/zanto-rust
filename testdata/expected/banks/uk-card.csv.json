@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "ask:direction",
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "ZORBLAT MARKET TESTVILLE", "cents": -4250, "currency": "GBP"},
+  {"date": "2026-11-17", "description": "FIZZWOCK CAFE", "cents": -875, "currency": "GBP"},
+  {"date": "2026-11-20", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 61240, "currency": "GBP"}
+ ]
+}

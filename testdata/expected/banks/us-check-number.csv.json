@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-02", "description": "CHECK", "cents": -12500, "currency": "USD"},
+  {"date": "2026-11-05", "description": "ZIBBLE WORKS PAYROLL", "cents": 184022, "currency": "USD"},
+  {"date": "2026-11-05", "description": "CHECK", "cents": -6000, "currency": "USD"},
+  {"date": "2026-11-19", "description": "ZORBLAT MARKET", "cents": -8419, "currency": "USD"}
+ ]
+}

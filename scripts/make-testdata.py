@@ -63,12 +63,13 @@ Except for the public files, `scripts/make-testdata.py` writes everything: don't
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
 - `sam/statements/`: files as a bank would give them. The two `bank` files with September overlap.
 - `edge/`: one small file for each difficult case. They have nothing to do with the ledger.
+- `banks/`: files in the styles of banks in the US, the UK, India and the Gulf, typed by hand.
 - `public/`: invented statements by other people, see `public/SOURCES.md`. Expected files made by hand.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
 Amounts are whole cents (in yen: whole yen). Negative means money out, and on a card money owed.
 `transfer` is the id of the other side. `opening_cents` in the ledger is before the first payment.
-In `expected/`, rows are oldest first. `opening_cents` and `closing_cents` are null if the file has
+In `expected/`, rows are oldest first, or as printed if a statement has them in sections. `opening_cents` and `closing_cents` are null if the file has
 no English line for them, even if it has a balance in each row. `outcome` is one of:
 
 - `checked`: the balances add up. `held`: they don't. `not_checked`: the file has no balances.
@@ -541,10 +542,292 @@ def edge_files():
     return files
 
 
+# ---- one file per style of bank, typed by hand: first what is in it, then the file ----
+
+# File: account, currency, outcome, opening, closing, rows.
+BANKS = {
+    "us-check-number.csv": ("checking", "USD", "checked", None, None, [
+        ("2026-11-02", "CHECK", -12500), ("2026-11-05", "ZIBBLE WORKS PAYROLL", 184022),
+        ("2026-11-05", "CHECK", -6000), ("2026-11-19", "ZORBLAT MARKET", -8419)]),
+    "us-credit-union.csv": ("checking", "USD", "checked", None, None, [
+        ("2026-11-03", "ZORBLAT MARKET", -4250), ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000),
+        ("2026-11-17", "FIZZWOCK CAFE", -875)]),
+    "us-card-sections.pdf": ("credit", "USD", "checked", -61240, -17825, [
+        ("2026-11-02", "ONLINE PAYMENT THANK YOU", 61240), ("2026-10-22", "ZORBLAT MARKET", -8450),
+        ("2026-11-05", "FIZZWOCK CAFE", -875), ("2026-11-16", "BUMBLEPAGE BOOKS", -5000), ("2026-11-19", "LATE FEE", -3500)]),
+    # Several checks in one line of the page: only refused.
+    "us-checks-side-by-side.pdf": ("checking", "USD", "refused:unreadable_rows", None, None, []),
+    "us-additions-subtractions.pdf": ("checking", "USD", "checked", 120411, 247081, [
+        ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000), ("2026-11-20", "TRANSFER FROM SAVINGS", 15000),
+        ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "1042", -12500),
+        ("2026-11-30", "MONTHLY MAINTENANCE FEE", -1200)]),
+    "us-savings.xlsx": ("savings", "USD", "checked", None, None, [
+        ("2026-11-01", "INTEREST PAID", 125), ("2026-11-05", "TRANSFER FROM CHECKING", 150000),
+        ("2026-11-20", "TRANSFER TO CHECKING", -30000)]),
+    "uk-type-codes.csv": ("checking", "GBP", "checked", None, None, [
+        ("2026-11-03", "'ZORBLAT MARKET , 02NOV", -4250), ("2026-11-05", "'ZIBBLE WORKS , SALARY", 150000),
+        ("2026-11-17", "'GLUGALOT FUEL", -3600), ("2026-11-30", "'30NOV GRS 0000", 35)]),
+    "uk-app-bank.csv": ("checking", "GBP", "checked", 100000, None, [
+        ("2026-11-03", "Zorblat Market", -4250), ("2026-11-05", "Zibble Works", 150000), ("2026-11-17", "Fizzwock Cafe", -875)]),
+    "uk-card.csv": ("credit", "GBP", "ask:direction", None, None, [
+        ("2026-11-03", "ZORBLAT MARKET TESTVILLE", -4250), ("2026-11-17", "FIZZWOCK CAFE", -875),
+        ("2026-11-20", "PAYMENT RECEIVED - THANK YOU", 61240)], {"answer": {"unsignedIs": "out"}, "then": "not_checked"}),
+    "uk-payment-types.pdf": ("checking", "GBP", "checked", 12000, 80775, [
+        ("2026-11-03", "VIS ZORBLAT MARKET TESTVILLE", -4250), ("2026-11-03", "DD GLUGALOT FUEL", -16000),
+        ("2026-11-05", "CR ZIBBLE WORKS SALARY", 150000), ("2026-11-17", "SO RENT FLAT 2", -60000),
+        ("2026-11-17", "OBP FIZZWOCK CAFE", -975)]),
+    "uk-building-society.xlsx": ("checking", "GBP", "checked", None, None, [
+        ("2026-11-03", "ZORBLAT MARKET", -4250), ("2026-11-05", "ZIBBLE WORKS", 150000), ("2026-11-17", "GLUGALOT FUEL", -3600)]),
+    "in-short-headers.csv": ("checking", "INR", "checked", None, None, [
+        ("2026-11-03", "UPI/P2M/ZORBLAT MARKET", -425050), ("2026-11-05", "NEFT/ZIBBLE WORKS/SALARY", 8500000),
+        ("2026-11-17", "ATM-CASH/TESTVILLE", -1000000), ("2026-11-30", "TO CLG/RENT", -2500000)]),
+    "in-history.xlsx": ("checking", "INR", "checked", None, None, [
+        ("2026-11-03", "UPI/ZORBLAT MARKET", -125000), ("2026-11-05", "NEFT-ZIBBLE WORKS", 7500000),
+        ("2026-11-17", "BIL/ELECTRICITY", -234075)]),
+    "in-two-line-headings.pdf": ("checking", "INR", "checked", None, None, [
+        ("2026-11-03", "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", -425050),
+        ("2026-11-05", "BY TRANSFER-NEFT*ZIBBLE WORKS*SALARY", 8500000), ("2026-11-17", "ATM WDL-ATM CASH 9999 TESTVILLE", -1000000)]),
+    "in-card-points.pdf": ("credit", "INR", "not_checked", -600000, None, [
+        ("2026-10-25", "ZORBLAT MARKET TESTVILLE", -425000), ("2026-11-02", "ONLINE PAYMENT RECEIVED", 600000),
+        ("2026-11-09", "FIZZWOCK CAFE", -87500), ("2026-11-12", "PLONKVID USD 15.49", -128750)]),
+    "gulf-credit-first.xlsx": ("checking", "AED", "checked", 1000000, 2233100, [
+        ("2026-11-03", "CARD-PURCHASE ZORBLAT MARKET", -14275), ("2026-11-05", "SALARY ZIBBLE WORKS", 1250000),
+        ("2026-11-30", "ACCOUNT FEE", -2625)]),
+    "gulf-bilingual.csv": ("checking", "SAR", "checked", None, None, [
+        ("2026-11-03", "ZORBLAT MARKET", -8850), ("2026-11-05", "راتب ZIBBLE WORKS", 900000), ("2026-11-17", "ATM TESTVILLE", -50000)]),
+    "gulf-foreign-spend.csv": ("checking", "AED", "checked", None, None, [
+        ("2026-11-03", "ZORBLAT MARKET", -14275), ("2026-11-05", "SALARY ZIBBLE WORKS", 1250000), ("2026-11-17", "PLONKVID", -5795)]),
+    "gulf-trailing-minus.pdf": ("checking", "BHD", "checked", 1250500, 2084250, [
+        ("2026-11-03", "POS ZORBLAT MARKET", -12750), ("2026-11-05", "SALARY ZIBBLE WORKS", 850000),
+        ("2026-11-17", "BENEFIT FIZZWOCK CAFE", -3500)]),
+    "gulf-card-instalments.pdf": ("credit", "AED", "checked", -100000, -138400, [
+        ("2026-10-25", "ZORBLAT MARKET", -14275), ("2026-11-02", "PAYMENT RECEIVED - THANK YOU", 100000),
+        ("2026-11-09", "SPROCKLE HARDWARE INSTALMENT 1 OF 6", -124125)]),
+}
+BANK_TEXTS = {
+    "us-check-number.csv": """\
+Date,Check Number,Description,Debit,Credit,Balance
+11/19/2026,,ZORBLAT MARKET,84.19,,3881.58
+11/05/2026,1043,CHECK,60.00,,3965.77
+11/05/2026,,ZIBBLE WORKS PAYROLL,,1840.22,4025.77
+11/02/2026,1042,CHECK,125.00,,2185.55
+""",
+    "us-credit-union.csv": """\
+"Transaction ID","Posting Date","Effective Date","Transaction Type","Amount","Check Number","Reference Number","Description","Transaction Category","Type","Balance","Memo"
+"20261117 000000 875 1","11/17/2026","11/17/2026","Debit","-8.75000","","000000003","FIZZWOCK CAFE","Restaurants","Debit Card","2448.75000",""
+"20261105 000000 150000 1","11/5/2026","11/5/2026","Credit","1500.00000","","000000002","ZIBBLE WORKS PAYROLL","Paychecks","ACH","2457.50000",""
+"20261103 000000 4250 1","11/3/2026","11/2/2026","Debit","-42.50000","","000000001","ZORBLAT MARKET","Groceries","Debit Card","957.50000",""
+""",
+    "uk-type-codes.csv": """\
+
+Date, Type, Description, Value, Balance, Account Name, Account Number
+30/11/2026,INT,"'30NOV GRS 0000",0.35,2421.85,"'EXAMPLE S","'000000-00001111",
+17/11/2026,D/D,"'GLUGALOT FUEL",-36.00,2421.50,"'EXAMPLE S","'000000-00001111",
+05/11/2026,BAC,"'ZIBBLE WORKS , SALARY",1500.00,2457.50,"'EXAMPLE S","'000000-00001111",
+03/11/2026,POS,"'ZORBLAT MARKET , 02NOV",-42.50,957.50,"'EXAMPLE S","'000000-00001111",
+""",
+    "uk-app-bank.csv": """\
+Date,Counter Party,Reference,Type,Amount (GBP),Balance (GBP),Spending Category,Notes
+01/11/2026,Opening Balance,,,,1000.00,,
+03/11/2026,Zorblat Market,ZORBLAT MARKET TESTVILLE GBR,CONTACTLESS,-42.50,957.50,GROCERIES,
+05/11/2026,Zibble Works,SALARY NOV,FASTER PAYMENT,1500.00,2457.50,INCOME,
+17/11/2026,Fizzwock Cafe,FIZZWOCK CAFE,APPLE PAY,-8.75,2448.75,EATING_OUT,with Kim
+""",
+    "uk-card.csv": """\
+Date,Description,Card Member,Account #,Amount
+20/11/2026,PAYMENT RECEIVED - THANK YOU,S EXAMPLE,-01001,-612.40
+17/11/2026,FIZZWOCK CAFE,S EXAMPLE,-01001,8.75
+03/11/2026,ZORBLAT MARKET TESTVILLE,S EXAMPLE,-01001,42.50
+""",
+    "in-short-headers.csv": """\
+Name :- SAM EXAMPLE
+Joint Holder :- -
+Statement of Account No - 000000001111 for the period (From : 01-11-2026 To : 30-11-2026)
+
+Tran Date,CHQNO,PARTICULARS,DR,CR,BAL,SOL
+03-11-2026,-,UPI/P2M/ZORBLAT MARKET,4250.50, ,95749.50,000
+05-11-2026,-,NEFT/ZIBBLE WORKS/SALARY, ,85000.00,180749.50,000
+17-11-2026,-,ATM-CASH/TESTVILLE,10000.00, ,170749.50,000
+30-11-2026,000123,TO CLG/RENT,25000.00, ,145749.50,000
+
+"Unless you tell the bank of a mistake at once, this statement is taken as right."
+Legends :
+ICONN - Transaction through Internet Banking
+CLG - Cheque Clearing Transaction
+""",
+    "gulf-bilingual.csv": """\
+Date التاريخ,Description الوصف,Debit مدين,Credit دائن,Balance الرصيد
+03/11/2026,ZORBLAT MARKET,88.50,,"4,911.50"
+05/11/2026,راتب ZIBBLE WORKS,,"9,000.00","13,911.50"
+17/11/2026,ATM TESTVILLE,500.00,,"13,411.50"
+""",
+    "gulf-foreign-spend.csv": """\
+Transaction Date,Description,Original Amount,Original Currency,Amount (AED),Balance (AED)
+03-11-2026,ZORBLAT MARKET,-142.75,AED,-142.75,"9,857.25"
+05-11-2026,SALARY ZIBBLE WORKS,"12,500.00",AED,"12,500.00","22,357.25"
+17-11-2026,PLONKVID,-15.49,USD,-57.95,"22,299.30"
+""",
+}
+BANK_SHEETS = {
+    "us-savings.xlsx": [
+        ("Example Savings Bank",), ("Account Activity",), (),
+        ("Posted Date", "Description", "Deposits", "Withdrawals", "Balance"),
+        (date(2026, 11, 1), "INTEREST PAID", 125, "", 500125),
+        (date(2026, 11, 5), "TRANSFER FROM CHECKING", 150000, "", 650125),
+        (date(2026, 11, 20), "TRANSFER TO CHECKING", "", 30000, 620125),
+        ("", "Totals", 150125, 30000, "")],
+    "uk-building-society.xlsx": [
+        ("Account Name:", "Example Flex ****1111"), ("Account Balance:", "£2,421.50"), ("Available Balance:", "£2,921.50"), (),
+        ("Date", "Transaction type", "Description", "Paid out", "Paid in", "Balance"),
+        ("03 Nov 2026", "Visa purchase", "ZORBLAT MARKET", "£42.50", "", "£957.50"),
+        ("05 Nov 2026", "Bank credit", "ZIBBLE WORKS", "", "£1,500.00", "£2,457.50"),
+        ("17 Nov 2026", "Direct debit", "GLUGALOT FUEL", "£36.00", "", "£2,421.50")],
+    "in-history.xlsx": [
+        ("DETAILED STATEMENT",), ("Account Number", "000000001111 ( INR ) - SAM EXAMPLE"),
+        ("Transaction Date from", "01/11/2026", "to", "30/11/2026"),
+        ("S No.", "Value Date", "Transaction Date", "Cheque Number", "Transaction Remarks", "Withdrawal Amount (INR )",
+         "Deposit Amount (INR )", "Balance (INR )"),
+        ("1", "03/11/2026", "03/11/2026", "-", "UPI/ZORBLAT MARKET", 125000, 0, 4875000),
+        ("2", "05/11/2026", "05/11/2026", "-", "NEFT-ZIBBLE WORKS", 0, 7500000, 12375000),
+        ("3", "18/11/2026", "17/11/2026", "-", "BIL/ELECTRICITY", 234075, 0, 12140925),
+        ("Legends Used in Account Statement",), ("BIL - Internet Bill payment",), ("UPI - Unified Payment Interface",)],
+    "gulf-credit-first.xlsx": [
+        ("Account Statement",), ("Account Number", "0000 1111"), ("Currency", "AED"), ("Opening Balance", "10,000.00"),
+        ("Closing Balance", "22,331.00"), (),
+        ("Date", "Value Date", "Reference Number", "Description", "Credit", "Debit", "Balance"),
+        ("30-Nov-2026", "30-Nov-2026", "FT0000003", "ACCOUNT FEE", "", "26.25", "22,331.00"),
+        ("05-Nov-2026", "05-Nov-2026", "FT0000002", "SALARY ZIBBLE WORKS", "12,500.00", "", "22,357.25"),
+        ("03-Nov-2026", "04-Nov-2026", "FT0000001", "CARD-PURCHASE ZORBLAT MARKET", "", "142.75", "9,857.25")],
+}
+
+
+def lines(top, columns, rows, step=16):
+    """Text cells in columns, for a page of a PDF. A negative column ends there."""
+    def at(x, text):
+        if x >= 0:
+            return x, text
+        return (-x, ">" + text) if re.fullmatch("[0-9,.CRD -]+", text) else (-x - 5.6 * len(text), text)
+
+    return [(at(x, text)[0], top + step * i, at(x, text)[1])
+            for i, row in enumerate(rows) for x, text in zip(columns, row) if text]
+
+
+BANK_PAGES = {
+    "us-card-sections.pdf": [
+        lines(40, (50, 300), [
+            ("Example Card Services",), ("Opening/Closing Date", "10/20/26 - 11/19/26"), ("Previous Balance", "$612.40"),
+            ("Payment, Credits", "-$612.40"), ("Purchases", "+$143.25"), ("Fees Charged", "+$35.00"), ("Interest Charged", "$0.00"),
+            ("New Balance", "$178.25")])
+        + lines(174, (50, 150, -550), [
+            ("ACCOUNT ACTIVITY",), ("Date of",)])
+        + lines(202, (50, 150, -550), [
+            ("Transaction", "Merchant Name or Transaction Description", "$ Amount"),
+            ("PAYMENTS AND OTHER CREDITS",), ("11/02", "ONLINE PAYMENT THANK YOU", "-612.40"),
+            ("PURCHASE",), ("10/22", "ZORBLAT MARKET", "84.50"), ("11/05", "FIZZWOCK CAFE", "8.75"), ("11/16", "BUMBLEPAGE BOOKS", "50.00"),
+            ("FEES CHARGED",), ("11/19", "LATE FEE", "35.00"), ("", "TOTAL FEES FOR THIS PERIOD", "35.00")])
+        + lines(400, (150, -550), [
+            ("2026 Totals Year-to-Date",), ("Total fees charged in 2026", "70.00"), ("Total interest charged in 2026", "0.00")]),
+        lines(40, (50, 250, 350, 450), [
+            ("INTEREST CHARGES",), ("Balance Type", "Annual Rate", "Balance", "Charges"), ("Purchases", "21.49%", "0.00", "0.00"),
+            ("Cash Advances", "29.99%", "0.00", "0.00")])],
+    "us-checks-side-by-side.pdf": [
+        lines(40, (50, -550), [
+            ("Example Bank",), ("Statement Period 11/01/2026 through 11/30/2026",), ("Beginning Balance", "3,000.00"),
+            ("Ending Balance", "2,519.50")])
+        + lines(130, (50, 150, -550), [
+            ("DEPOSITS AND ADDITIONS",), ("DATE", "DESCRIPTION", "AMOUNT"), ("11/05", "ZIBBLE WORKS PAYROLL", "1,500.00")])
+        + lines(200, (50, 120, -250, 320, 390, -520), [
+            ("CHECKS PAID",), ("CHECK NO.", "DATE", "AMOUNT", "CHECK NO.", "DATE", "AMOUNT"),
+            ("1042", "11/02", "125.00", "1043", "11/05", "60.00"), ("1044", "11/09", "900.00")])
+        + lines(290, (50, 150, -550), [
+            ("ELECTRONIC WITHDRAWALS",), ("DATE", "DESCRIPTION", "AMOUNT"), ("11/19", "ZORBLAT MARKET", "895.50")])],
+    "us-additions-subtractions.pdf": [
+        lines(40, (50, 450), [
+            ("Your checking account",), ("for November 1, 2026 to November 30, 2026",), ("Beginning balance on November 1, 2026", "$1,204.11"),
+            ("Deposits and other additions", "1,650.00"), ("Withdrawals and other subtractions", "-246.30"), ("Checks", "-125.00"),
+            ("Service fees", "-12.00"), ("Ending balance on November 30, 2026", "$2,470.81")])
+        + lines(190, (50, 150, 480), [
+            ("Deposits and other additions",), ("Date", "Description", "Amount"), ("11/05/26", "ZIBBLE WORKS PAYROLL", "1,500.00"),
+            ("11/20/26", "TRANSFER FROM SAVINGS", "150.00"), ("Total deposits and other additions", "", "$1,650.00")]),
+        lines(40, (50, 150, 480), [
+            ("Withdrawals and other subtractions",), ("Date", "Description", "Amount"), ("11/03/26", "ZORBLAT MARKET", "-200.00"),
+            ("11/17/26", "GLUGALOT FUEL", "-46.30"), ("Total withdrawals and other subtractions", "", "-$246.30")])
+        + lines(150, (50, 150, 480), [
+            ("Checks",), ("Date", "Check #", "Amount"), ("11/09/26", "1042", "-125.00"), ("Total checks", "", "-$125.00")])
+        + lines(240, (50, 150, 480), [
+            ("Service fees",), ("Date", "Transaction description", "Amount"), ("11/30/26", "MONTHLY MAINTENANCE FEE", "-12.00"),
+            ("Total service fees", "", "-$12.00")])],
+    "uk-payment-types.pdf": [
+        lines(40, (50, -550), [
+            ("Your Statement",), ("1 November to 30 November 2026",), ("Opening Balance", "120.00"), ("Payments In", "1,500.00"),
+            ("Payments Out", "812.25"), ("Closing Balance", "807.75")])
+        + lines(160, (50, 110, 140, -400, -475, -550), [
+            ("Date", "Payment type and details", "", "Paid out", "Paid in", "Balance"),
+            ("01 Nov 26", "BALANCE BROUGHT FORWARD", "", "", "", "120.00"),
+            ("03 Nov 26", "VIS", "ZORBLAT MARKET"), ("", "", "TESTVILLE", "42.50"),
+            ("", "DD", "GLUGALOT FUEL", "160.00", "", "82.50 D"),
+            ("05 Nov 26", "CR", "ZIBBLE WORKS"), ("", "", "SALARY", "", "1,500.00", "1,417.50"),
+            ("17 Nov 26", "SO", "RENT FLAT 2", "600.00"), ("", "OBP", "FIZZWOCK CAFE", "9.75", "", "807.75"),
+            ("30 Nov 26", "BALANCE CARRIED FORWARD", "", "", "", "807.75")])],
+    "in-two-line-headings.pdf": [
+        lines(40, (50, 200), [
+            ("Account Number", ": 00000001111"), ("Branch", ": TESTVILLE"), ("Balance as on 1 Nov 2026", ": 1,00,000.00")])
+        + lines(120, (30, 95, 160, 320, -455, -520, -590), [
+            ("Txn Date", "Value", "Description", "Ref No./Cheque", "Debit", "Credit", "Balance"), ("", "Date", "", "No."),
+            ("3 Nov 2026", "3 Nov 2026", "TO TRANSFER-UPI/DR/", "TRANSFER TO", "4,250.50", "", "95,749.50"),
+            ("", "", "633000000001/ZORBLAT/", "0000000001111"), ("", "", "EXBK/0000-"),
+            ("5 Nov 2026", "5 Nov 2026", "BY TRANSFER-NEFT*ZIBBLE", "TRANSFER FROM", "", "85,000.00", "1,80,749.50"),
+            ("", "", "WORKS*SALARY", "0000000002222"),
+            ("17 Nov 2026", "17 Nov 2026", "ATM WDL-ATM CASH 9999", "", "10,000.00", "", "1,70,749.50"), ("", "", "TESTVILLE")], 12)
+        + [(30, 260, "**This is a computer generated statement and does not require a signature.")]],
+    "in-card-points.pdf": [
+        lines(40, (50, 300), [("Example Card Statement",), ("Statement Date:20/11/2026",), ("Payment Due Date", "10/12/2026")])
+        + lines(100, (50, 160, 270, 380, 480), [
+            ("Opening Balance", "Payment/Credits", "Purchase/Debits", "Finance Charges", "Total Dues"),
+            ("6,000.00", "6,000.00", "6,412.50", "0.00", "6,412.50")])
+        + lines(160, (50, 170, -430, -550), [
+            ("Domestic Transactions",), ("Date", "Transaction Description", "Reward Points", "Amount (in Rs.)"),
+            ("25/10/2026 14:32:10", "ZORBLAT MARKET TESTVILLE", "42", "4,250.00"), ("02/11/2026", "ONLINE PAYMENT RECEIVED", "", "6,000.00 Cr"),
+            ("09/11/2026 09:12:45", "FIZZWOCK CAFE", "8", "875.00"), ("International Transactions",),
+            ("12/11/2026 20:01:33", "PLONKVID USD 15.49", "12", "1,287.50")])],
+    "gulf-trailing-minus.pdf": [
+        lines(40, (50, 300), [("Example Bank of Testville",), ("Statement From 01-Nov-2026 To 30-Nov-2026", "Currency : BHD")])
+        + lines(100, (50, 130, 330, -470, -560), [
+            ("Date", "Description", "Chq/Ref", "Amount", "Balance"), ("", "Balance B/F", "", "", "1,250.500"),
+            ("03-NOV-26", "POS ZORBLAT MARKET", "000001", "12.750-", "1,237.750"), ("05-NOV-26", "SALARY ZIBBLE WORKS", "000002", "850.000", "2,087.750"),
+            ("17-NOV-26", "BENEFIT FIZZWOCK CAFE", "000003", "3.500-", "2,084.250"), ("", "Balance C/F", "", "", "2,084.250")])],
+    "gulf-card-instalments.pdf": [
+        lines(40, (50, 300), [
+            ("Example Card",), ("Statement Date", "20 Nov 2026"), ("Previous Balance", "1,000.00"), ("New Balance", "1,384.00")])
+        + lines(120, (50, 150, 250, -560), [
+            ("Transaction Date", "Posting Date", "Description", "Amount (AED)"), ("25/10/2026", "26/10/2026", "ZORBLAT MARKET", "142.75"),
+            ("02/11/2026", "03/11/2026", "PAYMENT RECEIVED - THANK YOU", "1,000.00CR"),
+            ("09/11/2026", "10/11/2026", "SPROCKLE HARDWARE INSTALMENT 1 OF 6", "1,241.25")])
+        + lines(220, (50, 150, -430, -560), [
+            ("INSTALMENT PLANS",), ("Start Date", "Plan", "Monthly Amount", "Remaining"),
+            ("09/11/2026", "SPROCKLE HARDWARE", "1,241.25", "6,206.25")])
+        + lines(290, (50, 150, -560), [("UPCOMING INSTALMENTS",), ("09/12/2026", "SPROCKLE HARDWARE", "1,241.25")])],
+}
+
+
+def bank_files():
+    files = {}
+    for name, (account, currency, outcome, opening, closing, rows, *more) in BANKS.items():
+        if name in BANK_TEXTS:
+            data = BANK_TEXTS[name].encode()
+        elif name in BANK_SHEETS:
+            data = make_xlsx(BANK_SHEETS[name])
+        else:
+            data = make_pdf(BANK_PAGES[name])
+        files[f"banks/{name}"] = data
+        files[f"expected/banks/{name}.json"] = expected(rows, outcome, opening, closing, account, currency, **(more[0] if more else {}))
+    return files
+
+
 def build():
     ledger = make_ledger(24)
     return {"README.md": README.encode(), ".gitattributes": b"* -text\n",
-            "sam/ledger.json": one_per_line(ledger, "payments"), **sam_statements(ledger), **edge_files()}
+            "sam/ledger.json": one_per_line(ledger, "payments"), **sam_statements(ledger), **edge_files(), **bank_files()}
 
 
 def write(folder, files):
@@ -644,7 +927,7 @@ def check_folder(folder):
 def files_in(folder):
     """The files this script owns."""
     top = [p for p in (folder / "README.md", folder / ".gitattributes") if p.exists()]
-    below = [p for part in ("sam", "edge", "expected/sam", "expected/edge") for p in (folder / part).rglob("*") if p.is_file()]
+    below = [p for part in ("sam", "edge", "banks", "expected/sam", "expected/edge", "expected/banks") for p in (folder / part).rglob("*") if p.is_file()]
     return {p.relative_to(folder).as_posix(): p for p in top + below if p.name != ".DS_Store"}
 
 

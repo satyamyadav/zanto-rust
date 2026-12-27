@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "UPI/ZORBLAT MARKET", "cents": -125000, "currency": "INR"},
+  {"date": "2026-11-05", "description": "NEFT-ZIBBLE WORKS", "cents": 7500000, "currency": "INR"},
+  {"date": "2026-11-17", "description": "BIL/ELECTRICITY", "cents": -234075, "currency": "INR"}
+ ]
+}

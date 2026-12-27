@@ -1,0 +1,12 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "opening_cents": -100000,
+ "closing_cents": -138400,
+ "rows": [
+  {"date": "2026-10-25", "description": "ZORBLAT MARKET", "cents": -14275, "currency": "AED"},
+  {"date": "2026-11-02", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 100000, "currency": "AED"},
+  {"date": "2026-11-09", "description": "SPROCKLE HARDWARE INSTALMENT 1 OF 6", "cents": -124125, "currency": "AED"}
+ ]
+}

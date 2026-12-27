@@ -480,6 +480,23 @@ fn a_transfer_links_by_itself_only_with_one_clear_reference() {
         let is_transfer = ledger(&f).iter().any(|r| r.contains("transfer"));
         assert_eq!(is_transfer, linked, "{why}");
     }
+
+    // Two currencies agree only by a typed rate, which is no proof.
+    let f = app_and_store();
+    act(&f, "save_rate", json!({ "from": "AED", "rate": 0.25 }));
+    let rows =
+        |amount: &str| format!("Date,Description,Reference,Amount\n2026-12-13,A,FT2611,{amount}\n");
+    for (currency, amount) in [("USD", "-50.00"), ("AED", "200.00")] {
+        let account = json!({ "name": currency, "currency": currency });
+        let account = save_account(&f.0, &f.1, account);
+        import(&f.1, account, &rows(amount), json!({ "unsignedIs": "in" }));
+    }
+    let open = reviews(&f);
+    assert_eq!(
+        (open.len(), &open[0]["kind"]),
+        (1, &json!("transfer")),
+        "{open:?}"
+    );
 }
 
 #[test]
@@ -523,6 +540,20 @@ fn a_payment_moved_to_another_account_is_found_there() {
 }
 
 #[test]
+fn an_open_question_survives_the_move_to_another_account() {
+    let f = app_and_store();
+    let a = save_account(&f.0, &f.1, json!({ "name": "A" }));
+    let b = save_account(&f.0, &f.1, json!({ "name": "B" }));
+    for name in ["SHOP 1", "SHOP 2"] {
+        let text = format!("Date,Description,Amount\n2026-12-13,{name},-5.00\n");
+        import(&f.1, a, &text, json!({}));
+    }
+    let moved = json!({ "id": reviews(&f)[0]["first"]["id"], "set": { "accountId": b } });
+    act(&f, "update_transaction", moved);
+    assert_eq!(reviews(&f).len(), 1);
+}
+
+#[test]
 fn a_deleted_payment_stays_deleted_and_nobody_is_asked() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
@@ -552,6 +583,29 @@ fn a_deleted_payment_stays_deleted_and_nobody_is_asked() {
         json!({}),
     );
     assert_eq!((&r["alreadyThere"], &r["added"]), (&json!(0), &json!(2)));
+}
+
+#[test]
+fn a_deleted_payment_takes_nothing_else_with_it() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    let rows =
+        "2026-12-01,Pay,900.00\n2026-12-13,Tea,-5.00\n2026-12-13,Bun,-5.00\n2026-12-20,Bus,-2.00\n";
+    import(&f.1, bank, &file(rows), json!({}));
+    for name in ["Tea", "Bus"] {
+        let id = found(&f, json!({ "text": name }))[0]["id"].clone();
+        act(&f, "delete_transactions", json!({ "ids": [id] }));
+    }
+    // One payment of 5.00 is left in both files, so it is the bun, whatever it is called. A bus
+    // on another day is not the deleted one, and nobody is asked about that.
+    let again = "2026-12-13,Tea,-5.00\n2026-12-19,Bus,-2.00\n";
+    let r = import(&f.1, bank, &file(again), json!({}));
+    assert_eq!(r["alreadyThere"], json!(0));
+    let open = reviews(&f);
+    assert_eq!(open.len(), 1);
+    let names = [&open[0]["first"]["name"], &open[0]["second"]["name"]];
+    assert!(names.contains(&&json!("Bun")), "{names:?}");
 }
 
 #[test]
@@ -649,6 +703,30 @@ fn what_the_user_corrected_survives_whichever_entry_stays() {
             note.contains("mine") && note.contains("other note"),
             "{note}"
         );
+    }
+}
+
+#[test]
+fn the_category_of_the_user_is_better_than_the_one_of_a_rule() {
+    for chosen in [0, 1] {
+        let f = app_and_store();
+        let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+        for name in ["SHOP 1", "SHOP 2"] {
+            let text = format!("Date,Description,Amount\n2026-12-13,{name},-5.00\n");
+            import(&f.1, bank, &text, json!({}));
+        }
+        let open = reviews(&f)[0].clone();
+        let ids = [&open["first"]["id"], &open["second"]["id"]];
+        act(
+            &f,
+            "set_category",
+            json!({ "ids": [ids[chosen]], "category": "Fun" }),
+        );
+        let rule = json!({ "contains": "shop", "category": "Shopping", "alsoOlder": true });
+        act(&f, "save_rule", rule);
+        let open = json!({ "ids": [reviews(&f)[0]["id"]] });
+        act(&f, "confirm_matches", open);
+        assert_eq!(found(&f, json!({}))[0]["category"], "Fun", "{chosen}");
     }
 }
 

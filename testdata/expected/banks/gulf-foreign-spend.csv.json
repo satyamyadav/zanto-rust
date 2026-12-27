@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "ZORBLAT MARKET", "cents": -14275, "currency": "AED"},
+  {"date": "2026-11-05", "description": "SALARY ZIBBLE WORKS", "cents": 1250000, "currency": "AED"},
+  {"date": "2026-11-17", "description": "PLONKVID", "cents": -5795, "currency": "AED"}
+ ]
+}

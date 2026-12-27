@@ -1,0 +1,14 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "opening_cents": 12000,
+ "closing_cents": 80775,
+ "rows": [
+  {"date": "2026-11-03", "description": "VIS ZORBLAT MARKET TESTVILLE", "cents": -4250, "currency": "GBP"},
+  {"date": "2026-11-03", "description": "DD GLUGALOT FUEL", "cents": -16000, "currency": "GBP"},
+  {"date": "2026-11-05", "description": "CR ZIBBLE WORKS SALARY", "cents": 150000, "currency": "GBP"},
+  {"date": "2026-11-17", "description": "SO RENT FLAT 2", "cents": -60000, "currency": "GBP"},
+  {"date": "2026-11-17", "description": "OBP FIZZWOCK CAFE", "cents": -975, "currency": "GBP"}
+ ]
+}

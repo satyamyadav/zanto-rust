@@ -147,6 +147,11 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
     } else {
         body.split_once(decimal).unwrap_or((body, ""))
     };
+    // Some banks print 8.75000. Three digits could be thousands.
+    let fraction = match fraction.len() {
+        4.. => fraction.trim_end_matches('0'),
+        _ => fraction,
+    };
     if fraction.len() > decimals as usize {
         return Err(format!(
             "\"{}\" has more decimals than the currency allows",

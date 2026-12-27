@@ -1,0 +1,14 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": -61240,
+ "closing_cents": -17825,
+ "rows": [
+  {"date": "2026-11-02", "description": "ONLINE PAYMENT THANK YOU", "cents": 61240, "currency": "USD"},
+  {"date": "2026-10-22", "description": "ZORBLAT MARKET", "cents": -8450, "currency": "USD"},
+  {"date": "2026-11-05", "description": "FIZZWOCK CAFE", "cents": -875, "currency": "USD"},
+  {"date": "2026-11-16", "description": "BUMBLEPAGE BOOKS", "cents": -5000, "currency": "USD"},
+  {"date": "2026-11-19", "description": "LATE FEE", "cents": -3500, "currency": "USD"}
+ ]
+}

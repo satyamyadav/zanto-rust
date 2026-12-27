@@ -7,12 +7,13 @@ Except for the public files, `scripts/make-testdata.py` writes everything: don't
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
 - `sam/statements/`: files as a bank would give them. The two `bank` files with September overlap.
 - `edge/`: one small file for each difficult case. They have nothing to do with the ledger.
+- `banks/`: files in the styles of banks in the US, the UK, India and the Gulf, typed by hand.
 - `public/`: invented statements by other people, see `public/SOURCES.md`. Expected files made by hand.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
 Amounts are whole cents (in yen: whole yen). Negative means money out, and on a card money owed.
 `transfer` is the id of the other side. `opening_cents` in the ledger is before the first payment.
-In `expected/`, rows are oldest first. `opening_cents` and `closing_cents` are null if the file has
+In `expected/`, rows are oldest first, or as printed if a statement has them in sections. `opening_cents` and `closing_cents` are null if the file has
 no English line for them, even if it has a balance in each row. `outcome` is one of:
 
 - `checked`: the balances add up. `held`: they don't. `not_checked`: the file has no balances.

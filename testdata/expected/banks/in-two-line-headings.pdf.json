@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", "cents": -425050, "currency": "INR"},
+  {"date": "2026-11-05", "description": "BY TRANSFER-NEFT*ZIBBLE WORKS*SALARY", "cents": 8500000, "currency": "INR"},
+  {"date": "2026-11-17", "description": "ATM WDL-ATM CASH 9999 TESTVILLE", "cents": -1000000, "currency": "INR"}
+ ]
+}

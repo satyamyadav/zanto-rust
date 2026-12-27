@@ -1,0 +1,4 @@
+"Transaction ID","Posting Date","Effective Date","Transaction Type","Amount","Check Number","Reference Number","Description","Transaction Category","Type","Balance","Memo"
+"20261117 000000 875 1","11/17/2026","11/17/2026","Debit","-8.75000","","000000003","FIZZWOCK CAFE","Restaurants","Debit Card","2448.75000",""
+"20261105 000000 150000 1","11/5/2026","11/5/2026","Credit","1500.00000","","000000002","ZIBBLE WORKS PAYROLL","Paychecks","ACH","2457.50000",""
+"20261103 000000 4250 1","11/3/2026","11/2/2026","Debit","-42.50000","","000000001","ZORBLAT MARKET","Groceries","Debit Card","957.50000",""

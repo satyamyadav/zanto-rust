@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "ZORBLAT MARKET", "cents": -8850, "currency": "SAR"},
+  {"date": "2026-11-05", "description": "راتب ZIBBLE WORKS", "cents": 900000, "currency": "SAR"},
+  {"date": "2026-11-17", "description": "ATM TESTVILLE", "cents": -50000, "currency": "SAR"}
+ ]
+}

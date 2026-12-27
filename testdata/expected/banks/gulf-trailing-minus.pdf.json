@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "BHD",
+ "outcome": "checked",
+ "opening_cents": 1250500,
+ "closing_cents": 2084250,
+ "rows": [
+  {"date": "2026-11-03", "description": "POS ZORBLAT MARKET", "cents": -12750, "currency": "BHD"},
+  {"date": "2026-11-05", "description": "SALARY ZIBBLE WORKS", "cents": 850000, "currency": "BHD"},
+  {"date": "2026-11-17", "description": "BENEFIT FIZZWOCK CAFE", "cents": -3500, "currency": "BHD"}
+ ]
+}

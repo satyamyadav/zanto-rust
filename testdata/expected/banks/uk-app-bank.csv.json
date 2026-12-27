@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "opening_cents": 100000,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-03", "description": "Zorblat Market", "cents": -4250, "currency": "GBP"},
+  {"date": "2026-11-05", "description": "Zibble Works", "cents": 150000, "currency": "GBP"},
+  {"date": "2026-11-17", "description": "Fizzwock Cafe", "cents": -875, "currency": "GBP"}
+ ]
+}

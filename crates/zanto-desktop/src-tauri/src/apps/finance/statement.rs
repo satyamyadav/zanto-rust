@@ -273,11 +273,15 @@ fn header_field(cell: &str) -> Option<Field> {
     {
         return Some(Mark);
     }
+    if compact == "value" {
+        return Some(Amount);
+    }
     let phrases = lower
         .replace("paid out", "debit")
         .replace("money out", "debit")
         .replace("paid in", "credit")
-        .replace("money in", "credit");
+        .replace("money in", "credit")
+        .replace("counter party", "counterparty");
     let words: Vec<&str> = phrases
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -288,7 +292,8 @@ fn header_field(cell: &str) -> Option<Field> {
         let field = match word {
             "date" | "dt" => Date,
             "description" | "desc" | "details" | "detail" | "narration" | "narrative"
-            | "particulars" | "merchant" | "payee" | "remarks" | "memo" | "name" => Description,
+            | "particulars" | "merchant" | "payee" | "remarks" | "memo" | "name"
+            | "counterparty" => Description,
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
             "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" => Debit,
@@ -304,11 +309,12 @@ fn header_field(cell: &str) -> Option<Field> {
             }
             "id" | "no" | "number" if transaction => Reference,
             "started" | "completed" => continue,
-            "and" | "time" if found == Some(Date) => continue,
+            "time" if found == Some(Date) => continue,
             "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing"
-            | "running" | "available" | "in" | "of" | "the" | "no" | "number" | "id" | "rs" => {
-                continue
-            }
+            | "running" | "available" | "in" | "of" | "or" | "the" | "no" | "number" | "id"
+            | "and" | "payment" | "type" | "rs" | "billing" | "billed" | "local" => continue,
+            // The same again in Arabic or Hindi.
+            w if w.chars().all(|c| !c.is_ascii()) => continue,
             // A currency code, like "Debit (AED)".
             w if w.len() == 3 && cell.contains(&w.to_uppercase()) => continue,
             _ => return None,
@@ -496,9 +502,17 @@ fn place(
         }
         // "CR" printed apart from its amount. Without an amount on this line it makes the
         // line unreadable, so it is never lost.
+        // Where text starts it is a kind of payment, "CR" next to "DD" and "SO".
         if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) && !fields.contains_key(&Mark)
         {
-            let nearest = || money_distance(cell, spans, fields, align.by).map(|(_, i)| i);
+            let is_text = (0..spans.len()).any(|i| {
+                (spans[i].0 - cell.x0).abs() < 0.5 * line.size
+                    && !MONEY.iter().any(|f| fields.get(f) == Some(&i))
+            });
+            let nearest = || {
+                let near = money_distance(cell, spans, fields, align.by).filter(|_| !is_text);
+                near.map(|(_, i)| i)
+            };
             if let Some(i) = last_amount.or_else(nearest) {
                 put(i, &cell.text);
                 continue;
@@ -525,8 +539,11 @@ fn place(
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let money = money_distance(cell, spans, fields, align.by).filter(|_| is_amount(&cell.text));
+        let is_below = |i: usize| cell.x0 < spans[i].1 && spans[i].0 < cell.x1;
         let column = match (money, under) {
-            (Some((m, i)), Some((u, _))) if m <= u + 0.5 * line.size => {
+            (Some((m, i)), Some((u, text)))
+                if m <= u + 0.5 * line.size || (is_below(i) && !is_below(text)) =>
+            {
                 last_amount = Some(i);
                 i
             }
@@ -565,7 +582,7 @@ struct Grid<'a> {
     at: Vec<usize>,
     /// Index in `Table::lines` of the header and its repeats.
     headers: Vec<usize>,
-    has_header: bool,
+    header: Option<Line>,
 }
 
 /// Most lines a header is printed over ("Transaction" above "Date").
@@ -619,6 +636,20 @@ fn same_header(a: &Line, b: &Line) -> bool {
             .iter()
             .zip(&b.cells)
             .all(|(a, b)| a.text.eq_ignore_ascii_case(&b.text))
+}
+
+/// Another heading above the same columns, like "Check #" where the first table has "Description".
+fn same_columns(a: &Line, b: &Line) -> bool {
+    let fields = |line| {
+        let mut fields = header_fields(line)?;
+        if let Some(i) = fields.remove(&Reference) {
+            fields.entry(Description).or_insert(i);
+        }
+        Some(fields)
+    };
+    a.cells.len() == b.cells.len()
+        && fields(a) == fields(b)
+        && (a.cells.iter().zip(&b.cells)).all(|(a, b)| a.x0 < b.x1 && b.x0 < a.x1)
 }
 
 fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a>, Problem> {
@@ -773,7 +804,7 @@ fn grid<'a>(table: &'a Table, chosen: &BTreeMap<Field, usize>) -> Result<Grid<'a
         lines,
         at: body,
         headers,
-        has_header: header.is_some(),
+        header: header.map(|h| h.2),
     })
 }
 
@@ -807,6 +838,7 @@ const SUMS: &[&str] = &[
     "running total",
     "balance as of",
     "balance as at",
+    "balance as on",
     "balance at",
     "balance on",
     "ledger balance",
@@ -845,6 +877,35 @@ const FORWARD_OUT: &[&str] = &[
     "balance c/f",
     "c/f",
 ];
+
+/// Words for a line that has only a balance. Any other text may be a payment whose amount
+/// can't be seen.
+const BALANCE_WORDS: &[&str] = &[
+    "balance",
+    "bal",
+    "b/f",
+    "bf",
+    "b/d",
+    "c/f",
+    "c/d",
+    "opening",
+    "closing",
+    "forward",
+    "carried",
+    "saldo",
+    "solde",
+    "kontostand",
+    "الرصيد",
+    "رصيد",
+];
+
+fn says_balance(text: &str) -> bool {
+    text.is_empty()
+        || text
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '/')
+            .any(|w| BALANCE_WORDS.contains(&w))
+}
 
 /// A money cell's value, `None` if nothing is printed.
 fn money(cell: &str, decimals: u32, separator: char) -> Result<Option<i64>, String> {
@@ -1054,7 +1115,10 @@ fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         .filter(|_| cells.next().is_none())?
         .text
         .to_lowercase();
-    let text = text.replace('&', "and").replace("continued", "");
+    let text = text
+        .replace('&', "and")
+        .replace("continued", "")
+        .replace("installment", "instalment");
     let text = text
         .trim_end_matches(|c: char| !c.is_alphabetic())
         .trim_start();
@@ -1115,11 +1179,15 @@ fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         | "scheduled payments"
         | "scheduled transactions"
         | "future payments"
+        | "future instalments"
+        | "upcoming instalments"
         | "transactions not yet posted" => Section::NotBooked,
         "interest rates"
         | "interest rate"
         | "interest charge calculation"
         | "exchange rates"
+        | "instalment plans"
+        | "instalment plan summary"
         | "daily balance"
         | "daily balances"
         | "daily balance summary"
@@ -1496,14 +1564,18 @@ pub(super) fn read(
         opening: None,
         closing: None,
     };
-    if !has(&fields, Date) || !(has(&fields, Amount) || has(&fields, Debit) || has(&fields, Credit))
+    // Payments without their names help nobody, and the user can see where they are.
+    let unnamed = !has(&fields, Description) && !choices.columns.contains_key(&Date);
+    if !has(&fields, Date)
+        || !(has(&fields, Amount) || has(&fields, Debit) || has(&fields, Credit))
+        || unnamed
     {
         out.asks.push("columns");
         return Ok(out);
     }
 
     // "Amount" and "Amount (AED)": one of them is what happened in this account.
-    if grid.has_header && !has(&fields, Debit) && !has(&fields, Credit) {
+    if grid.header.is_some() && !has(&fields, Debit) && !has(&fields, Credit) {
         let is_one = |i: &usize| header_field(&grid.columns[*i]) == Some(Amount);
         out.amount_columns = (0..grid.columns.len()).filter(is_one).collect();
         if out.amount_columns.len() < 2 {
@@ -1616,9 +1688,9 @@ pub(super) fn read(
     // Pending payments without a date of their own.
     let mut undated_pending = 0;
     let mut no_amount =
-        |kinds: &mut Vec<Kind>, (line, _, balance): (usize, String, Option<i64>)| match balance {
-            Some(balance) => balances.push((line, balance)),
-            None => kinds[line] = Kind::Unreadable("no amount".to_string()),
+        |kinds: &mut Vec<Kind>, (line, text, balance): (usize, String, Option<i64>)| match balance {
+            Some(balance) if says_balance(&text) => balances.push((line, balance)),
+            _ => kinds[line] = Kind::Unreadable("no amount".to_string()),
         };
     for (i, (line, cells)) in grid.lines.iter().enumerate() {
         let get = |f| cell(cells, fields.get(&f));
@@ -1710,13 +1782,13 @@ pub(super) fn read(
         } else {
             let amount = [Debit, Credit, Amount].map(|f| money(get(f)));
             // Without a known header, the header is a line like the others.
-            let is_header = !grid.has_header
+            let is_header = grid.header.is_none()
                 && !dated
                 && !in_amounts
                     .iter()
                     .any(|a| a.contains(|c: char| c.is_ascii_digit()));
             // "Previous balance" in a language zanto doesn't know, in the place of the date.
-            let is_label = !grid.has_header
+            let is_label = grid.header.is_none()
                 && !date.is_empty()
                 && !date.contains(|c: char| c.is_ascii_digit());
             match amount {
@@ -1761,7 +1833,7 @@ pub(super) fn read(
                 _ if !dated && !date.is_empty() && !is_total && !is_label => {
                     Kind::Unreadable(format!("\"{}\" is not a readable date", cut(date, 40)))
                 }
-                _ if !dated && previous_date.is_none() && (is_total || !grid.has_header) => {
+                _ if !dated && previous_date.is_none() && (is_total || grid.header.is_none()) => {
                     Kind::Other
                 }
                 _ if !dated && previous_date.is_none() => Kind::Unreadable("no date".to_string()),
@@ -1880,13 +1952,14 @@ pub(super) fn read(
     }
 
     // Another table below, with other columns.
-    if grid.has_header {
+    if let Some(header) = &grid.header {
         for i in 0..grid.at.len() {
-            let is_other = header_at(table, grid.at[i]).is_some_and(|(n, _, _)| {
-                table.lines[grid.at[i] + n..].iter().take(20).any(|l| {
-                    l.cells.iter().any(|c| is_date(&c.text))
-                        && l.cells.iter().any(|c| is_amount(&c.text))
-                })
+            let is_other = header_at(table, grid.at[i]).is_some_and(|(n, line, _)| {
+                !(table.is_pdf && same_columns(&line, header))
+                    && table.lines[grid.at[i] + n..].iter().take(20).any(|l| {
+                        l.cells.iter().any(|c| is_date(&c.text))
+                            && l.cells.iter().any(|c| is_amount(&c.text))
+                    })
             });
             if is_other
                 && !matches!(kinds[i], Kind::Transaction(_))
@@ -2042,6 +2115,12 @@ pub(super) fn read(
             raw.row.description = parts.collect::<Vec<_>>().join(" ");
         }
         raw.row.description = cut(&raw.row.description, 500);
+    }
+    // Without a name, or with an amount in its place, it may belong to another table.
+    if table.is_pdf && raws.iter().any(|r| !r.row.description.is_empty()) {
+        for raw in &mut raws {
+            raw.is_total |= raw.row.description.is_empty() || is_amount(&raw.row.description);
+        }
     }
 
     // What is printed around the rows: period and balances.

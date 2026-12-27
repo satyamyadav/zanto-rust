@@ -1,0 +1,12 @@
+{
+ "account_type": "savings",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-11-01", "description": "INTEREST PAID", "cents": 125, "currency": "USD"},
+  {"date": "2026-11-05", "description": "TRANSFER FROM CHECKING", "cents": 150000, "currency": "USD"},
+  {"date": "2026-11-20", "description": "TRANSFER TO CHECKING", "cents": -30000, "currency": "USD"}
+ ]
+}

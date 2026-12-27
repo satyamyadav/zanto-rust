@@ -1,0 +1,14 @@
+Name :- SAM EXAMPLE
+Joint Holder :- -
+Statement of Account No - 000000001111 for the period (From : 01-11-2026 To : 30-11-2026)
+
+Tran Date,CHQNO,PARTICULARS,DR,CR,BAL,SOL
+03-11-2026,-,UPI/P2M/ZORBLAT MARKET,4250.50, ,95749.50,000
+05-11-2026,-,NEFT/ZIBBLE WORKS/SALARY, ,85000.00,180749.50,000
+17-11-2026,-,ATM-CASH/TESTVILLE,10000.00, ,170749.50,000
+30-11-2026,000123,TO CLG/RENT,25000.00, ,145749.50,000
+
+"Unless you tell the bank of a mistake at once, this statement is taken as right."
+Legends :
+ICONN - Transaction through Internet Banking
+CLG - Cheque Clearing Transaction
