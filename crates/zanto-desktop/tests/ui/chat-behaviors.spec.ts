@@ -17,8 +17,10 @@ test("C-1: tokens stream into the assistant reply", async ({ page }) => {
 // After the click the button shows "Copied" (CheckIcon + text) for 1.5 s.
 // We prefer asserting the clipboard contents; if clipboard-read is blocked
 // in this runner, we fall back to the visible "Copied" state feedback.
-test("C-6: copy a reply puts its text on the clipboard", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("C-6: copy a reply puts its text on the clipboard", async ({ page, context, browserName }) => {
+  // WebKit has no such permission; there the click itself allows copying.
+  if (browserName === "chromium")
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const composer = page.getByRole("textbox").first();
   await composer.fill("hello");
@@ -181,9 +183,7 @@ test("C-5: multiple tool calls are grouped as a Workflow", async ({ page }) => {
 // textarea via page.evaluate, mirroring what a real paste would deliver.
 test("C-7: a large paste collapses to a chip but the full text is still sent", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const composer = page.getByRole("textbox").first();
   await composer.focus();
@@ -487,9 +487,7 @@ test("C-13: user bubble wrapper carries data-role=user for link-contrast CSS (#8
 
 test("C-12: clicking a link in a reply opens the link preview panel; the app does not navigate", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const urlBefore = page.url();
 
