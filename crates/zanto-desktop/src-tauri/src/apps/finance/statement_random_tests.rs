@@ -26,6 +26,7 @@ type Day = (i64, i64, i64);
 
 #[derive(Clone, Debug)]
 struct Payment {
+    at: usize,
     day: Day,
     /// Each printed line of its name. The words belong to no other payment.
     name: Vec<String>,
@@ -136,6 +137,7 @@ fn make(dice: &mut Dice) -> File {
             name.push(dice.one(&words).to_string());
         }
         truth.push(Payment {
+            at: i,
             day,
             name,
             lines,
@@ -644,6 +646,9 @@ fn judge(file: &File) -> (Option<String>, String) {
                         let Some(p) = file.truth.iter().find(is_it) else {
                             return (None, "ask about a wrong row".into());
                         };
+                        if file.harm == Harm::Turned(p.at) {
+                            return (None, "ask about a wrong row".into());
+                        }
                         let side = if p.net < 0 { "out" } else { "in" };
                         choices.unsigned_is =
                             Some(if asked.is_none() { file.plain } else { side }.into());

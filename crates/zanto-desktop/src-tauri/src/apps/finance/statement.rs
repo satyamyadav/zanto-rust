@@ -2762,7 +2762,18 @@ pub(super) fn read(
 
     // Wrapped descriptions, in the order they are printed.
     in_time(started)?;
-    let (owners, is_name_unsure) = names::owners(&grid.lines, &kinds, &raws, table.is_pdf);
+    let (mut owners, mut is_name_unsure) = names::owners(&grid.lines, &kinds, &raws, table.is_pdf);
+    // Right above the header of the next table it can be the title of that one.
+    for (owner, at) in owners.iter_mut().zip(&grid.at) {
+        let is_above = table
+            .lines
+            .get(at + 1)
+            .is_some_and(|next| grid.is_header[at + 1] && next.page == table.lines[*at].page);
+        if owner.is_some() && is_above {
+            *owner = None;
+            is_name_unsure = true;
+        }
+    }
     let text_column = |i: usize| {
         // Some files leave the name empty and say only what kind of payment it is.
         let used = [
@@ -3113,7 +3124,7 @@ pub(super) fn read(
                 out.closing = out.closing.map(|b| -b);
             }
         };
-        let is_said = choices.unsigned_is.is_some()
+        let is_said = choices.unsigned_is.is_some() && !is_owed
             || raws
                 .iter()
                 .all(|r| r.row.direction.is_some() || r.not_booked);
@@ -3539,8 +3550,9 @@ pub(super) fn read(
                 ends => ends.map(|e| e.0),
             };
             let has_balance = kept.iter().any(|r| r.row.balance.is_some());
-            let oldest = oldest.filter(|r| r.row.direction.is_none() && r.value > 0);
-            let asked = oldest.filter(|_| opening.is_none() && has_balance);
+            let is_plain = |r: &&Raw| r.row.direction.is_none() && r.value > 0;
+            let is_hidden = opening.is_none() && has_balance && kept.iter().all(is_plain);
+            let asked = oldest.filter(|_| is_hidden);
             let asked = asked.or(plain.max_by_key(|r| r.value));
             out.unsigned_row = asked.map(|r| r.row.clone());
             for raw in kept
