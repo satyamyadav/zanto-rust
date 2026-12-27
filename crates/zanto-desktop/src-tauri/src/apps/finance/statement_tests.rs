@@ -1860,3 +1860,18 @@ fn a_line_below_the_last_balance_is_not_left_out_with_another() {
     assert_eq!(s.asks, ["totalRows"]);
     assert_eq!(s.total_rows.len(), 2);
 }
+
+/// Under a title that says nothing about points, whole amounts can be payments.
+#[test]
+fn payments_below_a_title_are_asked_about() {
+    let below = |title: &str| {
+        read_bank(&csv(&format!(
+            "Date,Description,Amount\n01/09/2026,Shop,-45.10\n14/09/2026,Diner,-12.90\n\
+             {title}\n13/11/2026,Shop,-120\n"
+        )))
+    };
+    let s = below("Zorbia");
+    assert_eq!((s.asks, s.total_rows.len()), (vec!["totalRows"], 1));
+    let s = below("Reward points");
+    assert_eq!((s.asks, s.rows.len()), (vec![], 2));
+}

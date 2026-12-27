@@ -372,7 +372,8 @@ fn account_with_these(
     let (Some(first), Some(last)) = (days().min(), days().max()) else {
         return Ok(None);
     };
-    let mut there: HashMap<String, HashMap<(String, i64, String, String), usize>> = HashMap::new();
+    type Payment = (String, i64, String, String);
+    let mut there: HashMap<String, HashMap<Payment, usize>> = HashMap::new();
     let mut found = c.prepare(
         "SELECT a.name, t.transaction_date, t.amount_minor, t.direction, t.merchant
          FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
@@ -380,7 +381,7 @@ fn account_with_these(
     )?;
     let mut found = found.query(params![ws, first, last, account_id])?;
     while let Some(r) = found.next()? {
-        let key = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let key: Payment = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
         *there.entry(r.get(0)?).or_default().entry(key).or_default() += 1;
     }
     for (name, mut payments) in there {

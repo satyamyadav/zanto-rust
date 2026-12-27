@@ -86,6 +86,8 @@ pub(super) const NO_PAYMENT: List = List(
     "limit|minimum|available|average|points|reward|rewards|interest|rate|apr|aer|ear|fee|\
      fees|overdraft|tax|credit line",
 );
+/// Collected, and no money.
+pub(super) const POINTS: List = List("points|reward|miles");
 /// Words of a line that is about the whole statement, and those that say nothing else.
 pub(super) const PERIOD_WORDS: List = List(
     "statement|period|transaction|transactions|activity|opening|closing|billing|cycle|\

@@ -79,7 +79,7 @@ fn is_known(word: &str) -> bool {
     [BALANCE, START, END, PLAIN, NOW, CARRIED]
         .iter()
         .any(|l| l.has(word))
-        || CURRENCIES.has(&word.to_uppercase().as_str())
+        || CURRENCIES.has(&word.to_uppercase())
 }
 
 /// What the label says. `None`: it isn't about the balance of the account.

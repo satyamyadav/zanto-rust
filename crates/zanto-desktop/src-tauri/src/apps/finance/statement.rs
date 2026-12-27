@@ -689,7 +689,7 @@ fn place(
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         // The currency can stand below its amount.
-        let is_currency = CURRENCIES.has(&cell.text.trim());
+        let is_currency = CURRENCIES.has(cell.text.trim());
         let money = money_distance(cell, spans, fields, align.by)
             .filter(|_| is_amount(&cell.text) || is_currency);
         let is_below = |i: usize| cell.x0 < spans[i].1 && spans[i].0 < cell.x1;
@@ -881,12 +881,24 @@ fn is_unknown_header(line: &Line, money: &[(f64, f64)]) -> bool {
     let is_word = |c: &&Cell| {
         c.text.contains(char::is_alphabetic)
             && only_mark(&c.text).is_none()
-            && !CURRENCIES.has(&c.text.trim())
+            && !CURRENCIES.has(c.text.trim())
     };
     let is_over = |c: &Cell| money.iter().any(|m| c.x0 <= m.1 && m.0 <= c.x1);
     !line.cells.iter().any(has_digit)
         && line.cells.iter().filter(is_word).count() > 1
         && line.cells.iter().filter(is_word).any(is_over)
+}
+
+/// One text in the place of the dates of a CSV: the title of what follows, whatever that is.
+fn is_title(line: &Line, date: Option<&usize>) -> bool {
+    let mut filled = (line.cells.iter().enumerate()).filter(|(_, c)| !c.text.trim().is_empty());
+    let first = filled.next().filter(|_| filled.next().is_none());
+    first.is_some_and(|(i, c)| {
+        Some(&i) == date
+            && c.text.contains(char::is_alphabetic)
+            && !c.text.contains(|c: char| c.is_ascii_digit())
+            && heading(line, false).is_none()
+    })
 }
 
 /// Where the amounts really stand, if the header doesn't show it: "Debit" on the left of its
@@ -1038,7 +1050,8 @@ fn grid<'a>(
                     true => here(&parts[parts.len() - 1].spans),
                     false => here(&first_spans),
                 };
-                let is_unknown = is_unknown_header(&table.lines[i], &money);
+                let is_unknown = is_unknown_header(&table.lines[i], &money)
+                    || !table.is_pdf && is_title(&table.lines[i], fields.get(&Date));
                 if is_new_sheet {
                     page = table.lines[i].page;
                 }
@@ -1239,8 +1252,8 @@ fn is_sum_only(text: &str) -> bool {
     let is_month = |w: &str| is_date(&format!("1 {w} 2024"));
     text.split(|c: char| !c.is_alphabetic()).all(|w| {
         w.is_empty()
-            || SUMMED.has(&w.to_lowercase().as_str())
-            || CURRENCIES.has(&w.to_uppercase().as_str())
+            || SUMMED.has(&w.to_lowercase())
+            || CURRENCIES.has(&w.to_uppercase())
             || is_month(w)
     })
 }
@@ -1334,7 +1347,7 @@ fn other_currency(text: &str, own: &str) -> Option<String> {
         let named = dollars.iter().find(|(sign, _)| *sign == word).map(|d| d.1);
         // Many countries write only "$".
         let is_dollar = own.ends_with('D')
-            && CURRENCIES.has(&own)
+            && CURRENCIES.has(own)
             && !["AED", "KWD", "BHD", "JOD"].contains(&own);
         named.or((!is_dollar && own != "MXN").then_some("$"))
     };
@@ -1496,8 +1509,8 @@ fn period_in(text: &str) -> Option<(String, String)> {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty());
     // "Earn 5% back on transactions from 1 April to 30 June"
-    let names_period = words.clone().any(|w| PERIOD_WORDS.has(&w)) && !text.contains('%');
-    if !(names_period || words.all(|w| SMALL_WORDS.has(&w))) {
+    let names_period = words.clone().any(|w| PERIOD_WORDS.has(w)) && !text.contains('%');
+    if !(names_period || words.all(|w| SMALL_WORDS.has(w))) {
         return None;
     }
     let plain = |s: &str| s.replace([',', ' '], "").to_lowercase();
@@ -1968,6 +1981,20 @@ pub(super) fn read(
             section
         })
         .collect();
+    // "Reward points earned" above a table, until the next header or heading.
+    let (mut in_points, mut above_names_points) = (false, false);
+    let is_points: Vec<bool> = (0..table.lines.len())
+        .map(|i| {
+            let text = text_of(&table.lines[i]).to_lowercase();
+            let names_points = POINTS.is_in(&text) && !text.contains(|c: char| c.is_ascii_digit());
+            let is_next = grid.is_header[i] && !above_names_points;
+            if names_points || is_next || headings.binary_search(&i).is_ok() {
+                in_points = names_points;
+            }
+            above_names_points = names_points;
+            in_points
+        })
+        .collect();
     // Amounts without decimals in a column where others have them.
     let fraction = |text: &str| {
         text.trim_end()
@@ -2002,7 +2029,7 @@ pub(super) fn read(
         in_time(started)?;
         // A currency below its amount is no amount.
         let get = |f| match cell(cells, fields.get(&f)) {
-            text if MONEY.contains(&f) && CURRENCIES.has(&text) => "",
+            text if MONEY.contains(&f) && CURRENCIES.has(text) => "",
             text => text,
         };
         let (date, description) = (get(Date), get(Description));
@@ -2116,8 +2143,7 @@ pub(super) fn read(
             || grid.above_header[i] && !dated && !has_cents && with_fraction.contains(&true)
             // Balances of the day, or rates.
             || section == Some(Section::Other) && (!dated || description.is_empty())
-            // Points.
-            || is_doubtful && has_amount && !has_cents && with_fraction.contains(&true)
+            || is_doubtful && is_points[grid.at[i]] && has_amount && !has_cents && with_fraction.contains(&true)
             || headings.binary_search(&grid.at[i]).is_ok()
         {
             Kind::Other
@@ -2164,7 +2190,7 @@ pub(super) fn read(
                         !text.is_empty()
                             && fields.get(&Description) != Some(&c)
                             && fields.get(&Reference) != Some(&c)
-                            && !CURRENCIES.has(&text.trim())
+                            && !CURRENCIES.has(text.trim())
                     });
                     if others || description.is_empty() && !table.is_pdf {
                         Kind::Other
@@ -3339,7 +3365,7 @@ fn unread(
         text.contains('%')
             || text
                 .split(|c: char| !c.is_alphanumeric())
-                .any(|w| NO_PAYMENT.has(&w))
+                .any(|w| NO_PAYMENT.has(w))
     };
     (0..table.lines.len())
         .filter(|i| used.binary_search(i).is_err())
