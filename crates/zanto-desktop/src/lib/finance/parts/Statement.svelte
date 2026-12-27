@@ -111,7 +111,7 @@
         </div>
       {:else if s.status !== "verified" && !s.checked}
         <Line warn>
-          {s.status === "accepted" ? "You added this although its balance didn't add up." : "This file has no balance, so zanto can't check it."} Compare the payments with your statement.
+          {s.status === "accepted" ? "You added this although its balance didn't add up." : "zanto didn't find both the start and the end balance."} Compare the payments with your statement.
           {#snippet actions()}
             <Button variant="outline" size="sm" onclick={() => tryAct("mark_checked", { id }, `${s.file} is marked as checked by you`)}>I checked these payments</Button>
           {/snippet}

@@ -87,6 +87,37 @@ test.describe("with accounts", () => {
     await expect(button(unclear, "Read it like this")).toBeDisabled();
   });
 
+  test("a question names a line of the file", async ({ page }) => {
+    await choose(page, "unsigned.csv", "thousands.csv", "refunded.csv");
+    await file(page, "unsigned.csv").getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
+    const unsigned = file(page, "unsigned.csv").getByRole("group", { name: "GREEN BASKET 1812 31.20: did you spend this or receive it?" });
+    await unsigned.getByLabel("I spent it").check();
+    await button(file(page, "unsigned.csv"), "Continue").click();
+    await expect(file(page, "unsigned.csv")).toContainText("no sign = money out");
+
+    const amounts = file(page, "thousands.csv").getByRole("group", { name: "Is 640.000 six hundred and forty, or six hundred and forty thousand?" });
+    await amounts.getByLabel("Six hundred and forty thousand").check();
+    await button(file(page, "thousands.csv"), "Continue").click();
+    await expect(file(page, "thousands.csv")).toContainText("amounts like 1.234,50");
+
+    const refunded = file(page, "refunded.csv");
+    await expect(refunded).toContainText("LAMP SHOP");
+    await expect(button(refunded, "Continue")).toBeDisabled();
+    await refunded.getByLabel("No, leave it out").check();
+    await button(refunded, "Continue").click();
+    await expect(refunded).toContainText("See all 3 payments");
+  });
+
+  test("what zanto noticed in a file is said", async ({ page }) => {
+    await choose(page, "twin-zero-nobalance.csv");
+    const twin = file(page, "twin-zero-nobalance.csv");
+    await pickAccount(page, "twin-zero-nobalance.csv");
+    await expect(twin).toContainText("1 line without an amount left out: line 5.");
+    await expect(twin).toContainText("zanto didn't find both the start and the end balance.");
+    await importButton(page).click();
+    await expect(twin).toContainText("the same payments as in june.pdf");
+  });
+
   test("typed balances check a file that has none", async ({ page }) => {
     await choose(page, "nobalance.csv");
     await pickAccount(page, "nobalance.csv");

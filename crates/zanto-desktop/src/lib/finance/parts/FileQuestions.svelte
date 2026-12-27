@@ -7,7 +7,7 @@
   import { clearDraft, draft } from "$lib/stores/drafts.svelte";
   import Field from "./Field.svelte";
   import Select from "./Select.svelte";
-  import { some } from "./words";
+  import { inWords, some } from "./words";
 
   /** What a file leaves open. Without an answer nothing is guessed. `all`: to change how it was read. */
   let { path, read, given, accountId, accounts, all = false, others = 0, onanswer, onaccount }: {
@@ -46,6 +46,7 @@
       amountColumn: null as number | null,
       otherCurrency: "",
       totalRows: "",
+      takenBack: "",
       afterBalance: "",
       after: [] as number[],
     }),
@@ -60,6 +61,7 @@
       (!has("amountColumn") || f.amountColumn !== null) &&
       (!has("otherCurrency") || !!f.otherCurrency) &&
       (!has("totalRows") || !!f.totalRows) &&
+      (!has("takenBack") || !!f.takenBack) &&
       (!has("afterBalance") || !!f.afterBalance),
   );
 
@@ -74,6 +76,7 @@
     if (f.amountColumn !== null) next.columns = { ...read.choices.columns, ...next.columns, amount: f.amountColumn };
     if (f.otherCurrency) next.otherCurrency = f.otherCurrency as Choices["otherCurrency"];
     if (f.totalRows) next.totalRows = f.totalRows as Choices["totalRows"];
+    if (f.takenBack) next.takenBack = f.takenBack as Choices["takenBack"];
     if (f.afterBalance) {
       const every = read.sameDay!.rows.map((r) => r.position);
       next.afterBalance = f.afterBalance === "all" ? [] : f.afterBalance === "none" ? every : f.after;
@@ -84,7 +87,7 @@
   const money = (value: number) => amount(value, read.currency ?? "USD");
 </script>
 
-{#snippet choice(group: "dayFirst" | "decimal" | "unsignedIs" | "otherCurrency" | "totalRows" | "afterBalance", question: string, options: [string, string][])}
+{#snippet choice(group: "dayFirst" | "decimal" | "unsignedIs" | "otherCurrency" | "totalRows" | "takenBack" | "afterBalance", question: string, options: [string, string][])}
   <fieldset class="space-y-1.5">
     <legend class="mb-1.5 font-medium">{question}</legend>
     {#each options as [value, label] (value)}
@@ -145,10 +148,27 @@
   {/if}
 
   {#if has("dayFirst")}{@render choice("dayFirst", "In a date like 01/12, what comes first?", [["day", "The day: 1 December"], ["month", "The month: 12 January"]])}{/if}
-  {#if has("decimal")}{@render choice("decimal", "How are amounts written?", [[".", "1,234.50"], [",", "1.234,50"]])}{/if}
-  {#if has("unsignedIs")}{@render choice("unsignedIs", "An amount without a plus or minus is", [["out", "Money out"], ["in", "Money in"]])}{/if}
+  {#if has("decimal")}
+    {#if read.unclearAmount}
+      {@const printed = read.unclearAmount}
+      <!-- The smaller one first. -->
+      {@const signs = (printed.includes(".") ? [".", ","] : [",", "."]) as ("." | ",")[]}
+      {@const words = signs.map((sign) => inWords(printed, sign))}
+      {@render choice("decimal", `Is ${printed} ${words[0]}, or ${words[1]}?`, signs.map((sign, i) => [sign, words[i].charAt(0).toUpperCase() + words[i].slice(1)]))}
+    {:else}
+      {@render choice("decimal", "How are amounts written?", [[".", "1,234.50"], [",", "1.234,50"]])}
+    {/if}
+  {/if}
+  {#if has("unsignedIs")}
+    {#if read.unsignedRow}
+      {@const r = read.unsignedRow}
+      {@render choice("unsignedIs", `${r.description} ${money(r.amount)}: did you spend this or receive it?`, [["out", "I spent it"], ["in", "I received it"]])}
+    {:else}
+      {@render choice("unsignedIs", "An amount without a plus or minus is", [["out", "Money out"], ["in", "Money in"]])}
+    {/if}
+  {/if}
   {#if has("year")}
-    <div class="max-w-sm"><Field label="The dates have no year. In which year does this statement end?"><Input inputmode="numeric" maxlength={4} bind:value={form.value.year} /></Field></div>
+    <div class="max-w-sm"><Field label="The dates have no year. In which year does this statement end?" hint={given.year ? `The file doesn't fit ${given.year}.` : undefined}><Input inputmode="numeric" maxlength={4} bind:value={form.value.year} /></Field></div>
   {/if}
   {#if has("amountColumn")}
     <fieldset class="space-y-1.5">
@@ -168,6 +188,16 @@
     <div class="space-y-2">
       <ul class="space-y-1 rounded-lg border bg-card p-3">{#each read.totalRows as r, i (i)}<li class="flex">{@render row(r)}</li>{/each}</ul>
       {@render choice("totalRows", read.totalRows.length === 1 ? "Is this line a payment, or a total?" : "Are these lines payments, or totals?", [["skip", "A total, leave it out"], ["import", "A payment"]])}
+    </div>
+  {/if}
+  {#if has("takenBack")}
+    {@const one = read.takenBackRows.length === 1}
+    <div class="space-y-2">
+      <ul class="space-y-1 rounded-lg border bg-card p-3">{#each read.takenBackRows as r, i (i)}<li class="flex">{@render row(r)}</li>{/each}</ul>
+      {@render choice("takenBack", `The file calls ${one ? "this payment" : "these payments"} reversed or refunded. Did the money come back in a line of its own?`, [
+        ["import", `Yes, count ${one ? "this payment" : "these payments"} too`],
+        ["skip", `No, leave ${one ? "it" : "them"} out`],
+      ])}
     </div>
   {/if}
   {#if has("afterBalance") && read.sameDay}

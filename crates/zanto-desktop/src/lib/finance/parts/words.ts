@@ -3,6 +3,21 @@ import type { Account, AccountType, Budget, StatementInfo } from "$lib/ipc";
 /** "1 payment", "1,204 payments". */
 export const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+const SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+function wholeInWords(n: number): string {
+  if (n < 20) return SMALL[n];
+  if (n < 100) return TENS[Math.floor(n / 10) - 2] + (n % 10 ? `-${SMALL[n % 10]}` : "");
+  const [size, name] = ([[1e9, "billion"], [1e6, "million"], [1000, "thousand"], [100, "hundred"]] as const).find(([s]) => n >= s)!;
+  const rest = n % size;
+  return `${wholeInWords(Math.floor(n / size))} ${name}${rest ? (rest < 100 ? " and " : " ") + wholeInWords(rest) : ""}`;
+}
+/** "640.000" is "six hundred and forty", or with "," for the decimals "six hundred and forty thousand". */
+export function inWords(printed: string, decimal: "." | ","): string {
+  const [whole, digits = ""] = printed.replace(decimal === "." ? /[^\d.]/g : /[^\d,]/g, "").split(decimal);
+  return wholeInWords(Number(whole)) + (Number(digits) ? ` point ${[...digits].map((d) => SMALL[Number(d)]).join(" ")}` : "");
+}
+
 /** Rust's reasons come without a capital and a full stop. */
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/([^.!?])$/, "$1.");
 
