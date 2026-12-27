@@ -906,7 +906,10 @@ fn the_private_checker_compares_with_expected_rows() {
     asked["outcome"] = json!("ask:columns");
     asked["then"] = json!("checked");
     let answer = json!({ "columns": { "date": 0, "description": 1, "amount": 2, "balance": 3 } });
-    assert_eq!(run(&foreign, &asked, &Value::Null), "same");
+    assert_eq!(
+        run(&foreign, &asked, &Value::Null),
+        "rows: not compared, a question is still open"
+    );
     assert_eq!(run(&foreign, &asked, &answer), "same");
 }
 

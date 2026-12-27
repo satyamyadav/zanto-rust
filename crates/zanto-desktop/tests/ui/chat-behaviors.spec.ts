@@ -15,12 +15,18 @@ test("C-1: tokens stream into the assistant reply", async ({ page }) => {
 // `opacity-0 group-hover:opacity-100` wrapper — hover the assistant
 // message container first, then click Copy.
 // After the click the button shows "Copied" (CheckIcon + text) for 1.5 s.
-// We prefer asserting the clipboard contents; if clipboard-read is blocked
-// in this runner, we fall back to the visible "Copied" state feedback.
 test("C-6: copy a reply puts its text on the clipboard", async ({ page, context, browserName }) => {
   // WebKit has no such permission; there the click itself allows copying.
   if (browserName === "chromium")
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await context.grantPermissions(["clipboard-write"]);
+  // WebKit doesn't let a test read the clipboard, so note what the app writes to it.
+  await page.addInitScript(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text) => {
+      (window as any).copiedText = text;
+      return write(text);
+    };
+  });
   await page.goto("/");
   const composer = page.getByRole("textbox").first();
   await composer.fill("hello");
@@ -38,18 +44,8 @@ test("C-6: copy a reply puts its text on the clipboard", async ({ page, context,
   await expect(copyBtn).toBeVisible();
   await copyBtn.click();
 
-  // Try clipboard read first; fall back to the 'Copied' state text.
-  const clip: string = await page
-    .evaluate(() => navigator.clipboard.readText().catch(() => ""))
-    .catch(() => "");
-
-  if (clip) {
-    // Clipboard read succeeded — assert the content.
-    expect(clip).toContain("Hi there.");
-  } else {
-    // Clipboard read blocked — assert the visible 'Copied' feedback instead.
-    await expect(page.getByRole("button", { name: "Copy message" })).toContainText("Copied");
-  }
+  await expect(copyBtn).toContainText("Copied");
+  expect(await page.evaluate(() => (window as any).copiedText)).toContain("Hi there.");
 });
 
 // C-2: Stopping mid-turn keeps the partial reply and shows the Stopped marker.

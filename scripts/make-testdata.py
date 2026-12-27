@@ -77,7 +77,8 @@ no English line for them, even if it has a balance in each row. `outcome` is one
   The rows are those after the answer. Rows in another currency don't belong in the account.
 
 Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
-Add `--choices <json>` to give the answer too. That works if `answer` is an object, not a text.
+For `ask:` files add `--choices <json>` to give the answer; without it the rows aren't compared and
+the result isn't "same". That works if `answer` is an object, not a text.
 For speed tests: `scripts/make-testdata.py --large <folder>` writes 20,000 payments.
 """
 

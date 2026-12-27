@@ -29,12 +29,12 @@ pub fn data_dir() -> Option<PathBuf> {
 }
 
 /// Set unless this is a released build on the user's real data. Only
-/// `release.yml` builds with `ZANTO_RELEASE`.
+/// `release.yml` builds with `ZANTO_RELEASE=1`.
 fn test_home() -> Option<PathBuf> {
     pick_test_home(
         std::env::var_os("ZANTO_HOME"),
         option_env!("ZANTO_HOME"),
-        option_env!("ZANTO_RELEASE").is_some(),
+        option_env!("ZANTO_RELEASE") == Some("1"),
     )
 }
 

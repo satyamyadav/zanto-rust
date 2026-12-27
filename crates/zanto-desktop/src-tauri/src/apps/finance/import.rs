@@ -727,14 +727,13 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
             found["outcome"].as_str().unwrap_or_default()
         ));
     }
-    // Without rows there was a question or a refusal, and the outcome says it all.
+    let wanted = expected["rows"].as_array().map_or(&[][..], Vec::as_slice);
     if let Some(rows) = found["rows"].as_array() {
         for key in ["opening_cents", "closing_cents"] {
             if found[key] != expected[key] {
                 out.push(key.replace("_cents", " balance"));
             }
         }
-        let wanted = expected["rows"].as_array().map_or(&[][..], Vec::as_slice);
         for i in 0..rows.len().max(wanted.len()) {
             let fields = match (rows.get(i), wanted.get(i)) {
                 (Some(row), Some(wanted)) => ["date", "description", "cents", "currency"]
@@ -749,6 +748,9 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
                 out.push(format!("row {}: {fields}", i + 1));
             }
         }
+    } else if out.is_empty() && !wanted.is_empty() {
+        // A question or a refusal: "same" would hide that the rows weren't looked at.
+        out.push("rows: not compared, a question is still open".to_string());
     }
     if out.is_empty() {
         "same".to_string()
