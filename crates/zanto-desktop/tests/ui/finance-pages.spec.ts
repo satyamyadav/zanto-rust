@@ -1,0 +1,195 @@
+import { test, expect, type Page } from "@playwright/test";
+import { button, choose, file, go, row, start, title } from "./finance";
+
+const PAGES = {
+  Overview: { kind: "overview" },
+  Transactions: { kind: "transactions" },
+  Accounts: { kind: "accounts" },
+  Budgets: { kind: "budgets" },
+  Import: { kind: "import" },
+  "everyday-august.csv": { kind: "import", statementId: 11 },
+  "Categories and rules": { kind: "categories" },
+  "Sort by shop": { kind: "categories", section: "shops" },
+};
+
+test("empty: every page says what it is for, and what to do", async ({ page }) => {
+  await start(page, { __mockEmpty: true });
+  const empty = {
+    Overview: "Here you see what came in, what went out, and where it went.",
+    Transactions: "Every payment from your statements, to search, sort and correct.",
+    Accounts: "Your bank accounts, cards and cash, with what is in them.",
+    Budgets: "Set how much you want to spend on something in a month.",
+    Import: "Your statements will be listed here.",
+    "Categories and rules": "No rules yet.",
+    "Sort by shop": "Every payment has a category.",
+  };
+  for (const [name, text] of Object.entries(empty)) {
+    await go(page, PAGES[name as keyof typeof PAGES]);
+    await expect(title(page)).toHaveText(name);
+    await expect(page.getByRole("main")).toContainText(text);
+  }
+});
+
+test("loading and error: the title stays, the reason is said, Try again works", async ({ page }) => {
+  await start(page);
+  await go(page, { kind: "settings" });
+  await expect(title(page)).toHaveText("Settings");
+  const answer = (how: "wait" | "fail" | "work") =>
+    page.evaluate(async (how) => {
+      const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+      const w = window as any;
+      w.__real ??= commands.finance_query;
+      commands.finance_query =
+        how === "work" ? w.__real
+        : how === "wait" ? () => new Promise(() => {})
+        : () => { throw "The disk is full."; };
+    }, how);
+  for (const [name, to] of Object.entries(PAGES)) {
+    await answer("wait");
+    await go(page, to);
+    await expect(title(page), name).toHaveText(name === "everyday-august.csv" ? "Statement" : name);
+    await expect(page.getByRole("status", { name: "Loading" }), name).toBeVisible();
+    await go(page, { kind: "settings" });
+    await answer("fail");
+    await go(page, to);
+    await expect(page.getByRole("alert"), name).toContainText("The disk is full.");
+    await answer("work");
+    await button(page, "Try again").click();
+    await expect(page.getByRole("alert"), name).toHaveCount(0);
+    await expect(title(page)).toHaveText(name);
+    await go(page, { kind: "settings" });
+  }
+});
+
+/** The width a page has, as beside a chat. */
+const narrow = (page: Page, width: number) => page.addStyleTag({ content: `main > div { width: ${width}px !important; margin-left: 0 !important; }` });
+const tooWide = (page: Page) =>
+  page.getByRole("main").evaluate((main) => {
+    const box = main.firstElementChild!;
+    const right = box.getBoundingClientRect().right;
+    // What scrolls in its own box or is hidden on purpose may be wider.
+    const inner = (el: Element) => { for (let e = el.parentElement; e && e !== box; e = e.parentElement) if (getComputedStyle(e).overflowX !== "visible") return true; return false; };
+    // Also text that runs out of its card, and a name with no room left.
+    const cut = (el: Element) =>
+      (el.matches("button, li, td, section") && getComputedStyle(el).overflowX === "visible" && getComputedStyle(el).display !== "inline" && el.scrollWidth > el.clientWidth + 1) ||
+      (el.matches("[data-name]") && el.clientWidth < 40);
+    return [...box.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().width && (cut(el) || (el.getBoundingClientRect().right > right + 1 && !inner(el)))).slice(0, 5).map((el) => `${el.closest("section, header")?.getAttribute("aria-label")}: ${el.outerHTML.slice(0, 160)}`);
+  });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`nothing is wider than its page, also at 360 px and with very long names (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await start(page);
+    await page.evaluate(async () => {
+      const { ipc } = await import(/* @vite-ignore */ "/src/lib/ipc.ts" as string);
+      const long = "A very long name that never ends ".repeat(4).trim();
+      const word = "Donaudampfschifffahrtsgesellschaftskapitaensmuetze".repeat(2);
+      await ipc.financeAction("save_account", { id: 1, name: word, type: "checking", currency: "USD" });
+      await ipc.financeAction("save_category", { id: 1, name: word });
+      await ipc.financeAction("update_transaction", { id: 56, set: { name: word, note: long } });
+      await ipc.financeAction("update_transaction", { id: 55, set: { name: long, amount: 123456789.12 } });
+    });
+    for (const [width, box] of [[900], [1100], [1440], [900, 360], [900, 412]]) {
+      await page.setViewportSize({ width, height: 700 });
+      const style = box ? await narrow(page, box) : undefined;
+      for (const [name, to] of Object.entries(PAGES)) {
+        await go(page, to);
+        await expect(title(page)).toHaveText(name);
+        await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
+        expect.soft(await tooWide(page), `${name} at ${box ?? width}`).toEqual([]);
+      }
+      await style?.evaluate((el) => (el as Element).remove());
+    }
+  });
+}
+
+test("typed text survives another page", async ({ page }) => {
+  await start(page);
+  const leave = async (to: object) => {
+    await go(page, { kind: "settings" });
+    await expect(title(page)).toHaveText("Settings");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await go(page, to);
+  };
+  await go(page, { kind: "transactions" });
+  await button(page, "Add a payment").click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Half a payment");
+  await leave({ kind: "transactions" });
+  await button(page, "Add a payment").click();
+  await expect(page.getByRole("dialog").getByLabel("Name", { exact: true })).toHaveValue("Half a payment");
+
+  await leave({ kind: "accounts" });
+  await button(page, "Add an account").click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Half an account");
+  await leave({ kind: "accounts" });
+  await button(page, "Add an account").click();
+  await expect(page.getByRole("dialog").getByLabel("Name", { exact: true })).toHaveValue("Half an account");
+  // Discarded: the next one is empty.
+  await button(page.getByRole("dialog"), "Cancel").click();
+  await button(page, "Discard").click();
+  await button(page, "Add an account").click();
+  await expect(page.getByRole("dialog").getByLabel("Name", { exact: true })).toHaveValue("");
+  await leave({ kind: "import" });
+  await choose(page, "nobalance.csv");
+  await file(page, "nobalance.csv").getByRole("combobox").selectOption({ label: "Everyday (USD)" });
+  await button(page, "Continue").click();
+  await page.getByLabel("Start balance").fill("1000");
+  await leave({ kind: "import" });
+  await expect(page.getByLabel("Start balance")).toHaveValue("1000");
+});
+
+test("back brings the filter and the place in the list", async ({ page }) => {
+  await start(page);
+  await go(page, { kind: "transactions" });
+  await page.getByRole("searchbox").fill("green");
+  await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1000, height: 420 });
+  const main = page.getByRole("main");
+  await main.evaluate((el) => (el.scrollTop = 300));
+  await go(page, { kind: "budgets" });
+  await expect(title(page)).toHaveText("Budgets");
+  await page.keyboard.press("ControlOrMeta+[");
+  await expect(page.getByRole("searchbox")).toHaveValue("green");
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(300);
+});
+
+// WebKit in the test stops only at fields with Tab unless Option is held, as Safari does.
+test("by keyboard only: a category, a payment and a deletion", async ({ page, browserName }) => {
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await start(page);
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(row(page, "HARBOR DENTAL")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("dental");
+  await expect(page.getByText("1 payment", { exact: true })).toBeVisible();
+  const name = button(page, "HARBOR DENTAL");
+  for (let i = 0; i < 30 && !(await name.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(tab);
+  await expect(name).toBeFocused();
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Payment" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("Note").focus();
+  await page.keyboard.type(" at noon");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("Name", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await expect(row(page, "HARBOR DENTAL")).toContainText("at noon");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(row(page, "HARBOR DENTAL")).not.toContainText("at noon");
+});
+
+test("the words are plain, and nothing points to an assistant", async ({ page }) => {
+  await start(page);
+  for (const [name, to] of Object.entries(PAGES)) {
+    await go(page, to);
+    await expect(title(page)).toHaveText(name);
+    await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
+    await expect(page.getByRole("main")).not.toContainText(/\b(AI|ask|chat|assistant|auto-categorize|null|undefined|NaN|transaction|parse|anchor|verified|held|recurring)\b/i);
+  }
+});
