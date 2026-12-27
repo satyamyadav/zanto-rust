@@ -48,7 +48,10 @@ pub(super) fn owners(
         .collect::<Vec<_>>();
     let is_note = |i: usize| {
         let cells = &line(i).cells;
-        let is_across = |c: &Cell| next_column.iter().all(|next| next(c.x0) < c.x1);
+        let is_across = |c: &Cell| {
+            let crossed = next_column.iter().filter(|next| next(c.x0) < c.x1);
+            2 * crossed.count() > next_column.len()
+        };
         is_pdf && !raws.is_empty() && cells.iter().any(is_across)
             || cells.len() == 1 && is_page_number(&cells[0].text)
     };
