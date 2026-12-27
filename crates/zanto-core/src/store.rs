@@ -77,18 +77,48 @@ pub fn open_database(path: &Path) -> Result<Connection, OpenError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // One program at a time (app and command line), until this function ends. Writing
-    // to the file also tells a full disk from a locked one, which SQLite doesn't.
-    let mut turn = std::fs::File::create(path.with_extension("lock"))?;
+    let _turn = take_turn(path)?;
+    let (mut conn, version, tables) = open_checked(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    if version < VERSION {
+        let copy = match tables {
+            0 => None,
+            _ => Some(copy_database(&conn, path, "before-update")?),
+        };
+        if let Err(e) = migrations().to_latest(&mut conn) {
+            // Nothing was changed, and each new try would leave one more copy.
+            if let Some(copy) = copy {
+                let _ = std::fs::remove_file(copy);
+            }
+            return Err(match e {
+                rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
+                e => OpenError::Damaged(e.to_string()),
+            });
+        }
+    }
+    Ok(conn)
+}
+
+/// One program at a time (app and command line) may open, copy or replace the database,
+/// until the answer is dropped.
+pub fn take_turn(database: &Path) -> Result<std::fs::File, OpenError> {
+    // Writing to the file also tells a full disk from a locked one, which SQLite doesn't.
+    let mut turn = std::fs::File::create(database.with_extension("lock"))?;
     turn.lock()?;
     turn.write_all(b"zanto")?;
+    Ok(turn)
+}
 
+/// Open a file only if it is a whole database of zanto that this version can read. Its
+/// version stays as it is. With it come that version and the number of tables.
+pub fn open_checked(path: &Path) -> Result<(Connection, i32, i32), OpenError> {
     // SQLite would throw away what is in the `-wal`.
     let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
     if path.exists() && size(path) == 0 && size(&path.with_extension("db-wal")) > 0 {
         return Err(OpenError::Damaged("the file is empty".into()));
     }
-    let mut conn = Connection::open(path)?;
+    let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     // Closing a refused file must not merge or delete what lies next to it (`-wal`).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
@@ -118,25 +148,7 @@ pub fn open_database(path: &Path) -> Result<Connection, OpenError> {
         return Err(OpenError::Damaged(check));
     }
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    if version < VERSION {
-        let copy = match tables {
-            0 => None,
-            _ => Some(copy_database(&conn, path, "before-update")?),
-        };
-        if let Err(e) = migrations().to_latest(&mut conn) {
-            // Nothing was changed, and each new try would leave one more copy.
-            if let Some(copy) = copy {
-                let _ = std::fs::remove_file(copy);
-            }
-            return Err(match e {
-                rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
-                e => OpenError::Damaged(e.to_string()),
-            });
-        }
-    }
-    Ok(conn)
+    Ok((conn, version, tables))
 }
 
 /// Save a complete copy as `<name>-<date-time>.db` next to the database. It gets this

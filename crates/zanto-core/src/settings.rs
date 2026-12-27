@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const VERSION: u32 = 1;
+/// The new name of a beta's file, once there is a new one.
+const BETA_FILE: &str = "settings-beta.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,6 +78,22 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Only what this version knows. The rest may belong to one Mac (folders, permissions)
+    /// or hold something secret, so it neither goes into a backup nor comes out of one.
+    pub fn for_backup(self) -> Settings {
+        Settings {
+            version: VERSION,
+            other: Map::new(),
+            backup: Backup {
+                other: Map::new(),
+                ..self.backup
+            },
+            ..self
+        }
+    }
+}
+
 /// Whether the file can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -106,6 +124,15 @@ impl SettingsFile {
 
     pub fn state(&self) -> FileState {
         self.now.lock().unwrap().1
+    }
+
+    /// The settings of a beta, which are not used any more.
+    pub fn of_a_beta(&self) -> Option<PathBuf> {
+        let kept = self.path.with_file_name(BETA_FILE);
+        if kept.exists() {
+            return Some(kept);
+        }
+        holds_a_beta(&self.path).then(|| self.path.clone())
     }
 
     /// The only way to change a setting. In memory it changes only if the file did.
@@ -146,6 +173,11 @@ fn is_from_a_beta(file: &Value) -> bool {
     file.is_object() && file.get("version").is_none()
 }
 
+fn holds_a_beta(path: &Path) -> bool {
+    let text = std::fs::read(path).unwrap_or_default();
+    serde_json::from_slice(&text).is_ok_and(|v| is_from_a_beta(&v))
+}
+
 fn read(path: &Path) -> (Settings, FileState) {
     let damaged = (Settings::default(), FileState::Damaged);
     let text = match std::fs::read(path) {
@@ -174,9 +206,8 @@ fn write(path: &Path, settings: &Settings) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let old = std::fs::read(path).ok();
-    if old.is_some_and(|t| serde_json::from_slice(&t).is_ok_and(|v| is_from_a_beta(&v))) {
-        std::fs::rename(path, free_path(&path.with_file_name("settings-beta.json")))?;
+    if holds_a_beta(path) {
+        std::fs::rename(path, free_path(&path.with_file_name(BETA_FILE)))?;
     }
     let new = path.with_extension("json.new");
     let mut file = std::fs::File::create(&new)?;
@@ -211,6 +242,19 @@ mod tests {
         let again = SettingsFile::open(path).get();
         assert_eq!(again, file.get());
         assert!(again.hide_amounts && !again.backup.remind);
+    }
+
+    #[test]
+    fn a_backup_holds_only_known_settings() {
+        let (file, ..) = with(
+            r#"{"version":2,"theme":"dark","folders":["/a"],"my_key":"x","backup":{"last":"2026-12-01","to":"y"}}"#,
+        );
+        let saved = serde_json::to_value(file.get().for_backup()).unwrap();
+        assert_eq!(
+            saved,
+            json!({"version": 1, "theme": "dark", "density": "normal", "hide_amounts": false,
+                   "backup": {"last": "2026-12-01", "remind": true}, "old_data_notice_done": false})
+        );
     }
 
     #[test]
@@ -297,8 +341,11 @@ mod tests {
             (file.get(), file.state()),
             (Settings::default(), FileState::Ok)
         );
+        assert_eq!(file.of_a_beta(), Some(path.clone()));
         file.update(|s| s.theme = Theme::Dark).unwrap();
-        let kept = std::fs::read_to_string(dir.path().join("settings-beta.json")).unwrap();
+        let kept = dir.path().join("settings-beta.json");
+        assert_eq!(file.of_a_beta(), Some(kept.clone()));
+        let kept = std::fs::read_to_string(kept).unwrap();
         assert_eq!(kept, text);
         assert!(
             !std::fs::read_to_string(path)
