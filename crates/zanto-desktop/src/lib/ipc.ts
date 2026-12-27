@@ -220,6 +220,10 @@ export type Ask =
   | "dayFirst"
   | "decimal"
   | "unsignedIs"
+  | "kinds" // instead of "unsignedIs", if the file names the kind of each payment
+  | "feeInside"
+  | "accountType"
+  | "sameElsewhere"
   | "year"
   | "amountColumn" // answered in `columns.amount`
   | "otherCurrency"
@@ -232,6 +236,14 @@ export type Choices = {
   dayFirst?: boolean;
   decimal?: "." | ",";
   unsignedIs?: Direction;
+  /** By `ReadFile.kinds`, in small letters. */
+  kinds?: Record<string, Direction>;
+  /** The amount contains the fee beside it. */
+  feeInside?: boolean;
+  /** What the statement is, though the account isn't. */
+  statementIs?: "card" | "bank";
+  /** The payments belong to this account, though another one has the same. */
+  alsoHere?: boolean;
   year?: number;
   /** Rows that name another currency: their amounts are in the account's currency, or leave them out. */
   otherCurrency?: "same" | "skip";
@@ -265,6 +277,14 @@ export type ReadFile = {
   takenBackRows: PrintedRow[];
   /** With "unsignedIs": a row that says neither in nor out. */
   unsignedRow: PrintedRow | null;
+  /** With "kinds": what each payment without a sign is, with one of them. */
+  kinds: { kind: string; row: PrintedRow }[];
+  /** With "feeInside". */
+  feeRow: { row: PrintedRow; fee: number } | null;
+  /** With "accountType". */
+  looksLike: "card" | "bank" | null;
+  /** With "sameElsewhere": the account that has these payments. */
+  sameIn: string | null;
   /** With "decimal": an amount as printed, "640.000". */
   unclearAmount: string | null;
   /** `position`: as in `Choices.afterBalance`. */
@@ -282,7 +302,7 @@ export type ReadFile = {
     break: Break | null;
     /** All of them. */
     rows: PrintedRow[];
-    /** Pending or cancelled, left out. */
+    /** Pending, left out. */
     pending: number;
     /** Rows that don't change the balance, because they are not after its day. */
     beforeBalance: number;

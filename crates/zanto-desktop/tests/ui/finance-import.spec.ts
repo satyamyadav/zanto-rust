@@ -3,6 +3,8 @@ import { closed } from "./app";
 import { answer, bar, button, choose, drop, file, go, group, row, start, tab, title, toast } from "./finance";
 
 const importButton = (page: Page) => bar(page).getByRole("button", { name: /^Import( \d+ files)?$/ });
+const pickAccountOnly = (page: Page, name: string) =>
+  file(page, name).getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
 const pickAccount = async (page: Page, name: string, account = "Everyday (USD)") => {
   await file(page, name).getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: account });
   await button(file(page, name), "Continue").click();
@@ -106,6 +108,47 @@ test.describe("with accounts", () => {
     await refunded.getByLabel("No, leave it out").check();
     await button(refunded, "Continue").click();
     await expect(refunded).toContainText("See all 3 payments");
+  });
+
+  test("kinds of payments and fees are asked about with a line of the file", async ({ page }) => {
+    await choose(page, "kinds-fees.csv");
+    const kinds = file(page, "kinds-fees.csv");
+    await pickAccountOnly(page, "kinds-fees.csv");
+    await kinds.getByRole("group", { name: /^Fee, for example / }).getByLabel("I spent it").check();
+    await expect(button(kinds, "Continue")).toBeDisabled();
+    await kinds.getByRole("group", { name: /^Interest, for example / }).getByLabel("I received it").check();
+    await kinds.getByRole("group", { name: /with a fee of 1\.50: is the fee part of/ }).getByLabel("No, it was charged on top").check();
+    await button(kinds, "Continue").click();
+    await expect(kinds).toContainText("See all 3 payments");
+  });
+
+  test("a file that seems to be of another account is asked about, and can get another one", async ({ page }) => {
+    await choose(page, "cardlike.pdf");
+    const card = file(page, "cardlike.pdf");
+    await pickAccount(page, "cardlike.pdf");
+    await expect(card).toContainText("This looks like a credit card statement, but Everyday is a bank account.");
+    await card.getByLabel("No, from another account").check();
+    await expect(button(card, "Continue")).toBeDisabled();
+    await pickAccount(page, "cardlike.pdf", "Blue card (USD)");
+    await expect(card).toContainText("See all 3 payments");
+    await expect(card).toContainText("Blue card");
+
+    await choose(page, "elsewhere.csv");
+    const same = file(page, "elsewhere.csv");
+    await pickAccount(page, "elsewhere.csv", "Rainy day (USD)");
+    await expect(same).toContainText("These payments are already in Everyday.");
+    await same.getByLabel("Yes", { exact: true }).check();
+    await button(same, "Continue").click();
+    await expect(same).toContainText("See all 3 payments");
+  });
+
+  test("a statement in another currency gets another account", async ({ page }) => {
+    await choose(page, "dirhams.pdf");
+    const wrong = file(page, "dirhams.pdf");
+    await pickAccount(page, "dirhams.pdf");
+    await expect(wrong.getByRole("alert")).toContainText("This statement is in AED, but this account is in USD.");
+    await expect(wrong.getByRole("combobox", { name: "Which account is this from?" })).toBeVisible();
+    await expect(button(wrong, "Add an account")).toBeVisible();
   });
 
   test("what zanto noticed in a file is said", async ({ page }) => {

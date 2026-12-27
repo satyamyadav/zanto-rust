@@ -90,6 +90,9 @@ pub(super) struct Choices {
     /// `card` or `bank`: what the statement is, if it isn't what the account is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) statement_is: Option<String>,
+    /// The same payments are in another account, and belong to this one as well.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) also_here: Option<bool>,
     /// `Row::position` of the rows that came after the account's typed balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) after_balance: Option<Vec<usize>>,
@@ -113,6 +116,7 @@ impl Choices {
             unsigned_is: self.unsigned_is.or(known.unsigned_is),
             kinds: known.kinds.into_iter().chain(self.kinds).collect(),
             fee_inside: self.fee_inside.or(known.fee_inside),
+            statement_is: self.statement_is.or(known.statement_is),
             ..self
         }
     }
@@ -184,6 +188,8 @@ pub(super) struct Statement {
     pub(super) taken_back: Vec<Row>,
     /// Kinds of payments that don't say if they are in or out, each with one of them.
     pub(super) kinds: Vec<(String, Row)>,
+    /// A payment with a fee beside it, and that fee, for the question.
+    pub(super) fee_row: Option<(Row, i64)>,
     /// What the words around the payments say it is, `card` or `bank`, if the account isn't.
     pub(super) looks_like: Option<&'static str>,
     /// A row whose amount doesn't say if it is in or out, for the question.
@@ -194,7 +200,7 @@ pub(super) struct Statement {
     pub(super) notes: Vec<String>,
     /// A start or end balance that isn't understood: the file can't be "checked".
     pub(super) unclear_balance: bool,
-    /// Pending or cancelled rows, left out.
+    /// Pending rows, left out.
     pub(super) pending: usize,
     /// The choices this reading used.
     pub(super) used: Choices,
@@ -1416,11 +1422,15 @@ const NOT_BOOKED: &[&str] = &[
     "on hold",
     "in progress",
     "not posted",
-    "refused",
-    "expired",
     "processing",
     "authorised",
     "authorized",
+];
+
+/// Never paid.
+const CANCELLED: &[&str] = &[
+    "refused",
+    "expired",
     "cancelled",
     "canceled",
     "declined",
@@ -1904,6 +1914,7 @@ struct Raw {
     not_booked: bool,
     /// Maybe a sum, and not a payment.
     is_total: bool,
+    is_cancelled: bool,
     /// It stands below the header of another table.
     elsewhere: bool,
     /// Paid, and maybe paid back.
@@ -2009,6 +2020,7 @@ pub(super) fn read(
         total_rows: Vec::new(),
         taken_back: Vec::new(),
         kinds: Vec::new(),
+        fee_row: None,
         looks_like: None,
         unsigned_row: None,
         unclear_amount: None,
@@ -2286,10 +2298,13 @@ pub(super) fn read(
             || [Debit, Credit, Amount]
                 .iter()
                 .any(|f| fraction(printed(get(*f))));
-        let not_booked = section == Some(Section::NotBooked)
-            || [get(Status), date]
+        let says = |words| {
+            [get(Status), date]
                 .iter()
-                .any(|t| starts_with_any(t, NOT_BOOKED));
+                .any(|t| starts_with_any(t, words))
+        };
+        let is_cancelled = says(CANCELLED);
+        let not_booked = section == Some(Section::NotBooked) || is_cancelled || says(NOT_BOOKED);
         // "-1,234.00" without quotes is two cells: "-1" and "234.00".
         let is_split = !table.is_pdf
             && [Debit, Credit, Amount]
@@ -2542,6 +2557,7 @@ pub(super) fn read(
                                 balance_marked: balance_mark.is_some(),
                                 foreign,
                                 not_booked,
+                                is_cancelled,
                                 is_total: is_total
                                     || is_doubtful
                                     || starts_with_any(description_cell, &["pending"]),
@@ -2646,7 +2662,7 @@ pub(super) fn read(
     let status_is_clear = grid.lines.iter().all(|(_, cells)| {
         let status = cell(cells, fields.get(&Status));
         status.is_empty()
-            || [NOT_BOOKED, TAKEN_BACK, BOOKED]
+            || [NOT_BOOKED, CANCELLED, TAKEN_BACK, BOOKED]
                 .iter()
                 .any(|l| starts_with_any(status, l))
     });
@@ -3174,7 +3190,15 @@ pub(super) fn read(
         contradicts(all)
             && adds_up(rest).is_some_and(|rows| leaves_out(opening, closing, &rows, all))
     };
-    out.pending = pending_lines.len() + raws.iter().filter(|r| r.not_booked).count();
+    let left_out = |cancelled: bool| {
+        let rows = raws.iter().filter(|r| r.not_booked);
+        rows.filter(|r| r.is_cancelled == cancelled).count()
+    };
+    out.pending = pending_lines.len() + left_out(false);
+    if left_out(true) > 0 {
+        let cancelled = count(left_out(true), "cancelled payment");
+        out.notes.push(format!("{cancelled} left out."));
+    }
     if kept.is_empty() {
         return problem("no_rows", ONLY_PENDING);
     }
@@ -3299,10 +3323,9 @@ pub(super) fn read(
                 return refuse_unreadable(&unreadable);
             }
             let found = check_rows(opening, closing, &rows);
-            if found.status == "unverified"
-                && choices.fee_inside.is_none()
-                && kept.iter().any(|r| r.fee.is_some())
-            {
+            let fee = kept.iter().find_map(|r| Some((r.row.clone(), r.fee?)));
+            if found.status == "unverified" && choices.fee_inside.is_none() && fee.is_some() {
+                out.fee_row = fee;
                 out.asks.push("feeInside");
             }
             // Two columns printed so close to each other that they were read as one.
@@ -3414,6 +3437,12 @@ pub(super) fn read(
             }
             let left_out = empty.iter().chain(&unreadable_at).copied();
             let is_dated = |i: &usize| is_date(cell(&grid.lines[*i].1, fields.get(&Date)));
+            // "13/09/2026, 10:12  My bank": a browser prints this above and below each page.
+            let is_edge = |i: usize| {
+                let page = |i: usize| table.lines.get(i).map(|l| l.page);
+                table.is_pdf && (i == 0 || page(i - 1) != page(i) || page(i + 1) != page(i))
+            };
+            let left_out = left_out.filter(|i| !is_edge(grid.at[*i]));
             let left_out: Vec<usize> = left_out.filter(is_dated).collect();
             if !left_out.is_empty() {
                 let names: Vec<String> = left_out

@@ -197,6 +197,15 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             }
         }
     }
+    let same_in = match account_id {
+        Some(id) if s.asks.is_empty() && user.also_here.is_none() => {
+            sql(data, |c| account_with_these(c, &ws, id, &s.rows))?
+        }
+        _ => None,
+    };
+    if same_in.is_some() {
+        s.asks.push("sameElsewhere");
+    }
     let suggested = match account_id {
         Some(_) => None,
         None => sql(data, |c| suggested_account(c, &ws, &s.fingerprint))?,
@@ -210,6 +219,9 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "amountColumns": s.amount_columns, "otherCurrencies": s.other_currencies,
         "totalRows": s.total_rows.iter().map(printed).collect::<Vec<_>>(), "sameDay": same_day, "result": null,
         "takenBackRows": s.taken_back.iter().map(printed).collect::<Vec<_>>(),
+        "kinds": s.kinds.iter().map(|(kind, r)| json!({ "kind": kind, "row": printed(r) })).collect::<Vec<_>>(),
+        "feeRow": s.fee_row.as_ref().map(|(r, fee)| json!({ "row": printed(r), "fee": to_major(*fee, dec) })),
+        "looksLike": s.looks_like, "sameIn": same_in,
         "unsignedRow": s.unsigned_row.as_ref().map(printed), "unclearAmount": s.unclear_amount,
     });
     if store {
@@ -347,6 +359,42 @@ fn suggested_account(c: &Connection, ws: &str, fingerprint: &str) -> rusqlite::R
         .query_map(params![ws, fingerprint], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(found.pop().filter(|_| found.is_empty()))
+}
+
+/// Another account that has nearly all of these payments already.
+fn account_with_these(
+    c: &Connection,
+    ws: &str,
+    account_id: i64,
+    rows: &[Row],
+) -> rusqlite::Result<Option<String>> {
+    let days = || rows.iter().map(|r| r.date.as_str());
+    let (Some(first), Some(last)) = (days().min(), days().max()) else {
+        return Ok(None);
+    };
+    let mut there: HashMap<String, HashMap<(String, i64, String, String), usize>> = HashMap::new();
+    let mut found = c.prepare(
+        "SELECT a.name, t.transaction_date, t.amount_minor, t.direction, t.merchant
+         FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+         WHERE t.workspace = ?1 AND t.transaction_date BETWEEN ?2 AND ?3 AND t.account_id != ?4",
+    )?;
+    let mut found = found.query(params![ws, first, last, account_id])?;
+    while let Some(r) = found.next()? {
+        let key = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        *there.entry(r.get(0)?).or_default().entry(key).or_default() += 1;
+    }
+    for (name, mut payments) in there {
+        let same = rows.iter().filter(|r| {
+            let direction = r.direction.unwrap_or_default().to_string();
+            let key = (r.date.clone(), r.amount, direction, r.description.clone());
+            let left = payments.get_mut(&key).filter(|n| **n > 0);
+            left.map(|n| *n -= 1).is_some()
+        });
+        if same.count() * 10 >= rows.len().max(3) * 9 {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
 }
 
 /// The closing balance of this account's statement that ended the day before `start`.
@@ -988,7 +1036,7 @@ fn examine(
             .iter()
             .map(|ask| match *ask {
                 "dayFirst" => "date_order",
-                "unsignedIs" => "direction",
+                "unsignedIs" | "kinds" => "direction",
                 "amountColumn" => "amount_column",
                 "otherCurrency" => "currency",
                 "totalRows" => "total_row",

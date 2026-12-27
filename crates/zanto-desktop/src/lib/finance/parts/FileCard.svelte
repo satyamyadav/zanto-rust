@@ -12,6 +12,7 @@
   import { files, resultOf, type Item } from "./files.svelte";
   import { AMOUNT_HINT, parseAmount } from "./money";
   import { steady } from "./steady";
+  import Select from "./Select.svelte";
   import { sentence, some, statementState } from "./words";
 
   let { item = $bindable(), accounts, statement, onaccount }: {
@@ -103,6 +104,17 @@
         <Button type="submit" variant="outline" disabled={!item.password || item.busy}>Open</Button>
       </form>
       <p class="text-xs text-muted-foreground">It is used once and not saved.</p>
+    {:else if problem.code === "wrong_currency"}
+      <div class="flex max-w-sm flex-wrap items-end gap-2">
+        <div class="flex-1">
+          <Field label="Which account is this from?">
+            <Select bind:value={() => item.accountId, (accountId) => reread({ accountId, choices: {} })}>
+              {#each accounts as a (a.id)}<option value={a.id}>{a.name} ({a.currency})</option>{/each}
+            </Select>
+          </Field>
+        </div>
+        <Button variant="ghost" onclick={onaccount}>Add an account</Button>
+      </div>
     {/if}
   {:else if imported}
     {#if held}
@@ -154,7 +166,7 @@
     {:else if result.status === "verified" && !result.openingConfirmed}
       <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
     {/if}
-    {#if result.pending}<p>{some(result.pending, "pending payment")} left out. They come with your next file.</p>{/if}
+    {#if result.pending}<p>{some(result.pending, "pending payment")} left out. {result.pending === 1 ? "It comes" : "They come"} with your next file.</p>{/if}
     {#each result.notes as note (note)}<p>{note}</p>{/each}
     {#if result.beforeBalance}
       <p>{some(result.beforeBalance, "payment")} {result.beforeBalance === 1 ? "is" : "are"} from before your balance date, so the balance stays as it is.</p>
@@ -162,7 +174,7 @@
     {#if result.status === "unverified" || item.balances}
       <form class="space-y-3 rounded-lg bg-muted/60 p-4" onsubmit={check}>
         <p>
-          {item.balances ? "Checked with the balances you typed." : "zanto didn't find both the start and the end balance. Type them from your statement, if you have them."}
+          {item.balances ? (result.status === "unverified" ? "Your balances don't prove these payments." : "Checked with the balances you typed.") : "zanto didn't find both the start and the end balance. Type them from your statement, if you have them."}
           {#if card && !item.name.toLowerCase().endsWith(".pdf")}For a card, use the PDF if you can. It usually has balances.{/if}
         </p>
         <div class="flex flex-wrap items-start gap-3">

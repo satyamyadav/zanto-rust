@@ -882,6 +882,8 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     return a.password ? problem("wrong_password", "the password is not correct") : problem("password_needed", "this file needs a password");
 
   const mine = a.accountId === null ? null : account(a.accountId);
+  if (name.includes("dirhams") && mine && mine.currency !== "AED")
+    return problem("wrong_currency", `This statement is in AED, but this account is in ${mine.currency}. Choose or add an account in AED.`);
   const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
   const known = name.includes("known") && state.layouts.includes(1);
   const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
@@ -901,6 +903,10 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     ...(totals && !a.choices.totalRows ? ["totalRows" as const] : []),
     ...(name.includes("refunded") && !a.choices.takenBack ? ["takenBack" as const] : []),
     ...(name.includes("unsigned") && !a.choices.unsignedIs ? ["unsignedIs" as const] : []),
+    ...(name.includes("kinds") && !a.choices.kinds ? ["kinds" as const] : []),
+    ...(name.includes("fees") && a.choices.feeInside === undefined ? ["feeInside" as const] : []),
+    ...(name.includes("cardlike") && mine && mine.type !== "credit" && !a.choices.statementIs ? ["accountType" as const] : []),
+    ...(name.includes("elsewhere") && mine?.name === "Rainy day" && !a.choices.alsoHere ? ["sameElsewhere" as const] : []),
     ...(name.includes("thousands") && !a.choices.decimal ? ["decimal" as const] : []),
     ...(sameDay && !a.choices.afterBalance ? ["afterBalance" as const] : []),
   ];
@@ -915,6 +921,10 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     totalRows: all.filter((r) => r.special === "total").map((r) => r.printed), sameDay, result: null,
     takenBackRows: all.filter((r) => r.special === "back").map((r) => r.printed),
     unsignedRow: asks.includes("unsignedIs") ? { ...rows[0], direction: null } : null,
+    kinds: asks.includes("kinds") ? ["Fee", "Interest"].map((kind, i) => ({ kind, row: { ...rows[i], direction: null } })) : [],
+    feeRow: asks.includes("feeInside") ? { row: rows[0], fee: 1.5 } : null,
+    looksLike: asks.includes("accountType") ? "card" : null,
+    sameIn: asks.includes("sameElsewhere") ? "Everyday" : null,
     unclearAmount: asks.includes("decimal") ? "640.000" : null,
   };
   if (!mine || asks.length) return head;

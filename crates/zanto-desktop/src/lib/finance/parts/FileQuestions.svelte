@@ -42,6 +42,9 @@
       dayFirst: known(c.dayFirst, c.dayFirst ? "day" : "month"),
       decimal: known(c.decimal, c.decimal ?? ""),
       unsignedIs: known(c.unsignedIs, c.unsignedIs ?? ""),
+      kinds: read.kinds.map(() => "" as Direction | ""),
+      feeInside: "",
+      belongs: "",
       year: "",
       amountColumn: null as number | null,
       otherCurrency: "",
@@ -52,11 +55,16 @@
     }),
   );
   const f = $derived(form.value);
+  /** The file may be of another account. */
+  const doubt = $derived(has("accountType") || has("sameElsewhere"));
   const uses = $derived(f.uses.filter(Boolean));
   const ready = $derived(
     (!has("account") || f.account !== null) &&
       (!has("columns") || (uses.includes("date") && (["debit", "credit", "amount"] as const).some((u) => uses.includes(u)) && new Set(uses).size === uses.length)) &&
       (all || ((!has("dayFirst") || !!f.dayFirst) && (!has("decimal") || !!f.decimal) && (!has("unsignedIs") || !!f.unsignedIs))) &&
+      (!has("kinds") || f.kinds.every(Boolean)) &&
+      (!has("feeInside") || !!f.feeInside) &&
+      (!doubt || f.belongs === "here" || (f.belongs === "other" && f.account !== accountId)) &&
       (!has("year") || /^(19|20)\d\d$/.test(f.year.trim())) &&
       (!has("amountColumn") || f.amountColumn !== null) &&
       (!has("otherCurrency") || !!f.otherCurrency) &&
@@ -72,6 +80,12 @@
     if (f.dayFirst) next.dayFirst = f.dayFirst === "day";
     if (f.decimal) next.decimal = f.decimal as "." | ",";
     if (f.unsignedIs) next.unsignedIs = f.unsignedIs as Direction;
+    if (has("kinds")) next.kinds = { ...given.kinds, ...Object.fromEntries(read.kinds.map(({ kind }, i) => [kind.toLowerCase(), f.kinds[i] as Direction])) };
+    if (f.feeInside) next.feeInside = f.feeInside === "yes";
+    if (f.belongs === "here") {
+      if (has("accountType")) next.statementIs = read.looksLike!;
+      if (has("sameElsewhere")) next.alsoHere = true;
+    }
     if (f.year) next.year = Number(f.year);
     if (f.amountColumn !== null) next.columns = { ...read.choices.columns, ...next.columns, amount: f.amountColumn };
     if (f.otherCurrency) next.otherCurrency = f.otherCurrency as Choices["otherCurrency"];
@@ -87,7 +101,7 @@
   const money = (value: number) => amount(value, read.currency ?? "USD");
 </script>
 
-{#snippet choice(group: "dayFirst" | "decimal" | "unsignedIs" | "otherCurrency" | "totalRows" | "takenBack" | "afterBalance", question: string, options: [string, string][])}
+{#snippet choice(group: "dayFirst" | "decimal" | "unsignedIs" | "feeInside" | "belongs" | "otherCurrency" | "totalRows" | "takenBack" | "afterBalance", question: string, options: [string, string][])}
   <fieldset class="space-y-1.5">
     <legend class="mb-1.5 font-medium">{question}</legend>
     {#each options as [value, label] (value)}
@@ -100,7 +114,15 @@
 {/snippet}
 
 <form class="space-y-4 rounded-lg bg-muted/60 p-4" onsubmit={(e) => { e.preventDefault(); if (ready) answer(); }}>
-  {#if has("account")}
+  {#if doubt}
+    {#if has("sameElsewhere")}
+      <p>These payments are already in {read.sameIn}.</p>
+    {:else}
+      <p>This looks like a {read.looksLike === "card" ? "credit card" : "bank account"} statement, but {read.account} is {read.looksLike === "card" ? "a bank account" : "a credit card"}.</p>
+    {/if}
+    {@render choice("belongs", `Is it from ${read.account}?`, [["here", "Yes"], ["other", "No, from another account"]])}
+  {/if}
+  {#if has("account") || (doubt && f.belongs === "other")}
     <div class="max-w-sm space-y-2">
       {#if accounts.length}
         <Field label="Which account is this from?" hint={read.suggestedAccountId !== null ? "Suggested, because the file looks like an earlier one." : undefined}>
@@ -144,7 +166,7 @@
         </tbody>
       </table>
     </div>
-    {#if has("columns")}<p class="text-xs text-muted-foreground">zanto needs the date, and an amount or separate columns for money in and money out. Each only once.</p>{/if}
+    {#if has("columns")}<p class="text-xs text-muted-foreground">{read.asks.includes("columns") && read.unusedColumns.length ? `Not clear: ${read.unusedColumns.map((i) => read.columns[i]).join(", ")}. ` : ""}zanto needs the date, and an amount or separate columns for money in and money out. Each only once.</p>{/if}
   {/if}
 
   {#if has("dayFirst")}{@render choice("dayFirst", "In a date like 01/12, what comes first?", [["day", "The day: 1 December"], ["month", "The month: 12 January"]])}{/if}
@@ -166,6 +188,20 @@
     {:else}
       {@render choice("unsignedIs", "An amount without a plus or minus is", [["out", "Money out"], ["in", "Money in"]])}
     {/if}
+  {/if}
+  {#if has("kinds")}
+    {#each read.kinds as { kind, row: r }, i (kind)}
+      <fieldset class="space-y-1.5">
+        <legend class="mb-1.5 font-medium">{kind}, for example {r.description} {money(r.amount)}: did you spend this or receive it?</legend>
+        {#each [["out", "I spent it"], ["in", "I received it"]] as [value, label] (value)}
+          <label class="flex items-start gap-2"><input type="radio" class="mt-0.5 size-4 accent-primary" {value} bind:group={form.value.kinds[i]} />{label}</label>
+        {/each}
+      </fieldset>
+    {/each}
+  {/if}
+  {#if has("feeInside") && read.feeRow}
+    {@const { row: r, fee } = read.feeRow}
+    {@render choice("feeInside", `${r.description} ${money(r.amount)}, with a fee of ${money(fee)}: is the fee part of the ${money(r.amount)}?`, [["yes", "Yes, it is in it"], ["no", "No, it was charged on top"]])}
   {/if}
   {#if has("year")}
     <div class="max-w-sm"><Field label="The dates have no year. In which year does this statement end?" hint={given.year ? `The file doesn't fit ${given.year}.` : undefined}><Input inputmode="numeric" maxlength={4} bind:value={form.value.year} /></Field></div>

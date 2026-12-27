@@ -565,6 +565,27 @@ fn balances_typed_from_the_paper_are_checked_like_printed_ones() {
 }
 
 #[test]
+fn payments_that_another_account_has_already_are_asked_about() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let other = save_account(&f.0, &f.1, json!({ "name": "Savings" }));
+    import(&f.1, bank, PLAIN, json!({}));
+    // One line more, so it isn't the same file.
+    let text = format!("{PLAIN}\n");
+    let r = import(&f.1, other, &text, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["sameIn"], &r["imported"]),
+        (&json!(["sameElsewhere"]), &json!("Bank"), &Value::Null)
+    );
+    let r = import(&f.1, other, &text, json!({ "alsoHere": true }));
+    assert_eq!(r["status"], "unverified");
+    // Two of the same amounts are no proof.
+    let less = PLAIN.replace("Tea", "Milk").replace("Gas", "Oil");
+    let third = save_account(&f.0, &f.1, json!({ "name": "Third" }));
+    assert_eq!(import(&f.1, third, &less, json!({}))["asks"], json!([]));
+}
+
+#[test]
 fn payments_on_the_day_of_a_typed_balance_are_asked_about() {
     let f = app_and_store();
     let now = json!({ "amount": 100, "date": "2026-11-20" });

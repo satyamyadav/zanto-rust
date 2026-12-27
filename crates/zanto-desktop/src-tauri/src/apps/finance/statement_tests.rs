@@ -676,7 +676,8 @@ fn a_fee_is_a_payment_of_its_own() {
 fn only_booked_payments_count() {
     let text = "Date,Description,Amount,Status\n2026-11-13,Tea,-5.00,Completed\n2026-11-14,Bus,-2.00,Pending\n2026-11-15,Film,-9.00,Cancelled\n2026-11-16,Gas,-30.00,COMPLETED\n";
     let s = read_bank(&csv(text));
-    assert_eq!((signed(&s), s.pending), (vec![-500, -3_000], 2));
+    assert_eq!((signed(&s), s.pending), (vec![-500, -3_000], 1));
+    assert_eq!(s.notes, ["1 cancelled payment left out."]);
     assert_eq!(s.unused_columns, Vec::<usize>::new());
     // Words that zanto doesn't know: nothing is left out, and the column is named.
     let s = read_bank(&csv(&text.replace("Pending", "Waiting")));
@@ -1135,13 +1136,17 @@ fn a_row_with_too_many_cells_cannot_be_read() {
 
 #[test]
 fn every_word_for_not_booked_is_known() {
-    for word in NOT_BOOKED {
+    for word in [NOT_BOOKED, CANCELLED].concat() {
         let text = format!("Date,Description,Amount,Status\n13/12/2026,A,-1.00,Completed\n14/12/2026,B,-2.00,{word}\n");
         let found = said(&csv(&text), "bank USD", "{}");
-        assert_eq!(found, "unverified -1.00, 1 pending", "{word}");
+        let pending = NOT_BOOKED.contains(&word);
+        let pending = if pending { ", 1 pending" } else { "" };
+        assert_eq!(found, format!("unverified -1.00{pending}"), "{word}");
     }
     let words = "processing authorised authorized cancelled canceled declined failed rejected reverted voided pending refused expired";
-    assert!(words.split(' ').all(|w| NOT_BOOKED.contains(&w)));
+    assert!(words
+        .split(' ')
+        .all(|w| [NOT_BOOKED, CANCELLED].concat().contains(&w)));
 }
 
 #[test]
@@ -1154,7 +1159,7 @@ fn pending_and_taken_back_payments_are_never_silent() {
         ("in the place of the date", "bank USD", &format!("{balance}Pending,Car,-5.00,\n"), "verified -10.00 -20.00, 1 pending"),
         ("without a header", "bank USD", "Processing,Car,-5.00\n13/12/2026,Tea,-1.00\n", "ask columns"),
         ("no date, and first", "bank USD", "Date,Description,Amount,Status\n,Car,-5.00,Pending\n13/12/2026,Tea,-1.00,Completed\n", "unverified -1.00, 1 pending"),
-        ("not yet, or never", "bank USD", &status("14/12/2026,B,-2.00,Scheduled\n15/12/2026,C,-3.00,Declined\n16/12/2026,D,-3.00,On hold\n"), "unverified -1.00, 3 pending"),
+        ("not yet, or never", "bank USD", &status("14/12/2026,B,-2.00,Scheduled\n15/12/2026,C,-3.00,Declined\n16/12/2026,D,-3.00,On hold\n"), "unverified -1.00, 2 pending"),
         ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask takenBack"),
         ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask takenBack"),
         ("in the text", "bank USD", &format!("{PLAIN}14/12/2026,B,2.00\n15/12/2026,PENDING - SHELL,-9.00\n"), "ask totalRows"),
