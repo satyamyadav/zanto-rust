@@ -2,7 +2,7 @@
 
 use super::backup::{self, Copy};
 use super::{changed, update, Area};
-use crate::apps::finance::FinanceApp;
+use crate::apps::finance;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -88,12 +88,8 @@ impl Base {
 
     fn open_data(&self) -> Result<DataStore, OpenError> {
         let data = DataStore::open_at(&self.path, WORKSPACE).map_err(reason)?;
-        // Package 1f: refuse a newer `fin_schema` here, with `OpenError::Newer`.
-        // Any query makes the tables, and sets the data of beta.3 aside before the window asks
-        // for `old_data_copy`. If it fails, the pages say so.
-        if let Err(e) = FinanceApp::default().query(&data, "changes", json!({})) {
-            eprintln!("finance could not start: {e}");
-        }
+        // Also sets the data of beta.3 aside, before the window asks for `old_data_copy`.
+        finance::open(&data)?;
         Ok(data)
     }
 

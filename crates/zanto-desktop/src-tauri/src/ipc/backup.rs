@@ -5,6 +5,7 @@
 
 use super::base::{plain, Base};
 use super::{changed, Area};
+use crate::apps::finance;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read};
@@ -318,9 +319,10 @@ const LEDGER: &str =
 /// Open a file only if it can take the place of the data. The error is for the user.
 fn open_backup(path: &Path) -> Result<Connection, String> {
     let broken = "This file is damaged, or it isn't a backup of zanto.";
+    let newer = "This backup was made by a newer zanto. Please update zanto first.";
     let (conn, _, tables) = open_checked(path).map_err(|e| match e {
         OpenError::Damaged(_) => broken,
-        OpenError::Newer => "This backup was made by a newer zanto. Please update zanto first.",
+        OpenError::Newer => newer,
         e => plain(&e).1,
     })?;
     // First: a trigger or view of someone else would run in all that follows, also later.
@@ -349,7 +351,9 @@ fn open_backup(path: &Path) -> Result<Connection, String> {
                 .into(),
         );
     }
-    // Package 1f: refuse a newer `fin_schema` here, with the sentence for `Newer` above.
+    if finance::is_newer(&conn).map_err(|_| broken)? {
+        return Err(newer.into());
+    }
     Ok(conn)
 }
 

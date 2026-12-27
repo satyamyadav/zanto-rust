@@ -215,8 +215,12 @@ pub(crate) fn export(data: &DataStore, filter: &Value) -> Result<(String, String
     Ok((format!("zanto-payments-{}.csv", today()), csv))
 }
 
-/// Get the finance tables ready. The start can call this too, to say at once that the data
-/// is from a newer zanto. Nothing was changed if it fails.
+/// Whether only a newer zanto can read the finance tables of this file.
+pub(crate) fn is_newer(c: &Connection) -> rusqlite::Result<bool> {
+    schema::is_newer(c)
+}
+
+/// Get the finance tables ready. Nothing was changed if it fails.
 pub(crate) fn open(data: &DataStore) -> Result<(), OpenError> {
     data.with_conn(|c| Ok(schema::prepare(c, data.workspace())))
         .map_err(|e| OpenError::Damaged(e.to_string()))?

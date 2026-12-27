@@ -291,6 +291,10 @@ fn version(c: &Connection) -> rusqlite::Result<Option<i64>> {
     })
 }
 
+pub(super) fn is_newer(c: &Connection) -> rusqlite::Result<bool> {
+    Ok(version(c)? > Some(VERSION))
+}
+
 /// Make or update the tables, once per connection. Before an update the whole database is
 /// copied; the update itself happens completely or not at all.
 pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
@@ -302,10 +306,10 @@ pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
     if ready {
         return Ok(());
     }
-    let version = version(c)?;
-    if version > Some(VERSION) {
+    if is_newer(c)? {
         return Err(OpenError::Newer);
     }
+    let version = version(c)?;
     if version != Some(VERSION) {
         let copy = match version {
             Some(0) if has_old_data(c)? => Some("zanto-before-finance-v2"),

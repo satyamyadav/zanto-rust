@@ -255,6 +255,8 @@ fn a_file_that_is_no_good_backup_changes_nothing() {
     refused("is damaged");
     changed("PRAGMA user_version = 99");
     refused("a newer zanto");
+    changed("UPDATE fin_schema SET version = 99");
+    refused("a newer zanto");
     changed("PRAGMA application_id = 7");
     refused("isn't a backup of zanto");
     changed("DROP TABLE fin_transactions; CREATE TABLE fin_transactions (amount REAL)");
@@ -444,6 +446,20 @@ fn a_database_is_moved_after_what_lies_beside_it() {
     fs::create_dir_all(home.path("b.db-wal/x")).unwrap();
     assert!(move_database(&home.path("a.db"), &home.path("b.db")).is_err());
     assert!(home.path("a.db").exists() && home.path("a.db-wal").exists());
+}
+
+#[test]
+fn finance_data_of_a_newer_zanto_stays_closed_and_unchanged() {
+    let (home, base) = Home::with_data();
+    let newer = |c: &Connection| c.execute("UPDATE fin_schema SET version = 99", []);
+    base.data().unwrap().with_conn(newer).unwrap();
+    drop(base);
+    let before = home.files();
+    let (base, state) = home.try_start();
+    assert_eq!(state.state, "newer");
+    assert!(base.data().is_err());
+    drop(base);
+    assert!(home.files() == before);
 }
 
 #[test]

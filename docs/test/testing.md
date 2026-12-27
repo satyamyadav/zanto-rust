@@ -16,8 +16,8 @@ belong to the version before the assistant was taken out.
 
 `mock/ledger.ts` is the finance backend, with invented data. Its names and shapes are the
 types in `ipc.ts`; it starts with the answers in `contract/fixtures/finance/`, one per
-query. `ledger.spec.ts` checks both. `contract/fixtures/finance_queries.json` holds what
-Rust answers today, proved by a Rust test.
+query. `ledger.spec.ts` checks both. A Rust test (`tests/shapes.rs`)
+compares the real answers with the same files.
 
 Tests set these with `page.addInitScript`, before the page loads:
 
