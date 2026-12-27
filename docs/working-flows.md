@@ -19,12 +19,19 @@ The flow is **multi-step and reviewed**:
    concrete question, then write the spec. Never guess around an unknown — ask.
 2. **Review.** Present the spec and **wait for explicit approval**. No source
    file is touched until the spec is approved.
-3. **Execute.** Implement each step in order, run `cargo build` (and `pnpm check`
-   for frontend) after each, and manually verify the changed flow (run the CLI or
-   the app) before claiming it works. Report what was confirmed, with evidence.
+3. **Execute.** Tests first. Implement each step in order, run
+   `scripts/check.sh`, and try the changed flow (`scripts/dev.sh`) before claiming
+   it works. Report what was confirmed, with evidence, and what wasn't checked.
 
 If a step proves wrong mid-implementation, stop and describe the problem — do not
 silently adapt around it.
+
+## Several agents at once
+
+- One work package, one copy of the repo (worktree), one branch.
+- Change only the files your package owns. Need another file? Stop and say so.
+- At most three agents at once. Another agent reviews each package.
+- The owner says yes before each merge. Nobody pushes unless the owner asks.
 
 ## Banned tooling
 
@@ -38,17 +45,6 @@ Do **not** use these for this project:
 
 These are global Claude Code plugins under `~/.claude/plugins` — they cannot be
 removed from within this repo, so the rule is simply: do not invoke them.
-
-## Cross-project rule
-
-This repo stores **no** context, specs, or plans for other repositories (e.g.
-`zanto-site`). If work here implies a change in another repo:
-
-- Do **not** create files, specs, or notes for that repo here.
-- **Output the requirements** as a self-contained, copy-pasteable block. The
-  owner copies it into the other repo, where its own agent picks it up.
-
-Keep this repo's docs about this repo only.
 
 ## Docs rule
 

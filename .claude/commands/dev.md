@@ -28,8 +28,8 @@ If changes requested: edit the spec file, show the diff, ask again. Repeat until
 
 Once approved, run `/execute <spec-path>`:
 1. Implement each step in order, ticking spec checkboxes as you go
-2. Run `cargo build` after each step; fix before continuing
-3. Manual-test the changed flow: run the CLI and confirm each acceptance criterion
+2. Run `scripts/check.sh` after each step; fix before continuing
+3. Try the changed flow in the app (`scripts/dev.sh`) or the CLI and confirm each acceptance criterion
 4. Show summary: which files changed and which criteria were confirmed
 
 ---
