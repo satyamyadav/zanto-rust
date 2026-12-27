@@ -124,7 +124,7 @@ fn removing_a_statement_gives_back_the_balance_it_replaced() {
 fn undo_brings_back_no_balance_of_a_removed_statement() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let id = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let id = import(&f.1, bank, NOVEMBER, json!({}))["statementId"].clone();
     let balance = json!({ "amount": 5, "date": "2026-12-01" });
     let account = json!({ "id": bank, "name": "Bank", "type": "checking", "currency": "USD", "balance": balance });
     let typed = act(&f, "save_account", account)["change"].clone();
