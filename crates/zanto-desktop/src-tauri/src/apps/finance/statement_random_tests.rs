@@ -178,7 +178,9 @@ fn make(dice: &mut Dice) -> File {
         ("Debit", "Credit"),
         ("", "CR"),
     ]);
-    let balance_mark = style != Style::OnlyBalance && dice.percent(12);
+    // With an empty column for the marks of the payments, the only marks are those of the balance.
+    let is_silent = marks.0.is_empty() && truth.iter().all(|p| p.net < 0);
+    let balance_mark = style != Style::OnlyBalance && !is_silent && dice.percent(12);
     let zeros = dice.percent(20);
 
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -555,7 +557,8 @@ fn make(dice: &mut Dice) -> File {
     } else {
         csv(&text)
     };
-    let has = |place: usize| place > 0;
+    // A cut can take the lines below the table with it.
+    let has = |place: usize| place > 0 && (harm != Harm::Cut || place != 3);
     File {
         text: format!(
             "{} {style:?} {harm:?} newest_first={newest_first} above={above}\n{text}",
@@ -629,11 +632,15 @@ fn judge(file: &File) -> (Option<String>, String) {
     // Nothing in the file can show that its first or last payment is missing or wrong, if it has
     // no start or end balance.
     let n = file.truth.len();
+    let first = file.truth.iter().position(|p| p.shows_balance).unwrap_or(0);
     match file.harm {
         Harm::Lost(0) if file.start.is_none() => drop(wanted.remove(0)),
         Harm::Lost(i) if i == n - 1 && file.end.is_none() => drop(wanted.pop()),
-        Harm::Amount(0) | Harm::Turned(0) if file.start.is_none() && got.len() == n => {
-            wanted[0] = got[0].clone();
+        // Nor what is wrong above the first printed balance.
+        Harm::Amount(i) | Harm::Turned(i)
+            if file.start.is_none() && got.len() == n && i <= first =>
+        {
+            wanted[..=first].clone_from_slice(&got[..=first]);
         }
         Harm::Cut if got.len() + 1 == n => {
             let is_last = file.end.is_none() && got[..] == wanted[..n - 1];

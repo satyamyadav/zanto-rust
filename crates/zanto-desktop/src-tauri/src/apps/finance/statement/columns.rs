@@ -24,7 +24,15 @@ pub(super) fn settle(
     let rows: Vec<&Vec<String>> = lines
         .iter()
         .map(|(_, cells)| cells)
-        .filter(|cells| is_date(cell(cells, Some(&date))))
+        .filter(|cells| {
+            // Some banks print a date only once.
+            let is_paid = |f: &Field| {
+                fields
+                    .get(f)
+                    .is_some_and(|i| is_amount(cell(cells, Some(i))))
+            };
+            is_date(cell(cells, Some(&date))) || [Debit, Credit, Amount].iter().any(is_paid)
+        })
         .collect();
     let column = |i: usize| {
         rows.iter()
@@ -55,14 +63,10 @@ pub(super) fn settle(
     };
     // So it is if it is empty wherever the balance is.
     let goes_with_balance = |m: &usize| {
-        let is_empty = |r: &&Vec<String>, i: Option<&usize>| cell(r, i).is_empty();
+        let is_empty = |r: &Vec<String>, i: usize| cell(r, Some(&i)).is_empty();
         let pairs = || {
-            rows.iter().map(|r| {
-                (
-                    is_empty(r, Some(m)),
-                    is_empty(r, behind.map(|b| b - 1).as_ref()),
-                )
-            })
+            rows.iter()
+                .map(|r| (is_empty(r, *m), is_empty(r, m.saturating_sub(1))))
         };
         pairs().all(|(a, b)| a == b) && pairs().any(|(a, _)| a)
     };

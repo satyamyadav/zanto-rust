@@ -1,7 +1,7 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
-use super::{cell, is_date, printed, Field, Kind, Line, Raw};
+use super::{cell, is_date, printed, Field, Kind, Line, Raw, MONEY};
 use std::collections::BTreeMap;
 
 /// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
@@ -29,6 +29,24 @@ fn shape(text: &str) -> String {
     text.chars().map(sign).collect()
 }
 
+/// How short lines below a table begin.
+const BELOW: [&str; 14] = [
+    "",
+    "end",
+    "page",
+    "total",
+    "totals",
+    "note",
+    "notes",
+    "generated",
+    "printed",
+    "created",
+    "statement",
+    "copyright",
+    "disclaimer",
+    "thank",
+];
+
 /// The line on which the file is cut off, if it is. `width`: cells of the header.
 pub(super) fn cut_line(
     lines: &[(&Line, Vec<String>)],
@@ -53,11 +71,25 @@ pub(super) fn cut_line(
     };
     let begins = |i: usize| cells(i).first().map_or("", |c| c.trim());
     // "09/0" or "tx_00" begins like the payments do. A note below the table doesn't.
-    // "Corner shop,114" where the others have "Name,1037,…".
+    // "Corner sh" in the column for names, if it doesn't end the statement.
+    let is_name = |i: usize| {
+        let words: Vec<String> = begins(i).split(' ').map(str::to_lowercase).collect();
+        fields.get(&Field::Description) == Some(&0)
+            && cells(i).len() == 1
+            && matches!(kinds[i], Kind::Text)
+            && (1..5).contains(&words.len())
+            && !BELOW.contains(&words[0].trim_matches(|c: char| !c.is_alphanumeric()))
+            && !begins(i).ends_with(['.', ':', '*'])
+    };
+    // "Corner shop,114" where the others have "Name,1037,…". An amount can also be a sum.
+    let is_money = |k: usize| MONEY.iter().any(|f| fields.get(f) == Some(&k));
     let has_alike = |i: usize, o: usize| {
-        let pairs = cells(i).iter().zip(cells(o)).skip(1);
-        let mut filled = pairs.filter(|(own, _)| !own.trim().is_empty());
-        filled.any(|(own, other)| shape(other).starts_with(&shape(own)))
+        let mut pairs = cells(i).iter().zip(cells(o)).enumerate().skip(1);
+        pairs.any(|(k, (own, other))| {
+            own.contains(|c: char| c.is_ascii_digit())
+                && !is_money(k)
+                && shape(other).starts_with(&shape(own))
+        })
     };
     let is_payment = |i: usize| {
         let begins_alike = |o: usize| shape(begins(o)).starts_with(&shape(begins(i)));
@@ -70,7 +102,8 @@ pub(super) fn cut_line(
         paid.contains(&i)
             || begins(i).contains(|c: char| c.is_ascii_digit()) && others(i).any(begins_alike)
             || others(i).any(is_word_cut)
-            || others(i).any(|o| has_alike(i, o)) && !matches!(kinds[i], Kind::Other)
+            || others(i).any(|o| has_alike(i, o))
+            || is_name(i)
             || cells(i).iter().any(|c| is_date(c))
             // The rest of a name, or half a payment: all the other lines are whole.
             || begins(i).is_empty() && (first..i).all(|j| cells(j).len() >= width)

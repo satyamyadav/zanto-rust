@@ -151,7 +151,7 @@
     {#if result.status === "held"}
       <p>The balance doesn't add up. You can import the file and correct it then. Until that is done, it doesn't count.</p>
     {:else if result.status === "verified" && !result.openingConfirmed}
-      <p>The file has no balance at its start, so a mistake in the first payment can't be noticed.</p>
+      <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
     {/if}
     {#if result.pending}<p>{some(result.pending, "pending payment")} left out. They come with your next file.</p>{/if}
     {#each result.notes as note (note)}<p>{note}</p>{/each}

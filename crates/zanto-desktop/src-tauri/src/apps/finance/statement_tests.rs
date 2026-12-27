@@ -1696,6 +1696,16 @@ fn a_file_that_stops_in_the_middle_is_refused() {
         first.starts_with("cut_off: This file is not complete: line 2 "),
         "{first}"
     );
+    // The name first.
+    let names = "Description,Date,Amount\nTea,13/12/2026,-5.00\nBus,14/12/2026,-2.00\n";
+    for (cut, expected) in [
+        ("Corner sh", "cut_off"),
+        ("Corner shop,15", "cut_off"),
+        ("End of statement", "unverified"),
+    ] {
+        let found = said(&csv(&format!("{names}{cut}")), "bank USD", "{}");
+        assert!(found.starts_with(expected), "{cut}: {found}");
+    }
     // A line below the table is no payment.
     for note in [
         "",
