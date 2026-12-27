@@ -58,7 +58,7 @@ Private: `is_allowed` (prefix match), `expand_tilde`, `resolve` (tilde + canonic
 
 ### `session` — [session.rs](../../crates/zanto-core/src/session.rs)
 
-Persistence + context window.
+Chats in memory + context window.
 
 | Item | Role |
 |---|---|
@@ -68,13 +68,22 @@ Persistence + context window.
 | `Session::new(title, workspace)` | Fresh session with generated id |
 | `Session::effective_messages(policy)` | Messages to send (trimmed, no system msg) |
 | `auto_title(messages)` | First 60 chars of first user message |
+| `unix_now_pub()`, `format_ts_display(secs)` | Helpers |
+
+Private: `trim_to_turns`, `new_id` (timestamp + uuid suffix), `format_ts`, `is_leap`.
+
+### `store` — [store.rs](../../crates/zanto-core/src/store.rs)
+
+The database file and the saved chats in it.
+
+| Item | Role |
+|---|---|
+| `open_database(path)` | Checks, copies before an update, runs migrations |
+| `enum OpenError` | Damaged, newer, locked or no space |
 | `Store` | `Mutex<Connection>`; `unsafe impl Sync` |
 | `Store::open()` / `open_at(path)` | `$ZANTO_DB` or app-data; runs migrations |
 | `Store::{save_session, append_message, load_session, delete_session, list_sessions, last_session_id, find_by_prefix, clear}` | CRUD |
-| `db_path()`, `unix_now_pub()`, `format_ts_display(secs)` | Helpers |
-
-Private: `migrations()` (rusqlite_migration), `trim_to_turns`, `role_str`,
-`new_id` (timestamp + uuid suffix), `format_ts`, `is_leap`.
+| `db_path()`, `copy_database()`, `free_path()` | Helpers |
 
 ### `tools` — [tools/mod.rs](../../crates/zanto-core/src/tools/mod.rs)
 
@@ -121,7 +130,8 @@ Single file: [main.rs](../../crates/zanto-cli/src/main.rs).
 
 | Location | Coverage |
 |---|---|
-| `session.rs` `#[cfg(test)]` | Store CRUD, prefix lookup, context trimming, auto-title (12) |
+| `store.rs` `#[cfg(test)]` | Opening, updates, Store CRUD, prefix lookup |
+| `session.rs` `#[cfg(test)]` | Context trimming, auto-title |
 | `permissions.rs` `#[cfg(test)]` | tilde expand, allow/deny, grant caching (5) |
 | [zanto-cli/tests/e2e.rs](../../crates/zanto-cli/tests/e2e.rs) | 7 `#[ignore]` e2e tests, real Ollama, `ZANTO_DB` isolation |
 

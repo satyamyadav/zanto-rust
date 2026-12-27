@@ -772,7 +772,7 @@ mod tests {
         assert_ne!(Some(&dir), os_data_dir("zanto").as_ref());
         assert!(Settings::user_path().starts_with(&dir));
         assert!(project_config_path().starts_with(&dir));
-        assert!(crate::session::db_path().unwrap().starts_with(&dir));
+        assert!(crate::store::db_path().unwrap().starts_with(&dir));
         assert!(
             crate::context::skill_dir(crate::context::SkillScope::Global, None)
                 .unwrap()

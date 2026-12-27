@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 // without depending on genai directly.
 use crate::config::{self, Provider};
 use crate::permissions::PermissionGuard;
-use crate::session::{ContextPolicy, Session, Store};
+use crate::session::{ContextPolicy, Session};
+use crate::store::Store;
 use crate::tools::ToolService;
 use genai::adapter::AdapterKind;
 pub use genai::chat::Tool as GenaiTool;

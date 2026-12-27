@@ -155,5 +155,6 @@ rather than the session crashing.
 | Loop, ordering, fallback parser | [chat.rs](../../crates/zanto-core/src/chat.rs) |
 | Tool routing + readonly tag | [tools/mod.rs](../../crates/zanto-core/src/tools/mod.rs) |
 | Permission decision + path resolve | [permissions.rs](../../crates/zanto-core/src/permissions.rs) |
-| Persistence, trimming | [session.rs](../../crates/zanto-core/src/session.rs) |
+| Persistence | [store.rs](../../crates/zanto-core/src/store.rs) |
+| Trimming | [session.rs](../../crates/zanto-core/src/session.rs) |
 | Config merge + path resolve | [config.rs](../../crates/zanto-core/src/config.rs) |

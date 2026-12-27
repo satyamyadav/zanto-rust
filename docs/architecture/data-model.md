@@ -22,9 +22,15 @@ Per OS, the sessions DB resolves via `directories::ProjectDirs::from("", "", "za
 | Windows | `%APPDATA%\zanto\zanto.db` |
 
 Override with the `ZANTO_DB` env var (used by e2e tests for isolation) — see
-`Store::open()` in [session.rs](../../crates/zanto-core/src/session.rs).
+`db_path()` in [store.rs](../../crates/zanto-core/src/store.rs).
 
-## Settings — two layers, merged
+## Settings of the desktop app
+
+`settings.json` in the data folder, see
+[settings.rs](../../crates/zanto-core/src/settings.rs). One file, kept in memory; changed only
+through `SettingsFile::update()`. An unreadable file is never overwritten.
+
+## Settings of the command line version — two layers, merged
 
 In [config.rs](../../crates/zanto-core/src/config.rs), `Settings::load()`:
 
@@ -53,9 +59,10 @@ In [config.rs](../../crates/zanto-core/src/config.rs), `Settings::load()`:
 
 ## Sessions DB schema
 
-Managed by `rusqlite_migration` (`migrations()` in
-[session.rs](../../crates/zanto-core/src/session.rs)), applied with
-`to_latest()` on open. WAL + foreign keys enabled via `pragma_update`.
+Managed by `rusqlite_migration` in [store.rs](../../crates/zanto-core/src/store.rs).
+`open_database()` is the only way in, for chats and finance. It refuses a damaged, newer or
+foreign file without changing it, and saves `before-update-<date-time>.db` before the
+version goes up. WAL and foreign keys are on.
 
 ```sql
 -- migration 1

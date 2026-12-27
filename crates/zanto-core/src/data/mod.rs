@@ -4,7 +4,8 @@
 //! shared with sessions); each store is a table, mapped friendly-name → table in a
 //! `data_stores` meta-table.
 
-use crate::session::{db_path, unix_now_pub};
+use crate::session::unix_now_pub;
+use crate::store::{OpenError, db_path, open_database};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use std::sync::Mutex;
 pub enum DataError {
     Db(rusqlite::Error),
     Json(serde_json::Error),
-    Io(std::io::Error),
+    Open(OpenError),
     NoDataDir,
     UnknownStore(String),
     InvalidName(String),
@@ -30,7 +31,7 @@ impl std::fmt::Display for DataError {
         match self {
             Self::Db(e) => write!(f, "database error: {e}"),
             Self::Json(e) => write!(f, "json error: {e}"),
-            Self::Io(e) => write!(f, "io error: {e}"),
+            Self::Open(e) => write!(f, "{e}"),
             Self::NoDataDir => write!(f, "could not resolve app data directory"),
             Self::UnknownStore(s) => write!(f, "unknown store: {s}"),
             Self::InvalidName(s) => write!(f, "invalid store name: {s}"),
@@ -49,9 +50,9 @@ impl From<serde_json::Error> for DataError {
         Self::Json(e)
     }
 }
-impl From<std::io::Error> for DataError {
-    fn from(e: std::io::Error) -> Self {
-        Self::Io(e)
+impl From<OpenError> for DataError {
+    fn from(e: OpenError) -> Self {
+        Self::Open(e)
     }
 }
 
@@ -125,24 +126,13 @@ pub struct DataStore {
 }
 
 impl DataStore {
-    /// Open the data engine for a workspace against the OS-conventional `zanto.db`
-    /// (or `$ZANTO_DB` if set). Shares the file with sessions; uses only
-    /// `CREATE TABLE IF NOT EXISTS` so it never touches the session migration version.
+    /// Open `db_path()` for a workspace.
     pub fn open(workspace: &str) -> Result<Self, DataError> {
-        let path = match std::env::var("ZANTO_DB") {
-            Ok(v) => std::path::PathBuf::from(v),
-            Err(_) => db_path().map_err(|_| DataError::NoDataDir)?,
-        };
-        Self::open_at(&path, workspace)
+        Self::open_at(&db_path().ok_or(DataError::NoDataDir)?, workspace)
     }
 
     pub fn open_at(db_path: &Path, workspace: &str) -> Result<Self, DataError> {
-        if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let conn = Connection::open(db_path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let conn = open_database(db_path)?;
         conn.execute_batch(META_SCHEMA)?;
         Ok(DataStore {
             conn: Mutex::new(conn),

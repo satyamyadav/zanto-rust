@@ -2,7 +2,7 @@
 //! threads keep context cheaply.
 //!
 //! [`summarize_messages`] asks the model for a concise running summary of a slice
-//! of (older) messages. The result is stored via [`crate::session::Store::set_summary`]
+//! of (older) messages. The result is stored via [`crate::store::Store::set_summary`]
 //! and re-injected as a leading system note by
 //! [`crate::session::Session::effective_messages`] under
 //! [`crate::session::ContextPolicy::Summarize`].

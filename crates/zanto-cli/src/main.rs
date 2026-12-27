@@ -5,7 +5,8 @@ use std::sync::Arc;
 use zanto_core::chat::{ChatConfig, chat};
 use zanto_core::config::Settings;
 use zanto_core::permissions::{ApprovalResponse, Approver, PermissionGuard};
-use zanto_core::session::{ContextPolicy, Session, Store, auto_title, format_ts_display};
+use zanto_core::session::{ContextPolicy, Session, auto_title, format_ts_display};
+use zanto_core::store::Store;
 
 // ---- CLI definition ----
 
