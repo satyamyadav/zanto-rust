@@ -1,20 +1,40 @@
-// Density scales the whole layout (`app.css`). Light and dark: `mode-watcher`.
+// Light, dark and density. Rust keeps the choice; `mode-watcher` colours the window.
 
-export type Density = "compact" | "normal" | "relaxed";
+import { setMode } from "mode-watcher";
+import { ipc, type Look } from "$lib/ipc";
 
-const DENSITY_KEY = "zanto-density";
+/** The window kept these two itself before there was a settings file. */
+const THEME = "mode-watcher-mode";
+const DENSITY = "zanto-density";
+const MOVED = "zanto-look-moved";
 
-export const density = $state({ value: "normal" as Density });
-
-export function bootstrapDensity() {
-  const stored = localStorage.getItem(DENSITY_KEY);
-  density.value =
-    stored === "compact" || stored === "normal" || stored === "relaxed" ? stored : "normal";
-  document.documentElement.dataset.density = density.value;
+function oldLook(): Partial<Look> {
+  const [theme, density] = [localStorage.getItem(THEME), localStorage.getItem(DENSITY)];
+  return {
+    ...((theme === "light" || theme === "dark") && { theme }),
+    ...((density === "compact" || density === "relaxed") && { density }),
+  };
 }
 
-export function setDensity(value: Density) {
-  density.value = value;
-  localStorage.setItem(DENSITY_KEY, value);
-  document.documentElement.dataset.density = value;
+/** The saved look. An old choice of the window is taken over once. */
+export async function savedLook(): Promise<Look> {
+  if (localStorage.getItem(MOVED)) return ipc.getSettings();
+  const old = oldLook();
+  // First, so that the change it makes doesn't begin this again.
+  localStorage.setItem(MOVED, "1");
+  try {
+    if (Object.keys(old).length) await ipc.setLook(old);
+  } catch {
+    // The settings file can't be changed now. The next start tries again.
+    localStorage.removeItem(MOVED);
+    return { ...(await ipc.getSettings()), ...old };
+  }
+  localStorage.removeItem(DENSITY);
+  return ipc.getSettings();
+}
+
+export function show(look: Look) {
+  setMode(look.theme);
+  // Scales the whole layout (`app.css`).
+  document.documentElement.dataset.density = look.density;
 }
