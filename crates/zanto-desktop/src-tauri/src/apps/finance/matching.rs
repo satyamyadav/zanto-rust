@@ -3,8 +3,6 @@
 //! Only strong evidence links by itself; everything else counts twice until the user
 //! decides.
 
-use super::aggregate::date_ordinal;
-use super::money::{decimals, to_major};
 use super::*;
 use std::collections::HashSet;
 
@@ -30,6 +28,8 @@ struct Fact {
     amount: i64,
     is_in: bool,
     balance: Option<i64>,
+    /// The user deleted it. It still answers for its row, but nobody is asked about it.
+    deleted: bool,
 }
 
 /// One side of a possible transfer.
@@ -288,7 +288,7 @@ pub(super) fn link_statement(
     }
     let done: HashSet<i64> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
     new.retain(|f| !done.contains(&f.txn));
-    old.retain(|f| !done.contains(&f.txn));
+    old.retain(|f| !done.contains(&f.txn) && !f.deleted);
 
     let mut waiting = suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
     waiting += link_transfers(
@@ -310,17 +310,22 @@ pub(super) fn recheck(c: &Connection, ws: &str, txn: i64) -> rusqlite::Result<()
         "DELETE FROM fin_matches WHERE status = 'suggested' AND ?1 IN (first_id, second_id)",
         [txn],
     )?;
-    let (account, date): (i64, String) = c.query_row(
-        "SELECT account_id, transaction_date FROM fin_transactions WHERE id = ?1",
+    // Its statement rows keep the day and account of the file, whatever the user changed.
+    let (account, start, end): (i64, String, String) = c.query_row(
+        "SELECT COALESCE(s.account_id, t.account_id), MIN(t.transaction_date, COALESCE(MIN(r.row_date), '9')),
+                MAX(t.transaction_date, COALESCE(MAX(r.row_date), ''))
+         FROM fin_transactions t LEFT JOIN fin_statement_rows r ON r.transaction_id = t.id
+         LEFT JOIN fin_statements s ON s.id = r.statement_id WHERE t.id = ?1",
         [txn],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &date, &date)?
+    let (new, old): (Vec<Fact>, Vec<Fact>) = facts(c, account, &start, &end)?
         .into_iter()
+        .filter(|f| !f.deleted)
         .partition(|f| f.txn == txn);
     suggest(c, ws, &likely(&new, &old, &known(c, ws, "same")?))?;
     tidy(c, txn)?;
-    link_transfers(c, ws, Some(HashSet::from([txn])), &date, &date)?;
+    link_transfers(c, ws, Some(HashSet::from([txn])), &start, &end)?;
     Ok(())
 }
 
@@ -345,10 +350,10 @@ fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Resu
             "SELECT r.transaction_id, s.id, s.period_start, s.period_end, COALESCE(r.fixed_date, r.row_date) AS day,
                     COALESCE(r.fixed_description, r.description), r.reference,
                     COALESCE(r.fixed_amount_minor, r.amount_minor), COALESCE(r.fixed_direction, r.direction) = 'in',
-                    r.balance_minor
+                    r.balance_minor, t.deleted_at IS NOT NULL
              FROM fin_statements s JOIN fin_statement_rows r ON r.statement_id = s.id
-             WHERE s.account_id = ?1 AND r.transaction_id IS NOT NULL
-               AND day BETWEEN date(?2, ?4) AND date(?3, ?5)
+             JOIN fin_transactions t ON t.id = r.transaction_id
+             WHERE s.account_id = ?1 AND day BETWEEN date(?2, ?4) AND date(?3, ?5)
              ORDER BY s.id, r.position",
         )?
         .query_map(params![account, start, end, format!("-{WINDOW} days"), format!("+{WINDOW} days")], |r| {
@@ -361,12 +366,13 @@ fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Resu
                 amount: r.get(7)?,
                 is_in: r.get(8)?,
                 balance: r.get(9)?,
+                deleted: r.get(10)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let typed = c
         .prepare(
-            "SELECT t.id, t.transaction_date, t.merchant, t.amount_minor, t.direction = 'in' FROM fin_transactions t
+            "SELECT t.id, t.transaction_date, t.merchant, t.amount_minor, t.direction = 'in' FROM fin_ledger t
              WHERE t.account_id = ?1 AND t.transaction_date BETWEEN date(?2, ?4) AND date(?3, ?5)
                AND NOT EXISTS(SELECT 1 FROM fin_statement_rows r WHERE r.transaction_id = t.id)
              ORDER BY t.id",
@@ -381,6 +387,7 @@ fn facts(c: &Connection, account: i64, start: &str, end: &str) -> rusqlite::Resu
                 amount: r.get(3)?,
                 is_in: r.get(4)?,
                 balance: None,
+                deleted: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -407,7 +414,7 @@ fn suggest(
     Ok(pairs.len())
 }
 
-fn insert_match(
+pub(super) fn insert_match(
     c: &Connection,
     ws: &str,
     kind: &str,
@@ -435,7 +442,7 @@ fn link_transfers(
             "SELECT t.id, t.account_id, a.currency, t.transaction_date, t.amount_minor, t.direction = 'in',
                     COALESCE((SELECT r.reference FROM fin_statement_rows r
                               WHERE r.transaction_id = t.id AND r.reference != '' LIMIT 1), '')
-             FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+             FROM fin_ledger t JOIN fin_accounts a ON a.id = t.account_id
              WHERE t.workspace = ?1 AND t.transfer_id IS NULL
                AND t.transaction_date BETWEEN date(?2, ?4) AND date(?3, ?5)
              ORDER BY t.id",
@@ -474,16 +481,25 @@ fn link_transfers(
     Ok(waiting)
 }
 
-/// Two entries are one transaction: keep the first with its category, date and text, and
-/// let it stand for the rows of both.
+/// Two entries are one transaction: keep the first with its date and text, and let it
+/// stand for the rows of both.
 fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
     c.prepare_cached(
         "UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2",
     )?
     .execute([keep, extra])?;
-    c.prepare_cached("UPDATE fin_transactions SET category_id = COALESCE(category_id, (SELECT category_id FROM fin_transactions WHERE id = ?2))
-         WHERE id = ?1")?.execute([keep, extra],
-    )?;
+    // What the user typed comes first (`a`); the other one fills what is missing.
+    c.prepare_cached(
+        "UPDATE fin_transactions AS t SET source = a.source,
+           notes = CASE a.notes WHEN '' THEN b.notes ELSE a.notes END,
+           excluded = COALESCE(a.excluded, b.excluded), edited_at = COALESCE(t.edited_at, a.edited_at, b.edited_at),
+           after_anchor = MAX(a.after_anchor, b.after_anchor), category_id = COALESCE(a.category_id, b.category_id),
+           category_by = CASE WHEN a.category_id IS NULL THEN b.category_by ELSE a.category_by END
+         FROM fin_transactions a, fin_transactions b
+         WHERE t.id = ?1 AND a.id IN (?1, ?2) AND b.id = ?1 + ?2 - a.id
+           AND a.id = (SELECT id FROM fin_transactions WHERE id IN (?1, ?2) ORDER BY source = 'manual' DESC, id = ?1 DESC LIMIT 1)",
+    )?
+    .execute([keep, extra])?;
 
     let transfer_of = |id: i64| {
         c.prepare_cached("SELECT transfer_id FROM fin_transactions WHERE id = ?1")?
@@ -526,14 +542,14 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
     tidy(c, keep)
 }
 
-fn make_transfer(c: &Connection, ws: &str, from: i64, to: i64) -> rusqlite::Result<()> {
+pub(super) fn make_transfer(c: &Connection, ws: &str, from: i64, to: i64) -> rusqlite::Result<()> {
     c.execute(
         "INSERT INTO fin_transfers (workspace, transfer_date) SELECT ?1, transaction_date FROM fin_transactions WHERE id = ?2",
         params![ws, from],
     )?;
     let id = c.last_insert_rowid();
     c.execute(
-        "UPDATE fin_transactions SET transfer_id = ?1 WHERE id IN (?2, ?3)",
+        "UPDATE fin_transactions SET transfer_id = ?1, excluded = NULL WHERE id IN (?2, ?3)",
         [id, from, to],
     )?;
     tidy(c, from)?;
@@ -647,59 +663,6 @@ fn decide(
         return Err("this was already decided".to_string());
     }
     list_reviews(data)
-}
-
-/// How far the totals can be trusted, for one currency or all.
-pub(super) fn quality(c: &Connection, ws: &str, currency: Option<&str>) -> rusqlite::Result<Value> {
-    let waiting: i64 = c.query_row(
-        "SELECT COUNT(*) FROM fin_matches m WHERE m.workspace = ?1 AND m.status = 'suggested'
-           AND (?2 IS NULL OR EXISTS(SELECT 1 FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
-                                     WHERE t.id IN (m.first_id, m.second_id) AND a.currency = ?2))",
-        params![ws, currency],
-        |r| r.get(0),
-    )?;
-    // account, status, start, end, opening, closing
-    type Known = (String, String, String, String, Option<i64>, Option<i64>);
-    let statements: Vec<Known> = c
-        .prepare(
-            "SELECT a.name, s.status, s.period_start, s.period_end, s.opening_minor, s.closing_minor
-             FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
-             WHERE s.workspace = ?1 AND (?2 IS NULL OR a.currency = ?2)
-             ORDER BY a.id, s.period_start, s.period_end",
-        )?
-        .query_map(params![ws, currency], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let count = |wanted: &[&str]| {
-        statements
-            .iter()
-            .filter(|s| wanted.contains(&s.1.as_str()))
-            .count()
-    };
-
-    let mut gaps = Vec::new();
-    // The statement that reaches furthest so far: account, end, closing balance.
-    let mut last: Option<(&str, &str, Option<i64>)> = None;
-    for (account, status, start, end, opening, closing) in &statements {
-        if status == "held" {
-            continue;
-        }
-        if let Some((_, until, before)) = last.filter(|l| l.0 == account) {
-            if start.as_str() > until && before.is_some() && opening.is_some() && before != *opening
-            {
-                gaps.push(json!({ "account": account, "from": until, "to": start }));
-            }
-            if end.as_str() <= until {
-                continue;
-            }
-        }
-        last = Some((account, end, *closing));
-    }
-    Ok(json!({
-        "matches_waiting": waiting, "held_statements": count(&["held"]),
-        "unverified_statements": count(&["unverified", "accepted"]), "gaps": gaps,
-    }))
 }
 
 #[cfg(test)]

@@ -1,22 +1,21 @@
 use super::*;
+use zanto_core::rusqlite::types::ValueRef;
 
 #[test]
-fn schema_created_and_seeds_default_categories() {
-    let (app, ds, _dir) = app_and_store();
-    // First access ensures schema + seeds.
-    app.query(&ds, "profile", json!({})).unwrap();
-    let cats = ds.with_conn(|c| category_names(c, "/ws")).unwrap();
-    for d in super::super::schema::DEFAULT_EXPENSE_CATEGORIES {
-        assert!(cats.iter().any(|n| n == d), "missing seeded category {d}");
-    }
-    assert!(cats.iter().any(|n| n == "income"));
+fn a_new_installation_starts_with_categories_and_no_account() {
+    let f = app_and_store();
+    let list = ask(&f, "categories", json!({}))["categories"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 16);
+    assert_eq!(find(&list, "name", "Salary")["type"], "income");
+    assert_eq!(find(&list, "name", "Cash")["type"], "expense");
+    assert_eq!(ask(&f, "accounts", json!({}))["accounts"], json!([]));
 }
 
 #[test]
 fn fk_rejects_orphan_transaction() {
-    let (app, ds, _dir) = app_and_store();
-    app.query(&ds, "profile", json!({})).unwrap(); // ensure schema
-                                                   // account_id 9999 doesn't exist → FK violation.
+    let (_app, ds, _dir) = app_and_store();
+    open(&ds).unwrap(); // ensure schema
+                        // account_id 9999 doesn't exist → FK violation.
     let err = ds.with_conn(|c| {
         c.execute(
             "INSERT INTO fin_transactions
@@ -67,13 +66,8 @@ const OLD_DATA: &str = "
 
 fn old_database(data: &str) -> (FinanceApp, DataStore, TempDir) {
     let (app, ds, dir) = app_and_store();
-    ds.with_conn(|c| {
-        c.execute_batch(&format!(
-            "{}{data}",
-            include_str!("../testdata/schema_v1.sql")
-        ))
-    })
-    .unwrap();
+    ds.with_conn(|c| c.execute_batch(&format!("{}{data}", include_str!("../testdata/beta3.sql"))))
+        .unwrap();
     (app, ds, dir)
 }
 
@@ -81,7 +75,7 @@ fn copies(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|f| f.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.starts_with("zanto-before-finance-v2"))
+        .filter(|n| n.starts_with("zanto-before-finance-v2") || n.starts_with("before-update"))
         .collect();
     names.sort();
     names
@@ -90,61 +84,305 @@ fn copies(dir: &TempDir) -> Vec<String> {
 #[test]
 fn old_tables_are_copied_once_then_replaced() {
     let (app, ds, dir) = old_database(OLD_DATA);
-    std::fs::write(dir.path().join("zanto-before-finance-v2.db"), "not ours").unwrap();
     let accounts = app.query(&ds, "accounts", json!({})).unwrap();
     assert_eq!(accounts["accounts"], json!([]));
-    app.action(&ds, "add_transaction", json!({ "amount": 5 }))
-        .unwrap();
+    save_account(&app, &ds, json!({ "name": "New" }));
     let other_tables: i64 = ds
         .with_conn(|c| c.query_row("SELECT COUNT(*) FROM data_stores", [], |r| r.get(0)))
         .unwrap();
     assert_eq!(other_tables, 1, "only finance tables may be dropped");
 
-    // An existing file is never overwritten, and the copy holds the old rows.
-    assert_eq!(
-        copies(&dir),
-        ["zanto-before-finance-v2-2.db", "zanto-before-finance-v2.db"]
-    );
-    assert_eq!(
-        std::fs::read(dir.path().join("zanto-before-finance-v2.db")).unwrap(),
-        b"not ours"
-    );
-    let copy = Connection::open(dir.path().join("zanto-before-finance-v2-2.db")).unwrap();
+    // The copy holds the old rows.
+    let names = copies(&dir);
+    assert_eq!(names.len(), 1);
+    let copy = Connection::open(dir.path().join(&names[0])).unwrap();
     let old: f64 = copy
         .query_row("SELECT amount FROM fin_transactions", [], |r| r.get(0))
         .unwrap();
     assert_eq!(old, 3.5);
 
     // The next start changes nothing.
-    let rows = FinanceApp::default()
-        .query(&ds, "list_transactions", json!({}))
+    let list = FinanceApp::default()
+        .query(&ds, "accounts", json!({}))
         .unwrap();
-    assert_eq!(rows["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(copies(&dir).len(), 2);
+    assert_eq!(list["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(copies(&dir).len(), 1);
 }
 
 #[test]
 fn empty_old_tables_are_replaced_without_a_copy() {
     let (app, ds, dir) = old_database("");
-    app.action(&ds, "add_transaction", json!({ "amount": 5 }))
-        .unwrap();
+    save_account(&app, &ds, json!({ "name": "New" }));
     assert!(copies(&dir).is_empty());
 }
 
 #[cfg(unix)]
 #[test]
 fn a_failed_copy_changes_nothing() {
-    use std::os::unix::fs::symlink;
-    let (app, ds, dir) = old_database(OLD_DATA);
-    // A link to a missing folder looks free but can't be written.
-    symlink(
-        dir.path().join("missing/x.db"),
-        dir.path().join("zanto-before-finance-v2.db"),
-    )
+    use std::os::unix::fs::PermissionsExt;
+    for (app, ds, dir) in [old_database(OLD_DATA), version_1()] {
+        let tables = "SELECT name, sql FROM sqlite_schema ORDER BY name";
+        let before = rows(&ds, tables);
+        let writable = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        writable(0o555);
+        let refused = app.query(&ds, "accounts", json!({}));
+        writable(0o755);
+        assert!(refused.is_err());
+        assert_eq!(rows(&ds, tables), before);
+    }
+}
+
+/// A database of version 1 with a year's end of invented data (`testdata/version1.sql`).
+fn version_1() -> (FinanceApp, DataStore, TempDir) {
+    let (app, ds, dir) = app_and_store();
+    ds.with_conn(|c| {
+        c.execute_batch("PRAGMA foreign_keys = OFF")?;
+        c.execute_batch(include_str!("../testdata/version1.sql"))?;
+        c.execute_batch("PRAGMA foreign_keys = ON")
+    })
     .unwrap();
-    assert!(app.query(&ds, "accounts", json!({})).is_err());
-    let kept: i64 = ds
-        .with_conn(|c| c.query_row("SELECT COUNT(*) FROM fin_transactions", [], |r| r.get(0)))
+    (app, ds, dir)
+}
+
+fn all_rows(c: &Connection, query: &str) -> String {
+    let mut read = c.prepare(query).unwrap();
+    let columns = read.column_count();
+    let rows: Vec<String> = read
+        .query_map([], |r| {
+            let values: Vec<String> = (0..columns)
+                .map(|i| match r.get_ref(i).unwrap() {
+                    ValueRef::Null => "-".to_string(),
+                    ValueRef::Integer(n) => n.to_string(),
+                    v => v.as_str().unwrap().to_string(),
+                })
+                .collect();
+            Ok(values.join("|"))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(kept, 1);
+    rows.join("\n")
+}
+
+fn rows(ds: &DataStore, query: &str) -> String {
+    ds.with_conn(|c| Ok(all_rows(c, query))).unwrap()
+}
+
+#[test]
+fn version_1_becomes_version_2_with_the_same_balances() {
+    let (_, ds, dir) = version_1();
+    open(&ds).unwrap();
+    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "2");
+
+    // What today's code of version 1 showed for this data.
+    let balances = ds.with_conn(|c| balances(c, "/ws", "2026-12-27")).unwrap();
+    let balances: Vec<i64> = (1..=5).map(|id| balances[&id]).collect();
+    assert_eq!(balances, [903177, -29348, 151200, 5350, 25000]);
+
+    // From a statement; typed without a date; without payments (yesterday); 0 is no balance.
+    let yesterday = rows(&ds, "SELECT date('now', 'localtime', '-1 day')");
+    assert_eq!(
+        rows(&ds, "SELECT anchor_minor, anchor_date, anchor_at, anchor_statement_id FROM fin_accounts ORDER BY id"),
+        format!("880867|2026-09-30|-|1\n-41235|2026-10-01|-|-\n150000|2026-11-29|-|-\n-|-|-|-\n25000|{yesterday}|-|-")
+    );
+    // The oldest of equal rules stays, and there can't be a second one again.
+    assert_eq!(
+        rows(&ds, "SELECT id, merchant_contains, category_id FROM fin_category_rules WHERE merchant_contains = 'zorblat'"),
+        "1|zorblat|1"
+    );
+    let twice = "INSERT INTO fin_category_rules (workspace, merchant_contains, category_id) VALUES ('/ws', 'zorblat', 2)";
+    assert!(ds.with_conn(|c| c.execute_batch(twice)).is_err());
+    // No rule changes an old category. A card payment with one stays a payment.
+    assert_eq!(
+        rows(&ds, "SELECT DISTINCT category_id IS NULL, category_by, merchant LIKE '%payment%' FROM fin_transactions
+                   WHERE account_id != 1 ORDER BY 1, 2"),
+        "0|file|1\n0|user|0\n1|-|0"
+    );
+    assert_eq!(
+        rows(&ds, "SELECT COUNT(*) FROM fin_goals WHERE account_id = 3"),
+        "2"
+    );
+    assert_eq!(rows(&ds, "SELECT COUNT(*) FROM fin_goals"), "3");
+    assert_eq!(
+        rows(
+            &ds,
+            "SELECT COUNT(*) FROM fin_matches WHERE status = 'suggested'"
+        ),
+        "2"
+    );
+    assert_eq!(
+        rows(
+            &ds,
+            "SELECT COUNT(*), COUNT(transaction_id) FROM fin_statement_rows"
+        ),
+        "66|64"
+    );
+    assert_eq!(rows(&ds, "SELECT COUNT(*) FROM fin_operations"), "0");
+    assert_eq!(rows(&ds, "SELECT COUNT(*) FROM fin_changes"), "0");
+    assert_eq!(
+        rows(
+            &ds,
+            "SELECT name FROM data_stores WHERE name = 'finance_widgets'"
+        ),
+        ""
+    );
+    assert_eq!(
+        rows(
+            &ds,
+            "SELECT name FROM sqlite_schema WHERE name LIKE '%widgets%'"
+        ),
+        ""
+    );
+    assert_eq!(rows(&ds, "PRAGMA foreign_key_check"), "");
+
+    // The copy is the database before.
+    let names = copies(&dir);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].starts_with("before-update-"), "{names:?}");
+    let copy = Connection::open(dir.path().join(&names[0])).unwrap();
+    assert_eq!(
+        all_rows(&copy, "SELECT COUNT(*) FROM fin_transactions"),
+        "70"
+    );
+    assert_eq!(
+        all_rows(
+            &copy,
+            "SELECT name FROM sqlite_schema WHERE name = 'fin_schema'"
+        ),
+        ""
+    );
+
+    // The next start changes nothing and makes no copy.
+    drop(ds);
+    let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
+    open(&ds).unwrap();
+    assert_eq!(copies(&dir).len(), 1);
+}
+
+#[test]
+fn the_updated_tables_are_those_of_a_new_database() {
+    let tables = "SELECT m.type, m.name, p.name, p.type, p.\"notnull\", p.dflt_value
+                  FROM sqlite_schema m LEFT JOIN pragma_table_info(m.name) p
+                  WHERE m.name LIKE '%fin_%' ORDER BY m.name, p.cid";
+    let (_, new, _dir) = app_and_store();
+    open(&new).unwrap();
+    for old in [version_1(), old_database(OLD_DATA), old_database("")] {
+        open(&old.1).unwrap();
+        assert_eq!(rows(&old.1, tables), rows(&new, tables));
+    }
+}
+
+#[test]
+fn a_failed_update_changes_nothing() {
+    let (_, ds, dir) = version_1();
+    // The last steps of the update can't work.
+    ds.with_conn(|c| c.execute_batch("CREATE VIEW fin_ledger AS SELECT 1"))
+        .unwrap();
+    let everything = "SELECT type, name, sql FROM sqlite_schema ORDER BY name";
+    let data = "SELECT id, opening_minor FROM fin_accounts UNION ALL SELECT id, category_id FROM fin_category_rules";
+    let before = (rows(&ds, everything), rows(&ds, data));
+    assert!(open(&ds).is_err());
+    assert_eq!((rows(&ds, everything), rows(&ds, data)), before);
+    assert!(copies(&dir).is_empty(), "each new try would leave one more");
+    // It works as soon as the reason is gone.
+    ds.with_conn(|c| c.execute_batch("DROP VIEW fin_ledger"))
+        .unwrap();
+    open(&ds).unwrap();
+}
+
+#[test]
+fn data_of_a_newer_zanto_is_refused_unchanged() {
+    let (app, ds, dir) = version_1();
+    open(&ds).unwrap();
+    ds.with_conn(|c| {
+        c.execute_batch("UPDATE fin_schema SET version = 3; PRAGMA wal_checkpoint(TRUNCATE)")
+    })
+    .unwrap();
+    drop(ds);
+    let file = dir.path().join("test.db");
+    let before = std::fs::read(&file).unwrap();
+    let ds = DataStore::open_at(&file, "/ws").unwrap();
+    assert!(matches!(open(&ds), Err(OpenError::Newer)));
+    let error = app.query(&ds, "accounts", json!({})).unwrap_err();
+    assert!(error.contains("newer zanto"), "{error}");
+    drop(ds);
+    assert!(std::fs::read(&file).unwrap() == before);
+    assert_eq!(copies(&dir).len(), 1, "only the one of the update before");
+}
+
+/// Income and spending per account and month: `(account, month, income, spent)`.
+type Totals = Vec<(i64, String, i64, i64)>;
+
+#[test]
+fn an_update_keeps_the_totals_of_each_month() {
+    let (_, ds, _dir) = version_1();
+    // Cashback on a card. "Friend paid back" with the category dining is there already.
+    let cashback = "INSERT INTO fin_transactions (workspace, account_id, category_id, amount_minor, direction, merchant, transaction_date, created_at)
+                    VALUES ('/ws', 2, 8, 500, 'in', 'Cashback', '2026-12-10', 0)";
+    ds.with_conn(|c| c.execute_batch(cashback)).unwrap();
+    let read = |c: &Connection, query: &str| -> rusqlite::Result<Totals> {
+        c.prepare(query)?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect()
+    };
+    // The rules of version 1: all money in is income, on a card a refund or a payment.
+    let before = "SELECT t.account_id, substr(t.transaction_date, 1, 7),
+                         SUM(CASE WHEN t.direction = 'in' AND a.type != 'credit' THEN t.amount_minor ELSE 0 END),
+                         SUM(CASE WHEN t.direction = 'out' THEN t.amount_minor WHEN a.type = 'credit' THEN -t.amount_minor ELSE 0 END)
+                  FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+                  WHERE t.transfer_id IS NULL AND NOT (a.type = 'credit' AND t.direction = 'in' AND t.merchant LIKE '%payment%')
+                  GROUP BY 1, 2 ORDER BY 1, 2";
+    let mut want = ds.with_conn(|c| read(c, before)).unwrap();
+    open(&ds).unwrap();
+    let counted = Filter {
+        counts: Some("both".into()),
+        ..Default::default()
+    };
+    let after = ds.with_conn(|c| {
+        let found = Found::new(c, "/ws", &counted).map_err(|e| e.0).unwrap();
+        let columns = "account_id, substr(date, 1, 7), SUM(CASE kind WHEN 'income' THEN amount ELSE 0 END),
+                       SUM(CASE WHEN kind = 'income' THEN 0 WHEN direction = 'out' THEN amount ELSE -amount END)";
+        found.read(c, columns, "GROUP BY 1, 2 ORDER BY 1, 2", |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+    });
+    // The two exceptions: the friend's money is a refund now, and the cashback is income.
+    for (account, income, spent) in [(4, -2000, -2000), (2, 500, 500)] {
+        let row = want
+            .iter_mut()
+            .find(|t| t.0 == account && t.1 == "2026-12")
+            .unwrap();
+        row.2 += income;
+        row.3 += spent;
+    }
+    assert_eq!(after.unwrap(), want);
+    assert!(want.len() >= 6, "{want:?}");
+}
+
+#[test]
+fn an_update_keeps_the_main_currency_that_was_shown() {
+    let profile = "SELECT currency, monthly_income_minor FROM fin_profile";
+    for (change, want) in [
+        ("SELECT 1", "USD|335000"),
+        ("UPDATE fin_profile SET currency = 'GBP'", "USD|-"),
+        ("UPDATE fin_profile SET currency = 'EUR'", "EUR|335000"),
+        ("UPDATE fin_profile SET monthly_income_minor = 0", "USD|-"),
+    ] {
+        let (_, ds, _dir) = version_1();
+        ds.with_conn(|c| c.execute_batch(change)).unwrap();
+        open(&ds).unwrap();
+        assert_eq!(rows(&ds, profile), want, "{change}");
+    }
+}
+
+#[test]
+fn a_held_statement_gives_no_balance_in_the_update() {
+    let (_, ds, _dir) = version_1();
+    ds.with_conn(|c| c.execute_batch("UPDATE fin_statements SET status = 'held' WHERE id = 1"))
+        .unwrap();
+    open(&ds).unwrap();
+    let anchor = "SELECT anchor_minor, anchor_statement_id FROM fin_accounts WHERE id = 1";
+    assert_eq!(rows(&ds, anchor), "880867|-");
 }

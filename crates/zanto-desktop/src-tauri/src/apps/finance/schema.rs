@@ -1,18 +1,19 @@
-//! Typed SQLite schema for the finance app (W5). Replaces the schemaless JSON
-//! `DataStore` blobs with real `fin_*` tables — foreign keys + CHECK constraints
-//! the JSON store can't enforce. Created idempotently over the same connection
-//! `DataStore` already holds (via `DataStore::with_conn`), so it shares the WAL
-//! file with sessions/JSON-stores and never touches their migration version.
+//! The finance tables (`fin_*`) and their versions. They are in the same file as the
+//! chats, which have a version of their own (`zanto_core::store`).
 //!
-//! Scoping: the app is single-user/local-first, but the engine isolates by
-//! `workspace`, so top-level tables carry a `workspace` column and all queries
-//! filter by it — matching how the JSON stores stay workspace-isolated.
+//! Version 0 is v1.0.0-beta.3, version 1 had no number, `fin_schema` holds it since.
+//! Rows belong to a `workspace`; there is only one today.
 
-use zanto_core::rusqlite::{self, Connection, Transaction, TransactionBehavior};
+use super::*;
+use rusqlite::{Transaction, TransactionBehavior};
+use std::path::Path;
+use zanto_core::store::copy_database;
 
-/// Idempotent DDL. Money is whole numbers in the account currency's smallest unit.
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS fin_categories (
+const VERSION: i64 = 2;
+
+/// Money is whole numbers in the account currency's smallest unit. `VERSION_2` follows.
+const VERSION_1: &str = "
+CREATE TABLE fin_categories (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace  TEXT NOT NULL,
     parent_id  INTEGER REFERENCES fin_categories(id),
@@ -21,7 +22,7 @@ CREATE TABLE IF NOT EXISTS fin_categories (
     UNIQUE(workspace, name)
 );
 
-CREATE TABLE IF NOT EXISTS fin_accounts (
+CREATE TABLE fin_accounts (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace     TEXT NOT NULL,
     name          TEXT NOT NULL,
@@ -33,13 +34,13 @@ CREATE TABLE IF NOT EXISTS fin_accounts (
 );
 
 -- A transfer is two fin_transactions rows, one out and one in, sharing transfer_id.
-CREATE TABLE IF NOT EXISTS fin_transfers (
+CREATE TABLE fin_transfers (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace     TEXT NOT NULL,
     transfer_date TEXT NOT NULL CHECK(transfer_date IS date(transfer_date))
 );
 
-CREATE TABLE IF NOT EXISTS fin_transactions (
+CREATE TABLE fin_transactions (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace        TEXT NOT NULL,
     account_id       INTEGER NOT NULL REFERENCES fin_accounts(id),
@@ -53,14 +54,14 @@ CREATE TABLE IF NOT EXISTS fin_transactions (
     source           TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual','import')),
     created_at       INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_fin_txn_ws_date  ON fin_transactions(workspace, transaction_date);
-CREATE INDEX IF NOT EXISTS idx_fin_txn_account  ON fin_transactions(account_id);
-CREATE INDEX IF NOT EXISTS idx_fin_txn_category ON fin_transactions(category_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_txn_transfer
+CREATE INDEX idx_fin_txn_ws_date  ON fin_transactions(workspace, transaction_date);
+CREATE INDEX idx_fin_txn_account  ON fin_transactions(account_id);
+CREATE INDEX idx_fin_txn_category ON fin_transactions(category_id);
+CREATE UNIQUE INDEX idx_fin_txn_transfer
     ON fin_transactions(transfer_id, direction) WHERE transfer_id IS NOT NULL;
 
 -- An imported file. A held one's rows are not in fin_transactions.
-CREATE TABLE IF NOT EXISTS fin_statements (
+CREATE TABLE fin_statements (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace     TEXT NOT NULL,
     account_id    INTEGER NOT NULL REFERENCES fin_accounts(id),
@@ -74,10 +75,10 @@ CREATE TABLE IF NOT EXISTS fin_statements (
     created_at    INTEGER NOT NULL,
     UNIQUE(workspace, file_sha256)
 );
-CREATE INDEX IF NOT EXISTS idx_fin_stmt_account ON fin_statements(account_id);
+CREATE INDEX idx_fin_stmt_account ON fin_statements(account_id);
 
 -- What the file says never changes; the user's corrections are in the fixed_* columns.
-CREATE TABLE IF NOT EXISTS fin_statement_rows (
+CREATE TABLE fin_statement_rows (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     statement_id       INTEGER NOT NULL REFERENCES fin_statements(id) ON DELETE CASCADE,
     position           INTEGER NOT NULL,
@@ -98,11 +99,11 @@ CREATE TABLE IF NOT EXISTS fin_statement_rows (
     ignored            INTEGER NOT NULL DEFAULT 0,
     transaction_id     INTEGER REFERENCES fin_transactions(id) ON DELETE SET NULL
 );
-CREATE INDEX IF NOT EXISTS idx_fin_row_statement   ON fin_statement_rows(statement_id, position);
-CREATE INDEX IF NOT EXISTS idx_fin_row_transaction ON fin_statement_rows(transaction_id);
+CREATE INDEX idx_fin_row_statement   ON fin_statement_rows(statement_id, position);
+CREATE INDEX idx_fin_row_transaction ON fin_statement_rows(transaction_id);
 
 -- How one account's files of one layout are read.
-CREATE TABLE IF NOT EXISTS fin_layouts (
+CREATE TABLE fin_layouts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id   INTEGER NOT NULL REFERENCES fin_accounts(id) ON DELETE CASCADE,
     fingerprint  TEXT NOT NULL,
@@ -112,7 +113,7 @@ CREATE TABLE IF NOT EXISTS fin_layouts (
 
 -- Two entries that may be one ('same', older first), or a transfer (out, in). A confirmed
 -- one is not kept: the entries are merged, or share a transfer_id.
-CREATE TABLE IF NOT EXISTS fin_matches (
+CREATE TABLE fin_matches (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace TEXT NOT NULL,
     kind      TEXT NOT NULL CHECK(kind IN ('same','transfer')),
@@ -122,11 +123,11 @@ CREATE TABLE IF NOT EXISTS fin_matches (
     reason    TEXT NOT NULL,
     UNIQUE(kind, first_id, second_id)
 );
-CREATE INDEX IF NOT EXISTS idx_fin_match_first  ON fin_matches(first_id);
-CREATE INDEX IF NOT EXISTS idx_fin_match_second ON fin_matches(second_id);
+CREATE INDEX idx_fin_match_first  ON fin_matches(first_id);
+CREATE INDEX idx_fin_match_second ON fin_matches(second_id);
 
 -- Typed by the user: 1 unit of from_currency is rate_e8 / 100,000,000 of to_currency.
-CREATE TABLE IF NOT EXISTS fin_rates (
+CREATE TABLE fin_rates (
     workspace     TEXT NOT NULL,
     from_currency TEXT NOT NULL,
     to_currency   TEXT NOT NULL,
@@ -136,14 +137,14 @@ CREATE TABLE IF NOT EXISTS fin_rates (
 );
 
 -- What the user or the AI did, and each row it changed, for undo (`undo.rs`).
-CREATE TABLE IF NOT EXISTS fin_operations (
+CREATE TABLE fin_operations (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace  TEXT NOT NULL,
     label      TEXT NOT NULL,
     made_by    TEXT NOT NULL CHECK(made_by IN ('user','ai')),
     created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS fin_changes (
+CREATE TABLE fin_changes (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     operation_id INTEGER NOT NULL REFERENCES fin_operations(id) ON DELETE CASCADE,
     table_name   TEXT NOT NULL,
@@ -151,9 +152,9 @@ CREATE TABLE IF NOT EXISTS fin_changes (
     before_json  TEXT, -- NULL: the row was added
     after_json   TEXT  -- NULL: the row was deleted
 );
-CREATE INDEX IF NOT EXISTS idx_fin_change_operation ON fin_changes(operation_id);
+CREATE INDEX idx_fin_change_operation ON fin_changes(operation_id);
 
-CREATE TABLE IF NOT EXISTS fin_budgets (
+CREATE TABLE fin_budgets (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace    TEXT NOT NULL,
     category_id  INTEGER NOT NULL REFERENCES fin_categories(id),
@@ -162,7 +163,7 @@ CREATE TABLE IF NOT EXISTS fin_budgets (
     UNIQUE(workspace, category_id, currency)
 );
 
-CREATE TABLE IF NOT EXISTS fin_goals (
+CREATE TABLE fin_goals (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace    TEXT NOT NULL,
     name         TEXT NOT NULL,
@@ -173,7 +174,7 @@ CREATE TABLE IF NOT EXISTS fin_goals (
     target_date  TEXT
 );
 
-CREATE TABLE IF NOT EXISTS fin_category_rules (
+CREATE TABLE fin_category_rules (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace         TEXT NOT NULL,
     merchant_contains TEXT NOT NULL,
@@ -181,7 +182,7 @@ CREATE TABLE IF NOT EXISTS fin_category_rules (
 );
 
 -- One row per workspace.
-CREATE TABLE IF NOT EXISTS fin_profile (
+CREATE TABLE fin_profile (
     workspace            TEXT PRIMARY KEY,
     currency             TEXT NOT NULL,
     monthly_income_minor INTEGER
@@ -211,83 +212,200 @@ fn has_old_tables(conn: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// Create the `fin_*` tables. Old tables are dropped, but a full copy of the
-/// database is saved first if they hold anything the user entered. If the copy
-/// fails, nothing changes.
-pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    if has_old_tables(conn)? {
-        let has_data: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM fin_accounts) OR EXISTS(SELECT 1 FROM fin_transactions)
-                 OR EXISTS(SELECT 1 FROM fin_budgets) OR EXISTS(SELECT 1 FROM fin_goals)
-                 OR EXISTS(SELECT 1 FROM fin_category_rules) OR EXISTS(SELECT 1 FROM fin_profile)",
-            [],
-            |r| r.get(0),
-        )?;
-        if has_data {
-            let copy = free_copy_path(conn)?;
-            conn.execute("VACUUM INTO ?1", [&copy])?;
-            eprintln!("finance: saved the previous data to {copy}");
-        }
-        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-        for table in OLD_TABLES {
-            tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))?;
-        }
-        tx.execute_batch(SCHEMA)?;
-        return tx.commit();
+/// "The balance was `anchor_minor` at the end of `anchor_date`." `anchor_at`: typed for that
+/// very day, at this time. `after_anchor`: not in that balance yet, though of that day.
+/// `opening_minor` and `opening_date` are no longer used.
+const VERSION_2: &str = "
+CREATE TABLE fin_schema (version INTEGER NOT NULL);
+INSERT INTO fin_schema VALUES (2);
+
+ALTER TABLE fin_accounts ADD COLUMN anchor_minor INTEGER;
+ALTER TABLE fin_accounts ADD COLUMN anchor_date TEXT;
+ALTER TABLE fin_accounts ADD COLUMN anchor_at INTEGER;
+ALTER TABLE fin_accounts ADD COLUMN anchor_statement_id INTEGER;
+ALTER TABLE fin_accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fin_transactions ADD COLUMN excluded TEXT CHECK(excluded IN ('transfer','other'));
+ALTER TABLE fin_transactions ADD COLUMN category_by TEXT CHECK(category_by IN ('user','rule','ai','file'));
+ALTER TABLE fin_transactions ADD COLUMN edited_at INTEGER;
+ALTER TABLE fin_transactions ADD COLUMN deleted_at INTEGER;
+ALTER TABLE fin_transactions ADD COLUMN after_anchor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fin_statements ADD COLUMN checked_at INTEGER; -- 'I checked these rows'
+ALTER TABLE fin_operations ADD COLUMN turn_id TEXT; -- which answer of the assistant did it
+
+-- What the user has answered: `key` says to what.
+CREATE TABLE fin_marks (
+    id        INTEGER PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK(kind IN ('balance','gap','recurring','bill')),
+    key       TEXT NOT NULL,
+    UNIQUE(workspace, kind, key)
+);
+
+UPDATE fin_accounts AS a SET anchor_minor = opening_minor, anchor_date = date(opening_date, '-1 day'),
+    anchor_statement_id = (SELECT s.id FROM fin_statements s
+                           WHERE s.account_id = a.id AND s.period_start = a.opening_date AND s.status != 'held'
+                           ORDER BY s.opening_minor IS NOT a.opening_minor, s.id LIMIT 1)
+    WHERE opening_date IS NOT NULL;
+UPDATE fin_accounts AS a SET anchor_minor = opening_minor,
+    anchor_date = COALESCE((SELECT date(MIN(t.transaction_date), '-1 day') FROM fin_transactions t WHERE t.account_id = a.id),
+                           date('now', 'localtime', '-1 day'))
+    WHERE opening_date IS NULL AND opening_minor != 0;
+
+-- The oldest of equal rules has always won.
+DELETE FROM fin_category_rules WHERE id NOT IN
+    (SELECT MIN(id) FROM fin_category_rules GROUP BY workspace, merchant_contains);
+CREATE UNIQUE INDEX idx_fin_rule ON fin_category_rules(workspace, merchant_contains);
+CREATE INDEX idx_fin_txn_newest ON fin_transactions(workspace, transaction_date DESC, id DESC);
+
+-- Everything except matching and import reads this.
+CREATE VIEW fin_ledger AS SELECT * FROM fin_transactions WHERE deleted_at IS NULL;
+
+-- Version 1 showed the first account's currency if no account had the chosen one. An
+-- income of 0 was none.
+UPDATE fin_profile AS p SET monthly_income_minor = NULL,
+    currency = (SELECT currency FROM fin_accounts WHERE workspace = p.workspace ORDER BY id LIMIT 1)
+    WHERE EXISTS(SELECT 1 FROM fin_accounts WHERE workspace = p.workspace)
+      AND currency NOT IN (SELECT currency FROM fin_accounts WHERE workspace = p.workspace);
+UPDATE fin_profile SET monthly_income_minor = NULL WHERE monthly_income_minor <= 0;
+
+-- The old entries don't know the new columns.
+DELETE FROM fin_operations;
+";
+
+/// `None`: there are no finance tables.
+fn version(c: &Connection) -> rusqlite::Result<Option<i64>> {
+    let table = |name: &str| {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
+            [name],
+            |r| r.get::<_, bool>(0),
+        )
+    };
+    if table("fin_schema")? {
+        return c.query_row("SELECT version FROM fin_schema", [], |r| r.get(0).map(Some));
     }
-    conn.execute_batch(SCHEMA)
+    Ok(if has_old_tables(c)? {
+        Some(0)
+    } else {
+        table("fin_accounts")?.then_some(1)
+    })
 }
 
-/// `zanto-before-finance-v2.db` next to the database, or `…-2.db`, `…-3.db` if
-/// taken: an existing copy is never overwritten.
-fn free_copy_path(conn: &Connection) -> rusqlite::Result<String> {
-    let dir = conn
-        .path()
-        .filter(|p| !p.is_empty())
-        .and_then(|p| std::path::Path::new(p).parent())
-        .ok_or_else(|| rusqlite::Error::InvalidPath("the database is not a file".into()))?;
-    let mut path = dir.join("zanto-before-finance-v2.db");
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("zanto-before-finance-v2-{n}.db"));
-        n += 1;
-    }
-    Ok(path.to_string_lossy().into_owned())
-}
-
-/// Default expense categories seeded for a fresh workspace (matches the prior
-/// JSON defaults). `income` is added as the lone income-type category so imported
-/// salary rows can map somewhere.
-pub const DEFAULT_EXPENSE_CATEGORIES: &[&str] = &[
-    "groceries",
-    "dining",
-    "transport",
-    "utilities",
-    "rent",
-    "entertainment",
-    "other",
-];
-
-/// Seed default categories for a workspace if it has none yet. Idempotent via the
-/// UNIQUE(workspace, name) constraint + INSERT OR IGNORE.
-pub fn seed_default_categories(conn: &Connection, workspace: &str) -> rusqlite::Result<()> {
-    let existing: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM fin_categories WHERE workspace = ?1",
-        [workspace],
+/// Make or update the tables, once per connection. Before an update the whole database is
+/// copied; the update itself happens completely or not at all.
+pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
+    let ready: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_temp_schema WHERE name = 'fin_undo_now')",
+        [],
         |r| r.get(0),
     )?;
-    if existing > 0 {
+    if ready {
         return Ok(());
     }
-    for name in DEFAULT_EXPENSE_CATEGORIES {
-        conn.execute(
-            "INSERT OR IGNORE INTO fin_categories (workspace, name, type) VALUES (?1, ?2, 'expense')",
-            rusqlite::params![workspace, name],
-        )?;
+    let version = version(c)?;
+    if version > Some(VERSION) {
+        return Err(OpenError::Newer);
     }
-    conn.execute(
-        "INSERT OR IGNORE INTO fin_categories (workspace, name, type) VALUES (?1, 'income', 'income')",
-        [workspace],
-    )?;
+    if version != Some(VERSION) {
+        let copy = match version {
+            Some(0) if has_old_data(c)? => Some("zanto-before-finance-v2"),
+            Some(1) => Some("before-update"),
+            _ => None,
+        };
+        let copy = match copy {
+            Some(name) => Some(copy_database(
+                c,
+                Path::new(c.path().unwrap_or_default()),
+                name,
+            )?),
+            None => None,
+        };
+        if let Err(e) = update(c, ws, version) {
+            // Nothing was changed, and each new try would leave one more copy.
+            if let Some(copy) = copy {
+                let _ = std::fs::remove_file(copy);
+            }
+            return Err(e.into());
+        }
+    }
+    Ok(undo::create_triggers(c)?)
+}
+
+fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
+    let tx = Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
+    if from == Some(0) {
+        for table in OLD_TABLES {
+            tx.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+        }
+    }
+    if from != Some(1) {
+        tx.execute_batch(VERSION_1)?;
+    }
+    tx.execute_batch(VERSION_2)?;
+    // As if the user had chosen them, so that no rule changes them. Except card payments:
+    // they would count as refunds then.
+    tx.execute_batch(&format!(
+        "UPDATE fin_transactions AS t SET category_by = CASE WHEN t.direction = 'in' AND {CARD_PAYMENT}
+             AND EXISTS(SELECT 1 FROM fin_accounts a WHERE a.id = t.account_id AND a.type = 'credit')
+           THEN 'file' ELSE 'user' END
+         WHERE category_id IS NOT NULL"
+    ))?;
+    let widgets: Vec<String> = tx
+        .prepare("SELECT table_name FROM data_stores WHERE name = 'finance_widgets'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for table in widgets {
+        tx.execute_batch(&format!("DROP TABLE IF EXISTS \"{table}\""))?;
+    }
+    tx.execute("DELETE FROM data_stores WHERE name = 'finance_widgets'", [])?;
+    if from != Some(1) {
+        seed_categories(&tx, ws)?;
+    }
+    tx.commit()
+}
+
+fn has_old_data(c: &Connection) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM fin_accounts) OR EXISTS(SELECT 1 FROM fin_transactions)
+             OR EXISTS(SELECT 1 FROM fin_budgets) OR EXISTS(SELECT 1 FROM fin_goals)
+             OR EXISTS(SELECT 1 FROM fin_category_rules) OR EXISTS(SELECT 1 FROM fin_profile)",
+        [],
+        |r| r.get(0),
+    )
+}
+
+/// What a new installation starts with. Existing categories are never touched.
+const FIRST_CATEGORIES: [(&str, &[&str]); 2] = [
+    (
+        "expense",
+        &[
+            "Groceries",
+            "Eating out",
+            "Transport",
+            "Home",
+            "Utilities",
+            "Health",
+            "Shopping",
+            "Fun",
+            "Travel",
+            "Insurance",
+            "Fees",
+            "Cash",
+            "Gifts",
+            "Other",
+        ],
+    ),
+    ("income", &["Salary", "Other income"]),
+];
+
+fn seed_categories(c: &Connection, ws: &str) -> rusqlite::Result<()> {
+    for (kind, names) in FIRST_CATEGORIES {
+        for name in names {
+            c.execute(
+                "INSERT INTO fin_categories (workspace, name, type) VALUES (?1, ?2, ?3)",
+                [ws, name, kind],
+            )?;
+        }
+    }
     Ok(())
 }

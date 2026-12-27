@@ -6,32 +6,28 @@ fn a_verified_statement_fills_the_ledger_once() {
     let bank = save_account(&app, &ds, json!({ "name": "Bank", "type": "checking" }));
     app.action(
         &ds,
-        "save_category_rule",
-        json!({ "merchant_contains": "netflix", "category": "entertainment" }),
+        "save_rule",
+        json!({ "contains": "netflix", "category": "Fun", "alsoOlder": false }),
     )
     .unwrap();
 
     let r = import(&ds, bank, NOVEMBER, json!({}));
     assert_eq!(
-        (&r["status"], &r["row_count"], &r["asks_opening"]),
-        (&json!("verified"), &json!(2), &json!(false))
+        (&r["status"], &r["row_count"]),
+        (&json!("verified"), &json!(2))
     );
     assert_eq!(
         (&r["money_in"], &r["money_out"], &r["closing"]),
         (&json!(50.0), &json!(10.0), &json!(140.0))
     );
     assert_eq!(balance(&app, &ds, "Bank"), 140.0);
-    let rows = app
-        .query(
-            &ds,
-            "list_transactions",
-            json!({ "category": "entertainment" }),
-        )
-        .unwrap();
+    let f = (app, ds, _dir);
+    let fun = found(&f, json!({ "categories": ["Fun"] }));
     assert_eq!(
-        find(&rows["rows"], "merchant", "Netflix")["source"],
-        json!("import")
+        (&fun[0]["name"], &fun[0]["source"], &fun[0]["categoryBy"]),
+        (&json!("Netflix"), &json!("import"), &json!("rule"))
     );
+    let (app, ds, _dir) = f;
 
     let again = import(&ds, bank, NOVEMBER, json!({}));
     assert_eq!(again["problem"]["code"], json!("already_imported"));
@@ -191,17 +187,11 @@ fn held_rows_can_be_added_ignored_accepted_or_discarded() {
         .action(&ds, "finish_statement", json!({ "id": id, "accept": true }))
         .unwrap();
     // It doesn't add up, so its opening balance isn't taken without asking.
-    assert_eq!(
-        (&s["status"], &s["asks_opening"]),
-        (&json!("accepted"), &json!(true))
-    );
+    assert_eq!(s["status"], "accepted");
     assert_eq!(
         (row_count(&app, &ds), balance(&app, &ds, "Bank")),
         (2, -8.5)
     );
-    app.action(&ds, "use_statement_opening", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(balance(&app, &ds, "Bank"), 131.5);
 
     let other = import(&ds, bank, &BROKEN.replace("Coffee", "Tea"), json!({}));
     let list = app
@@ -279,44 +269,18 @@ fn answers_are_remembered_per_account() {
 }
 
 #[test]
-fn the_opening_balance_comes_from_the_earliest_statement() {
+fn the_first_statement_gives_the_balance_and_no_later_one_moves_it() {
     let (app, ds, _dir) = app_and_store();
     let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
-    import(&ds, bank, &DECEMBER.replace("01/12", "13/12"), json!({}));
+    let december = DECEMBER.replace("01/12", "13/12");
+    import(&ds, bank, &december, json!({}));
     assert_eq!(balance(&app, &ds, "Bank"), 100.0);
-    // An earlier file moves the start back; the balance now stays the same.
     import(&ds, bank, NOVEMBER, json!({}));
-    let accounts = app.query(&ds, "accounts", json!({})).unwrap();
-    assert_eq!(
-        (
-            &accounts["accounts"][0]["opening_balance"],
-            &accounts["accounts"][0]["balance"]
-        ),
-        (&json!(100.0), &json!(100.0))
-    );
-    // Something typed for a day before the first statement is already in its balance.
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 7, "account": "Bank", "date": "2026-10-01" }),
-    )
-    .unwrap();
     assert_eq!(balance(&app, &ds, "Bank"), 100.0);
-
-    // A typed opening balance is only replaced if the user agrees.
-    let typed = save_account(&app, &ds, json!({ "name": "Typed", "opening_balance": 5 }));
-    let r = import(&ds, typed, &NOVEMBER.replace("Netflix", "Water"), json!({}));
-    assert_eq!(
-        (&r["asks_opening"], balance(&app, &ds, "Typed")),
-        (&json!(true), 45.0)
-    );
-    app.action(
-        &ds,
-        "use_statement_opening",
-        json!({ "id": r["statement_id"] }),
-    )
-    .unwrap();
-    assert_eq!(balance(&app, &ds, "Typed"), 140.0);
+    // Something typed for a day before is already in the balance.
+    let f = (app, ds, _dir);
+    typed(&f, bank, "2026-10-01", "Old", -7.0);
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 100.0);
 }
 
 #[test]
@@ -411,52 +375,30 @@ fn the_private_checker_compares_with_expected_rows() {
 
 #[test]
 fn a_statement_shows_exactly_its_own_transactions() {
-    let (app, ds, _dir) = app_and_store();
-    let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
-    let own = |id: &Value| {
-        let rows = app
-            .query(&ds, "list_transactions", json!({ "statement": id }))
-            .unwrap()["rows"]
-            .clone();
-        let mut names: Vec<String> = rows
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| format!("{} {}", r["type"], r["merchant"]))
-            .collect();
-        names.sort();
-        names
-    };
-    app.action(
-        &ds,
-        "add_transaction",
-        json!({ "amount": 3, "merchant": "Typed", "account": "Bank" }),
-    )
-    .unwrap();
-    let november = import(&ds, bank, NOVEMBER, json!({}))["statement_id"].clone();
-    let held = import(&ds, bank, BROKEN, json!({}))["statement_id"].clone();
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let own = |id: &Value| found(&f, json!({ "statementId": id }));
+    typed(&f, bank, "2026-11-02", "Typed", -3.0);
+    let november = import(&f.1, bank, NOVEMBER, json!({}))["statement_id"].clone();
+    let held = import(&f.1, bank, BROKEN, json!({}))["statement_id"].clone();
     assert_eq!(own(&november).len(), 2);
     assert_eq!(own(&held).len(), 0);
     assert_eq!(own(&json!(999)).len(), 0);
+    assert_eq!(
+        own(&november)[1]["statement"],
+        json!({ "id": november, "file": "made-up.csv", "page": 1, "line": 3, "text": "13/11/2026 Netflix 10.00 90.00" })
+    );
 
     // A row that became part of a transfer is still shown.
-    let card = save_account(&app, &ds, json!({ "name": "Card", "type": "credit" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
     import(
-        &ds,
+        &f.1,
         card,
         "Date,Description,Amount\n2026-11-13,Card payment,-10.00\n",
         json!({ "unsigned_is": "out" }),
     );
-    let open = app.query(&ds, "reviews", json!({})).unwrap()["matches"].clone();
-    let transfer = open
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["kind"] == json!("transfer"))
-        .unwrap()["id"]
-        .clone();
-    app.action(&ds, "confirm_matches", json!({ "ids": [transfer] }))
-        .unwrap();
+    let open = find(&json!(reviews(&f)), "kind", "transfer");
+    act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
     assert_eq!(own(&november).len(), 2);
-    assert!(own(&november).iter().any(|n| n.contains("transfer")));
+    assert_eq!(own(&november)[1]["kind"], "transfer");
 }

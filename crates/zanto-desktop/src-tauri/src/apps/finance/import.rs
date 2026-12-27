@@ -49,9 +49,14 @@ pub(crate) fn import_statement(
     args: &Value,
     by: &str,
 ) -> Result<Value, String> {
-    undo::recorded(data, by, &format!("Imported {}", file.name), || {
+    let (change, out) = undo::recorded(data, by, &format!("Imported {}", file.name), || {
         run(data, file, args, true)
-    })?
+    })?;
+    let mut out = out?;
+    if let Some(id) = change {
+        out["change"] = json!(id);
+    }
+    Ok(out)
 }
 
 fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Result<Value, String> {
@@ -551,14 +556,11 @@ pub(super) fn discard(data: &DataStore, args: &Value) -> Result<Value, String> {
 /// What happened when a statement entered the ledger.
 #[derive(Default)]
 struct Filed {
-    /// The user has to decide about the account's opening balance.
-    asks_opening: bool,
     linked: matching::Linked,
 }
 
 impl Filed {
     fn add_to(&self, out: &mut Value) {
-        out["asks_opening"] = json!(self.asks_opening);
         out["already_there"] = json!(self.linked.matched);
         out["to_review"] = json!(self.linked.waiting);
     }
@@ -569,26 +571,21 @@ fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Res
     let (_, h) = load_heads(c, ws, Some(id))?
         .pop()
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-    let (categories, rules) = (category_names(c, ws)?, category_rules(c, ws)?);
+    let (categories, rules) = (load_categories(c, ws)?, load_rules(c, ws)?);
     for r in load_rows(c, id)?.into_iter().filter(|r| !r.ignored) {
-        let t = Txn {
-            id: 0,
-            kind: if r.direction.as_deref() == Some("in") {
-                TxnKind::Income
-            } else {
-                TxnKind::Expense
-            },
+        let t = NewTxn {
+            account_id: h.account_id,
+            direction: r.direction.as_deref().unwrap_or("out"),
+            name: &r.description,
+            note: "",
             amount: r.amount,
-            currency: h.currency.clone(),
-            category: resolve_category_pure(&r.description, Some(&r.category), &categories, &rules),
-            date: r.date,
-            merchant: r.description,
-            note: String::new(),
-            account: h.account.clone(),
-            to: None,
-            source: "import".to_string(),
+            date: &r.date,
+            category: find_category(&categories, &r.category)
+                .map(|id| (id, "file"))
+                .or_else(|| by_rule(&rules, &r.description)),
+            source: "import",
         };
-        let transaction_id = insert_txn(c, ws, h.account_id, &t, None)?;
+        let transaction_id = insert_txn(c, ws, &t)?;
         c.prepare_cached("UPDATE fin_statement_rows SET transaction_id = ?2 WHERE id = ?1")?
             .execute(params![r.id, transaction_id])?;
     }
@@ -597,86 +594,55 @@ fn to_ledger(c: &Connection, ws: &str, id: i64, result: &Check) -> rusqlite::Res
          WHERE id = ?1")?.execute(params![id, result.opening, result.end],
     )?;
 
-    let asks_opening = file_opening(c, id, &h, result.opening)?;
+    // A statement that didn't add up may be wrong here too: the user is asked (`balance_question`).
+    if h.status != "accepted" {
+        if let Some(opening) = result.opening {
+            set_anchor(c, h.account_id, id, opening, &h.start)?;
+        }
+    }
     Ok(Filed {
-        asks_opening,
         linked: matching::link_statement(c, ws, id)?,
     })
 }
 
-/// The earliest statement sets the account's opening balance. Returns true if the user
-/// has to agree first.
-fn file_opening(c: &Connection, id: i64, h: &Head, opening: Option<i64>) -> rusqlite::Result<bool> {
-    let Some(opening) = opening else {
-        return Ok(false);
-    };
-    let (typed, since): (i64, Option<String>) = c.query_row(
-        "SELECT opening_minor, opening_date FROM fin_accounts WHERE id = ?1",
-        [h.account_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let earliest: bool = c.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM fin_statements
-                           WHERE account_id = ?1 AND id != ?2 AND status != 'held' AND period_start <= ?3)",
-        params![h.account_id, id, h.start],
-        |r| r.get(0),
-    )?;
-    if !earliest {
-        return Ok(false);
-    }
-    // Only a value the user typed, or a statement that didn't add up, needs a question.
-    let safe = h.status != "accepted" && (since.is_some() || typed == 0 || typed == opening);
-    if safe {
-        set_opening(c, h.account_id, opening, &h.start)?;
-    }
-    Ok(!safe)
-}
-
-fn set_opening(
+/// The account's balance was `opening` before this statement began. A known balance is never
+/// replaced by itself.
+fn set_anchor(
     c: &Connection,
     account_id: i64,
+    statement_id: i64,
     opening: i64,
-    date: &str,
+    start: &str,
 ) -> rusqlite::Result<usize> {
     c.execute(
-        "UPDATE fin_accounts SET opening_minor = ?2, opening_date = ?3 WHERE id = ?1",
-        params![account_id, opening, date],
+        "UPDATE fin_accounts SET anchor_minor = ?3, anchor_date = date(?4, '-1 day'), anchor_statement_id = ?2
+         WHERE id = ?1 AND anchor_date IS NULL",
+        params![account_id, statement_id, opening, start],
     )
 }
 
-/// After an undone import: an account left without an opening balance takes the one of its
-/// earliest remaining statement.
-pub(super) fn restore_opening(c: &Connection, account_id: i64) -> rusqlite::Result<()> {
-    let first: Option<(i64, String)> = c
+/// After a statement is gone: if the account's balance came from it, the earliest checked
+/// statement that is left gives a new one.
+pub(super) fn restore_anchor(c: &Connection, account_id: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE fin_accounts SET anchor_minor = NULL, anchor_date = NULL, anchor_at = NULL, anchor_statement_id = NULL
+         WHERE id = ?1 AND anchor_statement_id IS NOT NULL
+           AND anchor_statement_id NOT IN (SELECT id FROM fin_statements)",
+        [account_id],
+    )?;
+    let first: Option<(i64, i64, String)> = c
         .query_row(
-            "SELECT s.opening_minor, s.period_start FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
-             WHERE a.id = ?1 AND a.opening_date IS NULL AND a.opening_minor = 0
-               AND s.status IN ('verified','unverified') AND s.opening_minor IS NOT NULL
-             ORDER BY s.period_start, s.id LIMIT 1",
+            "SELECT id, opening_minor, period_start FROM fin_statements
+             WHERE account_id = ?1 AND status = 'verified' AND opening_minor IS NOT NULL
+             ORDER BY period_start, id LIMIT 1",
             [account_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    if let Some((opening, start)) = first {
-        set_opening(c, account_id, opening, &start)?;
+    if let Some((id, opening, start)) = first {
+        set_anchor(c, account_id, id, opening, &start)?;
     }
     Ok(())
-}
-
-/// The user agreed: the account starts with this statement's opening balance.
-pub(super) fn use_opening(data: &DataStore, args: &Value) -> Result<Value, String> {
-    ensure(data)?;
-    let id = id_arg(args)?;
-    let ws = data.workspace().to_string();
-    with(data, |c| {
-        let h = head(c, &ws, id)?;
-        let opening = h
-            .opening
-            .filter(|_| h.status != "held")
-            .ok_or("this statement has no opening balance to use")?;
-        set_opening(c, h.account_id, opening, &h.start).map_err(|e| e.to_string())
-    })?;
-    Ok(json!({ "status": "saved" }))
 }
 
 /// For the private checker: how well a file is read, without any of its text, amounts
