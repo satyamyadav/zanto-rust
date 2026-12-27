@@ -2022,7 +2022,8 @@ pub(super) fn read(
         let is_balance = !is_name
             && texts.into_iter().chain(undated).any(|t| {
                 let named = [Role::Start, Role::End, Role::Brought, Role::Carried];
-                balances::role(t).is_some_and(|role| named.contains(&role))
+                let is_plain = !dated && balances::is_plain(t);
+                balances::role(t).is_some_and(|role| is_plain || named.contains(&role))
             });
         let is_sum = labelled(SUMS);
         let is_total =
