@@ -1,0 +1,103 @@
+//! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
+//! all the others do.
+
+use super::{cell, is_date, printed, Field, Line, Raw};
+use std::collections::BTreeMap;
+
+/// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
+fn tail(text: &str) -> usize {
+    let text = text.trim();
+    text.chars()
+        .rev()
+        .take_while(|c| c.is_alphanumeric())
+        .count()
+}
+
+/// The signs between its digits.
+fn parts(text: &str) -> usize {
+    let text = text.trim().trim_start_matches('-');
+    text.matches(['.', '/', '-', ':']).count()
+}
+
+/// "02/09/2026" as "99/99/9999".
+fn shape(text: &str) -> String {
+    let sign = |c: char| match c {
+        c if c.is_ascii_digit() => '9',
+        c if c.is_alphabetic() => 'a',
+        c => c,
+    };
+    text.chars().map(sign).collect()
+}
+
+/// The line on which the file is cut off, if it is. `width`: cells of the header.
+pub(super) fn cut_line(
+    lines: &[(&Line, Vec<String>)],
+    raws: &[Raw],
+    fields: &BTreeMap<Field, usize>,
+    width: usize,
+    typed_numbers: bool,
+) -> Option<usize> {
+    let end = lines.len().checked_sub(1)?;
+    let cells = |i: usize| &lines[i].1;
+    let get = |i: usize, field| printed(cell(cells(i), fields.get(&field)));
+    let booked = |i: &usize| raws.iter().any(|r| r.at == *i && !r.not_booked);
+    let paid: Vec<usize> = raws.iter().map(|r| r.at).collect();
+    let others = |i: usize| paid.iter().copied().filter(move |o| *o != i);
+    let first = *paid.first()?;
+
+    // Fewer cells than every other payment, and than the header.
+    let is_short = |i: usize| {
+        let least = others(i).map(|o| cells(o).len()).min().unwrap_or(width);
+        cells(i).len() < least.min(width.max(1))
+    };
+    let begins = |i: usize| cells(i).first().map_or("", |c| c.trim());
+    // "09/0" or "tx_00" begins like the payments do. A note below the table doesn't.
+    let is_payment = |i: usize| {
+        let above = others(i).next_back().map_or("", begins);
+        paid.contains(&i)
+            || begins(i).contains(|c: char| c.is_ascii_digit())
+                && shape(above).starts_with(&shape(begins(i)))
+    };
+    let follows = |i: usize| {
+        others(i)
+            .next_back()
+            .is_some_and(|o| lines[o].0.number + 1 == lines[i].0.number)
+    };
+    if is_short(end) && is_payment(end) && (paid.contains(&end) || follows(end)) {
+        return Some(end);
+    }
+
+    // No balance, where every other payment has one.
+    let has_balance = |i: usize| !get(i, Field::Balance).is_empty();
+    let is_alone = |i: usize| {
+        let rest: Vec<usize> = others(i).filter(booked).collect();
+        booked(&i) && !has_balance(i) && rest.len() > 1 && rest.into_iter().all(has_balance)
+    };
+    if let Some(i) = [end, first]
+        .into_iter()
+        .find(|i| paid.contains(i) && is_alone(*i))
+    {
+        return Some(i);
+    }
+
+    // "21" or "02/09/20" in the last cell, where all the others go on. A cut balance is noticed
+    // because it doesn't add up.
+    if typed_numbers || !paid.contains(&end) {
+        return None;
+    }
+    let last = cells(end).iter().rposition(|c| !c.trim().is_empty())?;
+    let is_amount = [Field::Debit, Field::Credit, Field::Amount]
+        .iter()
+        .any(|f| fields.get(f) == Some(&last));
+    let own = cell(cells(end), Some(&last));
+    let rest: Vec<&str> = others(end)
+        .map(|o| cell(cells(o), Some(&last)))
+        .filter(|c| !c.is_empty())
+        .collect();
+    let is_day = rest.iter().all(|c| is_date(c) && c.len() >= 8);
+    let goes_on = |c: &&str| tail(c) > tail(own) || parts(c) > parts(own);
+    // One bank writes 100 for 100.00: a few others say nothing.
+    let enough = if is_day { 1 } else { 3 };
+    let is_cut = rest.len() >= enough && rest.iter().all(goes_on);
+    ((is_day || is_amount) && is_cut).then_some(end)
+}

@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 23450000,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-06-28", "description": "TO TRANSFER- UPI/DR/617900/SWATI M/KOVE/swati@ybl/rent", "cents": -1850000, "currency": "INR"},
+  {"date": "2026-07-01", "description": "BY TRANSFER- NEFT*TEST0000099*N182*GOVT PENSION OFFICE", "cents": 4621000, "currency": "INR"},
+  {"date": "2026-07-05", "description": "TO CLEARING- 000317 SHREE BUILDERS", "cents": -12500000, "currency": "INR"},
+  {"date": "2026-07-15", "description": "BY TRANSFER- FD CLOSURE 38112200456", "cents": 31248000, "currency": "INR"},
+  {"date": "2026-07-15", "description": "DEBIT- ATM AMC 2026-27", "cents": -14750, "currency": "INR"}
+ ]
+}

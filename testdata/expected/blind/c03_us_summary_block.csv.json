@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 532109,
+ "closing_cents": 668653,
+ "rows": [
+  {"date": "2026-09-02", "description": "CHECKCARD 0901 FERNDALE HARDWARE 24431066245 OH", "cents": -101244, "currency": "USD"},
+  {"date": "2026-09-04", "description": "BRIGHTWATER ENERGY DES:BILLPAY ID:0099812 INDN:JORDAN PELL", "cents": -14320, "currency": "USD"},
+  {"date": "2026-09-11", "description": "CEDARLINE HEALTH DES:PAYROLL ID:4410 INDN:JORDAN PELL", "cents": 302077, "currency": "USD"},
+  {"date": "2026-09-19", "description": "Online Banking transfer to SAV 7741 Confirmation# 5501239", "cents": -50000, "currency": "USD"},
+  {"date": "2026-09-29", "description": "Interest Earned", "cents": 31, "currency": "USD"}
+ ]
+}

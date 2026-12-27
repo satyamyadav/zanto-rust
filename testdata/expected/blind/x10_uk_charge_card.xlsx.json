@@ -1,0 +1,22 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "charges +; asking the sign is sensible",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-14", "description": "LARKRISE HOTEL BATH", "cents": -31200, "currency": "GBP"},
+  {"date": "2026-08-15", "description": "BREW & BINDERY BRISTOL", "cents": -1140, "currency": "GBP"},
+  {"date": "2026-08-30", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 50000, "currency": "GBP"},
+  {"date": "2026-09-02", "description": "CAFE NORDHAVN COPENHAGEN", "cents": -1422, "currency": "GBP"}
+ ]
+}

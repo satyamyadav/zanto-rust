@@ -2,7 +2,7 @@
  "account_type": "checking",
  "account_currency": "INR",
  "outcome": "checked",
- "opening_cents": null,
+ "opening_cents": 10000000,
  "closing_cents": null,
  "rows": [
   {"date": "2026-11-03", "description": "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", "cents": -425050, "currency": "INR"},

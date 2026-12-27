@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "why": "amount in GBP counts, not the local amount",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "Dough & Co", "cents": -460, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Trattoria Il Faro", "cents": -3117, "currency": "GBP"},
+  {"date": "2026-09-05", "description": "Imogen Vale", "cents": 12000, "currency": "GBP"},
+  {"date": "2026-09-05", "description": "Holiday", "cents": -5000, "currency": "GBP"},
+  {"date": "2026-09-14", "description": "Dough & Co", "cents": -460, "currency": "GBP"}
+ ]
+}

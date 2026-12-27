@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "THORNBURY COUNCIL        COUNCIL TAX DDR", "cents": -16400, "currency": "GBP"},
+  {"date": "2026-09-04", "description": "A FENWICK                RENT SHARE BGC", "cents": 32500, "currency": "GBP"},
+  {"date": "2026-09-11", "description": "CO-OPERATIVE STORES 114  ON 10 SEP BCC", "cents": -2247, "currency": "GBP"},
+  {"date": "2026-09-11", "description": "CO-OPERATIVE STORES 114  ON 10 SEP BCC", "cents": -315, "currency": "GBP"},
+  {"date": "2026-09-28", "description": "KESTREL ENERGY           8841220193 DDR", "cents": -8800, "currency": "GBP"}
+ ]
+}

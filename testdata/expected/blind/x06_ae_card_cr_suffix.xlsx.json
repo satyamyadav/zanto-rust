@@ -1,0 +1,20 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "date = transaction date",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-27", "description": "LULWA SUPERMARKET ABU DHABI AE", "cents": -34210, "currency": "AED"},
+  {"date": "2026-08-29", "description": "ORBIT CLOUD SAN JOSE US USD 20.00", "cents": -7561, "currency": "AED"},
+  {"date": "2026-09-04", "description": "PAYMENT RECEIVED - THANK YOU", "cents": 250000, "currency": "AED"},
+  {"date": "2026-09-08", "description": "DUNE FUEL STATION 12 DUBAI AE", "cents": -15000, "currency": "AED"},
+  {"date": "2026-09-08", "description": "DUNE FUEL STATION 12 DUBAI AE", "cents": -15000, "currency": "AED"},
+  {"date": "2026-09-19", "description": "CASHBACK SEP", "cents": 4136, "currency": "AED"}
+ ]
+}

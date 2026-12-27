@@ -1,0 +1,19 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "pending line of 150.00 is left out (with a notice) or kept; credits are printed negative and are still credits",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-04", "description": "ORCHARD FARMS MARKET  DAYTON OH", "cents": -6127, "currency": "USD"},
+  {"date": "2026-09-06", "description": "ONLINE PAYMENT, THANK YOU", "cents": 30000, "currency": "USD"},
+  {"date": "2026-09-10", "description": "NIMBUS PHONE STORE  DAYTON OH", "cents": -89900, "currency": "USD"},
+  {"date": "2026-09-13", "description": "NIMBUS PHONE STORE  DAYTON OH", "cents": 89900, "currency": "USD"},
+  {"date": "2026-09-20", "description": "RIVERSIDE FUEL 88  DAYTON OH", "cents": -4802, "currency": "USD"}
+ ]
+}

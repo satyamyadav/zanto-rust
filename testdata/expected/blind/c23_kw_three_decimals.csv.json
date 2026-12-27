@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "KNET POS MARJANA MARKET 20260902 4417", "cents": -23475, "currency": "KWD"},
+  {"date": "2026-09-06", "description": "INSTANT TRANSFER REF 00912 YUSUF K", "cents": -150000, "currency": "KWD"},
+  {"date": "2026-09-25", "description": "SALARY GULF PALM CO", "cents": 1125500, "currency": "KWD"},
+  {"date": "2026-09-27", "description": "MOBILE BILL 99XXXX12", "cents": -9750, "currency": "KWD"},
+  {"date": "2026-09-30", "description": "ACCOUNT FEE", "cents": -250, "currency": "KWD"}
+ ]
+}

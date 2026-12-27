@@ -3,7 +3,7 @@
 //!
 //! The file is read by the caller (`ipc/finance.rs`), after the permission check.
 
-use super::statement::{check, check_rows, net, read, Check, Choices, Problem, Row, Statement};
+use super::statement::{check, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
 use sha2::{Digest, Sha256};
 use zanto_core::tools::docs::parse_table::{read_table, Table};
@@ -209,6 +209,8 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "choices": s.used, "layoutId": layout_id, "asks": s.asks,
         "amountColumns": s.amount_columns, "otherCurrencies": s.other_currencies,
         "totalRows": s.total_rows.iter().map(printed).collect::<Vec<_>>(), "sameDay": same_day, "result": null,
+        "takenBackRows": s.taken_back.iter().map(printed).collect::<Vec<_>>(),
+        "unsignedRow": s.unsigned_row.as_ref().map(printed), "unclearAmount": s.unclear_amount,
     });
     if store {
         out["imported"] = Value::Null;
@@ -229,7 +231,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     if s.opening.is_none() {
         s.opening = sql(data, |c| closing_the_day_before(c, account_id, &start))?;
     }
-    let result = check_rows(s.opening, s.closing, &s.rows);
+    let result = s.check();
     let sum = |d: &str| {
         let rows = s.rows.iter().filter(|r| r.direction == Some(d));
         to_major(rows.map(|r| r.amount).sum(), dec)
@@ -242,7 +244,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "status": result.status, "start": start, "end": end, "moneyIn": sum("in"), "moneyOut": sum("out"),
         "opening": major(result.opening), "openingConfirmed": result.opening_confirmed,
         "closing": major(result.end.or(s.closing)), "break": break_json(&result, dec, &lines),
-        "rows": s.rows.iter().map(printed).collect::<Vec<_>>(), "pending": s.pending,
+        "rows": s.rows.iter().map(printed).collect::<Vec<_>>(), "pending": s.pending, "notes": s.notes,
         "beforeBalance": s.rows.iter().filter(before).count(),
     });
     if !store {
@@ -291,7 +293,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
 fn filed(id: i64, status: &str, f: Filed) -> Value {
     json!({
         "statementId": id, "status": status, "added": f.added, "alreadyThere": f.linked.matched,
-        "categorized": f.categorized, "toReview": f.linked.waiting,
+        "categorized": f.categorized, "toReview": f.linked.waiting, "sameEndAs": f.same_end_as,
     })
 }
 
@@ -678,6 +680,7 @@ struct Filed {
     linked: matching::Linked,
     added: i64,
     categorized: i64,
+    same_end_as: Option<String>,
 }
 
 /// Write a statement's rows to the ledger, and match them with what is there.
@@ -745,7 +748,34 @@ fn to_ledger(
         linked,
         added,
         categorized,
+        same_end_as: same_end_as(c, ws, id, h.account_id)?,
     })
+}
+
+/// Another file of the same days ends with the same balance, and the account doesn't: both files
+/// very probably hold the same payments, under names that zanto can't match.
+fn same_end_as(
+    c: &Connection,
+    ws: &str,
+    id: i64,
+    account_id: i64,
+) -> rusqlite::Result<Option<String>> {
+    let twin: Option<(String, i64, String)> = c
+        .query_row(
+            "SELECT o.file_name, o.closing_minor, MAX(o.period_end, s.period_end)
+             FROM fin_statements s JOIN fin_statements o ON o.account_id = s.account_id AND o.id != s.id
+             WHERE s.id = ?1 AND o.status != 'held' AND o.closing_minor = s.closing_minor
+               AND o.period_start <= s.period_end AND s.period_start <= o.period_end
+             ORDER BY o.id DESC LIMIT 1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((file, closing, day)) = twin else {
+        return Ok(None);
+    };
+    let balance = balances(c, ws, &day)?.get(&account_id).copied();
+    Ok((balance != Some(closing)).then_some(file))
 }
 
 /// The account's balance was `opening` before this statement began. A known balance is never
@@ -812,12 +842,26 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
 
     let mut out = Vec::new();
     let after = expected.get("then").filter(|_| !choices.is_null());
-    if found["outcome"] != *after.unwrap_or(&expected["outcome"]) {
-        out.push(format!(
-            "outcome: found {}",
-            found["outcome"].as_str().unwrap_or_default()
-        ));
+    let outcome = found["outcome"].as_str().unwrap_or_default();
+    // "ask" stands for every question.
+    let is_one = |wanted: &Value| {
+        let wanted = wanted.as_str();
+        wanted == Some(outcome) || wanted == outcome.split(':').next()
+    };
+    let others = expected["or"].as_array().filter(|_| after.is_none());
+    if !is_one(after.unwrap_or(&expected["outcome"]))
+        && !others.is_some_and(|o| o.iter().any(is_one))
+    {
+        out.push(format!("outcome: found {outcome}"));
     }
+    // The words of a name, however its lines are joined.
+    let same = |field: &str, a: &Value, b: &Value| match (field, a.as_str(), b.as_str()) {
+        ("description", Some(a), Some(b)) if expected["spaces_count"] == false => {
+            let letters = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            letters(a) == letters(b)
+        }
+        _ => a == b,
+    };
     // Rows in another currency don't belong in the account.
     let wanted: Vec<&Value> = expected["rows"]
         .as_array()
@@ -835,7 +879,7 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
             let fields = match (rows.get(i), wanted.get(i)) {
                 (Some(row), Some(wanted)) => ["date", "description", "cents", "currency"]
                     .into_iter()
-                    .filter(|f| row[f] != wanted[f])
+                    .filter(|f| !same(f, &row[f], &wanted[f]))
                     .collect::<Vec<_>>()
                     .join(", "),
                 (None, _) => "missing".to_string(),
@@ -845,8 +889,8 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
                 out.push(format!("row {}: {fields}", i + 1));
             }
         }
-    } else if out.is_empty() && !wanted.is_empty() {
-        // A question or a refusal: "same" would hide that the rows weren't looked at.
+    } else if out.is_empty() && !wanted.is_empty() && outcome.starts_with("ask") {
+        // "same" would hide that the rows weren't looked at.
         out.push("rows: not compared, a question is still open".to_string());
     }
     if out.is_empty() {
@@ -926,7 +970,7 @@ fn examine(
             json!({ "outcome": format!("ask:{}", names.join(",")) }),
         );
     }
-    let c = check_rows(s.opening, s.closing, &s.rows);
+    let c = s.check();
     let at = match (c.status, c.row) {
         ("held", Some(i)) => format!("\nbreaks at: row {}", i + 1),
         ("held", None) => "\nbreaks at: closing balance".to_string(),

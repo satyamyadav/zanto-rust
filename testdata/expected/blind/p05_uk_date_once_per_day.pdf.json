@@ -1,0 +1,19 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 184030,
+ "closing_cents": 276467,
+ "rows": [
+  {"date": "2026-08-24", "description": "Card Payment to Tern & Tide On 22 Aug", "cents": -4120, "currency": "GBP"},
+  {"date": "2026-08-24", "description": "Direct Debit to Kestrel Energy Ref: 8841220193", "cents": -8800, "currency": "GBP"},
+  {"date": "2026-08-26", "description": "Received From Imogen Vale Ref: Gig Tickets", "cents": 6250, "currency": "GBP"},
+  {"date": "2026-08-28", "description": "Bill Payment to Hargreave Lettings Ref: Flat 9 Sept", "cents": -95000, "currency": "GBP"},
+  {"date": "2026-08-28", "description": "Received From Juniper Arts CIC Ref: Aug Pay", "cents": 211075, "currency": "GBP"},
+  {"date": "2026-09-01", "description": "Direct Debit to Thornbury Council Ref: 60012", "cents": -16400, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Card Payment to Beanstalk Coffee On 02 Sep", "cents": -340, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Card Payment to Beanstalk Coffee On 02 Sep", "cents": -340, "currency": "GBP"},
+  {"date": "2026-09-18", "description": "Interest Paid", "cents": 112, "currency": "GBP"}
+ ]
+}

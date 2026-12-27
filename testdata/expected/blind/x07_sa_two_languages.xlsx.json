@@ -1,0 +1,14 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 1275000,
+ "closing_cents": 2239297,
+ "rows": [
+  {"date": "2026-09-02", "description": "شراء عبر نقاط البيع POS Purchase - Qasr Bakery", "cents": -3600, "currency": "SAR"},
+  {"date": "2026-09-02", "description": "SADAD Bill Payment - Water", "cents": -12045, "currency": "SAR"},
+  {"date": "2026-09-27", "description": "Salary - Palm Horizon Est.", "cents": 980000, "currency": "SAR"},
+  {"date": "2026-09-29", "description": "Instant transfer fee incl. VAT 15%", "cents": -58, "currency": "SAR"}
+ ]
+}

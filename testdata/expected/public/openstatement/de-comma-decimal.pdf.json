@@ -1,24 +1,10 @@
 {
  "account_type": "checking",
  "account_currency": "EUR",
- "outcome": "ask:columns",
- "answer": {
-  "columns": {
-   "date": 0,
-   "description": 2,
-   "amount": 3,
-   "balance": 4
-  }
- },
- "then": "checked",
+ "outcome": "refused:unknown_layout",
  "opening_cents": null,
  "closing_cents": null,
  "rows": [
-  {"date": "2026-01-02", "description": "REWE Markt GmbH", "cents": -5432, "currency": "EUR"},
-  {"date": "2026-01-05", "description": "Miete Januar Hausverwaltung", "cents": -115000, "currency": "EUR"},
-  {"date": "2026-01-08", "description": "Gehalt Musterfirma GmbH Lohn/Gehalt 01/2026", "cents": 348012, "currency": "EUR"},
-  {"date": "2026-01-14", "description": "Deutsche Bahn Ticket", "cents": -8990, "currency": "EUR"},
-  {"date": "2026-01-21", "description": "Spotify AB", "cents": -1099, "currency": "EUR"},
-  {"date": "2026-01-27", "description": "Apotheke am Markt", "cents": -1875, "currency": "EUR"}
+
  ]
 }

@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 2310115,
+ "closing_cents": 1932965,
+ "rows": [
+  {"date": "2026-07-28", "description": "KNET POS 28/07 AVENUES MALL 1187", "cents": -64900, "currency": "KWD"},
+  {"date": "2026-07-30", "description": "SALARY JUL 2026 GULF PALM CO", "cents": 1125500, "currency": "KWD"},
+  {"date": "2026-08-02", "description": "STANDING ORDER RENT SALMIYA", "cents": -450000, "currency": "KWD"},
+  {"date": "2026-08-10", "description": "CASH WITHDRAWAL 1,000 KWD TEST", "cents": -1000000, "currency": "KWD"},
+  {"date": "2026-08-24", "description": "WAMD FROM NOURA A", "cents": 12250, "currency": "KWD"}
+ ]
+}

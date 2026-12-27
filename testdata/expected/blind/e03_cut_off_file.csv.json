@@ -1,0 +1,18 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "or": [
+  "refused"
+ ],
+ "spaces_count": false,
+ "why": "newest first; ends inside the amount: 09/04 \"-40\" (was -40.00), no balance, the first line is gone",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-09", "description": "ATLAS PAYROLL", "cents": 160000, "currency": "USD"},
+  {"date": "2026-09-13", "description": "BEACON RENTALS", "cents": -98000, "currency": "USD"},
+  {"date": "2026-09-20", "description": "FARMSTAND", "cents": -3105, "currency": "USD"},
+  {"date": "2026-09-28", "description": "STREAMBOX", "cents": -1199, "currency": "USD"}
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "sale -, payment + as printed; date = transaction date (post date also acceptable)",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-28", "description": "PINE & OAK GROCERY", "cents": -8412, "currency": "USD"},
+  {"date": "2026-08-30", "description": "LUMEN STREAMING", "cents": -1599, "currency": "USD"},
+  {"date": "2026-09-02", "description": "Payment Thank You - Web", "cents": 41033, "currency": "USD"},
+  {"date": "2026-09-05", "description": "SKYLARK AIR 0012345678", "cents": -38840, "currency": "USD"},
+  {"date": "2026-09-09", "description": "SKYLARK AIR 0012345678", "cents": 12000, "currency": "USD"},
+  {"date": "2026-09-14", "description": "TST* BLUE FERN CAFE", "cents": -2310, "currency": "USD"}
+ ]
+}

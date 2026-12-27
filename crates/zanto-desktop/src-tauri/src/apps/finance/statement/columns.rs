@@ -1,0 +1,147 @@
+//! Every column of the file is used, or known to do no harm. What a column holds counts as
+//! much as its header.
+
+use super::{
+    cell, header_field, is_amount, is_date, only_mark, printed, type_mark, Field, Line, Raw,
+};
+use std::collections::BTreeMap;
+
+/// A cell that says only in or out: "CR", "D", "+".
+fn is_mark(text: &str) -> bool {
+    ["+", "-"].contains(&text.trim()) || only_mark(text).is_some()
+}
+
+/// Corrects what the header said, from what stands below it.
+pub(super) fn settle(
+    fields: &mut BTreeMap<Field, usize>,
+    columns: &[String],
+    lines: &[(&Line, Vec<String>)],
+) {
+    use Field::*;
+    let Some(&date) = fields.get(&Date) else {
+        return;
+    };
+    let rows: Vec<&Vec<String>> = lines
+        .iter()
+        .map(|(_, cells)| cells)
+        .filter(|cells| is_date(cell(cells, Some(&date))))
+        .collect();
+    let column = |i: usize| {
+        rows.iter()
+            .map(move |r| cell(r, Some(&i)))
+            .filter(|c| !c.is_empty())
+    };
+    let all = |i: usize, is: &dyn Fn(&str) -> bool| column(i).next().is_some() && column(i).all(is);
+
+    // "Debit/Credit" can hold the amount itself.
+    if let Some(&mark) = fields.get(&Mark) {
+        if all(mark, &is_amount) {
+            fields.remove(&Mark);
+            fields.entry(Amount).or_insert(mark);
+        }
+    }
+    // "Transaction type" can hold anything, while another column has the marks.
+    let says = |i: usize| column(i).any(|c| type_mark(c).is_some());
+    if fields.get(&Mark).is_some_and(|i| !says(*i)) {
+        let has_other = |i: usize| all(i, &is_mark) && !fields.values().any(|f| *f == i);
+        if (0..columns.len()).any(has_other) {
+            fields.remove(&Mark);
+        }
+    }
+    let has_amount = [Debit, Credit, Amount]
+        .iter()
+        .any(|f| fields.contains_key(f));
+    for i in 0..columns.len() {
+        if !all(i, &is_mark) || fields.values().any(|f| *f == i) {
+            continue;
+        }
+        // The mark behind a balance is about the balance.
+        if i > 0 && fields.get(&Balance) == Some(&(i - 1)) {
+            fields.insert(BalanceMark, i);
+        } else if has_amount && !fields.contains_key(&Mark) {
+            fields.insert(Mark, i);
+        }
+    }
+    let name = |f: &Field| {
+        fields
+            .get(f)
+            .and_then(|i| columns.get(*i))
+            .map_or(String::new(), |c| c.to_lowercase())
+    };
+    // Without the fee already.
+    if name(&Amount)
+        .split(|c: char| !c.is_alphabetic())
+        .any(|w| w == "net")
+    {
+        fields.remove(&Fee);
+    }
+    // The same amount twice: signed, and in columns of its own.
+    if let (Some(&amount), Some(&debit), Some(&credit)) =
+        (fields.get(&Amount), fields.get(&Debit), fields.get(&Credit))
+    {
+        let plain = |c: &str| c.trim().trim_start_matches(['-', '+']).trim().to_string();
+        let same = |r: &&Vec<String>| {
+            let sides: Vec<String> = [debit, credit]
+                .iter()
+                .map(|i| plain(cell(r, Some(i))))
+                .filter(|c| !c.is_empty())
+                .collect();
+            let own = plain(cell(r, Some(&amount)));
+            sides.is_empty() || sides.contains(&own)
+        };
+        if rows.iter().all(same) {
+            fields.remove(&Amount);
+        }
+    }
+}
+
+/// Words of a header whose numbers are no money of this account.
+const HARMLESS: &str = "no nr num number id ref reference serial sr sl ser s point points reward rewards \
+    count code sort branch sol card account cheque check chq slip rate year month week day page time mcc \
+    date local original foreign intl international source transaction zip postcode phone exchange";
+
+/// Columns that hold a mark or a number like an amount, and that nothing explains.
+pub(super) fn unclear(
+    columns: &[String],
+    unused: &[usize],
+    raws: &[&Raw],
+    money: &dyn Fn(&str) -> Result<Option<i64>, String>,
+) -> Vec<usize> {
+    let is_unclear = |i: &usize| {
+        let header = columns[*i].to_lowercase();
+        let mut words = header
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty());
+        let cells: Vec<&str> = raws
+            .iter()
+            .map(|r| cell(&r.row.cells, Some(i)))
+            .filter(|c| !c.is_empty())
+            .collect();
+        if cells.is_empty() {
+            return false;
+        }
+        if cells.iter().all(|c| is_mark(c)) {
+            return true;
+        }
+        // The amount once more.
+        let is_own = |r: &&Raw| {
+            let value = money(cell(&r.row.cells, Some(i))).ok().flatten();
+            value.is_none_or(|v| v.abs() == r.row.amount)
+        };
+        if raws.iter().all(is_own) {
+            return false;
+        }
+        let is_zero = |c: &&str| !c.contains(|c: char| ('1'..='9').contains(&c));
+        // "Value" with dates is the second date.
+        !cells.iter().any(|c| is_date(c))
+            && cells.iter().all(|c| printed(c).is_empty() || is_amount(c))
+            && !cells.iter().all(is_zero)
+            && !words.any(|w| {
+                HARMLESS
+                    .split_whitespace()
+                    .any(|h| h == w.trim_end_matches(|c: char| c.is_ascii_digit()))
+            })
+            && header_field(&columns[*i]) != Some(Field::Date)
+    };
+    unused.iter().copied().filter(is_unclear).collect()
+}

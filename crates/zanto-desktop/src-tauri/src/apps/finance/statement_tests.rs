@@ -25,7 +25,7 @@ fn read_card(table: &Table) -> Statement {
 
 fn status(s: &Statement) -> Check {
     assert_eq!(s.asks, Vec::<&str>::new());
-    check_rows(s.opening, s.closing, &s.rows)
+    s.check()
 }
 
 fn rows(s: &Statement) -> Vec<Got> {
@@ -352,16 +352,24 @@ fn number_styles() {
         (123_456_700, "verified")
     );
 
-    // Dinar have three decimals: 1.234 could be 1234.
+    // Dinar have three decimals: 1.234 is one dinar. Only 1,234 can be two things.
     let dinar = csv("Date,Description,Amount\n13/12/2026,Tea,-1.234\n");
     assert_eq!(
         read(&dinar, &Choices::default(), false, "KWD")
             .unwrap()
-            .asks,
-        ["decimal"]
+            .rows[0]
+            .amount,
+        1_234
+    );
+    let dinar =
+        csv("Date,Description,Amount\n13/12/2026,Tea,\"-1,234\"\n14/12/2026,Rent,\"-640,000\"\n");
+    let s = read(&dinar, &Choices::default(), false, "KWD").unwrap();
+    assert_eq!(
+        (s.asks, s.unclear_amount.as_deref()),
+        (vec!["decimal"], Some("-640,000"))
     );
     let choices = Choices {
-        decimal: Some('.'),
+        decimal: Some(','),
         ..Default::default()
     };
     assert_eq!(
@@ -371,7 +379,7 @@ fn number_styles() {
 }
 
 #[test]
-fn a_table_without_a_header_is_mapped_by_hand() {
+fn a_pdf_without_a_known_header_is_refused() {
     let page = vec![
         (40.0, 100.0, "13/12/2026"),
         (120.0, 100.0, "Tea"),
@@ -384,15 +392,12 @@ fn a_table_without_a_header_is_mapped_by_hand() {
     ];
     // Three columns: no line has all four amounts apart from each other.
     let table = pdf(&[page]);
-    let s = read_bank(&table);
+    let refused = said(&table, "bank USD", "{}");
     assert_eq!(
-        (s.asks.as_slice(), s.columns.len()),
-        (["columns"].as_slice(), 5)
+        refused,
+        "unknown_layout: zanto can't read this bank's file yet. Try the CSV or Excel file."
     );
-    assert_eq!(
-        s.sample[1],
-        ["14/12/2026", "Pay", "", "1,000.00", "1,094.75"]
-    );
+    // An answer from before still works.
     let columns = [
         (Date, 0),
         (Description, 1),
@@ -977,7 +982,8 @@ fn nonsense_never_crashes_or_hangs() {
             year: [None, Some(2026), Some(i64::MAX)][next(3)],
             other_currency: [None, Some("skip".into())][next(2)].clone(),
             total_rows: [None, Some("skip".into())][next(2)].clone(),
-            after_balance: None,
+            taken_back: [None, Some("skip".into())][next(2)].clone(),
+            ..Default::default()
         };
         let currency = ["", "USD", "KWD", "JPY"][next(4)];
         if let Ok(s) = read(&table, &choices, next(2) == 0, currency) {
@@ -1046,7 +1052,7 @@ fn said(table: &Table, kind: &str, choices: &str) -> String {
     if !s.asks.is_empty() {
         return format!("ask {}", s.asks.join(" "));
     }
-    let mut out = check_rows(s.opening, s.closing, &s.rows).status.to_string();
+    let mut out = s.check().status.to_string();
     for r in &s.rows {
         let sign = r
             .direction
@@ -1076,7 +1082,9 @@ const PLAIN: &str = "Date,Description,Amount\n";
 #[test]
 fn a_row_that_cannot_be_read_never_vanishes() {
     let bank = |rows: &str| format!("{BANK}{rows}");
-    let line = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: ");
+    let line = |n: u32| {
+        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: ")
+    };
     let good = "01/12/2026,Tea,10.00,,90.00\n13/12/2026,Rent,20.00,,70.00\n";
     all_say(&[
         ("last amount", "bank USD", &bank(&format!("{good}14/12/2026,Car,\"5,0.00\",,65.00\n")), &line(4)),
@@ -1099,7 +1107,9 @@ fn a_row_that_cannot_be_read_never_vanishes() {
 
 #[test]
 fn a_row_with_too_many_cells_cannot_be_read() {
-    let refused = |n: u32| format!("unreadable_rows: Some rows can't be read: line {n}: its cells");
+    let refused = |n: u32| {
+        format!("unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line {n}: its cells")
+    };
     all_say(&[
         ("comma in the amount", "bank USD", &format!("{PLAIN}13/12/2026,ACME,-1,234.00\n14/12/2026,B,2.00\n"), &refused(2)),
         ("comma in the text", "bank USD", &format!("{PLAIN}13/12/2026,ACME, INC,-1.00\n14/12/2026,B,2.00\n"), &refused(2)),
@@ -1131,8 +1141,8 @@ fn pending_and_taken_back_payments_are_never_silent() {
         ("without a header", "bank USD", "Processing,Car,-5.00\n13/12/2026,Tea,-1.00\n", "ask columns"),
         ("no date, and first", "bank USD", "Date,Description,Amount,Status\n,Car,-5.00,Pending\n13/12/2026,Tea,-1.00,Completed\n", "unverified -1.00, 1 pending"),
         ("not yet, or never", "bank USD", &status("14/12/2026,B,-2.00,Scheduled\n15/12/2026,C,-3.00,Declined\n16/12/2026,D,-3.00,On hold\n"), "unverified -1.00, 3 pending"),
-        ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask totalRows"),
-        ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask totalRows"),
+        ("maybe paid back", "bank USD", &status("14/12/2026,B,-2.00,Reversed\n"), "ask takenBack"),
+        ("maybe paid back 2", "bank USD", &status("14/12/2026,B,-2.00,Refunded\n"), "ask takenBack"),
         ("in the text", "bank USD", &format!("{PLAIN}14/12/2026,B,2.00\n15/12/2026,PENDING - SHELL,-9.00\n"), "ask totalRows"),
         ("a heading above", "bank USD", "Pending transactions\nDate,Description,Amount\n15/12/2026,P,-9.00\nPosted transactions\nDate,Description,Amount\n14/12/2026,B,2.00\n13/12/2026,A,-1.00\n", "unverified -1.00 +2.00, 1 pending"),
         ("a heading below", "bank USD", &format!("{PLAIN}13/12/2026,A,-1.00\nUpcoming payments\n01/01/2027,Rent,-500.00\n"), "unverified -1.00, 1 pending"),
@@ -1293,7 +1303,7 @@ fn the_year_comes_only_from_the_statement_itself() {
             "one without a year",
             "bank USD",
             &format!("{PLAIN}13/12/2026,Tea,-5.00\n14-12,Bus,-2.00\n"),
-            "unreadable_rows: Some rows can't be read: line 3: the date has no year",
+            "unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line 3: the date has no year",
         ),
         (
             "weekdays",
@@ -1360,7 +1370,7 @@ fn sums_and_balances_are_no_payments() {
             "another table",
             "bank USD",
             &format!("{PLAIN}{rows}Date,Payee,Debit\n01/01/2027,Landlord,500.00\n"),
-            "unreadable_rows: Some rows can't be read: line 4: another table starts here",
+            "unreadable_rows: zanto can't read this bank's file yet. Try the PDF or Excel file. Not readable: line 4: another table starts here",
         ),
     ]);
 }
@@ -1417,10 +1427,7 @@ fn a_first_line_with_only_a_balance_has_to_fit() {
         "verified -5.00 -2.00"
     );
     let lost = said(&csv(&text("120.00")), "bank USD", "{}");
-    assert!(
-        lost.starts_with("unreadable_rows: Some rows can't be read: line 2: no amount"),
-        "{lost}"
-    );
+    assert_eq!(lost, "held -5.00 -2.00");
 }
 
 #[test]

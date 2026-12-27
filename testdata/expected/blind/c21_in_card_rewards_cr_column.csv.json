@@ -1,0 +1,18 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-20", "description": "UPI-9911-CHAI POINT", "cents": -12000, "currency": "INR"},
+  {"date": "2026-08-23", "description": "ORBIT CLOUD SINGAPORE SG", "cents": -174820, "currency": "INR"},
+  {"date": "2026-08-28", "description": "BBPS Payment received", "cents": 925000, "currency": "INR"},
+  {"date": "2026-09-06", "description": "SAFFRON FASHIONS DELHI IN", "cents": -459900, "currency": "INR"},
+  {"date": "2026-09-10", "description": "SAFFRON FASHIONS DELHI IN", "cents": 459900, "currency": "INR"}
+ ]
+}

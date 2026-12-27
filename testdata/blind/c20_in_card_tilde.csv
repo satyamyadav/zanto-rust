@@ -1,0 +1,5 @@
+Transaction type~|~Primary / Addon Customer Name~|~DATE~|~Description~|~AMT~|~Debit / Credit
+Domestic~|~DEV MENON~|~22/08/2026 14:00~|~BOLT CABS BANGALORE IN~|~312.00~|~
+Domestic~|~DEV MENON~|~25/08/2026 14:01~|~NETBANKING PAYMENT RECEIVED~|~15,400.00~|~Cr
+Domestic~|~DEV MENON~|~02/09/2026 14:02~|~PAPERBOAT BOOKS MUMBAI IN~|~1,899.00~|~
+International~|~DEV MENON~|~11/09/2026 14:03~|~ORBIT CLOUD SAN JOSE US~|~1,672.35~|~

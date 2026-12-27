@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "or": [
+  "ask",
+  "refused"
+ ],
+ "answer": {
+  "columns": {
+   "date": 2,
+   "description": 3,
+   "amount": 4,
+   "mark": 5
+  }
+ },
+ "then": "not_checked",
+ "spaces_count": false,
+ "why": "only Cr marks money in",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-22", "description": "BOLT CABS BANGALORE IN", "cents": -31200, "currency": "INR"},
+  {"date": "2026-08-25", "description": "NETBANKING PAYMENT RECEIVED", "cents": 1540000, "currency": "INR"},
+  {"date": "2026-09-02", "description": "PAPERBOAT BOOKS MUMBAI IN", "cents": -189900, "currency": "INR"},
+  {"date": "2026-09-11", "description": "ORBIT CLOUD SAN JOSE US", "cents": -167235, "currency": "INR"}
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "closing may be null",
+ "opening_cents": null,
+ "closing_cents": 201881,
+ "rows": [
+  {"date": "2026-09-01", "description": "Bank credit JUNIPER ARTS CIC", "cents": 94000, "currency": "GBP"},
+  {"date": "2026-09-02", "description": "Visa purchase CAFÉ ROUGÉ LEEDS", "cents": -1375, "currency": "GBP"},
+  {"date": "2026-09-09", "description": "Direct debit FAIRWAY INSURANCE £12.50 DISC", "cents": -5210, "currency": "GBP"},
+  {"date": "2026-09-27", "description": "ATM Withdrawal HEADINGLEY", "cents": -6000, "currency": "GBP"}
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "line of 09/13 (-980.00) taken out",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "CORNER BODEGA 11", "cents": -1240, "currency": "USD"},
+  {"date": "2026-09-04", "description": "CITY TRANSIT RELOAD", "cents": -4000, "currency": "USD"},
+  {"date": "2026-09-09", "description": "ATLAS PAYROLL", "cents": 160000, "currency": "USD"},
+  {"date": "2026-09-20", "description": "FARMSTAND", "cents": -3105, "currency": "USD"},
+  {"date": "2026-09-28", "description": "STREAMBOX", "cents": -1199, "currency": "USD"}
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "BHD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 210500,
+ "closing_cents": 799750,
+ "rows": [
+  {"date": "2026-09-04", "description": "BENEFITPAY TO SALMAN", "cents": -12000, "currency": "BHD"},
+  {"date": "2026-09-11", "description": "POS SEEF PERFUMES", "cents": -38750, "currency": "BHD"},
+  {"date": "2026-09-27", "description": "SALARY", "cents": 640000, "currency": "BHD"}
+ ]
+}

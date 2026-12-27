@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-07-02", "description": "UPI/P2M/618399001122/Swagat Sweets", "cents": -46000, "currency": "INR"},
+  {"date": "2026-07-07", "description": "NEFT/KKNB/Tarang Media/JUL FEE 2026", "cents": 6500000, "currency": "INR"},
+  {"date": "2026-07-15", "description": "ATM-CASH/00221/MG ROAD", "cents": -1000000, "currency": "INR"},
+  {"date": "2026-07-31", "description": "Int.Pd:01-04-2026 to 30-06-2026", "cents": 18200, "currency": "INR"},
+  {"date": "2026-07-31", "description": "SMS Charges Q1 + GST 18%", "cents": -1770, "currency": "INR"}
+ ]
+}

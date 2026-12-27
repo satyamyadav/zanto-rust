@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-08-03", "description": "UPI/624/PAYMENT FROM PHONE/ravi.k@okbank/KOVE BANK", "cents": -150000, "currency": "INR"},
+  {"date": "2026-08-05", "description": "NFS/CASH WDL/621700/PUNE CAMP/05-08-26", "cents": -1000000, "currency": "INR"},
+  {"date": "2026-08-07", "description": "NEFT-KOVEN26219-TARANG MEDIA PVT LTD-INVOICE 88/26-27", "cents": 23600000, "currency": "INR"},
+  {"date": "2026-08-10", "description": "BIL/ONL/000312/LANTERN PO/ELECTRIC", "cents": -341200, "currency": "INR"},
+  {"date": "2026-08-31", "description": "912010001234:Int.Pd:01-06-2026 to 31-08-2026", "cents": 108800, "currency": "INR"}
+ ]
+}

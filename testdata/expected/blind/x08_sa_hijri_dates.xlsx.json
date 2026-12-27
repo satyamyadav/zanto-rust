@@ -1,0 +1,27 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "answer": {
+  "columns": {
+   "date": 1,
+   "description": 2,
+   "debit": 3,
+   "credit": 4,
+   "balance": 5
+  }
+ },
+ "then": "checked",
+ "spaces_count": false,
+ "why": "the Gregorian date counts",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-13", "description": "Mada purchase Reef Cafe", "cents": -2200, "currency": "SAR"},
+  {"date": "2026-09-14", "description": "Transfer from Huda S", "cents": 30000, "currency": "SAR"},
+  {"date": "2026-09-20", "description": "ATM withdrawal 0451", "cents": -50000, "currency": "SAR"}
+ ]
+}

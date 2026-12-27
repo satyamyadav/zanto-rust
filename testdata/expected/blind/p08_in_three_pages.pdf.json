@@ -1,0 +1,21 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "reference numbers are no amounts",
+ "opening_cents": 6100000,
+ "closing_cents": 10348215,
+ "rows": [
+  {"date": "2026-09-02", "description": "UPI-RAGHAV STORES-RAGHAV1@OKBANK-KOVE000 0123-624300112233-GROCERY 450.00", "cents": -45000, "currency": "INR"},
+  {"date": "2026-09-05", "description": "NEFT CR-KOVE0001234-ZEPHYR SOFTWARE PVT LTD-ASHA IYENGAR-N24426000198", "cents": 9850000, "currency": "INR"},
+  {"date": "2026-09-08", "description": "ACH D- SUVIDHA HOUSING FIN-00311882", "cents": -3275000, "currency": "INR"},
+  {"date": "2026-09-11", "description": "POS 512967XXXXXX4410 LOTUS SILKS", "cents": -689950, "currency": "INR"},
+  {"date": "2026-09-14", "description": "UPI-CHAI POINT-CP@OKBANK-624499001122-UPI", "cents": -4000, "currency": "INR"},
+  {"date": "2026-09-17", "description": "UPI-CHAI POINT-CP@OKBANK-624499001123-UPI", "cents": -4000, "currency": "INR"},
+  {"date": "2026-09-20", "description": "ATW-512967XXXXXX4410-S1ANPN22-PUNE", "cents": -1000000, "currency": "INR"},
+  {"date": "2026-09-23", "description": "IMPS-624500998877-KABIR SETH-KOVE-XXXX1190- LOAN BACK", "cents": 1500000, "currency": "INR"},
+  {"date": "2026-09-26", "description": "CREDIT CARD PAYMENT 0077 AUTOPAY SI-TAD", "cents": -2125035, "currency": "INR"},
+  {"date": "2026-09-29", "description": "INTEREST PAID TILL 30-SEP-2026", "cents": 41200, "currency": "INR"}
+ ]
+}

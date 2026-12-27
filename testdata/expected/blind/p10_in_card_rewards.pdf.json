@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "reward points and USD amounts are not the amount",
+ "opening_cents": -1842000,
+ "closing_cents": -1146720,
+ "rows": [
+  {"date": "2026-08-19", "description": "BBPS Payment received", "cents": 1842000, "currency": "INR"},
+  {"date": "2026-08-22", "description": "UPI-9911-CHAI POINT IN", "cents": -12000, "currency": "INR"},
+  {"date": "2026-08-30", "description": "ORBIT CLOUD SAN JOSE US", "cents": -174820, "currency": "INR"},
+  {"date": "2026-09-02", "description": "SAFFRON FASHIONS DELHI IN", "cents": -459900, "currency": "INR"},
+  {"date": "2026-09-06", "description": "EMI CONVERSION 01/06 AURORA MOBILES", "cents": -500000, "currency": "INR"}
+ ]
+}

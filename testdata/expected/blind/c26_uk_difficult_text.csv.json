@@ -1,0 +1,17 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "0.00 line may be left out if told",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-13", "description": "Smith, Jones & \"Little\" Ltd; invoice 14/09/2026, 1,250.00", "cents": -125000, "currency": "GBP"},
+  {"date": "2026-09-14", "description": "INTERNATIONAL WIRE BENEFICIARY THE HONOURABLE COMPANY OF RIVER PILOTS AND LIGHTHOUSE KEEPERS BENEFICIARY THE HONOURABLE COMPANY OF RIVER PILOTS AND LIGHTHOUSE KEEPERS BENEFICIARY THE HONOURABLE COMPANY OF RIVER PILOTS AND LIGHTHOUSE KEEPERS BENEFICIARY THE HONOURABLE COMPANY OF RIVER PILOTS AND LIGHTHOUSE KEEPERS BENEFICIARY THE HONOURABLE COMPANY OF RIVER PILOTS AND LIGHTHOUSE KEEPERS REF 2026-09-14/7", "cents": -499999999, "currency": "GBP"},
+  {"date": "2026-09-15", "description": "Refund\nline two 33.00\nline three", "cents": 3300, "currency": "GBP"},
+  {"date": "2026-09-16", "description": "Card check", "cents": 0, "currency": "GBP"},
+  {"date": "2026-09-17", "description": "=SUM(A1:A9) Tools -5", "cents": -500, "currency": "GBP"},
+  {"date": "2026-09-18", "description": "Proceeds of sale 14 Quay St", "cents": 875000001, "currency": "GBP"}
+ ]
+}

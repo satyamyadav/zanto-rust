@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "389.55 on 18 Sep taken out",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "Al Noor Bakery", "cents": -1800, "currency": "AED"},
+  {"date": "2026-09-05", "description": "Zalik Recharge", "cents": -5000, "currency": "AED"},
+  {"date": "2026-09-10", "description": "Client Transfer Reef Design", "cents": 320000, "currency": "AED"},
+  {"date": "2026-09-25", "description": "Gulf Pharmacy", "cents": -6420, "currency": "AED"}
+ ]
+}

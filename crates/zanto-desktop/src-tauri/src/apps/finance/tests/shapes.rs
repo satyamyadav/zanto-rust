@@ -205,11 +205,11 @@ fn a_read_file_has_the_shape_the_window_expects() {
     assert_eq!(
         keys(&answer),
         "account amountColumns asks choices columns currency file imported layoutId otherCurrencies problem \
-         result sameDay sample suggestedAccountId totalRows unusedColumns"
+         result sameDay sample suggestedAccountId takenBackRows totalRows unclearAmount unsignedRow unusedColumns"
     );
     assert_eq!(
         keys(&answer["result"]),
-        "beforeBalance break closing end moneyIn moneyOut opening openingConfirmed pending rows start status"
+        "beforeBalance break closing end moneyIn moneyOut notes opening openingConfirmed pending rows start status"
     );
     assert_eq!(
         keys(&answer["result"]["break"]),
@@ -221,7 +221,7 @@ fn a_read_file_has_the_shape_the_window_expects() {
     );
     assert_eq!(
         keys(&answer["imported"]),
-        "added alreadyThere categorized change statementId status toReview"
+        "added alreadyThere categorized change sameEndAs statementId status toReview"
     );
     assert_eq!(
         answer["choices"],

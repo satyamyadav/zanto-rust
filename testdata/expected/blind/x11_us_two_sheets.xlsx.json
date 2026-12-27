@@ -1,0 +1,17 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused",
+  "checked"
+ ],
+ "spaces_count": false,
+ "why": "two accounts in one file: must ask or say that the second sheet is not read",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-02", "description": "Mill Street Deli", "cents": -910, "currency": "USD"},
+  {"date": "2026-09-20", "description": "Transfer to savings", "cents": -5000, "currency": "USD"}
+ ]
+}

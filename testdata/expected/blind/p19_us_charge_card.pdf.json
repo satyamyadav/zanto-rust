@@ -1,0 +1,16 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "1,240.00 pesos is not the amount",
+ "opening_cents": -64000,
+ "closing_cents": -28350,
+ "rows": [
+  {"date": "2026-08-25", "description": "AUTOPAY PAYMENT RECEIVED - THANK YOU", "cents": 64000, "currency": "USD"},
+  {"date": "2026-09-11", "description": "TRAILHEAD OUTFITTERS PORTLAND OR", "cents": 3500, "currency": "USD"},
+  {"date": "2026-08-29", "description": "QUILL BOOKSHOP PORTLAND OR", "cents": -4218, "currency": "USD"},
+  {"date": "2026-09-03", "description": "CASA AZUL OAXACA MX 1,240.00 Mexican Pesos", "cents": -6632, "currency": "USD"},
+  {"date": "2026-09-15", "description": "TRAILHEAD OUTFITTERS PORTLAND OR", "cents": -21000, "currency": "USD"}
+ ]
+}

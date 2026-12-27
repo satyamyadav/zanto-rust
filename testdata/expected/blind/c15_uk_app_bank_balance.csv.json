@@ -1,0 +1,15 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {"date": "2026-09-01", "description": "Marsh & Hale Lettings", "cents": -72500, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Fennel & Thyme", "cents": -1840, "currency": "GBP"},
+  {"date": "2026-09-03", "description": "Transfer to Rainy Day", "cents": -3000, "currency": "GBP"},
+  {"date": "2026-09-18", "description": "Otter Digital Ltd", "cents": 207555, "currency": "GBP"},
+  {"date": "2026-09-22", "description": "Interest", "cents": 88, "currency": "GBP"}
+ ]
+}
