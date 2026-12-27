@@ -3287,3 +3287,7 @@ fn month_before(date: &str) -> String {
 #[cfg(test)]
 #[path = "statement_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "statement_random_tests.rs"]
+mod random_tests;
