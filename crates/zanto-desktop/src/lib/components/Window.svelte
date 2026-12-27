@@ -90,7 +90,10 @@
   // Other filters, another tab: from the top.
   $effect(() => {
     nav.page;
-    if (main) main.scrollTop = scroller()!.scrollTop = 0;
+    if (!main) return;
+    scroller()!.scrollTop = 0;
+    // Another page of a list: only the list begins again.
+    if (!("part" in nav.page)) main.scrollTop = 0;
   });
 
   // ── Keys ──

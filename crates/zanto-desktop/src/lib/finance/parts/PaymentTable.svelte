@@ -43,7 +43,7 @@
   }
 
   // After a change the row can be on another day, or no longer fit the filter. Then it is a new
-  // element, or gone, and the focus with it: it goes to the row, or to the one now in its place.
+  // element, or gone, and the focus with it: it goes to the row if it is in view, or to the one now in its place.
   let box = $state<HTMLElement>();
   let used: { id: number; at: number } | null = null;
   function use<T>(t: Tx, run: (t: Tx) => T): T {
@@ -59,8 +59,11 @@
       if (document.activeElement !== document.body && document.activeElement !== box) return;
       // The button to the next page can't be pressed on the last one. In the list, the keys scroll it.
       if (!used) return box?.focus({ preventScroll: true });
-      const at = rows.findIndex((r) => r.id === used!.id);
-      box?.querySelectorAll<HTMLElement>("[data-name]")[at < 0 ? Math.min(used.at, rows.length - 1) : at]?.focus({ preventScroll: true });
+      const names = box!.querySelectorAll<HTMLElement>("[data-name]");
+      const row = names[rows.findIndex((r) => r.id === used!.id)];
+      const [area, now] = [box!.getBoundingClientRect(), row?.getBoundingClientRect()];
+      const seen = now && now.bottom > area.top && now.top < area.bottom;
+      (seen ? row : names[Math.min(used.at, rows.length - 1)])?.focus({ preventScroll: true });
     }, 50);
     return () => clearTimeout(timer);
   });
