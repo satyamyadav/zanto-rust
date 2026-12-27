@@ -5,8 +5,19 @@ use super::parse_table::{Cell, Line, ReadError};
 use pdf_extract::{
     Document, Error, LoadOptions, MediaBox, Object, OutputDev, OutputError, Transform,
 };
+use std::time::{Duration, Instant};
+
+mod checks;
 
 const MAX_PAGES: usize = 300;
+/// A page of a statement has a few thousand.
+const MAX_GLYPHS: usize = 3_000_000;
+/// The caller stops waiting after 60 seconds. The work itself has to end as well.
+const MAX_TIME: Duration = Duration::from_secs(60);
+
+pub(super) fn damaged() -> ReadError {
+    ReadError::Damaged("This PDF is damaged.".to_string())
+}
 
 struct Glyph {
     page: u32,
@@ -18,11 +29,11 @@ struct Glyph {
     text: String,
 }
 
-#[derive(Default)]
 struct Glyphs {
     page: u32,
     top: f64,
     all: Vec<Glyph>,
+    until: Instant,
 }
 
 impl OutputDev for Glyphs {
@@ -44,6 +55,9 @@ impl OutputDev for Glyphs {
         font_size: f64,
         text: &str,
     ) -> Result<(), OutputError> {
+        if self.all.len() >= MAX_GLYPHS || Instant::now() > self.until {
+            return Err(std::io::Error::other("this PDF has too much text").into());
+        }
         // Slanted or turned text is a watermark or a margin note.
         if t.m11 <= 0.0 || t.m12.abs() > 0.05 * t.m11 {
             return Ok(());
@@ -77,12 +91,12 @@ impl OutputDev for Glyphs {
 /// refuses the whole file.
 pub(super) fn read_pdf(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
     // The library can panic on a damaged file.
-    std::panic::catch_unwind(|| read(bytes, password))
-        .unwrap_or_else(|_| Err(ReadError::Damaged("the PDF is damaged".to_string())))
+    std::panic::catch_unwind(|| read(bytes, password)).unwrap_or_else(|_| Err(damaged()))
 }
 
 fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
-    let damaged = |e: String| ReadError::Damaged(format!("the PDF could not be read: {e}"));
+    let failed = |e: String| ReadError::Damaged(format!("This PDF could not be read: {e}"));
+    checks::before_loading(bytes)?;
     // The password has to be given while loading: decrypting afterwards gives 0 pages.
     let options = password.map(LoadOptions::with_password).unwrap_or_default();
     let mut doc = match Document::load_mem_with_options(bytes, options) {
@@ -94,21 +108,30 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
         Err(Error::InvalidPassword | Error::Decryption(_)) => {
             return Err(ReadError::PasswordNeeded);
         }
-        Err(e) => return Err(damaged(e.to_string())),
+        Err(e) => return Err(failed(e.to_string())),
     };
     let pages = doc.get_pages();
     if pages.is_empty() {
-        return Err(ReadError::Damaged("the PDF has no pages".to_string()));
+        return Err(ReadError::Damaged("This PDF has no pages.".to_string()));
     }
     if pages.len() > MAX_PAGES {
         return Err(ReadError::TooLarge(format!(
-            "the PDF has more than {MAX_PAGES} pages"
+            "This PDF has more than {MAX_PAGES} pages."
         )));
     }
 
-    list_every_width(&mut doc);
-    let mut glyphs = Glyphs::default();
-    pdf_extract::output_doc(&doc, &mut glyphs).map_err(|e| damaged(e.to_string()))?;
+    let covered = checks::after_loading(&mut doc, &pages)?;
+    if !covered.is_empty() {
+        return Err(ReadError::NoText(covered));
+    }
+    list_every_width(&mut doc)?;
+    let mut glyphs = Glyphs {
+        page: 0,
+        top: 0.0,
+        all: Vec::new(),
+        until: Instant::now() + MAX_TIME,
+    };
+    pdf_extract::output_doc(&doc, &mut glyphs).map_err(|e| failed(e.to_string()))?;
     let with_text: std::collections::HashSet<u32> = glyphs
         .all
         .iter()
@@ -142,7 +165,9 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
 /// Fonts list letter widths as `first [w w w]` or `first last w`. pdf-extract 0.12
 /// misreads the second form, which puts letters in the wrong place, so write it as the
 /// first.
-fn list_every_width(doc: &mut Document) {
+fn list_every_width(doc: &mut Document) -> Result<(), ReadError> {
+    // One short range can stand for any number of widths.
+    let mut left: i64 = 65_536;
     let mut fixed = Vec::new();
     for (id, object) in &doc.objects {
         let Ok(font) = object.as_dict() else { continue };
@@ -174,11 +199,14 @@ fn list_every_width(doc: &mut Document) {
                     width,
                     tail @ ..,
                 ] => {
-                    // Character codes have at most two bytes.
-                    let count = (last - first + 1).clamp(0, 0x10000) as usize;
+                    let count = last.saturating_sub(*first).saturating_add(1).max(0);
+                    left = left.saturating_sub(count);
+                    if left < 0 {
+                        return Err(damaged());
+                    }
                     out.extend([
                         Object::Integer(*first),
-                        Object::Array(vec![width.clone(); count]),
+                        Object::Array(vec![width.clone(); count as usize]),
                     ]);
                     rest = tail;
                 }
@@ -192,6 +220,7 @@ fn list_every_width(doc: &mut Document) {
             font.set("W", Object::Array(widths));
         }
     }
+    Ok(())
 }
 
 /// Group characters by baseline, then split each line where the gap is wider than
@@ -336,7 +365,7 @@ mod tests {
         let mut doc = Document::new();
         let id = doc.add_object(pdf_extract::dictionary! { "Subtype" => "CIDFontType2",
         "W" => vec![5.into(), vec![Object::from(500)].into(), 7.into(), 9.into(), 722.into()] });
-        list_every_width(&mut doc);
+        list_every_width(&mut doc).unwrap();
         let widths = doc.get_dictionary(id).unwrap().get(b"W").unwrap();
         assert_eq!(
             widths,
