@@ -439,6 +439,23 @@ test.describe("with accounts", () => {
     for (const name of ["Don't add up", "Different balances", "May belong together", "Not checked"]) await expect(group(page, name)).toBeInViewport({ ratio: 1 });
   });
 
+  test("the account the user came for ends with another tab, for the text and for the files", async ({ page }) => {
+    const come = async () => {
+      await go(page, { kind: "accounts" });
+      await button(page, "More for Rainy day").click();
+      await page.getByRole("menuitem", { name: "Import a statement" }).click();
+      await expect(page.getByText("Drop the statements of Rainy day here.")).toBeVisible();
+    };
+    await come();
+    await tab(page, "Imported").click();
+    await tab(page, "Add files").click();
+    await expect(page.getByText(/^Drop the statements of/)).toHaveCount(0);
+    await choose(page, "nobalance.csv");
+    await expect(file(page, "nobalance.csv")).toContainText("Which account is this from?");
+    // Coming again chooses it again.
+    await come();
+  });
+
   test("the file the user types in doesn't move, and keeps the focus", async ({ page }) => {
     // One account, so that the first file has no question.
     await go(page, { kind: "accounts" });

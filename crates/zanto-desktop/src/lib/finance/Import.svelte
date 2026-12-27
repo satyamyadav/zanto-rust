@@ -48,6 +48,10 @@
 
   // ── Tabs ──
   const tab = $derived(page.tab ?? "files");
+  // The account the user came for ends with "Add files": later files could be from any other.
+  $effect(() => {
+    if (tab !== "files" || page.statementId !== undefined) files.account = null;
+  });
   const tabs = $derived([
     { id: "files" as const, name: "Add files" },
     { id: "todo" as const, name: "Needs you", count: d && d.held.length + d.asked.length + d.matches.length + d.open.length },
