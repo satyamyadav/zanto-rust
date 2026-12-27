@@ -76,7 +76,8 @@ pub(super) struct Choices {
 }
 
 impl Choices {
-    /// What the user said, else what is remembered.
+    /// What the user said, else what is remembered. The year, the sums and the payments after
+    /// the balance are about one file only.
     pub(super) fn or(self, known: Choices) -> Choices {
         Choices {
             columns: if self.columns.contains_key(&Date) {

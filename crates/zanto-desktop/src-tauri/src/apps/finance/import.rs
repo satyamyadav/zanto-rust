@@ -226,17 +226,10 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             insert_row(c, id, position as i64, r)?;
         }
         if result.status == "verified" || user != Choices::default() {
-            // These answers are about this file only.
-            let layout = Choices {
-                year: None,
-                total_rows: None,
-                after_balance: None,
-                ..s.used.clone()
-            };
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
-                params![account_id, s.fingerprint, json!(layout).to_string()],
+                params![account_id, s.fingerprint, json!(s.used).to_string()],
             )?;
         }
         let after = s.rows.iter().map(|r| after.contains(&r.position)).collect();

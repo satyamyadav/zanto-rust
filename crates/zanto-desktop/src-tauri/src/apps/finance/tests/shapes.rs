@@ -184,3 +184,51 @@ fn every_answer_has_the_shape_the_window_expects() {
     }
     assert_eq!(wrong, Vec::<String>::new());
 }
+
+/// `ReadFile` and `Imported` of `ipc.ts` have no example file.
+#[test]
+fn a_read_file_has_the_shape_the_window_expects() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = StatementFile::read("made-up.csv", BROKEN.as_bytes(), None);
+    let args = json!({ "accountId": bank, "choices": { "dayFirst": true }, "balances": null });
+    let answer = import_statement(&f.1, &file, &args, "user").unwrap();
+    let keys = |v: &Value| {
+        v.as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        keys(&answer),
+        "account amountColumns asks choices columns currency file imported layoutId otherCurrencies problem \
+         result sameDay sample suggestedAccountId totalRows unusedColumns"
+    );
+    assert_eq!(
+        keys(&answer["result"]),
+        "beforeBalance break closing end moneyIn moneyOut opening openingConfirmed pending rows start status"
+    );
+    assert_eq!(
+        keys(&answer["result"]["break"]),
+        "expected line printed row rowId"
+    );
+    assert_eq!(
+        keys(&answer["result"]["rows"][0]),
+        "amount date description direction"
+    );
+    assert_eq!(
+        keys(&answer["imported"]),
+        "added alreadyThere categorized change statementId status toReview"
+    );
+    assert_eq!(
+        answer["choices"],
+        json!({ "columns": { "date": 0, "description": 1, "debit": 2, "credit": 3, "balance": 4 }, "dayFirst": true, "decimal": "." })
+    );
+    let problem = import_statement(&f.1, &file, &args, "user").unwrap();
+    assert_eq!(
+        (keys(&problem), keys(&problem["problem"])),
+        ("problem".into(), "code text".into())
+    );
+}

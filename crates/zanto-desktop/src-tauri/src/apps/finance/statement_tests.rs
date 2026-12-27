@@ -754,7 +754,7 @@ fn a_sum_is_never_taken_as_a_payment_without_asking() {
     let sum = read_bank(&csv(&text("Total", ["95.00", "93.00", "93.00"])));
     assert_eq!((status(&sum).status, sum.rows.len()), ("verified", 2));
     // Nothing proves the first row.
-    let first = "Date,Description,Amount,Balance\n2026-11-12,Total Energies,-7.00,95.00\n2026-11-13,Tea,-5.00,90.00\n";
+    let first = "Date,Description,Amount,Balance\n2026-11-12,Total Energies,-7.00,95.00\n2026-11-13,Tea,-5.00,90.00\n2026-11-14,Bus,-2.00,88.00\n";
     assert_eq!(read_bank(&csv(first)).asks, ["totalRows"]);
     // Without a date, in words zanto doesn't know.
     let below =
