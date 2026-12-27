@@ -10,7 +10,6 @@
   import { clearDraft, Draft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav } from "$lib/stores/nav.svelte";
-  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { act, tryAct } from "./act";
   import Field from "./Field.svelte";
   import { files } from "./files.svelte";
@@ -19,7 +18,7 @@
   import More from "./More.svelte";
   import Rows from "./Rows.svelte";
   import Select from "./Select.svelte";
-  import { some, statementState } from "./words";
+  import { some, statementState, unchecked } from "./words";
 
   /** One statement line by line. One that doesn't add up can be corrected here. */
   let { id, onremove }: { id: number; onremove: (s: StatementInfo) => void } = $props();
@@ -27,21 +26,22 @@
   const data = live(() => ipc.financeQuery("statement", { id }), "finance");
   const s = $derived(data.data);
   const held = $derived(s?.status === "held");
-  const back = () => nav.go({ kind: "import" });
+  /** The user has something to do here. */
+  const waits = $derived(!!s && (held || unchecked(s)));
   const money = (value: number, plus = false) => amount(value, s!.currency, { plus });
 
   async function finish(accept: boolean) {
     const done = await tryAct("finish_statement", { id, accept }, (a) =>
       [`${some(a.added, "payment")} added`, a.alreadyThere && `${a.alreadyThere} already there`, a.toReview && `${some(a.toReview, "pair")} to decide`].filter(Boolean).join(", "),
     );
-    if (done) nav.replace({ kind: "import" });
+    if (done) nav.replace({ kind: "import", tab: "todo" });
   }
   async function accept() {
     if (await confirm({ title: "Add it although it doesn't add up?", body: "Your totals and your balance may be wrong then. The statement stays marked as accepted by you.", action: "Add anyway", destructive: true })) await finish(true);
   }
   async function discard() {
     if (!(await confirm({ title: `Discard ${s!.file}?`, body: "The statement and your corrections go. Nothing of it was counted yet, and you can import the file again.", action: "Discard statement", destructive: true }))) return;
-    if (await tryAct("discard_statement", { id }, `Discarded ${s!.file}`)) nav.replace({ kind: "import" });
+    if (await tryAct("discard_statement", { id }, `Discarded ${s!.file}`)) nav.replace({ kind: "import", tab: "todo" });
   }
 
   // ── Correct a row, or add a missing one ──
@@ -72,16 +72,30 @@
   const statusOf = (s: Statement) => (s.checked || s.status === "verified" ? "text-success-soft-foreground" : "text-warning-soft-foreground");
 </script>
 
-<Button variant="ghost" size="sm" class="mb-2 -ml-2" onclick={back}><ArrowLeft /> All statements</Button>
-<PageHeader title={s?.file ?? "Statement"}>
+<PageHeader title={s?.file ?? "Statement"} back={waits ? { name: "Needs you", go: () => nav.go({ kind: "import", tab: "todo" }) } : { name: "Imported", go: () => nav.go({ kind: "import", tab: "imported" }) }}>
   {#if s}<p class="text-muted-foreground">{s.account} · {day(s.start)} to {day(s.end)} · <span class={["font-medium", statusOf(s)]}>{statementState(s)}</span></p>{/if}
+  {#snippet stay()}
+    {#if s}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if held}
+          {#if broken}<Button variant="outline" onclick={accept}>Add anyway…</Button>{:else}<Button onclick={() => finish(false)}>Add to my payments</Button>{/if}
+          <Button variant="outline" onclick={() => edit(null, null)}>Add a missing first payment</Button>
+          <Button variant="ghost" onclick={discard}>Discard statement…</Button>
+        {:else}
+          {#if waits}<Button onclick={() => tryAct("mark_checked", { id }, `${s.file} is marked as checked by you`)}>I checked these payments</Button>{/if}
+          <Button variant={waits ? "outline" : "default"} onclick={() => nav.go({ kind: "transactions", filter: { statementId: id } })}>View payments</Button>
+          <Button variant="ghost" onclick={async () => onremove(s)}>Remove statement…</Button>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
 </PageHeader>
 
 {#if files.waiting}
   <div class="mb-4">
     <Line>
       {files.waiting === 1 ? "1 file is" : `${files.waiting} files are`} waiting to be imported.
-      {#snippet actions()}<Button variant="outline" size="sm" onclick={back}>Show</Button>{/snippet}
+      {#snippet actions()}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "import" })}>Show</Button>{/snippet}
     </Line>
   </div>
 {/if}
@@ -109,25 +123,11 @@
             <Button variant="outline" size="sm" class="mt-2" onclick={() => table?.querySelector("[aria-current]")?.scrollIntoView({ block: "center" })}>Show the marked payment</Button>
           {/if}
         </div>
-      {:else if s.status !== "verified" && !s.checked}
+      {:else if waits}
         <Line warn>
           {s.status === "accepted" ? "You added this although its balance didn't add up." : "This file has no balance, so zanto can't check it."} Compare the payments with your statement.
-          {#snippet actions()}
-            <Button variant="outline" size="sm" onclick={() => tryAct("mark_checked", { id }, `${s.file} is marked as checked by you`)}>I checked these payments</Button>
-          {/snippet}
         </Line>
       {/if}
-
-      <div class="flex flex-wrap items-center gap-2">
-        {#if held}
-          {#if broken}<Button variant="outline" onclick={accept}>Add anyway…</Button>{:else}<Button onclick={() => finish(false)}>Add to my payments</Button>{/if}
-          <Button variant="outline" onclick={() => edit(null, null)}>Add a missing first payment</Button>
-          <Button variant="ghost" onclick={discard}>Discard statement…</Button>
-        {:else}
-          <Button onclick={() => nav.go({ kind: "transactions", filter: { statementId: id } })}>View payments</Button>
-          <Button variant="ghost" onclick={async () => onremove(s)}>Remove statement…</Button>
-        {/if}
-      </div>
 
       <div class="overflow-clip rounded-xl border bg-card">
         <table bind:this={table} class="w-full table-fixed">

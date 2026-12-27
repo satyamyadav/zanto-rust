@@ -129,8 +129,8 @@ test("the menu counts what waits, and marks Settings", async ({ page }) => {
   await setup(page, { __mockStart: { settings: "damaged" } });
   await page.goto("/");
   await load(page);
-  // One held statement and two pairs.
-  await expect(menu(page).getByRole("button", { name: "Import, 3 waiting for you" })).toBeVisible();
+  // One held statement, one balance, two pairs, one statement nobody has compared.
+  await expect(menu(page).getByRole("button", { name: "Import, 5 waiting for you" })).toBeVisible();
   await expect(menu(page).getByRole("button", { name: "Settings, needs your attention" })).toBeVisible();
   await page.evaluate(() => (window as any).app.ipc.resetSettings());
   await expect(menu(page).getByRole("button", { name: "Settings", exact: true })).toBeVisible();

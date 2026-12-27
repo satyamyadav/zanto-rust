@@ -6,7 +6,7 @@ export type Page =
   | { kind: "transactions"; filter?: TxFilter }
   | { kind: "accounts"; accountId?: number }
   | { kind: "budgets"; month?: string }
-  | { kind: "import"; statementId?: number }
+  | { kind: "import"; statementId?: number; tab?: "todo" | "imported"; group?: "statements" | "balances" | "pairs" | "unchecked" }
   | { kind: "categories"; section?: "shops" }
   | { kind: "settings"; section?: string }
   | { kind: "first_start" };

@@ -30,6 +30,9 @@ export const statementState = (s: Pick<StatementInfo, "status" | "checked">) =>
   : s.status === "accepted" ? "Accepted by you"
   : "Not checked";
 
+/** Nobody has compared its payments with the paper yet. */
+export const unchecked = (s: Pick<StatementInfo, "status" | "checked">) => !s.checked && (s.status === "unverified" || s.status === "accepted");
+
 /** From 80 % on it is almost used. */
 export function budgetState(b: Pick<Budget, "spent" | "limit">) {
   const used = b.spent / b.limit;

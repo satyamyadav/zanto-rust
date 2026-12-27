@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { answer, button, go, row, start, sumOfRows, title, toast, value } from "./finance";
 
 test.beforeEach(({ page }) => start(page));
@@ -75,15 +75,45 @@ test("two subscriptions of the same shop stay two, and one can be sent away", as
   await expect(list.getByText("CLOUDBOX")).toHaveCount(2);
 });
 
-test("what needs the user leads there", async ({ page }) => {
-  const todo = page.getByRole("region", { name: "Needs your attention" });
-  await expect(todo.getByRole("button")).toHaveCount(3);
-  await button(todo, "Decide").click();
-  await expect(title(page)).toHaveText("Import");
-  await page.keyboard.press("ControlOrMeta+[");
-  // A statement for the account that has none since November.
-  await button(page, "Import November 2026").click();
-  await expect(page.getByText("Drop the statements of Rainy day here.")).toBeVisible();
+const line = (page: Page) => page.getByRole("group", { name: "What needs you" });
+
+test("one line opens the list, and every row leads to exactly its thing", async ({ page }) => {
+  await expect(line(page)).toContainText("7 things need you.");
+  const list = page.getByRole("dialog", { name: "What needs you" });
+  const rows = list.getByRole("listitem");
+  const main = page.getByRole("main");
+  const places = [
+    ["1 statement is not counted yet", "Check", () => expect(title(page)).toHaveText("everyday-august.csv")],
+    ["Euro account: your balance", "Compare", () => expect(button(page, "Use the statement")).toBeVisible()],
+    ["2 pairs of payments", "Decide", () => expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(2)],
+    ["1 statement has no checked balance", "Compare", () => expect(button(page, "I checked these payments")).toBeVisible()],
+    ["Rainy day: your statements end", "Import November 2026", () => expect(main).toContainText("Drop the statements of Rainy day here.")],
+    ["payments without a category", "Sort by shop", () => expect(title(page)).toHaveText("Sort by shop")],
+    ["no backup", "Back up", () => expect(button(page, "Back up…")).toBeInViewport()],
+  ] as const;
+  for (const [text, name, there] of places) {
+    await button(line(page), "Show").click();
+    await expect(rows).toHaveCount(places.length);
+    await button(rows.filter({ hasText: text }), name).click();
+    await there();
+    await expect(list).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+[");
+    await expect(title(page)).toHaveText("Overview");
+  }
+});
+
+test("several statements open their list instead of one of them", async ({ page }) => {
+  await answer(page, "finance_query", (a: any, q: any) => {
+    if (q.name === "overview") return { ...a, quality: { ...a.quality, heldStatements: 2 } };
+    if (q.name === "statements") return { statements: a.statements.map((s: any) => (s.file === "everyday-november.pdf" ? { ...s, status: "held" } : s)) };
+    return a;
+  });
+  await go(page, { kind: "budgets" });
+  await go(page, { kind: "overview" });
+  await expect(line(page)).toContainText("7 things");
+  await button(line(page), "Show").click();
+  await button(page.getByRole("dialog").getByRole("listitem").filter({ hasText: "2 statements are not counted yet" }), "Check").click();
+  await expect(page.getByRole("region", { name: "Statements that don't add up" }).getByRole("button", { name: /^Check / })).toHaveCount(2);
 });
 
 test("hidden amounts are hidden everywhere on the page", async ({ page }) => {
@@ -134,7 +164,7 @@ test("amounts stay hidden until the setting is known, and if it can't be read", 
 test("a backup is asked for after 30 days, not before, and only if wanted", async ({ page }) => {
   // Nothing more important.
   const quiet = (a: any, q: any) =>
-    q.name === "overview" ? { ...a, uncategorized: 0, quality: { ...a.quality, heldStatements: 0, matchesWaiting: 0 }, accounts: a.accounts.map((x: any) => ({ ...x, question: null })) } : a;
+    q.name === "overview" ? { ...a, uncategorized: 0, quality: { matchesWaiting: 0, heldStatements: 0, uncheckedStatements: 0, gaps: [] }, accounts: a.accounts.map((x: any) => ({ ...x, question: null, importDue: false })) } : a;
   await answer(page, "finance_query", quiet);
   const open = async () => {
     await go(page, { kind: "budgets" });
@@ -142,7 +172,8 @@ test("a backup is asked for after 30 days, not before, and only if wanted", asyn
     await go(page, { kind: "overview" });
     await expect(page.getByRole("region", { name: "Numbers of December 2026" })).toContainText("1,499.60");
   };
-  const todo = page.getByRole("region", { name: "Needs your attention" });
+  // A single thing needs no list.
+  const todo = line(page);
   await open();
   await expect(todo).toContainText("You have no backup of your data yet.");
   await answer(page, "get_settings", (a) => ({ ...a, lastBackup: "2026-11-20 08:00" }));
@@ -179,12 +210,21 @@ test("the second click of a double click sends no other subscription away", asyn
 
 test("Import it at a gap has the account chosen, and the focus goes on after I know", async ({ page }) => {
   await go(page, { kind: "accounts" });
-  const gap = page.getByRole("group", { name: "Why these numbers may still change" });
+  const why = page.getByRole("group", { name: "What may change these numbers" });
+  const list = page.getByRole("dialog", { name: "What may change these numbers" });
+  const gap = list.getByRole("listitem").filter({ hasText: "Euro account: a statement may be missing" });
+  await expect(why).toContainText("4 things may still change these numbers.");
+  await button(why, "Show").click();
   await button(gap, "Import it").click();
   await expect(page.getByText("Drop the statements of Euro account here.")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+[");
+  await button(why, "Show").focus();
+  await page.keyboard.press("Enter");
   await button(gap, "I know").focus();
   await page.keyboard.press("Enter");
-  await expect(button(gap, "I know")).toHaveCount(0);
-  await expect(page.locator(":focus")).toContainText("These numbers may still change");
+  await expect(gap).toHaveCount(0);
+  await expect(list.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(why).toContainText("3 things may still change these numbers.");
+  await expect(button(why, "Show")).toBeFocused();
 });

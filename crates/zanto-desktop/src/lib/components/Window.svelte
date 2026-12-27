@@ -84,6 +84,12 @@
     return () => stop();
   });
 
+  // Other filters, another tab: from the top.
+  $effect(() => {
+    nav.page;
+    if (main) main.scrollTop = 0;
+  });
+
   // ── Keys ──
   const mac = /Mac/.test(navigator.platform);
   function onkeydown(e: KeyboardEvent) {
@@ -112,15 +118,15 @@
 <div class="flex h-screen bg-background text-sm text-foreground">
   {#if ready && start.data}
     <LeftMenu {folded} attention={start.data.settings !== "ok"} onfold={fold} />
-    <main bind:this={main} aria-labelledby="page-title" class="min-w-0 flex-1 overflow-y-auto">
-      <div class="@container mx-auto max-w-[1120px] p-6">
-        <Notice start={start.data} />
+    <main bind:this={main} aria-labelledby="page-title" class="min-w-0 flex-1 scroll-pt-(--page-header) scroll-pb-(--page-bar) overflow-y-auto">
+      <div class="@container mx-auto max-w-[1120px] px-6 pb-6">
+        <div class="*:first:mt-6"><Notice start={start.data} /></div>
         {#key nav.page.kind}
           {@const View = PAGES[nav.page.kind]}
           <svelte:boundary onerror={(e) => console.error(e)}>
             <View page={nav.page} />
             {#snippet failed(_, reset)}
-              <ErrorState text="This page has stopped working." onretry={reset} />
+              <div class="pt-6"><ErrorState text="This page has stopped working." onretry={reset} /></div>
             {/snippet}
           </svelte:boundary>
         {/key}

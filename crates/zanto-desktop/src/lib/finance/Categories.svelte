@@ -10,7 +10,6 @@
   import { clearDraft, Draft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav, type Page } from "$lib/stores/nav.svelte";
-  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Tags from "@lucide/svelte/icons/tags";
   import { act, makeRule, tryAct } from "./parts/act";
@@ -88,10 +87,7 @@
   }
 </script>
 
-{#if sorting}
-  <Button variant="ghost" size="sm" class="mb-2 -ml-2" onclick={() => nav.go({ kind: "categories" })}><ArrowLeft /> Categories and rules</Button>
-{/if}
-<PageHeader title={sorting ? "Sort by shop" : "Categories and rules"}>
+<PageHeader title={sorting ? "Sort by shop" : "Categories and rules"} back={sorting ? { name: "Categories and rules", go: () => nav.go({ kind: "categories" }) } : undefined}>
   {#snippet action()}
     <div class="flex items-center gap-2">
       {#if !sorting}<Button onclick={() => edit({ kind: "category", title: "Add a category", label: "Add" }, {})}>Add a category</Button>{/if}

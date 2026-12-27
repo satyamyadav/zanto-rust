@@ -15,6 +15,7 @@
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import X from "@lucide/svelte/icons/x";
   import { tryAct } from "./parts/act";
+  import Attention from "./parts/Attention.svelte";
   import Bar from "./parts/Bar.svelte";
   import Block from "./parts/Block.svelte";
     import { daysOf, plusDays, today } from "./parts/days";
@@ -23,10 +24,10 @@
   import MonthPicker from "./parts/MonthPicker.svelte";
   import MonthsChart from "./parts/MonthsChart.svelte";
   import PageMenu from "./parts/PageMenu.svelte";
-  import Quality from "./parts/Quality.svelte";
   import Rows from "./parts/Rows.svelte";
   import Select from "./parts/Select.svelte";
   import { steady } from "./parts/steady";
+  import { qualityTodos, type Todo } from "./parts/todos";
   import { budgetState, NO_CATEGORY, notExact, some } from "./parts/words";
 
   let { page }: { page: Extract<Page, { kind: "overview" }> } = $props();
@@ -52,16 +53,12 @@
     await ipc.setLook(change).catch((e) => say(String(e)));
   }
 
-  // ── What needs the user: at most three lines, the most important first ──
-  type Todo = { key: string; text: string; button: string; go: () => unknown; off?: () => unknown; warn?: boolean };
+  // ── What needs the user, the most important first ──
   const todos = $derived.by(() => {
     if (!o) return [];
-    const { heldStatements: held, matchesWaiting: pairs } = o.quality;
-    const list: Todo[] = [];
-    if (held) list.push({ key: "held", warn: true, text: `${some(held, "statement")} ${held === 1 ? "is" : "are"} not counted yet, because the balance doesn't add up.`, button: "Check", go: () => nav.go({ kind: "import" }) });
-    if (pairs) list.push({ key: "pairs", warn: true, text: `${some(pairs, "pair")} of payments may belong together. Both sides count until you decide.`, button: "Decide", go: () => nav.go({ kind: "import" }) });
+    const list: Todo[] = qualityTodos(o.quality, o.accounts);
     for (const a of o.accounts) {
-      if (a.question) list.push({ key: `balance${a.id}`, warn: true, text: `${a.name}: your balance and your statement say different things.`, button: "Compare", go: () => nav.go({ kind: "accounts", accountId: a.id }) });
+      if (a.importDue) list.push({ key: `due${a.id}`, text: `${a.name}: your statements end on ${day(a.lastStatement!.end)}.`, button: `Import ${missing(a.lastStatement!.end)}`, go: () => importFor(a.id) });
     }
     if (o.uncategorized) list.push({ key: "sort", text: `${some(o.uncategorized, "payment")} without a category.`, button: "Sort by shop", go: () => nav.go({ kind: "categories", section: "shops" }) });
     const s = settings.data;
@@ -69,10 +66,10 @@
       list.push({
         key: "backup",
         text: s.lastBackup ? `Your last backup is from ${day(s.lastBackup)}.` : "You have no backup of your data yet.",
-        button: "Back up", go: () => nav.go({ kind: "settings", section: "data" }), off: () => look({ remindBackup: false }),
+        button: "Back up", go: () => nav.go({ kind: "settings", section: "data" }), other: { name: "Don't remind me", run: () => look({ remindBackup: false }) },
       });
     }
-    return list.slice(0, 3);
+    return list;
   });
 
   const showSubscription = (s: Subscription) => nav.go({ kind: "transactions", filter: { text: s.shop, min: s.min, max: s.max, ...(several && { currency: s.currency }) } });
@@ -172,27 +169,7 @@
       </EmptyState>
     {:else}
       <div class="space-y-4">
-        {#if todos.length}
-          <section use:steady aria-label="Needs your attention" class="space-y-2">
-            {#each todos as t (t.key)}
-              <Line warn={t.warn}>
-                {t.text}
-                {#snippet actions()}
-                  <Button variant="outline" size="sm" onclick={t.go}>{t.button}</Button>
-                  {#if t.off}<Button variant="ghost" size="icon-sm" aria-label="Don't remind me" title="Don't remind me" onclick={t.off}><X /></Button>{/if}
-                {/snippet}
-              </Line>
-            {/each}
-          </section>
-        {/if}
-        {#each o.accounts.filter((a) => a.importDue) as a (a.id)}
-          {@const { end } = a.lastStatement!}
-          <Line>
-            {a.name}: your statements end on {day(end)}.
-            {#snippet actions()}<Button variant="outline" size="sm" onclick={() => importFor(a.id)}>Import {missing(end)}</Button>{/snippet}
-          </Line>
-        {/each}
-
+        <Attention label="What needs you" text={(n) => `${n} things need you.`} {todos} />
         {#if !o.count && o.latestMonth && o.latestMonth !== o.month}
           {@const latest = o.latestMonth}
           <Line>
@@ -214,8 +191,6 @@
             {@render noNumber("Left to spend", "Some of your accounts are not up to date.", `Import ${monthName(o.month)} to see what is left`, () => importFor())}
           {/if}
         </section>
-        <!-- The first two are lines above already. -->
-        <Quality quality={{ ...o.quality, heldStatements: 0, matchesWaiting: 0 }} />
 
         <div class="grid items-start gap-4 *:min-w-0 @xl:grid-cols-2">
           <div class="space-y-4">

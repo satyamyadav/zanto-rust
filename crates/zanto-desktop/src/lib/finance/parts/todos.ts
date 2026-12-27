@@ -1,0 +1,40 @@
+import { day } from "$lib/format";
+import { ipc, type Account, type Quality, type StatementInfo } from "$lib/ipc";
+import { nav, type Page } from "$lib/stores/nav.svelte";
+import { tryAct } from "./act";
+import { importFor } from "./files.svelte";
+import { some, unchecked } from "./words";
+
+/** One thing that needs the user. `go` opens exactly this thing, never just its page. */
+export type Todo = { key: string; text: string; button: string; go: () => unknown; other?: { name: string; run: () => unknown }; warn?: boolean };
+
+type Group = Extract<Page, { kind: "import" }>["group"];
+
+/** One statement opens itself, several open their list. */
+async function statements(group: Group, mine: (s: StatementInfo) => boolean) {
+  // If this fails, the list says why.
+  const all = await ipc.financeQuery("statements").catch(() => ({ statements: [] }));
+  const found = all.statements.filter(mine);
+  nav.go({ kind: "import", ...(found.length === 1 ? { statementId: found[0].id } : { tab: "todo", group }) });
+}
+
+/** Where a statement seems to be missing. */
+export const gapTodos = (gaps: Quality["gaps"]): Todo[] =>
+  gaps.map((gap) => ({
+    key: `gap${gap.key}`, warn: true, text: `${gap.account}: a statement may be missing between ${day(gap.from)} and ${day(gap.to)}.`,
+    button: "Import it", go: () => importFor(gap.accountId),
+    other: { name: "I know", run: () => tryAct("dismiss", { kind: "gap", key: gap.key }, "This gap no longer warns") },
+  }));
+
+/** Why the totals may still change, the most important first. */
+export function qualityTodos({ heldStatements: held, matchesWaiting: pairs, uncheckedStatements: open, gaps }: Quality, accounts: Account[] = []): Todo[] {
+  const list: Todo[] = [];
+  if (held) list.push({ key: "held", warn: true, text: `${some(held, "statement")} ${held === 1 ? "is" : "are"} not counted yet, because the balance doesn't add up.`, button: "Check", go: () => statements("statements", (s) => s.status === "held") });
+  for (const a of accounts) {
+    if (a.question) list.push({ key: `balance${a.id}`, warn: true, text: `${a.name}: your balance and your statement say different things.`, button: "Compare", go: () => nav.go({ kind: "import", tab: "todo", group: "balances" }) });
+  }
+  if (pairs) list.push({ key: "pairs", warn: true, text: `${some(pairs, "pair")} of payments may belong together. Both sides count until you decide.`, button: "Decide", go: () => nav.go({ kind: "import", tab: "todo", group: "pairs" }) });
+  list.push(...gapTodos(gaps));
+  if (open) list.push({ key: "unchecked", warn: true, text: `${some(open, "statement")} ${open === 1 ? "has" : "have"} no checked balance. Compare ${open === 1 ? "it" : "them"} with your paper or PDF.`, button: "Compare", go: () => statements("unchecked", unchecked) });
+  return list;
+}

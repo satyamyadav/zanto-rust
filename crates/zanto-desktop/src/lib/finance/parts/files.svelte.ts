@@ -23,6 +23,12 @@ export type Item = {
 /** What the file says, once nothing is open. */
 export const resultOf = (i: Item) => (i.answer && !i.answer.problem ? i.answer.result : null);
 
+/** Only the user can go on with it: a question, or a password. */
+export function needsAnswer({ busy, error, imported, answer }: Item) {
+  if (busy || error || imported || !answer) return false;
+  return answer.problem ? /password/.test(answer.problem.code) : answer.asks.length > 0;
+}
+
 /** The chosen files. They stay when the page is left. */
 class Files {
   items = $state<Item[]>([]);
@@ -41,15 +47,29 @@ class Files {
       // A file imported earlier is read again, in place of its old result.
       const fresh = new Map(picked.filter((f) => !this.items.some((i) => i.path === f.path && !i.imported)).map((f) => [f.path, f.name]));
       if (fresh.size < picked.length) say("This file is in the list already.");
-      this.items = this.items.filter((i) => !fresh.has(i.path));
-      const first = this.items.length;
-      for (const [path, name] of fresh) {
-        this.items.push({ path, name, accountId, choices: {}, balances: null, typed: { opening: "", closing: "" }, password: "", answer: null, error: null, busy: true, imported: null });
+      // The new ones on top, where the user sees them.
+      this.items = [
+        ...[...fresh].map(([path, name]): Item => ({ path, name, accountId, choices: {}, balances: null, typed: { opening: "", closing: "" }, password: "", answer: null, error: null, busy: true, imported: null })),
+        ...this.items.filter((i) => !fresh.has(i.path)),
+      ];
+      const added = this.items.filter((i) => fresh.has(i.path));
+      let asked = 0;
+      for (const item of added) {
+        await this.read(item);
+        // Those with a question come first. One that is being answered doesn't move.
+        if (needsAnswer(item)) this.#raise(item, added, asked++);
       }
-      for (const item of this.items.slice(first)) await this.read(item);
     } catch (e) {
       say(String(e));
     }
+  }
+
+  /** `item` goes after the first `n` files of `among`. */
+  #raise(item: Item, among: Item[], n: number) {
+    if (!this.items.includes(item)) return;
+    const rest = this.items.filter((i) => i !== item);
+    const others = rest.flatMap((i, at) => (among.includes(i) ? [at] : []));
+    if (others[n] !== undefined) this.items = rest.toSpliced(others[n], 0, item);
   }
 
   async read(item: Item) {

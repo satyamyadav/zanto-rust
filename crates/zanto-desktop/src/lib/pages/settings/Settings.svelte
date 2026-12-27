@@ -46,51 +46,49 @@
     });
 </script>
 
-<div class="@container">
-  <PageHeader title="Settings" />
-  <Loaded from={start}>
-    {#snippet children(start)}
-      {@const readonly = start.settings !== "ok"}
-      {#if start.settings === "damaged"}
-        <Banner text="Your settings file is damaged, so zanto uses its normal settings and can't save new ones. Your accounts and transactions are safe.">
-          <Button variant="outline" onclick={() => act(() => ipc.showInFinder(besides(start.path, "settings.json")))}>Show file</Button>
-          <Button onclick={startFresh}>Start fresh</Button>
-        </Banner>
-      {:else if start.settings === "newer"}
-        <Banner text="Your settings were saved by a newer zanto. This version can use them, but not change them. Please update.">
-          {#if open !== "about"}
-            <Button variant="outline" onclick={() => nav.replace({ kind: "settings", section: "about" })}>Go to updates</Button>
-          {/if}
-        </Banner>
-      {/if}
-      <div class="grid gap-6 @3xl:grid-cols-[180px_minmax(0,1fr)] @3xl:gap-8">
-        <nav aria-label="Settings" class="flex flex-wrap gap-0.5 self-start @3xl:flex-col">
-          {#each SECTIONS as { id, name, Icon } (id)}
-            <button
-              type="button"
-              aria-current={open === id ? "true" : undefined}
-              class={[
-                "flex h-9 items-center gap-2 rounded-md px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                open === id ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted",
-              ]}
-              onclick={() => nav.replace({ kind: "settings", section: id })}
-            >
-              <Icon class="hidden size-4 shrink-0 @md:block" />{name}
-            </button>
-          {/each}
-        </nav>
-        <div class="@container max-w-2xl">
-          {#if open === "general"}
-            <General {readonly} />
-          {:else if open === "money"}
-            <Money />
-          {:else if open === "data"}
-            <Data {readonly} {start} />
-          {:else}
-            <About />
-          {/if}
-        </div>
+<PageHeader title="Settings" />
+<Loaded from={start}>
+  {#snippet children(start)}
+    {@const readonly = start.settings !== "ok"}
+    {#if start.settings === "damaged"}
+      <Banner text="Your settings file is damaged, so zanto uses its normal settings and can't save new ones. Your accounts and transactions are safe.">
+        <Button variant="outline" onclick={() => act(() => ipc.showInFinder(besides(start.path, "settings.json")))}>Show file</Button>
+        <Button onclick={startFresh}>Start fresh</Button>
+      </Banner>
+    {:else if start.settings === "newer"}
+      <Banner text="Your settings were saved by a newer zanto. This version can use them, but not change them. Please update.">
+        {#if open !== "about"}
+          <Button variant="outline" onclick={() => nav.replace({ kind: "settings", section: "about" })}>Go to updates</Button>
+        {/if}
+      </Banner>
+    {/if}
+    <div class="flex flex-col gap-6 @3xl:flex-row @3xl:gap-8">
+      <nav aria-label="Settings" class="sticky top-(--page-header) z-10 flex shrink-0 flex-wrap gap-0.5 bg-background pb-2 @3xl:w-[180px] @3xl:flex-col @3xl:self-start">
+        {#each SECTIONS as { id, name, Icon } (id)}
+          <button
+            type="button"
+            aria-current={open === id ? "true" : undefined}
+            class={[
+              "flex h-9 items-center gap-2 rounded-md px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              open === id ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted",
+            ]}
+            onclick={() => nav.replace({ kind: "settings", section: id })}
+          >
+            <Icon class="hidden size-4 shrink-0 @md:block" />{name}
+          </button>
+        {/each}
+      </nav>
+      <div class="@container min-w-0 flex-1 @3xl:max-w-2xl">
+        {#if open === "general"}
+          <General {readonly} />
+        {:else if open === "money"}
+          <Money />
+        {:else if open === "data"}
+          <Data {readonly} {start} />
+        {:else}
+          <About />
+        {/if}
       </div>
-    {/snippet}
-  </Loaded>
-</div>
+    </div>
+  {/snippet}
+</Loaded>

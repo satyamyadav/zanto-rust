@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { closed } from "./app";
-import { button, choose, drop, file, go, row, start, title, toast } from "./finance";
+import { button, choose, drop, file, go, row, start, tab, title, toast } from "./finance";
 
 const importButton = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Import( \d+ files)?$/ });
 const pickAccount = async (page: Page, name: string, account = "Everyday (USD)") => {
@@ -175,10 +175,14 @@ test.describe("with accounts", () => {
     await button(page, "Add to my payments").click();
     await expect(title(page)).toHaveText("Import");
     await expect(toast(page)).toContainText("3 payments added");
+    // To what else needs the user.
+    await expect(tab(page, "Needs you")).toHaveAttribute("aria-current", "true");
+    await tab(page, "Add files").click();
     await expect(file(page, "broken.csv")).toContainText("Balance checked");
   });
 
   test("a balance that doesn't add up is accepted only after a second question", async ({ page }) => {
+    await tab(page, "Needs you").click();
     await button(page, "Check everyday-august.csv").click();
     await expect(title(page)).toHaveText("everyday-august.csv");
     await button(page, "Add anyway…").click();
@@ -188,10 +192,15 @@ test.describe("with accounts", () => {
     await button(page, "Add anyway…").click();
     await button(question, "Add anyway").click();
     await expect(title(page)).toHaveText("Import");
+    await tab(page, "Imported").click();
     await expect(page.getByRole("listitem").filter({ hasText: "everyday-august.csv" })).toContainText("Accepted by you");
+    // Still to compare.
+    await go(page, { kind: "import", tab: "todo", group: "unchecked" });
+    await expect(button(page, "I checked everyday-august.csv")).toBeVisible();
   });
 
   test("a pair counts twice until the user decides", async ({ page }) => {
+    await go(page, { kind: "import", tab: "todo", group: "pairs" });
     const pair = page.getByRole("group", { name: "Is this the same payment twice?" });
     await expect(pair).toContainText("GREEN BASKET 0612");
     await go(page, { kind: "transactions", filter: { text: "23.4" } });
@@ -207,6 +216,7 @@ test.describe("with accounts", () => {
   });
 
   test("the second click of a double click answers no other pair; the focus goes on", async ({ page }) => {
+    await go(page, { kind: "import", tab: "todo", group: "pairs" });
     const pairs = page.getByRole("group", { name: /^Is this/ });
     const yes = button(pairs.first(), /^(Same, count it once|Yes, a transfer)$/);
     await expect(pairs).toHaveCount(2);
@@ -220,11 +230,14 @@ test.describe("with accounts", () => {
     await yes.focus();
     await page.keyboard.press("Enter");
     await expect(pairs).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Needs you" }).locator(":focus")).toHaveCount(1);
+    await expect(title(page)).toBeFocused();
+    // The next group opens by itself.
+    await expect(button(page, "Check everyday-august.csv")).toBeVisible();
   });
 
   test("the question before removing says how many the user had changed", async ({ page }) => {
     await page.evaluate(() => (window as any).app.ipc.financeAction("update_transaction", { id: 34, set: { note: "Mine" } }));
+    await tab(page, "Imported").click();
     await button(page, "More for everyday-november.pdf").click();
     await page.getByRole("menuitem", { name: "Remove statement…" }).click();
     const question = page.getByRole("dialog", { name: "Remove everyday-november.pdf?" });
@@ -259,17 +272,128 @@ test.describe("with accounts", () => {
     await pickAccount(page, "june.pdf", "Rainy day (USD)");
     await importButton(page).click();
     await expect(file(page, "june.pdf")).toContainText("in Rainy day");
+    await tab(page, "Imported").click();
     await button(page, "More for june.pdf").click();
     await page.getByRole("menuitem", { name: "Remove statement…" }).click();
     const question = page.getByRole("dialog", { name: "Remove june.pdf?" });
     await expect(question).toContainText("3 payments will go.");
     await button(question, "Remove 3 payments").click();
+    await expect(button(page, "More for june.pdf")).toHaveCount(0);
+    await tab(page, "Add files").click();
     await expect(file(page, "june.pdf")).toHaveCount(0);
     await choose(page, "june.pdf");
     await pickAccount(page, "june.pdf");
     await importButton(page).click();
     await expect(file(page, "june.pdf")).toContainText("3 added");
     await expect(file(page, "june.pdf")).toContainText("in Everyday");
+  });
+
+  test("new files are on top, those with a question first, and Import stays in view", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 600 });
+    const names = () => page.getByRole("main").getByRole("heading", { level: 3 }).allInnerTexts();
+    const bar = page.getByRole("group", { name: "Next step" });
+    await choose(page, "scan.pdf", "june.pdf", "nobalance.csv");
+    await expect.poll(names).toEqual(["june.pdf", "nobalance.csv", "scan.pdf"]);
+    await expect(bar).toContainText("2 need an answer");
+    await expect(importButton(page)).toHaveCount(0);
+    await pickAccount(page, "june.pdf");
+    await expect(importButton(page)).toHaveText("Import 2 files");
+    await choose(page, "unclear.csv");
+    // An answered one keeps its place.
+    await expect.poll(names).toEqual(["unclear.csv", "june.pdf", "nobalance.csv", "scan.pdf"]);
+    await expect(file(page, "unclear.csv")).toBeInViewport();
+    await expect(bar).toContainText("2 files ready, 1 needs an answer");
+    const main = page.getByRole("main");
+    for (const at of ["top", "end"]) {
+      await main.evaluate((el, at) => (el.scrollTop = at === "top" ? 0 : el.scrollHeight), at);
+      await expect(importButton(page)).toBeInViewport({ ratio: 1 });
+      await expect(tab(page, "Needs you")).toBeInViewport({ ratio: 1 });
+    }
+    // To the question, below the tabs and above the bar.
+    await button(bar, "1 needs an answer").click();
+    const first = file(page, "unclear.csv").getByRole("combobox", { name: "Which account is this from?" });
+    await expect(first).toBeFocused();
+    expect((await first.boundingBox())!.y).toBeGreaterThan((await tab(page, "Imported").boundingBox())!.y + 30);
+  });
+
+  test("after the import the bar leads on, and Undo doesn't cover it", async ({ page }) => {
+    await choose(page, "june.pdf");
+    await pickAccount(page, "june.pdf");
+    await importButton(page).click();
+    const bar = page.getByRole("group", { name: "Next step" });
+    await expect(bar).toContainText("3 payments added.");
+    // Also when the list is long, and the bar at the bottom of the window.
+    for (const height of [720, 380]) {
+      await page.setViewportSize({ width: 1000, height });
+      await expect(async () => {
+        const [undo, at] = [(await toast(page).boundingBox())!, (await bar.boundingBox())!];
+        expect(undo.y + undo.height <= at.y || undo.y >= at.y + at.height).toBe(true);
+      }).toPass();
+      await expect(bar).toBeInViewport({ ratio: 1 });
+    }
+    // One statement is waiting: exactly that one opens.
+    await button(bar, "Check 1 statement").click();
+    await expect(title(page)).toHaveText("everyday-august.csv");
+    await page.evaluate(() => (window as any).app.ipc.financeAction("discard_statement", { id: 11 }));
+    await go(page, { kind: "import" });
+    await button(bar, "Decide 2 pairs").click();
+    await expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(2);
+    await page.evaluate(async () => {
+      const { ipc } = (window as any).app;
+      const { matches } = await ipc.financeQuery("reviews");
+      await ipc.financeAction("reject_matches", { ids: matches.map((m: any) => m.id) });
+    });
+    await tab(page, "Add files").click();
+    await button(bar, "See your overview").click();
+    await expect(title(page)).toHaveText("Overview");
+  });
+
+  test("Needs you: one group open at a time, the menu says the same number, and it gets empty", async ({ page }) => {
+    await tab(page, "Needs you").click();
+    await expect(tab(page, "Needs you")).toHaveText(/5/);
+    await expect(button(page, "Import, 5 waiting for you")).toBeVisible();
+    const open = page.getByRole("main").locator("[aria-expanded=true]");
+    await expect(open).toContainText("Statements that don't add up");
+    await button(page, /^Different balances/).click();
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText("Different balances");
+    await button(page, "Keep mine").click();
+    await expect(page.getByRole("region", { name: "Different balances" })).toHaveCount(0);
+    await button(page, /^Statements without a checked balance/).click();
+    await button(page, /^I checked /).click();
+    await expect(tab(page, "Needs you")).toHaveText(/3/);
+    await expect(button(page, "Import, 3 waiting for you")).toBeVisible();
+    // The last ones.
+    await page.evaluate(async () => {
+      const { ipc } = (window as any).app;
+      await ipc.financeAction("discard_statement", { id: 11 });
+      const { matches } = await ipc.financeQuery("reviews");
+      await ipc.financeAction("reject_matches", { ids: matches.map((m: any) => m.id) });
+    });
+    await expect(page.getByText("Nothing needs you.")).toBeVisible();
+    await expect(tab(page, "Needs you")).toHaveText(/^\s*Needs you\s*$/);
+  });
+
+  test("back opens the same tab, and files dropped on another tab are shown", async ({ page }) => {
+    await tab(page, "Imported").click();
+    await button(page, "View payments of everyday-november.pdf").click();
+    await expect(title(page)).toHaveText("Transactions");
+    await page.keyboard.press("ControlOrMeta+[");
+    await expect(tab(page, "Imported")).toHaveAttribute("aria-current", "true");
+    await drop(page, "june.pdf");
+    await expect(tab(page, "Add files")).toHaveAttribute("aria-current", "true");
+    await expect(file(page, "june.pdf")).toBeVisible();
+  });
+
+  test("a statement without a balance is checked by the user on its own page", async ({ page }) => {
+    await tab(page, "Needs you").click();
+    await button(page, /^Statements without a checked balance/).click();
+    await button(page, /^Compare /).click();
+    await button(page, "I checked these payments").click();
+    await expect(page.getByRole("main")).toContainText("Checked by you");
+    await expect(button(page, "I checked these payments")).toHaveCount(0);
+    await button(page, "Imported").click();
+    await expect(tab(page, "Imported")).toHaveAttribute("aria-current", "true");
   });
 
   test("an error while reading keeps the file, and Try again reads it", async ({ page }) => {

@@ -250,7 +250,7 @@
       <div class="space-y-3">
         <Quality {quality} />
         <!-- What is selected, or a question about the last change, stays in view while scrolling. -->
-        <div class="sticky top-0 z-10 space-y-2 bg-background py-2">
+        <div class="sticky top-(--page-header) z-10 space-y-2 bg-background py-2">
           <div class="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
             {#if selected.size}
               <span class="font-medium">{selected.size.toLocaleString()} selected</span>

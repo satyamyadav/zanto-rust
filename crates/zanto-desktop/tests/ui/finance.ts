@@ -29,6 +29,10 @@ export const drop = (page: Page, ...files: string[]) =>
   page.evaluate((paths) => (window as any).app.emitDrop({ type: "drop", paths }), files.map((f) => `/files/${f}`));
 export const file = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
+/** One of the three tabs of Import. */
+export const tab = (page: Page, name: "Add files" | "Needs you" | "Imported") =>
+  page.getByRole("navigation", { name: "Import" }).getByRole("button", { name: new RegExp(`^${name}`) });
+
 /** "−1,204.50 USD" as a number. */
 export const value = (text: string) => Number(text.replace("−", "-").replace(/[^\d.-]/g, ""));
 /** All rows in the list, money in minus money out. */

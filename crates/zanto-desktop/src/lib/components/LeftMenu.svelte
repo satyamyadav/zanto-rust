@@ -32,9 +32,12 @@
   } = $props();
 
   const accounts = live(() => ipc.financeQuery("accounts"), "finance");
-  // Rust answers with old names until package 1f: then the count stays 0.
-  const quality = $derived(accounts.data?.quality);
-  const waiting = $derived((quality?.heldStatements ?? 0) + (quality?.matchesWaiting ?? 0));
+  // The same as the number on "Needs you" in Import.
+  const waiting = $derived.by(() => {
+    if (!accounts.data) return 0;
+    const { accounts: all, quality: q } = accounts.data;
+    return q.heldStatements + q.matchesWaiting + q.uncheckedStatements + all.filter((a) => a.question).length;
+  });
   const fold = $derived(folded ? "Show names" : "Hide names");
 </script>
 

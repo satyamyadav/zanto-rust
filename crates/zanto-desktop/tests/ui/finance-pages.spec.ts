@@ -7,10 +7,15 @@ const PAGES = {
   Accounts: { kind: "accounts" },
   Budgets: { kind: "budgets" },
   Import: { kind: "import" },
+  "Import: Needs you": { kind: "import", tab: "todo" },
+  "Import: Imported": { kind: "import", tab: "imported" },
   "everyday-august.csv": { kind: "import", statementId: 11 },
   "Categories and rules": { kind: "categories" },
   "Sort by shop": { kind: "categories", section: "shops" },
 };
+
+/** The title: without the tab. */
+const heading = (name: string) => name.split(":")[0];
 
 test("empty: every page says what it is for, and what to do", async ({ page }) => {
   await start(page, { __mockEmpty: true });
@@ -19,13 +24,15 @@ test("empty: every page says what it is for, and what to do", async ({ page }) =
     Transactions: "Every payment from your statements, to search, sort and correct.",
     Accounts: "Your bank accounts, cards and cash, with what is in them.",
     Budgets: "Set how much you want to spend on something in a month.",
-    Import: "Your statements will be listed here.",
+    Import: "Download a statement from your bank's website",
+    "Import: Needs you": "Nothing needs you.",
+    "Import: Imported": "Your statements will be listed here.",
     "Categories and rules": "No rules yet.",
     "Sort by shop": "Every payment has a category.",
   };
   for (const [name, text] of Object.entries(empty)) {
     await go(page, PAGES[name as keyof typeof PAGES]);
-    await expect(title(page)).toHaveText(name);
+    await expect(title(page)).toHaveText(heading(name));
     await expect(page.getByRole("main")).toContainText(text);
   }
 });
@@ -47,8 +54,10 @@ test("loading and error: the title stays, the reason is said, Try again works", 
   for (const [name, to] of Object.entries(PAGES)) {
     await answer("wait");
     await go(page, to);
-    await expect(title(page), name).toHaveText(name === "everyday-august.csv" ? "Statement" : name);
-    await expect(page.getByRole("status", { name: "Loading" }), name).toBeVisible();
+    await expect(title(page), name).toHaveText(name === "everyday-august.csv" ? "Statement" : heading(name));
+    // Files can be added before the rest is there.
+    if (name === "Import") await expect(button(page, "Choose files")).toBeVisible();
+    else await expect(page.getByRole("status", { name: "Loading" }), name).toBeVisible();
     await go(page, { kind: "settings" });
     await answer("fail");
     await go(page, to);
@@ -56,7 +65,7 @@ test("loading and error: the title stays, the reason is said, Try again works", 
     await answer("work");
     await button(page, "Try again").click();
     await expect(page.getByRole("alert"), name).toHaveCount(0);
-    await expect(title(page)).toHaveText(name);
+    await expect(title(page)).toHaveText(heading(name));
     await go(page, { kind: "settings" });
   }
 });
@@ -94,7 +103,7 @@ for (const scheme of ["light", "dark"] as const) {
       const style = box ? await narrow(page, box) : undefined;
       for (const [name, to] of Object.entries(PAGES)) {
         await go(page, to);
-        await expect(title(page)).toHaveText(name);
+        await expect(title(page)).toHaveText(heading(name));
         await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
         expect.soft(await tooWide(page), `${name} at ${box ?? width}`).toEqual([]);
       }
@@ -102,6 +111,70 @@ for (const scheme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("only the content scrolls: title, main button, filters, tabs and the menu of Settings stay", async ({ page }) => {
+  await start(page);
+  const main = page.getByRole("main");
+  const stays = {
+    Overview: [PAGES.Overview, [button(page, "Import a statement"), button(page, "Hide amounts")]],
+    Transactions: [PAGES.Transactions, [button(page, "Add a payment"), page.getByRole("searchbox")]],
+    Accounts: [PAGES.Accounts, [button(page, "Add an account")]],
+    Budgets: [PAGES.Budgets, [button(page, "Add a budget")]],
+    Import: [PAGES["Import: Needs you"], [button(main, /^Add files/), button(main, /^Imported/)]],
+    "everyday-august.csv": [PAGES["everyday-august.csv"], [button(page, "Add anyway…"), button(page, "Discard statement…")]],
+    "Categories and rules": [PAGES["Categories and rules"], [button(page, "Add a category")]],
+    Settings: [{ kind: "settings", section: "data" }, [button(main, "General"), button(main, "About")]],
+  } as const;
+  const end = () => main.evaluate((el) => {
+    const page = el.querySelector("nav[aria-label=Settings] + div") ?? el.firstElementChild!;
+    // The one of the page before is still there.
+    el.querySelector(".more")?.remove();
+    page.append(Object.assign(document.createElement("div"), { className: "more", style: "height: 900px" }));
+    return new Promise((done) => requestAnimationFrame(() => ((el.scrollTop = el.scrollHeight), requestAnimationFrame(() => done(el.scrollTop)))));
+  });
+  for (const [width, box] of [[1440], [900], [900, 360]]) {
+    await page.setViewportSize({ width, height: 900 });
+    const style = box ? await narrow(page, box) : undefined;
+    for (const [name, [to, all]] of Object.entries(stays)) {
+      await go(page, to);
+      await expect(all[0], name).toBeVisible();
+      expect(await end()).toBeGreaterThan(300);
+      for (const one of [title(page), ...all]) await expect(one, `${name} at ${box ?? width}`).toBeInViewport({ ratio: 1 });
+    }
+    await style?.evaluate((el) => (el as Element).remove());
+  }
+  // A low window: the title makes room, the tabs and what finishes a job don't.
+  await page.setViewportSize({ width: 1000, height: 300 });
+  for (const name of ["Import", "everyday-august.csv"] as const) {
+    await go(page, stays[name][0]);
+    await expect(stays[name][1][0]).toBeVisible();
+    await end();
+    await expect(title(page)).not.toBeInViewport();
+    for (const one of stays[name][1]) await expect(one).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("another filter or section starts at the top, and nothing focused hides behind the header", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await start(page);
+  const main = page.getByRole("main");
+  await go(page, { kind: "transactions" });
+  await expect(row(page, "HARBOR DENTAL")).toBeVisible();
+  await main.evaluate((el) => (el.scrollTop = 900));
+  const box = page.getByRole("checkbox", { name: /^Select (?!all)/ }).nth(3);
+  await box.focus();
+  await expect(box).toBeFocused();
+  const under = (await page.getByText(/^58 payments$/).boundingBox())!;
+  expect((await box.boundingBox())!.y).toBeGreaterThan(under.y);
+  await main.evaluate((el) => (el.scrollTop = 900));
+  await page.getByRole("searchbox").fill("e");
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+  await go(page, { kind: "settings", section: "data" });
+  await expect(button(page, "Back up…")).toBeVisible();
+  await main.evaluate((el) => (el.scrollTop = 400));
+  await button(main, "Money").click();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
+});
 
 test("typed text survives another page", async ({ page }) => {
   await start(page);
@@ -189,7 +262,7 @@ test("the words are plain, and nothing points to an assistant", async ({ page })
   await start(page);
   for (const [name, to] of Object.entries(PAGES)) {
     await go(page, to);
-    await expect(title(page)).toHaveText(name);
+    await expect(title(page)).toHaveText(heading(name));
     await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
     await expect(page.getByRole("main")).not.toContainText(/\b(AI|ask|chat|assistant|auto-categorize|null|undefined|NaN|transaction|parse|anchor|verified|held|recurring)\b/i);
   }
