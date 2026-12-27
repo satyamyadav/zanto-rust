@@ -139,11 +139,12 @@ test("typed text survives another page", async ({ page }) => {
 });
 
 test("back brings the filter and the place in the list", async ({ page }) => {
+  // Before the field has the focus: WebKit scrolls to it when the window changes its size.
+  await page.setViewportSize({ width: 1000, height: 420 });
   await start(page);
   await go(page, { kind: "transactions" });
   await page.getByRole("searchbox").fill("green");
   await expect(page.getByText("9 payments", { exact: true })).toBeVisible();
-  await page.setViewportSize({ width: 1000, height: 420 });
   const main = page.getByRole("main");
   await main.evaluate((el) => (el.scrollTop = 300));
   await go(page, { kind: "budgets" });
