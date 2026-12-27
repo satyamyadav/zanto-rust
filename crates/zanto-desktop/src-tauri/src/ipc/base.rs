@@ -1,36 +1,43 @@
 //! The start: opening the data, what to do if that fails, and the look of the app.
 
 use super::backup::{self, Copy};
-use super::{changed, Area};
+use super::{changed, update, Area};
+use crate::apps::finance::FinanceApp;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Runtime, State};
-use zanto_core::data::{DataError, DataStore};
+use zanto_core::data::{DataError, DataStore, Query};
 use zanto_core::settings::{Density, FileState, Settings, SettingsFile, Theme};
-use zanto_core::store::{file_time, free_path, OpenError};
+use zanto_core::store::OpenError;
 
 /// The data has belonged to this workspace since the first version.
 const WORKSPACE: &str = "default";
 
 /// The data folder: the database, once it could be opened, and the settings.
 pub struct Base {
-    path: PathBuf,
+    pub(super) folder: PathBuf,
+    /// The database. The copies are next to it.
+    pub(super) path: PathBuf,
     data: OnceLock<DataStore>,
     /// Held while opening. Holds what the last try had to say.
     message: Mutex<Option<String>>,
     pub settings: SettingsFile,
+    /// The id of the backup the user chose. Held while copies are made: one at a time.
+    pub(super) chosen: Mutex<Option<String>>,
 }
 
 impl Base {
     /// Opens nothing yet.
     pub fn new(folder: &Path, database: PathBuf) -> Self {
         Base {
+            folder: folder.into(),
             path: database,
             data: OnceLock::new(),
             message: Mutex::default(),
             settings: SettingsFile::open(folder.join("settings.json")),
+            chosen: Mutex::default(),
         }
     }
 
@@ -40,7 +47,7 @@ impl Base {
             .ok_or_else(|| "Your data isn't open yet.".to_string())
     }
 
-    /// Open the data unless it is open. A prepared restore is finished first.
+    /// Open the data unless it is open. A prepared delete or restore is finished first.
     pub fn start(&self) -> StartState {
         self.open(&mut self.message.lock().unwrap())
     }
@@ -48,16 +55,20 @@ impl Base {
     fn open(&self, message: &mut Option<String>) -> StartState {
         let mut state = "ok";
         if self.data.get().is_none() {
-            *message = backup::finish_restore(&self.path);
-            match DataStore::open_at(&self.path, WORKSPACE).map_err(reason) {
-                Ok(data) => {
-                    let _ = self.data.set(data);
-                }
-                Err(e) => {
-                    eprintln!("{e}");
-                    let text;
-                    (state, text) = plain(&e);
-                    message.get_or_insert(text.into());
+            if let Err(text) = backup::finish_delete(self) {
+                (state, *message) = ("locked", Some(text));
+            } else {
+                *message = backup::finish_restore(self);
+                match self.open_data() {
+                    Ok(data) => {
+                        let _ = self.data.set(data);
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        let text;
+                        (state, text) = plain(&e);
+                        message.get_or_insert(text.into());
+                    }
                 }
             }
         }
@@ -66,9 +77,45 @@ impl Base {
             path: self.path.clone(),
             backups: backup::for_restore(&self.path),
             settings: self.settings.state(),
-            old_data_copy: None,
+            old_data_copy: self.old_data_copy(),
             message: message.clone(),
         }
+    }
+
+    fn open_data(&self) -> Result<DataStore, OpenError> {
+        let data = DataStore::open_at(&self.path, WORKSPACE).map_err(reason)?;
+        // Package 1f: refuse a newer `fin_schema` here, with `OpenError::Newer`.
+        // Any query makes the tables, and sets the data of beta.3 aside before the window asks
+        // for `old_data_copy`. If it fails, the pages say so.
+        if let Err(e) = FinanceApp::default().query(&data, "changes", json!({})) {
+            eprintln!("finance could not start: {e}");
+        }
+        Ok(data)
+    }
+
+    /// Data or settings of a beta that this version can't use, until the user has seen the notice.
+    fn old_data_copy(&self) -> Option<PathBuf> {
+        let data = self.data.get()?;
+        if self.settings.get().old_data_notice_done {
+            return None;
+        }
+        // beta.0 to 2 kept finance as JSON. All copies have it, the first one is the closest.
+        let one = Query {
+            limit: Some(1),
+            ..Default::default()
+        };
+        let mut old = OLD_STORES.iter();
+        let has_records = old.any(|s| data.query(s, &one).is_ok_and(|rows| !rows.is_empty()));
+        let copies = backup::copies(&self.path);
+        copies
+            .iter()
+            .find(|c| c.name.starts_with(backup::OLD_FINANCE))
+            .or_else(|| {
+                let mut updates = copies.iter().rev().filter(|_| has_records);
+                updates.find(|c| c.name.starts_with("before-update-"))
+            })
+            .map(|copy| self.path.with_file_name(&copy.name))
+            .or_else(|| self.settings.of_a_beta())
     }
 
     /// Start with no data. Damaged files are kept under another name.
@@ -78,18 +125,8 @@ impl Base {
         if self.open(&mut message).state != "damaged" {
             return Err("Your data isn't damaged.".into());
         }
-        let name = format!("zanto-damaged-{}.db", file_time());
-        let kept = free_path(&self.path.with_file_name(name));
-        // The database last: if a step fails, the next start still finds it.
-        for ending in ["-wal", "-shm", ""] {
-            let with = |path: &Path| PathBuf::from(format!("{}{ending}", path.display()));
-            match std::fs::rename(with(&self.path), with(&kept)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("The damaged file could not be renamed: {e}"));
-                }
-                _ => {}
-            }
-        }
+        backup::set_aside(&self.path)
+            .map_err(|e| format!("The damaged file could not be renamed: {e}"))?;
         let now = self.open(&mut message);
         match now.state {
             "ok" => Ok(()),
@@ -98,8 +135,15 @@ impl Base {
     }
 }
 
+const OLD_STORES: [&str; 4] = [
+    "transactions",
+    "finance_accounts",
+    "finance_budgets",
+    "finance_goals",
+];
+
 /// The state, and what to tell the user.
-fn plain(e: &OpenError) -> (&'static str, &'static str) {
+pub fn plain(e: &OpenError) -> (&'static str, &'static str) {
     match e {
         OpenError::Damaged(_) => ("damaged", "zanto can't read your data. The file is damaged."),
         OpenError::Newer => ("newer", "Your data was saved by a newer zanto. Please update."),
@@ -122,13 +166,13 @@ fn reason(e: DataError) -> OpenError {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartState {
-    state: &'static str,
+    pub state: &'static str,
     path: PathBuf,
     backups: Vec<Copy>,
     settings: FileState,
     /// Data of a beta that was set aside.
-    old_data_copy: Option<PathBuf>,
-    message: Option<String>,
+    pub old_data_copy: Option<PathBuf>,
+    pub message: Option<String>,
 }
 
 #[tauri::command(async)]
@@ -200,9 +244,12 @@ pub fn about<R: Runtime>(app: AppHandle<R>) -> Value {
     json!({ "version": app.package_info().version.to_string() })
 }
 
+/// Only when the user asks for it.
 #[tauri::command]
-pub fn check_update() -> Result<Value, String> {
-    super::not_yet()
+pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    let home = app.config().bundle.homepage.as_deref();
+    let newer = update::newer(home.unwrap_or_default(), &app.package_info().version).await?;
+    Ok(json!({ "newer": newer }))
 }
 
 #[cfg(test)]
@@ -275,5 +322,62 @@ mod tests {
         assert_eq!(second.start().state, "newer");
         assert!(second.start_empty().is_err());
         assert!(file.exists());
+    }
+
+    /// Start on what a beta left, close the notice, and start again.
+    fn notice(dir: &tempfile::TempDir) -> Option<String> {
+        let first = base(dir);
+        let shown = first.start().old_data_copy;
+        assert!(shown.as_ref().is_none_or(|copy| copy.exists()));
+        let again = first.start().old_data_copy;
+        assert_eq!(again, shown);
+        let close = |s: &mut Settings| s.old_data_notice_done = true;
+        first.settings.update(close).unwrap();
+        assert_eq!(first.start().old_data_copy, None);
+        drop(first);
+        assert_eq!(base(dir).start().old_data_copy, None);
+        Some(shown?.file_name()?.to_str()?.to_string())
+    }
+
+    #[test]
+    fn data_of_a_beta_is_named_once_at_the_first_start() {
+        let nothing = tempfile::tempdir().unwrap();
+        assert_eq!(notice(&nothing), None);
+
+        // beta.3: tables that finance sets aside.
+        let dir = tempfile::tempdir().unwrap();
+        let conn = zanto_core::rusqlite::Connection::open(dir.path().join("zanto.db")).unwrap();
+        conn.execute_batch(include_str!("../apps/finance/testdata/schema_v1.sql"))
+            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+               workspace TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+             INSERT INTO fin_accounts (workspace, name, type) VALUES ('default', 'Old', 'cash');",
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(notice(&dir).unwrap(), "zanto-before-finance-v2.db");
+
+        // beta.0 to 2: records in JSON, and version 5.
+        let dir = tempfile::tempdir().unwrap();
+        let store = DataStore::open_at(&dir.path().join("zanto.db"), WORKSPACE).unwrap();
+        store.create_store("transactions").unwrap();
+        store
+            .with_conn(|c| c.execute_batch("PRAGMA user_version = 5; PRAGMA application_id = 0"))
+            .unwrap();
+        drop(store);
+        // An empty table is nothing old. This start also makes a copy.
+        assert_eq!(notice(&dir), None);
+        std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+        let store = DataStore::open_at(&dir.path().join("zanto.db"), WORKSPACE).unwrap();
+        store.insert("transactions", &json!({"amount": 5})).unwrap();
+        drop(store);
+        assert!(notice(&dir).unwrap().starts_with("before-update-"));
+
+        // Only settings.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), r#"{"model": "old"}"#).unwrap();
+        assert_eq!(notice(&dir).unwrap(), "settings.json");
+        assert!(dir.path().join("settings-beta.json").exists());
     }
 }

@@ -4,6 +4,7 @@ pub mod backup;
 pub mod base;
 pub mod files;
 pub mod finance;
+mod update;
 
 use serde::Serialize;
 use serde_json::json;

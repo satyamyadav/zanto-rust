@@ -6798,6 +6798,8 @@ dependencies = [
 name = "zanto-desktop"
 version = "1.0.0"
 dependencies = [
+ "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
