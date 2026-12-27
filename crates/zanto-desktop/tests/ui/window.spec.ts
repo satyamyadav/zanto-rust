@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { load } from "./app";
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Main menu" });
@@ -6,8 +7,8 @@ const NAMES = ["Overview", "Transactions", "Accounts", "Budgets", "Import", "Set
 const setup = (page: Page, set: object) => page.addInitScript((s) => Object.assign(window, s), set);
 /** Calls the store as a page would. */
 const nav = (page: Page, call: string, ...args: unknown[]) =>
-  page.evaluate(async ([call, args]) => {
-    const { nav } = await import(/* @vite-ignore */ "/src/lib/stores/nav.svelte.ts" as string);
+  page.evaluate(([call, args]) => {
+    const { nav } = (window as any).app;
     nav[call as string](...(args as unknown[]));
     return { page: nav.page, back: nav.canGoBack, forward: nav.canGoForward };
   }, [call, args]);
@@ -32,6 +33,7 @@ test("every page opens from the menu, by mouse and by key", async ({ page }) => 
 
 test("back and forward bring filters and scroll position", async ({ page }) => {
   await page.goto("/");
+  await load(page);
   await expect(title(page)).toHaveText("Overview");
   await nav(page, "go", { kind: "transactions", filter: { text: "rent" } });
   await nav(page, "replace", { kind: "transactions", filter: { text: "rent", kind: "out" } });
@@ -64,6 +66,7 @@ test("back and forward bring filters and scroll position", async ({ page }) => {
 test("replace with another page moves the focus and leaves no step", async ({ page }) => {
   await setup(page, { __mockEmpty: true });
   await page.goto("/");
+  await load(page);
   await expect(title(page)).toHaveText("Welcome to zanto");
   expect((await nav(page, "replace", { kind: "overview" })).back).toBe(false);
   await expect(title(page)).toHaveText("Overview");
@@ -72,15 +75,13 @@ test("replace with another page moves the focus and leaves no step", async ({ pa
 
 test("keys: undo and search, but not while typing or behind a question", async ({ page }) => {
   await page.goto("/");
+  await load(page);
   await expect(title(page)).toHaveText("Overview");
   await page.locator("main > div").evaluate((el) => {
     for (const type of ["search", "checkbox"]) el.append(Object.assign(document.createElement("input"), { type }));
   });
   const say = () =>
-    page.evaluate(async () => {
-      const { say } = await import(/* @vite-ignore */ "/src/lib/stores/toast.svelte.ts" as string);
-      say("Deleted 1 payment", async () => {});
-    });
+    page.evaluate(() => (window as any).app.say("Deleted 1 payment", async () => {}));
   const toast = page.getByRole("group", { name: "Last change" });
   await say();
   await page.keyboard.press("ControlOrMeta+f");
@@ -91,10 +92,7 @@ test("keys: undo and search, but not while typing or behind a question", async (
   await page.keyboard.press("ControlOrMeta+z");
   await expect(toast).toContainText("Undone");
 
-  await page.evaluate(async () => {
-    const { confirm } = await import(/* @vite-ignore */ "/src/lib/stores/confirm.svelte.ts" as string);
-    confirm({ title: "Delete it?", action: "Delete" });
-  });
+  await page.evaluate(() => void (window as any).app.confirm({ title: "Delete it?", action: "Delete" }));
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+2");
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -104,6 +102,7 @@ test("keys: undo and search, but not while typing or behind a question", async (
 
 test("at most 50 steps back", async ({ page }) => {
   await page.goto("/");
+  await load(page);
   await expect(title(page)).toHaveText("Overview");
   for (let i = 0; i < 60; i++) await nav(page, "go", { kind: "accounts", accountId: i });
   let state = await nav(page, "back");
@@ -129,10 +128,11 @@ test("the menu folds, stays folded, and its names stay readable", async ({ page 
 test("the menu counts what waits, and marks Settings", async ({ page }) => {
   await setup(page, { __mockStart: { settings: "damaged" } });
   await page.goto("/");
+  await load(page);
   // One held statement and two pairs.
   await expect(menu(page).getByRole("button", { name: "Import, 3 waiting for you" })).toBeVisible();
   await expect(menu(page).getByRole("button", { name: "Settings, needs your attention" })).toBeVisible();
-  await page.evaluate(async () => (await import(/* @vite-ignore */ "/src/lib/ipc.ts" as string)).ipc.resetSettings());
+  await page.evaluate(() => (window as any).app.ipc.resetSettings());
   await expect(menu(page).getByRole("button", { name: "Settings", exact: true })).toBeVisible();
 });
 
@@ -167,9 +167,10 @@ test("a message about the start is above the page", async ({ page }) => {
 test("if the accounts can't be read, it isn't a first start", async ({ page }) => {
   await setup(page, { __mockStart: { state: "locked" } });
   await page.goto("/");
+  await load(page);
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.evaluate(async () => {
-    const { commands } = await import(/* @vite-ignore */ "/src/lib/mock/core.ts" as string);
+  await page.evaluate(() => {
+    const { commands } = (window as any).app;
     commands.finance_query = () => {
       throw "The disk is full.";
     };

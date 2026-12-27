@@ -1,14 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
+import { closed, run } from "./app";
 
 /** `load` runs in the page and gives the data for `live()`. */
 async function open(page: Page, load = "async () => 'one'") {
   // Only the parts: the app would bring a second toast and dialog.
   await page.route("/parts", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
   await page.goto("/parts");
-  await page.evaluate(async (load) => {
-    (window as any).load = (0, eval)(load);
-    (await import(/* @vite-ignore */ "/tests/ui/parts/show.ts" as string)).show();
-  }, load);
+  await page.evaluate((load) => ((window as any).load = (0, eval)(load)), load);
+  await run(page, `import { show } from "/tests/ui/parts/show.ts"; window.app = show();`);
 }
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -26,9 +25,11 @@ test("typed text survives leaving the form, and Discard asks first", async ({ pa
   await page.keyboard.press("Escape");
   const ask = page.getByRole("dialog", { name: "Discard changes?" });
   await ask.getByRole("button", { name: "Keep editing" }).click();
+  await closed(ask);
   await expect(name).toHaveValue("Every");
   await button(page, "Cancel").click();
   await ask.getByRole("button", { name: "Discard" }).click();
+  await closed(page.getByRole("dialog"));
   await expect(name).toHaveCount(0);
   await button(page, "Edit").click();
   await expect(name).toHaveValue("Everyday");

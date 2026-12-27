@@ -1,0 +1,195 @@
+<script lang="ts">
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import { amount, day } from "$lib/format";
+  import type { Account, StatementInfo } from "$lib/ipc";
+  import { nav } from "$lib/stores/nav.svelte";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import X from "@lucide/svelte/icons/x";
+  import { tryAct } from "./act";
+  import Field from "./Field.svelte";
+  import FileQuestions from "./FileQuestions.svelte";
+  import { files, resultOf, type Item } from "./files.svelte";
+  import { AMOUNT_HINT, parseAmount } from "./money";
+  import { sentence, some, statementState } from "./words";
+
+  let { item = $bindable(), accounts, statement, onaccount }: {
+    item: Item;
+    /** Open ones. */
+    accounts: Account[];
+    /** Once imported. */
+    statement?: StatementInfo;
+    onaccount: () => void;
+  } = $props();
+
+  const read = $derived(item.answer && !item.answer.problem ? item.answer : null);
+  const problem = $derived(item.answer?.problem ?? null);
+  const result = $derived(resultOf(item));
+  const account = $derived(accounts.find((a) => a.id === item.accountId));
+  const card = $derived(account?.type === "credit");
+  const money = (value: number, plus = false) => amount(value, read?.currency ?? "USD", { plus });
+  const balance = (value: number) => money(card ? -value : value);
+  const imported = $derived(item.imported);
+  const held = $derived(imported?.status === "held" && (statement?.status ?? "held") === "held");
+
+  const badge = $derived(
+    item.busy ? { text: files.importing ? "Importing…" : "Reading…", colour: "text-muted-foreground" }
+    : item.error || problem ? { text: "Not imported", colour: "bg-destructive-soft text-destructive-soft-foreground" }
+    : statement ? { text: statementState(statement), colour: statement.status === "verified" ? "bg-success-soft text-success-soft-foreground" : "bg-warning-soft text-warning-soft-foreground" }
+    : read?.asks.length ? { text: "A question for you", colour: "bg-accent text-accent-foreground" }
+    : result?.status === "verified" ? { text: "Balance checked", colour: "bg-success-soft text-success-soft-foreground" }
+    : result ? { text: result.status === "held" ? "Doesn't add up" : "Not checked", colour: "bg-warning-soft text-warning-soft-foreground" }
+    : null,
+  );
+
+  /** The other files with the same question. */
+  const withoutAccount = () => files.items.filter((i) => i.path !== item.path && !i.busy && i.answer && !i.answer.problem && i.answer.asks.includes("account"));
+
+  // ── How it was read ──
+  let changing = $state(false);
+  const how = $derived.by(() => {
+    if (!read?.columns.length) return "";
+    const { dayFirst, decimal, unsignedIs, columns = {} } = read.choices;
+    const named = (use: keyof typeof columns, text: string) => (columns[use] === undefined ? [] : [`column "${read.columns[columns[use]!]}" = ${text}`]);
+    return [
+      ...(dayFirst === undefined ? [] : [dayFirst ? "Day first" : "Month first"]),
+      ...(decimal ? [`amounts like ${decimal === "." ? "1,234.50" : "1.234,50"}`] : []),
+      ...(unsignedIs ? [`no sign = money ${unsignedIs}`] : []),
+      ...named("debit", "money out"), ...named("credit", "money in"), ...named("amount", "amount"), ...named("balance", "balance"),
+    ].join(" · ");
+  });
+  function reread(change: Partial<Item>) {
+    if (item.busy) return;
+    changing = false;
+    Object.assign(item, change);
+    return files.read(item);
+  }
+  async function forget() {
+    const id = read!.layoutId!;
+    if (await tryAct("forget_layout", { id }, "zanto has forgotten how to read these files")) await reread({ choices: {} });
+  }
+
+  // ── Balances from the paper ──
+  const currency = $derived(read?.currency ?? "USD");
+  const [start, end] = $derived([parseAmount(item.typed.opening, currency), parseAmount(item.typed.closing, currency)]);
+  function check(e: Event) {
+    e.preventDefault();
+    const sign = card ? -1 : 1;
+    if (start !== null && end !== null) reread({ balances: { opening: start * sign, closing: end * sign } });
+  }
+</script>
+
+<section aria-label={item.name} class="space-y-3 rounded-xl border bg-card p-4 dark:scheme-dark">
+  <div class="flex items-center gap-3">
+    <FileText class="size-4 shrink-0 text-muted-foreground" />
+    <h3 class="min-w-0 flex-1 truncate text-sm font-medium" title={item.name}>{item.name}</h3>
+    {#if badge}<span role="status" class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium {badge.colour}">{badge.text}</span>{/if}
+    {#if !item.busy}
+      <Button variant="ghost" size="icon-sm" aria-label="{imported ? 'Hide' : 'Remove'} {item.name}" title={imported ? "Hide" : "Remove from this list"} onclick={() => files.remove(item)}><X /></Button>
+    {/if}
+  </div>
+
+  {#if item.error}
+    <div role="alert" class="flex flex-wrap items-center gap-3">
+      <p class="min-w-0 flex-1">{sentence(item.error)}</p>
+      <Button variant="outline" size="sm" disabled={item.busy} onclick={() => files.read(item)}>Try again</Button>
+    </div>
+  {:else if problem}
+    <p role="alert">{sentence(problem.text)}</p>
+    {#if problem.code === "password_needed" || problem.code === "wrong_password"}
+      <form class="flex max-w-md items-end gap-2" onsubmit={(e) => { e.preventDefault(); if (item.password) reread({}); }}>
+        <div class="flex-1"><Field label="Password of the file"><Input type="password" autocomplete="off" bind:value={item.password} /></Field></div>
+        <Button type="submit" variant="outline" disabled={!item.password || item.busy}>Open</Button>
+      </form>
+      <p class="text-xs text-muted-foreground">It is used once and not saved.</p>
+    {/if}
+  {:else if imported}
+    {#if held}
+      <p>Its balance doesn't add up, so nothing is counted until you have looked at it.</p>
+      <Button size="sm" onclick={() => nav.go({ kind: "import", statementId: imported.statementId })}>Check it</Button>
+    {:else}
+      <p>
+        {[
+          imported.status === "held" ? "Its payments are in your list now" : `${imported.added} added`,
+          imported.alreadyThere && `${imported.alreadyThere} already there`,
+          imported.categorized && `${imported.categorized} sorted by your rules`,
+          imported.toReview && `${some(imported.toReview, "pair")} to decide`,
+        ].filter(Boolean).join(", ")}{account ? `, in ${account.name}` : ""}.
+      </p>
+      <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "transactions", filter: { statementId: imported.statementId } })}>View payments</Button>
+    {/if}
+  {:else if read && (read.asks.length || changing)}
+    {#key read}
+      <FileQuestions
+        path={item.path}
+        {read}
+        given={item.choices}
+        accountId={item.accountId}
+        {accounts}
+        all={changing}
+        others={read.asks.includes("account") ? withoutAccount().length : 0}
+        {onaccount}
+        onanswer={(choices, accountId, forAll) => {
+          const others = forAll && read.asks.includes("account") ? withoutAccount() : [];
+          reread({ choices, accountId });
+          for (const other of others) {
+            other.accountId = accountId;
+            files.read(other);
+          }
+        }}
+      />
+    {/key}
+  {:else if read && result}
+    <dl class="flex flex-wrap gap-x-8 gap-y-2">
+      {#each [["Account", read.account], ["Payments", `${result.rows.length}, ${day(result.start)} to ${day(result.end)}`], ["Money in", money(result.moneyIn)], ["Money out", money(result.moneyOut)], ...(result.closing === null ? [] : [[card ? "You owe at the end" : "Balance at the end", balance(result.closing)]])] as [name, value] (name)}
+        <div class="min-w-0"><dt class="text-xs text-muted-foreground">{name}</dt><dd class="break-words tabular-nums">{value}</dd></div>
+      {/each}
+    </dl>
+    {#if result.status === "held"}
+      <p>The balance doesn't add up. You can import the file and correct it then. Until that is done, it doesn't count.</p>
+    {:else if result.status === "verified" && !result.openingConfirmed}
+      <p>The file has no balance at its start, so a mistake in the first payment can't be noticed.</p>
+    {/if}
+    {#if result.pending}<p>{some(result.pending, "pending payment")} left out. They come with your next file.</p>{/if}
+    {#if result.beforeBalance}
+      <p>{some(result.beforeBalance, "payment")} {result.beforeBalance === 1 ? "is" : "are"} from before your balance date, so the balance stays as it is.</p>
+    {/if}
+    {#if result.status === "unverified" || item.balances}
+      <form class="space-y-3 rounded-lg bg-muted/60 p-4" onsubmit={check}>
+        <p>
+          {item.balances ? "Checked with the balances you typed." : "This file has no balance, so zanto can't check it. Type the start and end balance from your statement, if you have them."}
+          {#if card && !item.name.toLowerCase().endsWith(".pdf")}For a card, use the PDF if you can. It usually has balances.{/if}
+        </p>
+        <div class="flex flex-wrap items-start gap-3">
+          <div class="w-36"><Field label={card ? "Owed at the start" : "Start balance"} error={item.typed.opening.trim() && start === null && AMOUNT_HINT}><Input inputmode="decimal" autocomplete="off" class="text-right tabular-nums" bind:value={item.typed.opening} /></Field></div>
+          <div class="w-36"><Field label={card ? "Owed at the end" : "End balance"} error={item.typed.closing.trim() && end === null && AMOUNT_HINT}><Input inputmode="decimal" autocomplete="off" class="text-right tabular-nums" bind:value={item.typed.closing} /></Field></div>
+          <Button type="submit" variant="outline" class="mt-6" disabled={start === null || end === null || item.busy}>Check</Button>
+        </div>
+      </form>
+    {/if}
+    <details class="group">
+      <summary class="w-fit cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">See all {some(result.rows.length, "payment")}</summary>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="mt-2 max-h-80 overflow-y-auto rounded-lg border" tabindex="0" role="region" aria-label="Payments in {item.name}">
+        <table class="w-full">
+          <tbody>
+            {#each result.rows as r, i (i)}
+              <tr class="border-b last:border-0">
+                <td class="py-1.5 pl-3 whitespace-nowrap text-muted-foreground tabular-nums">{day(r.date)}</td>
+                <td class="px-3 py-1.5 break-words">{r.description}</td>
+                <td class="py-1.5 pr-3 text-right whitespace-nowrap tabular-nums">{r.direction === null ? `? ${money(r.amount)}` : money(r.direction === "in" ? r.amount : -r.amount, true)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {#if how}
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span class="min-w-0 break-words">How zanto read this: {how}.{read.unusedColumns.length ? ` Not used: ${read.unusedColumns.map((i) => read.columns[i]).join(", ")}.` : ""}</span>
+        <Button variant="outline" size="xs" onclick={() => (changing = true)}>Change…</Button>
+        {#if read.layoutId !== null}<Button variant="ghost" size="xs" onclick={forget}>Forget for this account</Button>{/if}
+      </div>
+    {/if}
+  {/if}
+</section>

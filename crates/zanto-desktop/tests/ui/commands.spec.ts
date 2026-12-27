@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { commands } from "../../src/lib/mock/core";
+import { load } from "./app";
 
 const inFile = (path: string, pattern: RegExp) =>
   [...new Set([...readFileSync(path, "utf8").matchAll(pattern)].map((m) => m[1]))].sort();
@@ -20,8 +21,9 @@ test("window and mock agree on commands, the start state and the change event", 
     (window as any).__mockStart = { state: "damaged", message: "The file can't be read." };
   });
   await page.goto("/");
+  await load(page);
   const seen = await page.evaluate(async () => {
-    const { ipc } = await import(/* @vite-ignore */ "/src/lib/ipc.ts" as string);
+    const { ipc } = (window as any).app;
     const areas: string[][] = [];
     const stop = await ipc.onDataChanged((a: string[]) => areas.push(a));
     const start = await ipc.startState();

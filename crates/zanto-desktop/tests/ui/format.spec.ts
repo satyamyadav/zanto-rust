@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { amount, day, month } from "../../src/lib/format";
+import { load } from "./app";
 
 test("days and months are words", () => {
   expect(day("2026-12-03")).toBe("3 Dec 2026");
@@ -11,8 +12,9 @@ test("amounts keep their sign and the decimals of their currency", async ({ brow
   // The language of the test computer must not matter.
   const page = await (await browser.newContext({ locale: "en-US" })).newPage();
   await page.goto("/");
-  const written = await page.evaluate(async () => {
-    const { amount } = await import(/* @vite-ignore */ "/src/lib/format.ts" as string);
+  await load(page);
+  const written = await page.evaluate(() => {
+    const { amount } = (window as any).app;
     return [
       amount(1234.5, "USD"),
       amount(-0.1, "USD", { code: true }),
