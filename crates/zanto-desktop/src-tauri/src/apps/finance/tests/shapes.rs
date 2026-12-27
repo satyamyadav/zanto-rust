@@ -190,8 +190,9 @@ fn every_answer_has_the_shape_the_window_expects() {
 fn a_read_file_has_the_shape_the_window_expects() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
-    let file = StatementFile::read("made-up.csv", BROKEN.as_bytes(), None);
     let args = json!({ "accountId": bank, "choices": { "dayFirst": true }, "balances": null });
+    let known = known(&f.1, &args).unwrap();
+    let file = StatementFile::read("made-up.csv", BROKEN.as_bytes(), None, &known);
     let answer = import_statement(&f.1, &file, &args, "user").unwrap();
     let keys = |v: &Value| {
         v.as_object()

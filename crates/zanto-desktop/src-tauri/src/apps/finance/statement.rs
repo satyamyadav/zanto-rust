@@ -137,7 +137,7 @@ fn no_table<T>() -> Result<T, Problem> {
     )
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Statement {
     pub(super) columns: Vec<String>,
     pub(super) sample: Vec<Vec<String>>,

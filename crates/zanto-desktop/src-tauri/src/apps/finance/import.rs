@@ -6,22 +6,72 @@
 use super::statement::{check, check_rows, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
 use sha2::{Digest, Sha256};
-use zanto_core::tools::docs::parse_table::{read_table, ReadError, Table};
+use zanto_core::tools::docs::parse_table::{read_table, Table};
 
-/// A statement file, read but not interpreted.
+/// What the account, its remembered layouts and the user say about a file. Taken from the
+/// database first, so that nothing waits for a slow file.
+#[derive(Default)]
+pub(crate) struct Known {
+    target: Target,
+    user: Choices,
+    /// By fingerprint, with the id.
+    layouts: HashMap<String, (i64, Choices)>,
+}
+
+/// `args` as for `preview_statement`.
+pub(crate) fn known(data: &DataStore, args: &Value) -> Result<Known, String> {
+    ensure(data)?;
+    let target = target(data, args)?;
+    let layouts = match &target.account {
+        Some(a) => sql(data, |c| load_layouts(c, a.id))?,
+        None => HashMap::new(),
+    };
+    Ok(Known {
+        target,
+        user: user_choices(args)?,
+        layouts,
+    })
+}
+
+fn user_choices(args: &Value) -> Result<Choices, String> {
+    match &args["choices"] {
+        Value::Null => Ok(Choices::default()),
+        v => serde_json::from_value(v.clone()).map_err(|e| format!("bad choices: {e}")),
+    }
+}
+
+/// A statement file, read for one account and one set of answers.
 pub(crate) struct StatementFile {
     name: String,
     sha256: String,
-    table: Result<Table, ReadError>,
+    /// With the id of the remembered layout that was used.
+    found: Result<(Statement, Option<i64>), Problem>,
 }
 
 impl StatementFile {
     /// Slow for a large PDF: run it off the async threads.
-    pub(crate) fn read(name: &str, bytes: &[u8], password: Option<&str>) -> Self {
+    pub(crate) fn read(name: &str, bytes: &[u8], password: Option<&str>, known: &Known) -> Self {
+        let found = read_table(name, bytes, password)
+            .map_err(|e| Problem {
+                code: e.code(),
+                text: e.to_string(),
+            })
+            .and_then(|table| {
+                let (target, user) = (&known.target, &known.user);
+                let first = read_for(target, &table, user)?;
+                // A remembered layout answers what the user didn't.
+                match known.layouts.get(&first.fingerprint) {
+                    Some((id, layout)) => {
+                        let choices = user.clone().or(layout.clone());
+                        Ok((read_for(target, &table, &choices)?, Some(*id)))
+                    }
+                    None => Ok((first, None)),
+                }
+            });
         Self {
             name: name.to_string(),
             sha256: format!("{:x}", Sha256::digest(bytes)),
-            table: read_table(name, bytes, password),
+            found,
         }
     }
 }
@@ -30,8 +80,8 @@ fn problem(code: &str, text: impl Into<String>) -> Value {
     json!({ "problem": { "code": code, "text": text.into() } })
 }
 
-/// `Preview` of `ipc.ts`: what reading `file` gives, without changing anything. `args` holds
-/// `accountId` (null: not chosen yet), `choices` (the user's answers) and `balances` (typed
+/// `Preview` of `ipc.ts`: what reading `file` gives, without changing anything. `file` was
+/// read with the same `args`, which hold `accountId` (null: not chosen yet), `choices` (the user's answers) and `balances` (typed
 /// from the paper statement, or null).
 pub(crate) fn preview_statement(
     data: &DataStore,
@@ -60,6 +110,7 @@ pub(crate) fn import_statement(
 }
 
 /// The account that is chosen, or a guess that is good enough to show the columns.
+#[derive(Default)]
 struct Target {
     account: Option<Account>,
     currency: String,
@@ -98,30 +149,14 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     let target = target(data, args)?;
     let dec = decimals(&target.currency);
     let account_id = target.account.as_ref().map(|a| a.id);
-    let user: Choices = match &args["choices"] {
-        Value::Null => Choices::default(),
-        v => serde_json::from_value(v.clone()).map_err(|e| format!("bad choices: {e}"))?,
-    };
+    let user = user_choices(args)?;
 
     if let Some(text) = sql(data, |c| already_imported(c, &ws, &file.sha256))? {
         return Ok(problem("already_imported", text));
     }
-    let table = match &file.table {
-        Ok(table) => table,
-        Err(e) => return Ok(problem(e.code(), e.to_string())),
-    };
-    let mut result = read_for(&target, table, &user);
-    // A remembered layout answers what the user didn't.
-    let mut layout_id = None;
-    if let (Ok(first), Some(account_id)) = (&result, account_id) {
-        if let Some((id, known)) = sql(data, |c| load_layout(c, account_id, &first.fingerprint))? {
-            layout_id = Some(id);
-            result = read_for(&target, table, &user.clone().or(known));
-        }
-    }
-    let mut s = match result {
-        Ok(s) => s,
-        Err(p) => return Ok(problem(p.code, p.text)),
+    let (mut s, layout_id) = match &file.found {
+        Ok(found) => found.clone(),
+        Err(p) => return Ok(problem(p.code, &p.text)),
     };
 
     if account_id.is_none() {
@@ -215,6 +250,13 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     }
 
     out["imported"] = in_one_go(data, |c, ws| {
+        if s.currencies_skipped {
+            // The window has no other place that stays: the list of changes says it.
+            c.execute(
+                "UPDATE fin_operations SET label = label || ', left out: ' || ?1 WHERE id = (SELECT operation_id FROM fin_undo_now)",
+                [s.other_currencies.join(", ")],
+            )?;
+        }
         c.execute(
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
                                          opening_minor, closing_minor, status, created_at)
@@ -276,20 +318,19 @@ fn already_imported(c: &Connection, ws: &str, sha256: &str) -> rusqlite::Result<
     .optional()
 }
 
-fn load_layout(
+fn load_layouts(
     c: &Connection,
     account_id: i64,
-    fingerprint: &str,
-) -> rusqlite::Result<Option<(i64, Choices)>> {
-    let found: Option<(i64, String)> = c
-        .query_row(
-            "SELECT id, choices_json FROM fin_layouts WHERE account_id = ?1 AND fingerprint = ?2",
-            params![account_id, fingerprint],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
+) -> rusqlite::Result<HashMap<String, (i64, Choices)>> {
+    let found: Vec<(i64, String, String)> = c
+        .prepare("SELECT id, fingerprint, choices_json FROM fin_layouts WHERE account_id = ?1")?
+        .query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     // An unreadable layout is only a lost shortcut: the user is asked again.
-    Ok(found.and_then(|(id, text)| Some((id, serde_json::from_str(&text).ok()?))))
+    let read = |(id, fingerprint, text): (i64, String, String)| {
+        Some((fingerprint, (id, serde_json::from_str(&text).ok()?)))
+    };
+    Ok(found.into_iter().filter_map(read).collect())
 }
 
 /// The account that files of this layout went to, if it is only one.

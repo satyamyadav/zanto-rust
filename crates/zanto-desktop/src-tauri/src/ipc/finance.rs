@@ -4,7 +4,7 @@
 use super::base::Base;
 use super::files::Picked;
 use super::{changed, Area};
-use crate::apps::finance::{self, FinanceApp, StatementFile};
+use crate::apps::finance::{self, FinanceApp, Known, StatementFile};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -36,7 +36,7 @@ pub fn finance_action<R: Runtime>(
     Ok(answer)
 }
 
-/// Longer than any real statement takes. The window must not wait for a hostile file.
+/// Longer than reading and checking any real statement takes. The window must not wait for a hostile file.
 const READING_LIMIT: Duration = Duration::from_secs(60);
 
 /// `work` on its own thread, for at most `limit`. A thread can't be stopped from outside: it
@@ -58,10 +58,11 @@ async fn read_file(
     picked: &Picked,
     path: PathBuf,
     password: Option<String>,
+    known: Known,
 ) -> Result<StatementFile, String> {
     picked.check(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let failed = |e: std::io::Error| format!("The file could not be opened: {e}");
+        let failed = |_| "The file could not be opened.".to_string();
         if std::fs::metadata(&path).map_err(failed)?.len() > MAX_BYTES {
             return Err("This file is larger than 50 MB.".to_string());
         }
@@ -72,11 +73,11 @@ async fn read_file(
             .to_string_lossy()
             .into_owned();
         within(READING_LIMIT, move || {
-            StatementFile::read(&name, &bytes, password.as_deref())
+            StatementFile::read(&name, &bytes, password.as_deref(), &known)
         })
     })
     .await
-    .map_err(|e| format!("This file could not be read: {e}"))?
+    .map_err(|_| "This file could not be read.".to_string())?
 }
 
 /// Read a statement and check it, without storing anything.
@@ -90,12 +91,10 @@ pub async fn preview_statement(
     password: Option<String>,
     balances: Option<Value>,
 ) -> Result<Value, String> {
-    let file = read_file(&picked, path, password).await?;
-    finance::preview_statement(
-        base.data()?,
-        &file,
-        &json!({ "accountId": account_id, "choices": choices, "balances": balances }),
-    )
+    let args = json!({ "accountId": account_id, "choices": choices, "balances": balances });
+    let known = finance::known(base.data()?, &args)?;
+    let file = read_file(&picked, path, password, known).await?;
+    finance::preview_statement(base.data()?, &file, &args)
 }
 
 /// Read a statement again and store it, with its rows, in one transaction.
@@ -111,13 +110,10 @@ pub async fn import_statement<R: Runtime>(
     password: Option<String>,
     balances: Option<Value>,
 ) -> Result<Value, String> {
-    let file = read_file(&picked, path, password).await?;
-    let answer = finance::import_statement(
-        base.data()?,
-        &file,
-        &json!({ "accountId": account_id, "choices": choices, "balances": balances }),
-        "user",
-    )?;
+    let args = json!({ "accountId": account_id, "choices": choices, "balances": balances });
+    let known = finance::known(base.data()?, &args)?;
+    let file = read_file(&picked, path, password, known).await?;
+    let answer = finance::import_statement(base.data()?, &file, &args, "user")?;
     // Nothing is stored while a question is open.
     if answer["imported"].is_object() {
         changed(&app, Area::Finance);
@@ -158,9 +154,11 @@ mod tests {
         let picked = Picked::default();
         picked.add(vec![path.clone()]).unwrap();
         file.set_len(MAX_BYTES).unwrap();
-        assert!(read_file(&picked, path.clone(), None).await.is_ok());
+        assert!(read_file(&picked, path.clone(), None, Known::default())
+            .await
+            .is_ok());
         file.set_len(MAX_BYTES + 1).unwrap();
-        let refused = read_file(&picked, path, None).await.err();
+        let refused = read_file(&picked, path, None, Known::default()).await.err();
         assert_eq!(refused.unwrap(), "This file is larger than 50 MB.");
     }
 
@@ -181,14 +179,22 @@ mod tests {
             path
         });
         let picked = Picked::default();
-        assert!(read_file(&picked, mine.clone(), None).await.is_err());
-        picked.add(vec![mine.clone()]).unwrap();
-        assert!(read_file(&picked, mine.clone(), None).await.is_ok());
-        // Not its neighbour, and not by a detour.
-        assert!(read_file(&picked, other, None).await.is_err());
-        let detour = dir.path().join("../").join(dir.path().file_name().unwrap());
-        assert!(read_file(&picked, detour.join("other.csv"), None)
+        assert!(read_file(&picked, mine.clone(), None, Known::default())
             .await
             .is_err());
+        picked.add(vec![mine.clone()]).unwrap();
+        assert!(read_file(&picked, mine.clone(), None, Known::default())
+            .await
+            .is_ok());
+        // Not its neighbour, and not by a detour.
+        assert!(read_file(&picked, other, None, Known::default())
+            .await
+            .is_err());
+        let detour = dir.path().join("../").join(dir.path().file_name().unwrap());
+        assert!(
+            read_file(&picked, detour.join("other.csv"), None, Known::default())
+                .await
+                .is_err()
+        );
     }
 }

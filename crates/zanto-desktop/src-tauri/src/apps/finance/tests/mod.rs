@@ -96,7 +96,8 @@ pub(super) fn import(ds: &DataStore, account_id: i64, text: &str, choices: Value
 }
 
 fn import_with(ds: &DataStore, text: &str, args: Value) -> Value {
-    let file = StatementFile::read("made-up.csv", text.as_bytes(), None);
+    let known = known(ds, &args).unwrap();
+    let file = StatementFile::read("made-up.csv", text.as_bytes(), None, &known);
     // The preview must promise exactly what the import does.
     let preview = preview_statement(ds, &file, &args).unwrap();
     let mut done = import_statement(ds, &file, &args, "user").unwrap();

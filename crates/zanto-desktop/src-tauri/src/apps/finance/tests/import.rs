@@ -296,11 +296,11 @@ fn refused_files_change_nothing() {
             "unreadable_rows",
         ),
     ] {
-        let file = StatementFile::read(name, bytes.as_bytes(), None);
+        let file = StatementFile::read(name, bytes.as_bytes(), None, &Known::default());
         let r = import_statement(&ds, &file, &json!({ "accountId": bank }), "user").unwrap();
         assert_eq!(r["problem"]["code"], json!(code), "{name}");
     }
-    let file = StatementFile::read("a.csv", NOVEMBER.as_bytes(), None);
+    let file = StatementFile::read("a.csv", NOVEMBER.as_bytes(), None, &Known::default());
     assert!(import_statement(&ds, &file, &json!({ "accountId": 99 }), "user").is_err());
     assert_eq!(
         app.query(&ds, "statements", json!({})).unwrap(),
@@ -481,7 +481,7 @@ fn a_file_is_shown_before_its_account_is_chosen() {
     assert_eq!(read(DECEMBER, None)["suggestedAccountId"], bank);
     act(&f, "close_account", json!({ "id": bank }));
     assert_eq!(read(DECEMBER, None)["suggestedAccountId"], Value::Null);
-    let file = StatementFile::read("a.csv", DECEMBER.as_bytes(), None);
+    let file = StatementFile::read("a.csv", DECEMBER.as_bytes(), None, &Known::default());
     let refused = import_statement(&f.1, &file, &json!({ "accountId": bank }), "user");
     assert_eq!(
         refused.unwrap_err(),
@@ -642,4 +642,81 @@ fn an_import_says_what_it_did() {
         json!({ "removed": 1, "edited": 0, "stay": 1 })
     );
     assert_eq!((&s["rowCount"], &s["checked"]), (&json!(2), &json!(false)));
+}
+
+#[test]
+fn payments_left_out_for_their_currency_are_named_in_the_changes() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32| {
+        format!("Date,Description,Amount,Currency\n2026-{month}-13,Tea,-5.00,USD\n2026-{month}-14,Pub,-3.00,GBP\n2026-{month}-15,Pub,-4.00,GBP\n")
+    };
+    let skip = json!({ "otherCurrency": "skip" });
+    let r = import(&f.1, bank, &file(11), skip);
+    assert_eq!(r["added"], json!(1));
+    let changes = f.0.query(&f.1, "changes", json!({})).unwrap();
+    assert_eq!(
+        changes["changes"][0]["label"],
+        json!("Imported made-up.csv, left out: GBP (2 payments)")
+    );
+    // The next file asks again.
+    let r = import(&f.1, bank, &file(12), json!({}));
+    assert_eq!(r["asks"], json!(["otherCurrency"]));
+}
+
+#[test]
+fn a_layout_is_remembered_only_if_it_was_right_or_answered() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let next = |f: &(FinanceApp, DataStore, tempfile::TempDir)| {
+        import(
+            &f.1,
+            bank,
+            "Date,Description,Amount\n2026-12-01,Tea,-1.00\n",
+            json!({ "columns": { "date": 0, "description": 1, "amount": 2 } }),
+        )
+    };
+    import(
+        &f.1,
+        bank,
+        "Date,Description,Amount\n2026-11-13,Tea,-5.00\n",
+        json!({}),
+    );
+    let layouts = |f: &(FinanceApp, DataStore, tempfile::TempDir)| -> i64 {
+        f.1.with_conn(|c| c.query_row("SELECT COUNT(*) FROM fin_layouts", [], |r| r.get(0)))
+            .unwrap()
+    };
+    assert_eq!(layouts(&f), 0, "nothing showed that it was read right");
+    next(&f);
+    assert_eq!(layouts(&f), 1, "the user answered");
+    import(&f.1, bank, BROKEN, json!({}));
+    assert_eq!(layouts(&f), 1, "it doesn't add up");
+    import(&f.1, bank, NOVEMBER, json!({}));
+    assert_eq!(layouts(&f), 2, "it adds up");
+}
+
+#[test]
+fn a_held_statement_opens_no_other() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32, closing: &str| {
+        format!("Statement period 2026-{month}-01 to 2026-{month}-30\nOpening balance,100.00\nClosing balance,{closing}\nDate,Description,Amount\n2026-{month}-13,Tea,-5.00\n")
+    };
+    let next = |f: &(FinanceApp, DataStore, tempfile::TempDir), day: &str| {
+        let text = format!("Statement period 2026-12-01 to 2026-12-31\nDate,Description,Amount\n2026-12-{day},Bus,-2.00\n");
+        import(&f.1, bank, &text, json!({}))["opening"].clone()
+    };
+    assert_eq!(
+        import(&f.1, bank, &file(11, "90.00"), json!({}))["status"],
+        "held"
+    );
+    assert_eq!(next(&f, "13"), Value::Null);
+    let open = &f.0.query(&f.1, "statements", json!({})).unwrap()["statements"];
+    let id = find(open, "status", "held")["id"].clone();
+    act(&f, "discard_statement", json!({ "id": id }));
+    assert_eq!(
+        import(&f.1, bank, &file(11, "95.00"), json!({}))["status"],
+        "verified"
+    );
+    assert_eq!(next(&f, "14"), json!(95.0));
 }

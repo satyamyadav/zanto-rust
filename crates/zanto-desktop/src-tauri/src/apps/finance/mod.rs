@@ -30,7 +30,7 @@ mod undo;
 use accounts::*;
 use categories::*;
 pub use import::{compare, describe};
-pub(crate) use import::{import_statement, preview_statement, StatementFile};
+pub(crate) use import::{import_statement, known, preview_statement, Known, StatementFile};
 use ledger::*;
 use money::*;
 use overview::overview;
