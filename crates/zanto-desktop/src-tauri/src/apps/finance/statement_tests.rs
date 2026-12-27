@@ -1233,6 +1233,20 @@ fn the_year_comes_only_from_the_statement_itself() {
             "Offers from 1 March 2025 and 2 May 2025 for your statement",
             "ask year",
         ),
+        // A notice, even if its dates would fit the payments.
+        (
+            "Fees change on 1 January 2025 and we write again on 31 December 2025",
+            "ask year",
+        ),
+        (
+            "Earn 5% back from 1 December 2025 to 31 December 2025",
+            "ask year",
+        ),
+        (
+            "Your current account 1 December 2026 to 31 December 2026",
+            year,
+        ),
+        ("From 1 December 2026 to 31 December 2026", year),
         ("Statement date: 31 December 2026", year),
         ("Statement date,31 December 2026", year),
         (
@@ -1492,6 +1506,11 @@ fn sections_of_a_pdf_say_what_their_payments_are() {
         ["16/12/2026", "PUB", ">-50.00", ""],
     ];
     assert_eq!(below(&pending), "unverified -10.00 +5.00, 1 pending");
+    let upcoming = [
+        ["Upcoming installments", "", "", ""],
+        ["16/12/2026", "PHONE", ">-50.00", ""],
+    ];
+    assert_eq!(below(&upcoming), "unverified -10.00 +5.00, 1 pending");
     let rates = [
         ["", "Interest rates", "", ""],
         ["01/12/2026", "", ">3.50", ""],

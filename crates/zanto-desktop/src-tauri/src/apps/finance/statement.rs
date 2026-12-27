@@ -1287,12 +1287,49 @@ fn dates_in(text: &str) -> Vec<String> {
     out
 }
 
-/// Two dates with nothing but "to" between them: the period of a statement.
+/// Words of a line that is about the whole statement, and those that say nothing else.
+const PERIOD_WORDS: &[&str] = &[
+    "statement",
+    "period",
+    "transaction",
+    "transactions",
+    "activity",
+    "opening",
+    "closing",
+    "billing",
+    "cycle",
+    "período",
+    "periodo",
+    "extrato",
+    "extracto",
+    "kontoauszug",
+    "zeitraum",
+    "période",
+    "relevé",
+];
+const SMALL_WORDS: &[&str] = &[
+    "from", "to", "for", "the", "of", "between", "and", "your", "date", "dates", "range",
+    "account", "current", "checking", "savings", "card", "credit", "through", "until", "till",
+    "thru", "de", "a", "al", "du", "au", "vom", "bis", "até", "hasta",
+];
+
+/// Two dates with nothing but "to" between them: the period of a statement. "Earn 5% from 1
+/// December to 31 December" is none.
 fn period_in(text: &str) -> Option<(String, String)> {
     let dates = dates_in(text);
     let [from, to] = dates.as_slice() else {
         return None;
     };
+    let around = text.replacen(from.as_str(), " ", 1).to_lowercase();
+    let around = around.replacen(&to.to_lowercase(), " ", 1);
+    let mut words = around
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    if !(words.clone().any(|w| PERIOD_WORDS.contains(&w))
+        || words.all(|w| SMALL_WORDS.contains(&w)))
+    {
+        return None;
+    }
     let plain = |s: &str| s.replace([',', ' '], "").to_lowercase();
     let (text, from_plain, to_plain) = (plain(text), plain(from), plain(to));
     let (_, rest) = text.split_once(&from_plain)?;
