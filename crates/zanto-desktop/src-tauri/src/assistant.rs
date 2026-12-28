@@ -154,13 +154,13 @@ const TOOLS: &[Row] = &[
     ("month_summary", true, || {
         tool::<MonthSummary>(
             "month_summary",
-            "Income and spending of a month, by category, against the month before.",
+            "A month: income by kind, spending by category and the month before, budgets, transfers.",
         )
     }),
     ("find_transactions", true, || {
         tool::<FindTransactions>(
             "find_transactions",
-            "Find payments. Gives 20 rows, and the count and sums of all that were found.",
+            "Find payments and refunds. Gives 20 rows, and the count and total of all found: use it for totals of a shop or of several months.",
         )
     }),
     ("add_transaction", false, || {
@@ -251,6 +251,7 @@ const TOOLS: &[Row] = &[
 pub struct Nothing {}
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MonthSummary {
     /// 2026-10 or October
     pub month: String,
@@ -258,10 +259,13 @@ pub struct MonthSummary {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FindTransactions {
     /// In the name or note
     pub text: Option<String>,
-    /// Day or month, such as 2026-10-31
+    /// A whole month: 2026-10 or October
+    pub month: Option<String>,
+    /// First day, such as 2026-10-31. One day: the same in from and to
     pub from: Option<String>,
     pub to: Option<String>,
     /// "none": without one
@@ -298,6 +302,7 @@ pub enum Direction {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddTransaction {
     pub name: String,
     pub amount: Number,
@@ -311,6 +316,7 @@ pub struct AddTransaction {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddTransfer {
     pub from_account: String,
     pub to_account: String,
@@ -321,12 +327,14 @@ pub struct AddTransfer {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChangeTransactions {
     pub ids: Vec<i64>,
     pub set: ChangeFields,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChangeFields {
     pub category: Option<String>,
     pub name: Option<String>,
@@ -339,11 +347,13 @@ pub struct ChangeFields {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeleteTransactions {
     pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetBudget {
     pub category: String,
     pub limit: Option<Number>,
@@ -352,6 +362,7 @@ pub struct SetBudget {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetGoal {
     pub name: String,
     pub kind: Option<GoalKind>,
@@ -369,6 +380,7 @@ pub enum GoalKind {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddCategory {
     pub name: String,
     #[serde(rename = "type")]
@@ -383,6 +395,7 @@ pub enum CategoryType {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddRule {
     pub contains: String,
     pub category: String,
@@ -391,6 +404,7 @@ pub struct AddRule {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SaveAccount {
     pub id: Option<i64>,
     pub name: Option<String>,
@@ -412,18 +426,21 @@ pub enum AccountType {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ImportStatement {
     pub path: String,
     pub account: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AnswerReview {
     pub id: i64,
     pub same: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OpenPage {
     pub page: PageName,
     pub filter: Option<PageFilter>,
@@ -450,6 +467,7 @@ pub struct PageFilter {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AskUser {
     pub title: String,
     pub fields: Vec<AskField>,
@@ -458,6 +476,7 @@ pub struct AskUser {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AskField {
     pub name: String,
     pub label: String,

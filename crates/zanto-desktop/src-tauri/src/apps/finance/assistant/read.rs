@@ -79,18 +79,19 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
         let all = names.iter().filter(|c| c["type"] == kind);
         all.map(|c| text(&c["name"])).collect::<Vec<_>>().join(", ")
     };
+    for total in list(&accounts["totals"]) {
+        let cur = text(&total["currency"]);
+        out += &format!(
+            "\nAll accounts together, debts subtracted: {}",
+            money(&total["amount"], &cur)
+        );
+    }
     out += &format!("\nSpending categories: {}", of("expense"));
     out += &format!("\nIncome categories: {}", of("income"));
-    out += &format!("\nBudgets in {month}:");
+    out += "\nMonthly budgets (month_summary has what was spent of them in a month):";
     for b in list(&budgets["budgets"]) {
         let cur = text(&b["currency"]);
-        out += &format!(
-            "\n- {}: spent {} of {}, left {}",
-            text(&b["category"]),
-            money(&b["spent"], &cur),
-            money(&b["limit"], &cur),
-            money(&b["left"], &cur)
-        );
+        out += &format!("\n- {} {}", text(&b["category"]), money(&b["limit"], &cur));
     }
     out += "\nGoals:";
     for g in list(&goals["goals"]) {
@@ -162,9 +163,57 @@ pub(crate) fn month_summary(env: &Env, turn: &Turn, args: MonthSummary) -> ToolR
     let mut categories: Vec<_> = this.into_iter().collect();
     categories.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let dec = decimals(&currency);
+    let amount = |minor: i64| format!("{} {currency}", signed(minor, dec));
+    let (income, budgets, transfers) = env.read(|c, ws| {
+        let (from, to) = month_days(&month)?;
+        let mut filter = Filter {
+            currency: Some(currency.clone()),
+            from: Some(from),
+            to: Some(to),
+            counts: Some("income".into()),
+            ..Default::default()
+        };
+        let income: Vec<(Option<String>, i64)> = Found::new(c, ws, &filter)?.read(
+            c,
+            &format!("category, {SPENT}"),
+            "GROUP BY category ORDER BY 2",
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        (filter.counts, filter.kind) = (None, Some("transfer".into()));
+        let transfers: Vec<(i64, i64)> = Found::new(c, ws, &filter)?.read(
+            c,
+            "account_id, SUM(amount)",
+            "AND direction = 'in' GROUP BY account_id",
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let accounts = load_accounts(c, ws)?;
+        let transfers: Vec<String> = transfers
+            .iter()
+            .filter_map(|(id, minor)| {
+                let account = accounts.iter().find(|a| a.id == *id)?;
+                Some(format!("{} into {}", amount(*minor), cut(&account.name)))
+            })
+            .collect();
+        let mut budgets = load_budgets(c, ws, &month)?;
+        budgets.retain(|b| b.currency == currency);
+        Ok((income, budgets, transfers))
+    })?;
     let mut out = format!(
-        "{month}, {currency}: income {}, spent {}, income minus spent {}.",
-        money(&now["income"], &currency),
+        "{month}, {currency}.\nIncome {}",
+        money(&now["income"], &currency)
+    );
+    let parts: Vec<String> = income
+        .into_iter()
+        .map(|(name, spent)| {
+            let name = name.unwrap_or_else(|| "without a category".into());
+            format!("{name} {}", amount(-spent))
+        })
+        .collect();
+    if !parts.is_empty() {
+        out += &format!(": {}", parts.join(", "));
+    }
+    out += &format!(
+        ".\nSpent {}.\nIncome minus spent: {}.",
         money(&now["spent"], &currency),
         money(&now["net"], &currency),
     );
@@ -176,17 +225,46 @@ pub(crate) fn month_summary(env: &Env, turn: &Turn, args: MonthSummary) -> ToolR
         ),
         false => format!("\nNo data for the month before ({before})."),
     };
-    out += "\nSpending by category (month before):";
+    out += "\nSpending by category:";
     let mut shown = Vec::new();
     for (name, minor) in categories {
-        let before = last.get(&name).copied().unwrap_or(0);
+        let before_minor = last.get(&name).copied().unwrap_or(0);
         let name = name.unwrap_or_else(|| "Without a category".into());
+        out += &format!("\n- {name}: {}", amount(minor));
+        if has_previous {
+            out += &format!(", month before {}", amount(before_minor));
+        }
+        shown.push(json!({ "name": name, "amount": to_major(minor, dec), "previous": to_major(before_minor, dec) }));
+    }
+    if !budgets.is_empty() {
+        out += &format!("\nBudgets in {month}:");
+        let mut over = Vec::new();
+        for b in &budgets {
+            let left = b.limit - b.spent;
+            let rest = match left < 0 {
+                true => format!("{} over", amount(-left)),
+                false => format!("{} left", amount(left)),
+            };
+            out += &format!(
+                "\n- {}: spent {} of {}, {rest}",
+                b.category,
+                amount(b.spent),
+                amount(b.limit)
+            );
+            if left < 0 {
+                over.push(b.category.as_str());
+            }
+        }
+        out += &match over.is_empty() {
+            true => format!("\nNo budget was exceeded in {month}."),
+            false => format!("\nOver budget in {month}: {}.", over.join(", ")),
+        };
+    }
+    if !transfers.is_empty() {
         out += &format!(
-            "\n- {name}: {} {currency} ({} {currency})",
-            signed(minor, dec),
-            signed(before, dec)
+            "\nMoved between own accounts, not spending: {}.",
+            transfers.join(", ")
         );
-        shown.push(json!({ "name": name, "amount": to_major(minor, dec), "previous": to_major(before, dec) }));
     }
     let data = json!({
         "month": month, "currency": currency, "income": now["income"], "spent": now["spent"], "net": now["net"],
@@ -253,9 +331,17 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     let months = months(env)?;
     let mut filter = serde_json::Map::new();
     let mut put = |key: &str, value: Value| filter.insert(key.into(), value);
-    let from = args.from.as_deref().map(|d| day(d, &months, false));
-    let to = args.to.as_deref().map(|d| day(d, &months, true));
-    let (from, to) = (from.transpose()?, to.transpose()?);
+    let read_day = |key: &str, given: Option<&String>, end: bool| {
+        let given = given.or(args.month.as_ref());
+        let read = given.map(|d| {
+            day(d, &months, end).map_err(|_| {
+                error(format!("`{key}` takes a day such as 2026-10-31 or a month."))
+            })
+        });
+        read.transpose()
+    };
+    let from = read_day("from", args.from.as_ref(), false)?;
+    let to = read_day("to", args.to.as_ref(), true)?;
     // The pages can filter by one month, a text, a category and an account.
     let mut page = serde_json::Map::new();
     let mut fits_page = true;
@@ -300,7 +386,9 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         fits_page = false;
     }
     for (key, value) in [("min", &args.min), ("max", &args.max)] {
-        if let Some(value) = value {
+        // Models fill in a minimum of 0 or less when they mean none.
+        let empty = |v: &&serde_json::Number| key == "min" && v.as_f64().is_some_and(|v| v <= 0.0);
+        if let Some(value) = value.as_ref().filter(|v| !empty(v)) {
             put(key, json!(value.as_f64().map(f64::abs)));
             fits_page = false;
         }
@@ -340,7 +428,9 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         false => "",
     };
     if total == 0 {
-        return Ok(format!("No payments found.{note} {}", period(&months)));
+        let mut out = format!("No payments found.{note} {}", period(&months));
+        out += &without_filters(env, &filter)?;
+        return Ok(out);
     }
     let asked = match (filter["from"].as_str(), filter["to"].as_str()) {
         (None, None) => period(&months),
@@ -353,11 +443,17 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     let mut out = format!("{total} payments found. {asked}{note}");
     for s in sums.as_array().into_iter().flatten() {
         let cur = s["currency"].as_str().unwrap_or("");
-        out += &format!(
-            "\nSum of all found: {} out, {} in.",
-            money(&s["out"], cur),
-            money(&s["in"], cur)
-        );
+        // Each transfer has two sides.
+        out += &match args.kind {
+            Some(Kind::Transfer) => {
+                format!("\nTotal moved between own accounts: {}.", money(&s["out"], cur))
+            }
+            _ => format!(
+                "\nTotal of all {total} found: {} out, {} in.",
+                money(&s["out"], cur),
+                money(&s["in"], cur)
+            ),
+        };
     }
     out += &format!("\nShown: {} from number {}.", rows.len(), offset + 1);
     let mut seen = HashSet::new();
@@ -393,6 +489,38 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         *searched = Some((turn.turn_id.clone(), total, link));
     }
     Ok(format!("{}\n{}", outside(out), doubts(&quality)))
+}
+
+/// A search often finds nothing only because of a filter that the model filled in.
+fn without_filters(env: &Env, filter: &Value) -> Result<String, ToolError> {
+    let mut wider = filter.as_object().cloned().unwrap_or_default();
+    let mut dropped = Vec::new();
+    for (key, name) in [
+        ("categories", "category"),
+        ("accountIds", "account"),
+        ("kind", "kind"),
+        ("min", "min"),
+        ("max", "max"),
+    ] {
+        if wider.remove(key).is_some() {
+            dropped.push(name);
+        }
+    }
+    if dropped.is_empty() || !wider.contains_key("text") {
+        return Ok(String::new());
+    }
+    let found = env.read(|c, ws| {
+        let args = json!({ "filter": wider, "offset": 0, "limit": 0 });
+        transactions(c, ws, &args)
+    })?;
+    Ok(match found["total"].as_i64().unwrap_or(0) {
+        0 => String::new(),
+        n => format!(
+            " Without {}, {n} {} found: search again without it.",
+            dropped.join(" and "),
+            if n == 1 { "is" } else { "are" }
+        ),
+    })
 }
 
 pub(crate) fn list_reviews(env: &Env) -> ToolResult {
