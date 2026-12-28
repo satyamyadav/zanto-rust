@@ -4,8 +4,8 @@ use super::fallback::extract_raw_tool_calls;
 use super::history::{self, estimate, estimate_json};
 use super::tools::{STOPPED, run_calls};
 use super::types::{
-    ChatError, ChatFlags, ErrorCode, MessageMeta, MsgState, NextStep, Notice, NoticeKind, ToolUse,
-    Turn, TurnEnd, TurnEvent, TurnResult, Usage, UserInput,
+    Attachment, ChatError, ChatFlags, ErrorCode, MessageMeta, MsgState, NextStep, Notice,
+    NoticeKind, ToolUse, Turn, TurnEnd, TurnEvent, TurnResult, Usage, UserInput,
 };
 use super::{BlockOrigin, prompt};
 use crate::ask::{Answer, Ask};
@@ -104,7 +104,7 @@ pub fn consent_question(provider: Provider) -> Ask {
     Ask::Confirm {
         text: format!(
             "Send finance data to {name}? To answer, the assistant sends the transactions, \
-             amounts and names it looks up to {name}. zanto itself keeps no copy anywhere else."
+             amounts and names it looks up, and the pictures of this chat, to {name}. zanto itself keeps no copy anywhere else."
         ),
         yes: format!("Allow for {name}"),
         no: "Not now".into(),
@@ -234,6 +234,13 @@ impl<'a> Run<'a> {
             if row.role == "user"
                 && let Some(files) = row.meta.as_ref().and_then(|m| m["attachments"].as_array())
             {
+                // Any picture can show a statement, so each counts as finance data.
+                if files
+                    .iter()
+                    .any(|a| a["isImage"] == true || a["fileId"].is_i64())
+                {
+                    self.turn.flags.set_finance();
+                }
                 let pictures = files
                     .iter()
                     .filter_map(|a| Some((a["fileId"].as_i64()?, a["name"].as_str()?.to_string())));
@@ -257,7 +264,9 @@ impl<'a> Run<'a> {
     async fn answer(&mut self, input: UserInput) -> Result<bool, ChatError> {
         self.load()?;
         self.old_finance = self.turn.flags.finance();
-        if input.attachments.iter().any(|a| a.as_statement.is_some()) {
+        let finance =
+            |a: &Attachment| a.as_statement.is_some() || a.is_image || a.file_id.is_some();
+        if input.attachments.iter().any(finance) {
             self.turn.flags.set_finance();
             self.old_finance = true;
         }
