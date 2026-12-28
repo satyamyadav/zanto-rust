@@ -1,0 +1,9 @@
+Previous dues (INR),"1,500.00"
+Date,Transaction,Reward points,Amount (INR),Type
+02-Jul-2026,Saffron Lane Market,250,250.00,Dr
+08-Jul-2026,Payment received,0,"1,500.00",Cr
+11-Jul-2026,"Points redeemed: 5,000","-5,000",0.00,
+19-Jul-2026,Lotus Travels,"12,499","12,499.00",Dr
+20-Jul-2026,Lotus Travels reversal,"-2,499","2,499.00",Cr
+Total dues (INR),"10,250.00"
+Closing points balance,"13,494"

@@ -323,9 +323,18 @@ fn is_right_to_left(c: char) -> bool {
 /// One glyph can stand for several letters. From left to right they are the wrong way round,
 /// like the glyphs around them.
 fn as_printed(glyph: &str) -> String {
-    match glyph.contains(is_right_to_left) {
-        true => glyph.chars().rev().collect(),
-        false => glyph.to_string(),
+    // Two or three letters that a font draws as one.
+    const JOINED: [&str; 7] = ["ff", "fi", "fl", "ffi", "ffl", "st", "st"];
+    let letters: String = glyph
+        .chars()
+        .map(|c| match c {
+            '\u{FB00}'..='\u{FB06}' => JOINED[c as usize - 0xFB00].to_string(),
+            c => c.to_string(),
+        })
+        .collect();
+    match letters.contains(is_right_to_left) {
+        true => letters.chars().rev().collect(),
+        false => letters,
     }
 }
 

@@ -47,6 +47,7 @@ pub(super) const OTHER_BALANCE: List = List(
      transfer|transfers|credits|uncollected|fee",
 );
 // ---- sums ----
+pub(super) const TOTAL: List = List("total|totals|subtotal|sum|turnover");
 pub(super) const TOTALS: List =
     List("total|totals|sub total|subtotal|grand total|transaction total");
 /// With other words behind "Total" it can be the name of a shop.
@@ -83,9 +84,11 @@ pub(super) const BOOKED: List = List(
 );
 /// Words for an amount that is no payment and no balance.
 pub(super) const NO_PAYMENT: List = List(
-    "limit|minimum|available|average|points|reward|rewards|interest|rate|apr|aer|ear|fee|\
-     fees|overdraft|tax|credit line",
+    "limit|limits|minimum|available|average|points|reward|rewards|rate|rates|apr|aer|ear|\
+     overdraft",
 );
+pub(super) const NO_PAYMENT_PHRASES: List =
+    List("up to|credit line|line of credit|payment due|past due|due date|amount due");
 /// Collected, and no money.
 pub(super) const POINTS: List = List("points|reward|miles");
 /// Words of a line that is about the whole statement, and those that say nothing else.
@@ -112,6 +115,9 @@ pub(super) const CARD: List = List(
     "minimum payment|minimum amount due|payment due|total dues|total amount due|credit limit|\
      credit card statement|available credit",
 );
+pub(super) const CARD_TITLES: List = List("credit card|card number|card no|card ending");
+/// What a bank calls its own accounts.
+pub(super) const ACCOUNT_KINDS: List = List("current|saving|checking|deposit|pocket|account|vault");
 /// Printed balances are what is owed.
 pub(super) const OWED: List =
     List("billing cycle|purchases|cash advances|you owe|owed|owing|new charges|statement balance");
@@ -127,9 +133,9 @@ pub(super) const OUT_HEADINGS: List = List(
     "withdrawals|withdrawals and debits|withdrawals and other debits|\
      withdrawals and other subtractions|electronic withdrawals|\
      atm and debit card withdrawals|other withdrawals|withdrawals/debits|debits|other debits|\
-     checks|checks paid|fees|service fees|other fees|fees charged|purchases|\
+     checks|checks paid|fees|fees and interest charged|service fees|other fees|fees charged|purchases|\
      purchases and adjustments|purchases and other charges|cash advances|interest charged|\
-     money out|paid out",
+     purchase|money out|paid out",
 );
 pub(super) const LATER_HEADINGS: List = List(
     "pending transactions|pending payments|pending purchases|pending charges|\
@@ -138,8 +144,13 @@ pub(super) const LATER_HEADINGS: List = List(
      upcoming instalments|transactions not yet posted",
 );
 pub(super) const OTHER_HEADINGS: List = List(
-    "interest rates|interest rate|interest charge calculation|exchange rates|\
-     instalment plans|instalment plan summary|daily balance|daily balances|\
+    "interest rates|interest rate|interest charge calculation|schedule of charges|schedule of fees|\
+     emi details|emi summary|loan details|instalment details|exchange rates|\
+     instalment plans|instalment plan summary",
+);
+/// Balances of each day follow.
+pub(super) const DAILY_HEADINGS: List = List(
+    "daily balance|daily balances|\
      daily balance summary|daily ending balance|daily ending balances|daily ledger balances",
 );
 /// Booked payments follow: any section before ends here.

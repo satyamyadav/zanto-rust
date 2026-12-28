@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "The workbook counts days from 1904; otherwise each date is four years off.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "CHECK 311",
+   "cents": -25000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-15",
+   "description": "PAYROLL DEPOSIT",
+   "cents": 154321,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-29",
+   "description": "ELECTRIC CO-OP",
+   "cents": -8810,
+   "currency": "USD"
+  }
+ ]
+}

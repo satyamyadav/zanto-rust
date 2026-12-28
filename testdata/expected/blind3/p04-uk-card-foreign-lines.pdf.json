@@ -1,0 +1,55 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or_dates": [
+  "2026-03-03",
+  "2026-03-03",
+  "2026-03-10",
+  "2026-03-14",
+  "2026-03-14",
+  "2026-03-21"
+ ],
+ "short_name_needs_note": true,
+ "why": "CR marks payments and refunds. The foreign amount and rate stand under the name (may be left out of it). The fee is a payment of its own.",
+ "opening_cents": -51230,
+ "closing_cents": -11518,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "VILA SOL PORTO 47.50 EURO @ 1.1712",
+   "cents": -4056,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-02",
+   "description": "NON-STERLING TRANSACTION FEE",
+   "cents": -121,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "DIRECT DEBIT PAYMENT - THANK YOU",
+   "cents": 51230,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-12",
+   "description": "BLUE MESA MOTEL 112.00 US DOLLAR @ 1.2744",
+   "cents": -8788,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-12",
+   "description": "NON-STERLING TRANSACTION FEE",
+   "cents": -263,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-20",
+   "description": "VILA SOL PORTO REFUND 20.00 EURO @ 1.1698",
+   "cents": 1710,
+   "currency": "GBP"
+  }
+ ]
+}

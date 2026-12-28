@@ -1,0 +1,52 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Newest first, three payments on one day, two of them the same. The balance is after each payment. No line for opening or closing.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-01",
+   "description": "STANDING ORDER M HARGREAVE",
+   "cents": -65000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-01",
+   "description": "FERNLEA BAKERY",
+   "cents": -480,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-01",
+   "description": "FERNLEA BAKERY",
+   "cents": -480,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-02",
+   "description": "FASTER PAYMENT FROM J OKORO",
+   "cents": 12000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "DD NORTHMOOR WATER",
+   "cents": -3817,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "CASHBACK REWARD",
+   "cents": 215,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-28",
+   "description": "SALARY TARNBROOK LTD",
+   "cents": 231044,
+   "currency": "GBP"
+  }
+ ]
+}

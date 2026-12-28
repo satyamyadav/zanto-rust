@@ -58,6 +58,8 @@ pub(super) struct Raw {
     pub(super) elsewhere: bool,
     /// Paid, and maybe paid back.
     pub(super) taken_back: bool,
+    /// `section` is only what an earlier heading said: another table may have begun.
+    pub(super) is_section_unsure: bool,
     /// Its column for CR or DR says something else.
     pub(super) unclear_type: bool,
     pub(super) section: Option<Section>,
@@ -83,6 +85,15 @@ impl Raw {
     }
 }
 
+/// A dated line whose amount is printed on the next line.
+struct Waiting {
+    line: usize,
+    text: String,
+    balance: Option<i64>,
+    /// It holds something like an amount itself.
+    has_number: bool,
+}
+
 /// The lines of the table, sorted.
 pub(super) struct Sorted {
     /// Of each line of the grid.
@@ -90,6 +101,8 @@ pub(super) struct Sorted {
     pub(super) raws: Vec<Raw>,
     /// Payments of 0.00, or without any amount.
     pub(super) empty: Vec<usize>,
+    /// Some names can be longer than what was read.
+    pub(super) is_name_unsure: bool,
     /// Pending payments without a date of their own.
     pub(super) pending_lines: Vec<usize>,
     /// A line above all payments with nothing but a balance.
@@ -97,12 +110,11 @@ pub(super) struct Sorted {
 }
 
 pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
-    let (table, choices, is_card, currency, decimals, separator, grid, fields) = (
+    let (table, choices, is_card, currency, separator, grid, fields) = (
         r.table,
         r.choices,
         r.is_card,
         r.currency,
-        r.decimals,
         r.separator,
         &r.grid,
         &r.fields,
@@ -125,6 +137,8 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
 
     let Headings {
         section: sections,
+        after,
+        named,
         at: headings,
         is_points,
         ..
@@ -146,19 +160,29 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
     let mut raws: Vec<Raw> = Vec::new();
     let mut previous_date: Option<String> = None;
     // A dated line whose amount is printed on the next line: its description and balance.
-    let mut waiting: Option<(usize, String, Option<i64>)> = None;
+    let mut waiting: Option<Waiting> = None;
     // Dated lines with only a balance, like "Balance of the day" in any language.
     let mut balances: Vec<(usize, i64)> = Vec::new();
     // Payments of 0.00, or without any amount.
     let mut empty: Vec<usize> = Vec::new();
+    let mut is_name_unsure = false;
     // Pending payments without a date of their own.
     let mut pending_lines: Vec<usize> = Vec::new();
-    let mut no_amount =
-        |kinds: &mut Vec<Kind>, (line, text, balance): (usize, String, Option<i64>)| match balance {
-            Some(balance) if says_balance(&text) => balances.push((line, balance)),
-            None if text.is_empty() => {}
-            _ => kinds[line] = Kind::Unreadable("no amount".to_string()),
-        };
+    let mut no_amount = |kinds: &mut Vec<Kind>,
+                         Waiting {
+                             line,
+                             text,
+                             balance,
+                             has_number,
+                         }: Waiting| match balance {
+        Some(balance) if says_balance(&text) => balances.push((line, balance)),
+        None if text.is_empty() => {}
+        _ if has_number => {
+            let text = text_of(grid.lines[line].0);
+            kinds[line] = Kind::Unreadable(format!("\"{text}\""));
+        }
+        _ => kinds[line] = Kind::Unreadable("no amount".to_string()),
+    };
     for (i, (line, cells)) in grid.lines.iter().enumerate() {
         r.in_time()?;
         // A currency below its amount is no amount.
@@ -189,16 +213,26 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
             is_balance || is_sum || labelled(TOTALS) && (!dated || is_sum_only(description));
         let section = sections[grid.at[i]];
         // Of another table: its payments count only if the balances or the user say so.
-        let is_doubtful = grid.is_other[i] || section == Some(Section::Other);
+        // So do those below pending ones, if nothing says where these end.
+        let is_no_payment = matches!(section, Some(Section::Other | Section::Daily));
+        let ended = after[grid.at[i]];
+        let is_doubtful = grid.is_other[i]
+            || grid.is_again[i] && !named[grid.at[i]]
+            || ended == Some(Section::NotBooked);
         let has_cents = table.typed_numbers
             || [Debit, Credit, Amount]
                 .iter()
                 .any(|f| fraction(printed(get(*f))));
         let says = |words: List| [get(Status), date].iter().any(|t| words.starts(t));
         let is_cancelled = says(CANCELLED);
-        let not_booked = section == Some(Section::NotBooked) || is_cancelled || says(NOT_BOOKED);
+        // A payment that isn't booked yet has no balance.
+        let is_later = section == Some(Section::NotBooked);
+        let has_balance = !printed(get(Balance)).is_empty();
+        let is_doubtful = is_doubtful || is_later && has_balance;
+        let not_booked = is_later && !has_balance || is_cancelled || says(NOT_BOOKED);
         // "-1,234.00" without quotes is two cells: "-1" and "234.00".
         let is_split = !table.is_pdf
+            && !table.typed_numbers
             && [Debit, Credit, Amount]
                 .iter()
                 .zip(with_fraction)
@@ -276,7 +310,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
             // An account number.
             || grid.above_header[i] && !dated && !has_cents && with_fraction.contains(&true)
             // Balances of the day, or rates.
-            || section == Some(Section::Other) && (!dated || description.is_empty())
+            || is_no_payment
             || is_doubtful && is_points[grid.at[i]] && has_amount && !has_cents && with_fraction.contains(&true)
             || headings.binary_search(&grid.at[i]).is_ok()
         {
@@ -302,10 +336,20 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                 && !date.contains(|c: char| c.is_ascii_digit());
             match amount {
                 _ if !has_amount && dated && (is_doubtful || grid.above_header[i]) => Kind::Other,
+                _ if !has_amount && dated && period_in(&text_of(line)).is_some() => Kind::Other,
                 _ if !has_amount && dated => {
                     let balance = money(get(Balance)).ok().flatten();
                     let balance = balance.map(|b| owned((b, mark(get(Balance))), is_card));
-                    if let Some(w) = waiting.replace((i, description.to_string(), balance)) {
+                    let has_number = |(c, text): (usize, &String)| {
+                        fields.get(&Balance) != Some(&c) && !numbers(r, text).is_empty()
+                    };
+                    let next = Waiting {
+                        line: i,
+                        text: description.to_string(),
+                        balance,
+                        has_number: cells.iter().enumerate().any(has_number),
+                    };
+                    if let Some(w) = waiting.replace(next) {
                         no_amount(&mut kinds, w);
                     }
                     previous_date = Some(date.to_string());
@@ -326,6 +370,13 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                             && fields.get(&Reference) != Some(&c)
                             && !CURRENCIES.has(text.trim())
                     });
+                    // A name and the text beside it, both on two lines.
+                    is_name_unsure |= others
+                        && !description.is_empty()
+                        && !raws.is_empty()
+                        && date.is_empty()
+                        && !is_total
+                        && cells.iter().all(|c| numbers(r, c).is_empty());
                     if others || description.is_empty() && !table.is_pdf {
                         Kind::Other
                     } else {
@@ -397,10 +448,15 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                                 });
                             let mut first_line = i;
                             if !dated && !is_total {
-                                if let Some((line, _, printed)) = waiting.take() {
+                                // An amount and a name of its own: that is another payment, and
+                                // the line above it has one that can't be read.
+                                let is_own = |w: &Waiting| w.has_number && !description.is_empty();
+                                if let Some(w) = waiting.take_if(|w| is_own(w)) {
+                                    no_amount(&mut kinds, w);
+                                } else if let Some(w) = waiting.take() {
                                     has_date = true;
-                                    first_line = line;
-                                    balance = balance.or(printed);
+                                    first_line = w.line;
+                                    balance = balance.or(w.balance);
                                 }
                             }
                             let named = get(Currency);
@@ -460,7 +516,8 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                                 unclear_type: column == Amount
                                     && direction.is_none()
                                     && !printed(get(Mark)).is_empty(),
-                                section,
+                                section: section.or(ended),
+                                is_section_unsure: section.is_none() && ended.is_some(),
                             });
                             previous_date = Some(date.clone());
                             Kind::Transaction(dated.then_some(date))
@@ -481,7 +538,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         }
         kinds.push(kind);
     }
-    if let Some(w) = waiting.filter(|(_, text, _)| !text.is_empty()) {
+    if let Some(w) = waiting.filter(|w| !w.text.is_empty()) {
         no_amount(&mut kinds, w);
     }
     if raws.len() + raws.iter().filter(|r| r.fee.is_some()).count() > MAX_ROWS {
@@ -547,6 +604,36 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         }
     }
 
+    // A file that prints the same date twice prints it on each line. Between two days nobody knows
+    // the date of a line without one.
+    let printed: Vec<&Raw> = raws.iter().filter(|r| r.dated).collect();
+    let is_same = |w: &&[&Raw]| {
+        w[0].at + 1 == w[1].at && w[0].row.page == w[1].row.page && w[0].date == w[1].date
+    };
+    let repeats = printed.windows(2).filter(is_same).count();
+    let blank = raws.iter().filter(|r| !r.dated && !r.is_total).count();
+    if blank > 0 && blank <= repeats {
+        let mut next: Vec<Option<String>> = vec![None; raws.len()];
+        let mut below = None;
+        for (i, raw) in raws.iter().enumerate().rev() {
+            next[i] = below.clone();
+            below = if raw.dated {
+                Some(raw.date.clone())
+            } else {
+                below
+            };
+        }
+        let mut next = next.into_iter();
+        raws.retain(|raw| {
+            let is_open = next.next().is_none_or(|n| n.as_ref() != Some(&raw.date));
+            let is_lost = is_open && !raw.dated && !raw.is_total && !raw.not_booked;
+            if is_lost {
+                kinds[raw.at] = Kind::Unreadable("no date".to_string());
+            }
+            !is_lost
+        });
+    }
+
     let mut position = 0;
     for raw in &mut raws {
         raw.row.position = position;
@@ -557,6 +644,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         kinds,
         raws,
         empty,
+        is_name_unsure,
         pending_lines,
         first_balance,
     })

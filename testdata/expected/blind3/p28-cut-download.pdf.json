@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "refused",
+ "or": [
+  "held"
+ ],
+ "why": "The download stopped at 60% of the file. Refusing is right. If some page is still read, it must be held or not_checked with a note, never \"checked\" with fewer than all 28 rows.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

@@ -1,0 +1,53 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "or": [
+  "not_checked"
+ ],
+ "why": "Charges are positive, the payment and the refund negative. Asking is right; reading it right without asking is as good.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "HOLLOW PINE HARDWARE",
+   "cents": -12950,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-04",
+   "description": "ONLINE PAYMENT - THANK YOU",
+   "cents": 64012,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-09",
+   "description": "SKYLARK AIR TICKET",
+   "cents": -41280,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-12",
+   "description": "SKYLARK AIR REFUND",
+   "cents": 10320,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-18",
+   "description": "CEDAR ST PHARMACY",
+   "cents": -1807,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-26",
+   "description": "ANNUAL MEMBERSHIP FEE",
+   "cents": -9500,
+   "currency": "USD"
+  }
+ ]
+}

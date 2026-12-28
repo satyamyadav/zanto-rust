@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "more_name_is_fine": true,
+ "why": "Two scripts, a VAT column before the debit (already in it), 0.00 in empty cells.",
+ "opening_cents": 1820000,
+ "closing_cents": 2585815,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "Transfer fee",
+   "cents": -575,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-07-01",
+   "description": "Transfer to Omar E.",
+   "cents": -150000,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-07-12",
+   "description": "POS Zahra Market",
+   "cents": -23610,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-07-27",
+   "description": "Salary",
+   "cents": 940000,
+   "currency": "SAR"
+  }
+ ]
+}

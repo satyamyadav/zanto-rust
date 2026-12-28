@@ -1,0 +1,14 @@
+Card number,XXXX 1188
+Previous balance (AED),"2,400.00"
+Transaction date,Details,Amount (AED)
+03/08/2026,"Instalment 3 of 12 - Falcon Furniture (total 6,000.00)",500.00
+05/08/2026,Payment received - thank you,"-2,400.00"
+12/08/2026,Marina Grill,185.25
+15/08/2026,"Instalment 1 of 6 - Oryx Tech (total 2,999.94)",499.99
+15/08/2026,Instalment processing fee,49.00
+Statement balance (AED),"1,234.24"
+
+Instalment plans
+Start date,Plan,Total,Monthly,Remaining
+03/06/2026,Falcon Furniture,"6,000.00",500.00,"4,500.00"
+15/08/2026,Oryx Tech,"2,999.94",499.99,"2,499.95"

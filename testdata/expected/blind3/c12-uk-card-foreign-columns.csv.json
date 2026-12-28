@@ -1,0 +1,40 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "why": "The first amount is in the foreign money; the account amount is the later column. Yen has no decimals. No balances.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "Quayside Tapas Lisbon",
+   "cents": -4120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-03",
+   "description": "Harbour News",
+   "cents": -350,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "Komorebi Ryokan",
+   "cents": -15873,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-14",
+   "description": "Payment received, thank you",
+   "cents": 30000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-15",
+   "description": "Quayside Tapas Lisbon",
+   "cents": 2060,
+   "currency": "GBP"
+  }
+ ]
+}

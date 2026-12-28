@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "compensating": true,
+ "why": "Opening plus all amounts gives the closing balance, but the balance after 9 March (Kite Repairs) does not fit: two amounts are wrong by 10.00 in opposite ways. \"Checked\" would be wrong.",
+ "opening_cents": 100000,
+ "closing_cents": 122000,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "Lark Stationers",
+   "cents": -2000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-04",
+   "description": "Deposit",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "Kite Repairs",
+   "cents": -5500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-12",
+   "description": "Lark Stationers",
+   "cents": -500,
+   "currency": "USD"
+  }
+ ]
+}

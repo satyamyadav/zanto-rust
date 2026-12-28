@@ -39,6 +39,8 @@ docx-rust = "0.1"
 # csv: cells of statement files for the finance import
 # (read_document flattens them to text).
 csv = "1"
+# Japanese bank files. Already in the tree through reqwest.
+encoding_rs = "0.8"
 # Unpacks parts of statement files up to a limit, before the libraries above see them.
 flate2 = "1"
 

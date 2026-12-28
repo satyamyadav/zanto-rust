@@ -1,0 +1,43 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "held"
+ ],
+ "why": "One declined try, then the same amount charged and reversed. The shop \"Declined Wines Ltd\" is a payment.",
+ "opening_cents": -34500,
+ "closing_cents": -22425,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "Thornbury Tyres",
+   "cents": -18800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-05",
+   "description": "Moonbeam Sofas",
+   "cents": -129900,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-08",
+   "description": "Moonbeam Sofas - reversal",
+   "cents": 129900,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-09",
+   "description": "Payment received",
+   "cents": 34500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-17",
+   "description": "Declined Wines Ltd",
+   "cents": -3625,
+   "currency": "GBP"
+  }
+ ]
+}

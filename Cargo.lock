@@ -6775,6 +6775,7 @@ dependencies = [
  "csv",
  "directories",
  "docx-rust",
+ "encoding_rs",
  "flate2",
  "futures",
  "genai",

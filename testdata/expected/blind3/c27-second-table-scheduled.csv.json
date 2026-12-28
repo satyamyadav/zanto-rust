@@ -1,0 +1,37 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "held"
+ ],
+ "why": "The second table has the same headings, but its payments have not happened. Owed amounts are negative in the file.",
+ "opening_cents": -64000,
+ "closing_cents": -9150,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "Willow Vet",
+   "cents": -8000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-04",
+   "description": "Direct debit payment",
+   "cents": 64000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-09",
+   "description": "Tilly Toys",
+   "cents": -2650,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-21",
+   "description": "Willow Vet refund",
+   "cents": 1500,
+   "currency": "GBP"
+  }
+ ]
+}

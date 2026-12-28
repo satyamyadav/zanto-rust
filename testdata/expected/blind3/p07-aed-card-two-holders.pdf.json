@@ -1,0 +1,43 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Main and extra card on one account with one balance; sub totals (one of them CR) are not payments.",
+ "opening_cents": -315000,
+ "closing_cents": -149675,
+ "rows": [
+  {
+   "date": "2026-06-04",
+   "description": "DUNE BUGGY TOURS",
+   "cents": -42000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-06-09",
+   "description": "PAYMENT RECEIVED WITH THANKS",
+   "cents": 315000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-06-15",
+   "description": "SAND & STONE CAFE",
+   "cents": -7675,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-06-06",
+   "description": "AMBER JEWELS",
+   "cents": -128000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-06-20",
+   "description": "AMBER JEWELS",
+   "cents": 28000,
+   "currency": "AED"
+  }
+ ]
+}

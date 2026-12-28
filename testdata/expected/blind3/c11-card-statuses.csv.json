@@ -1,0 +1,48 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "held",
+  "ask"
+ ],
+ "why": "Declined never happened; pending is not in the balance. The row marked Reversed did count, its reversal is a row of its own. Pending may be shown with a note, not as a row.",
+ "opening_cents": -30000,
+ "closing_cents": -6340,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "HARBOR FUEL",
+   "cents": -4500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-04",
+   "description": "GLASSHOUSE HOTEL",
+   "cents": -22000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "GLASSHOUSE HOTEL REVERSAL",
+   "cents": 22000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-10",
+   "description": "PAYMENT THANK YOU",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "PAPER LANTERN CAFE",
+   "cents": -1840,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "takenBack": "import",
+  "unsignedIs": "in"
+ }
+}

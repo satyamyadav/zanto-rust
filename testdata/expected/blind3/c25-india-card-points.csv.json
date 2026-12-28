@@ -1,0 +1,37 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "held"
+ ],
+ "why": "The points stand before the amount. The row with 5,000 points and 0.00 is no payment (a row of 0 is tolerable). The points balance is not money.",
+ "opening_cents": -150000,
+ "closing_cents": -1025000,
+ "rows": [
+  {
+   "date": "2026-07-02",
+   "description": "Saffron Lane Market",
+   "cents": -25000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-08",
+   "description": "Payment received",
+   "cents": 150000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-19",
+   "description": "Lotus Travels",
+   "cents": -1249900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-20",
+   "description": "Lotus Travels reversal",
+   "cents": 249900,
+   "currency": "INR"
+  }
+ ]
+}

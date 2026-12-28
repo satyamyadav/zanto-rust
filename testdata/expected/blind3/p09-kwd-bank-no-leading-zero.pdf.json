@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "why": "Three decimals; .500 and .095 without a leading zero; 1,250.000 is a comma for thousands and a point for fils.",
+ "opening_cents": 845250,
+ "closing_cents": 1882970,
+ "rows": [
+  {
+   "date": "2026-08-02",
+   "description": "Baqala Salwa",
+   "cents": -1750,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-08-03",
+   "description": "Parking Souq Block 4",
+   "cents": -500,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "Cheque deposit 000318",
+   "cents": 1250000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-08-16",
+   "description": "Loan instalment 14/48",
+   "cents": -210125,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-08-31",
+   "description": "Profit share",
+   "cents": 95,
+   "currency": "KWD"
+  }
+ ]
+}

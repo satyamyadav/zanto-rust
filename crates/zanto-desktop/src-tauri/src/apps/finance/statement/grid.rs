@@ -116,6 +116,10 @@ pub(super) fn place(
     let mut out = vec![String::new(); spans.len()];
     let mut put = |i: usize, text: &str| {
         let cell: &mut String = &mut out[i];
+        // "2" and "350.00" in one place are not 2,350.00.
+        if is_amount(cell) && is_amount(text) {
+            cell.push_str(" /");
+        }
         if !cell.is_empty() {
             cell.push(' ');
         }
@@ -231,6 +235,8 @@ pub(super) struct Grid<'a> {
     pub(super) header: Option<Line>,
     /// Of each of `lines`: it stands above the header of its page.
     pub(super) above_header: Vec<bool>,
+    /// Of each of `lines`: its table isn't the first one of its page or sheet.
+    pub(super) is_again: Vec<bool>,
     /// Of each of `lines`: it belongs to another table, whose columns zanto doesn't know.
     pub(super) is_other: Vec<bool>,
 }
@@ -244,8 +250,27 @@ pub(super) struct Part {
     pub(super) to: Option<Vec<Option<usize>>>,
     /// Its columns aren't those of the first header.
     pub(super) is_other: bool,
+    /// Not the first table of its page or sheet.
+    pub(super) is_again: bool,
     /// The column for the number of a check, which is its only name.
     pub(super) check: Option<usize>,
+}
+
+/// "Travel" right above a header, and nowhere on the first page.
+fn has_new_title(table: &Table, header: usize) -> bool {
+    let Some(above) = header.checked_sub(1).map(|i| &table.lines[i]) else {
+        return false;
+    };
+    let text = text_of(above).to_lowercase();
+    let text = text.replace("continued", "");
+    let text = text.trim_matches(|c: char| !c.is_alphanumeric());
+    let first = table.lines[0].page;
+    let mut start = table.lines.iter().take_while(|l| l.page == first);
+    above.page == table.lines[header].page
+        && above.cells.len() == 1
+        && text.contains(char::is_alphabetic)
+        && !text.contains(|c: char| c.is_ascii_digit())
+        && !start.any(|l| text_of(l).to_lowercase().contains(text))
 }
 
 /// Where the amounts really stand, if the header doesn't show it: "Debit" on the left of its
@@ -369,6 +394,7 @@ pub(super) fn grid<'a>(
         fields: fields.clone(),
         to: None,
         is_other: false,
+        is_again: false,
         check: None,
     }];
     let mut above = vec![false; table.lines.len()];
@@ -413,6 +439,7 @@ pub(super) fn grid<'a>(
                         fields: last.fields.clone(),
                         to: None,
                         is_other: true,
+                        is_again: false,
                         check: None,
                     });
                 }
@@ -437,7 +464,9 @@ pub(super) fn grid<'a>(
                     Some(_) => header_fields(&line).unwrap_or_default(),
                     None => fields.clone(),
                 },
-                is_other: is_moved || !is_same && to.is_none(),
+                is_other: is_moved || is_new_sheet || !is_same && to.is_none(),
+                // On a later page it goes on, unless a title says that it is something new.
+                is_again: line.page == page || has_new_title(table, i),
                 check: line.cells.iter().position(|c| {
                     let text = c.text.to_lowercase();
                     !is_same && (text.starts_with("check") || text.starts_with("cheque"))
@@ -477,6 +506,7 @@ pub(super) fn grid<'a>(
     let mut lines = Vec::new();
     let mut at = Vec::new();
     let mut is_other = Vec::new();
+    let mut is_again = Vec::new();
     for (p, part) in parts.iter().enumerate() {
         // A table that has other columns in fact is read by those of the first header, so that
         // its payments are seen. They are doubtful.
@@ -522,6 +552,7 @@ pub(super) fn grid<'a>(
             lines.push((line, cells));
             at.push(i);
             is_other.push(part.is_other);
+            is_again.push(part.is_again);
         }
     }
     Ok(Grid {
@@ -534,6 +565,7 @@ pub(super) fn grid<'a>(
         is_header,
         header: header.map(|h| h.2),
         is_other,
+        is_again,
     })
 }
 

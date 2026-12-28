@@ -1,0 +1,31 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "S is money out or overdrawn, H money in. The account starts overdrawn. Day and month end in a point, the year is only in the balance lines.",
+ "opening_cents": -12040,
+ "closing_cents": 256820,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "Lastschrift Stadtwerke Birkental",
+   "cents": -14250,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-15",
+   "description": "Gehalt Kornblum AG",
+   "cents": 285000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-20",
+   "description": "Kartenzahlung Cafe Zeitlos",
+   "cents": -1890,
+   "currency": "EUR"
+  }
+ ]
+}

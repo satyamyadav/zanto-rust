@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "Pending comes first and looks the same; it is not in the balance.",
+ "opening_cents": -22000,
+ "closing_cents": -8399,
+ "rows": [
+  {
+   "date": "2026-04-03",
+   "description": "PEBBLE BEACHWEAR",
+   "cents": -6400,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "PAYMENT THANK YOU",
+   "cents": 22000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-11",
+   "description": "INKWELL PRINTS",
+   "cents": -1999,
+   "currency": "USD"
+  }
+ ]
+}

@@ -13,6 +13,118 @@ pub(super) struct Surroundings {
     pub(super) claims: Vec<balances::Claim>,
     /// Another currency than the account's.
     pub(super) currency: Option<String>,
+    /// By their numbers: "Page 2 of 3" without the others.
+    pub(super) pages_missing: bool,
+    /// The numbers show that all are there.
+    pub(super) pages_complete: bool,
+    /// How many cards a column of the file names.
+    pub(super) cards: usize,
+}
+
+/// The number of each page and of all of them, where the page prints it: "Page 2 of 3".
+fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
+    let number = |w: &str| w.parse::<u32>().ok().filter(|n| (1..1000).contains(n));
+    let of = |line: &Line| {
+        let text = text_of(line).to_lowercase().replace('/', " / ");
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let is_page = |w: &str| {
+            let w = w.trim_end_matches(['.', ':']);
+            ["page", "pag", "pg", "página", "pagina", "seite"].contains(&w)
+        };
+        let is_of = |w: &str| ["of", "/", "von", "de", "di", "sur"].contains(&w);
+        let full = words.windows(4).find_map(|w| {
+            let numbers = number(w[1]).zip(number(w[3]));
+            numbers.filter(|(n, all)| is_page(w[0]) && is_of(w[2]) && n <= all)
+        });
+        let alone = || match words[..] {
+            [a, b] if is_page(a) => number(b),
+            _ => None,
+        };
+        full.map(|(n, all)| (n, Some(all)))
+            .or_else(|| alone().map(|n| (n, None)))
+    };
+    let mut out: Vec<(u32, (u32, Option<u32>))> = Vec::new();
+    for line in &table.lines {
+        if out.last().is_none_or(|p| p.0 != line.page) {
+            out.extend(of(line).map(|found| (line.page, found)));
+        }
+    }
+    out.into_iter().map(|(_, found)| found).collect()
+}
+
+/// `(some are missing, all are there)`
+fn pages(table: &Table) -> (bool, bool) {
+    let numbers = page_numbers(table);
+    let in_file = table.lines.last().map_or(0, |l| l.page) as usize;
+    // Pages that print no number of their own.
+    let silent = in_file.saturating_sub(numbers.len());
+    let mut gone = 0;
+    let mut before: Option<(u32, Option<u32>)> = None;
+    for (n, all) in &numbers {
+        // 1 begins a statement, also behind another one.
+        let (last, whole) = before.unwrap_or((0, None));
+        if *n == 1 || *n <= last {
+            gone += whole.map_or(0, |w| w.saturating_sub(last)) + n - 1;
+        } else {
+            gone += n - last - 1;
+        }
+        before = Some((*n, *all));
+    }
+    gone += before.map_or(0, |(n, all)| all.map_or(0, |all| all - n));
+    let has_end = before.is_some_and(|b| b.1.is_some());
+    (gone as usize > silent, gone as usize <= silent && has_end)
+}
+
+/// The start and the end balance among the claims.
+pub(super) fn settle_balances(
+    around: &Surroundings,
+    raws: &[Raw],
+    is_day_first: bool,
+) -> (Option<usize>, Option<usize>) {
+    let days = raws.first().zip(raws.last());
+    let days = days.map_or(("", ""), |(a, b)| (&a.row.date, &b.row.date));
+    let day = |text: &str| {
+        // A day without a year is in one of the years of the payments.
+        let (first, last) = days;
+        let in_year = |of: &str| parse_date(&format!("{text} {}", of.get(..4)?), is_day_first);
+        let own =
+            in_year(first).filter(|d| (first.min(last)..=first.max(last)).contains(&d.as_str()));
+        parse_date(text, is_day_first)
+            .or(own)
+            .or_else(|| in_year(last))
+    };
+    let lines = around.rows;
+    balances::settle(&around.claims, &balances::Around { lines, days }, &day)
+}
+
+/// Payments below the end balance, or above the start, are none of this statement: standing
+/// orders, or what comes next month. Only the balances or the user can say that they are.
+pub(super) fn doubt_outside(
+    raws: &mut [Raw],
+    grid: &Grid,
+    claims: &[balances::Claim],
+    (start, end): (Option<usize>, Option<usize>),
+) {
+    let days = |raws: &[Raw]| {
+        Some((
+            raws.first()?.row.date.clone(),
+            raws.last()?.row.date.clone(),
+        ))
+    };
+    let is_turned = days(raws).is_some_and(|(first, last)| first > last);
+    for (claim, is_below) in [(start, is_turned), (end, !is_turned)] {
+        let Some(line) = claim.map(|i| claims[i].line) else {
+            continue;
+        };
+        let is_out = |raw: &Raw| (grid.at[raw.at] > line) == is_below;
+        // A summary above or below all payments is about all of them.
+        if raws.iter().all(is_out) {
+            continue;
+        }
+        for raw in raws.iter_mut().filter(|r| is_out(r)) {
+            (raw.is_total, raw.elsewhere) = (true, true);
+        }
+    }
 }
 
 pub(super) fn surroundings(
@@ -32,12 +144,18 @@ pub(super) fn surroundings(
     );
     let money = |text: &str| r.money(text);
     // What is printed around the rows: period and balances.
+    let is_left_out = choices.total_rows.as_deref() == Some("skip");
     let is_payment = choices.total_rows.as_deref() == Some("import");
-    let payments = || raws.iter().filter(|r| !r.is_total || is_payment);
+    let payments = || {
+        raws.iter()
+            .filter(|r| is_payment || !r.is_total || r.elsewhere && !is_left_out)
+    };
     let row_lines: Vec<usize> = payments().map(|r| grid.at[r.at]).collect();
     let first_row = row_lines.first().copied().unwrap_or(0);
     let last_row = row_lines.last().copied().unwrap_or(0);
     let mut period_text: Option<(String, String)> = None;
+    // "Your fees for the period … are below": maybe of another one.
+    let mut in_sentence: Option<(String, String)> = None;
     let mut statement_date: Option<String> = None;
     let mut claims: Vec<balances::Claim> = Vec::new();
     // Years that the file prints itself.
@@ -60,9 +178,12 @@ pub(super) fn surroundings(
             .join(" ");
         let is_description = grid.at.binary_search(&i).is_ok_and(|n| owners[n].is_some());
         if !is_description {
-            period_text = period_text
-                .or_else(|| period_in(&text))
-                .or_else(|| line.cells.iter().find_map(|c| period_in(&c.text)));
+            let found =
+                period_in(&text).or_else(|| line.cells.iter().find_map(|c| period_in(&c.text)));
+            match is_only_period(&text) {
+                true => period_text = period_text.or(found),
+                false => in_sentence = in_sentence.or(found),
+            }
             years.extend(dates_in(&text).iter().filter_map(|d| {
                 parse_date(d, true).or_else(|| parse_date(d, false))?[..4]
                     .parse::<i64>()
@@ -97,6 +218,13 @@ pub(super) fn surroundings(
         }
         claims.extend(found);
     }
+    // Not if the file was made later than the year that follows from it.
+    let is_newest = |p: &(String, String)| {
+        let end = parse_date(&p.1, true).or_else(|| parse_date(&p.1, false));
+        let year = end.and_then(|d| d[..4].parse::<i64>().ok());
+        year >= years.iter().max().copied()
+    };
+    period_text = period_text.or(in_sentence.filter(is_newest));
     if accounts.several || (!table.is_pdf && names_several_accounts(&grid.columns, raws)) {
         return problem(
             "several_accounts",
@@ -134,6 +262,10 @@ pub(super) fn surroundings(
     if [true, false].into_iter().all(is_apart) {
         (period_text, statement_date) = (None, None);
     }
+    let (pages_missing, pages_complete) = match table.is_pdf {
+        true => pages(table),
+        false => (false, false),
+    };
     Ok(Surroundings {
         rows: (first_row, last_row),
         period: period_text,
@@ -141,5 +273,8 @@ pub(super) fn surroundings(
         years,
         claims,
         currency: file_currency,
+        pages_missing,
+        pages_complete,
+        cards: cards(&grid.columns, raws),
     })
 }

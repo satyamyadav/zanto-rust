@@ -1,0 +1,10 @@
+Credit card statement,XXXX XXXX XXXX 6640
+Credit limit,"20,000.00"
+Currency,AED
+Date,Particulars,Withdrawal,Deposit,Balance
+,Opening balance,,,915.20
+03/05/2026,Coral Bay Diving,600.00,,"1,515.20"
+09/05/2026,Payment by transfer,,900.00,615.20
+15/05/2026,Coral Bay Diving,120.50,,735.70
+28/05/2026,Finance charge,18.75,,754.45
+,Closing balance,,,754.45

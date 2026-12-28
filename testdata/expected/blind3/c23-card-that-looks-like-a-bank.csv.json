@@ -1,0 +1,34 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "why": "A card with the headings of a bank account; the balance is what is owed and grows with each withdrawal.",
+ "opening_cents": -91520,
+ "closing_cents": -75445,
+ "rows": [
+  {
+   "date": "2026-05-03",
+   "description": "Coral Bay Diving",
+   "cents": -60000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-09",
+   "description": "Payment by transfer",
+   "cents": 90000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-15",
+   "description": "Coral Bay Diving",
+   "cents": -12050,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-28",
+   "description": "Finance charge",
+   "cents": -1875,
+   "currency": "AED"
+  }
+ ]
+}

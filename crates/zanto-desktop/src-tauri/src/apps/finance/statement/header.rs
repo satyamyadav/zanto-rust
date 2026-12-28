@@ -49,16 +49,16 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
             "date" | "dt" => Date,
             "description" | "desc" | "details" | "detail" | "narration" | "narrative"
             | "particulars" | "merchant" | "payee" | "remarks" | "memo" | "name"
-            | "counterparty" | "beneficiary" | "text" => Description,
+            | "counterparty" | "beneficiary" | "text" | "shop" | "store" => Description,
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
             "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" | "subtractions"
             | "withdrawn" | "debited" | "outgoing" => Debit,
             "credit" | "credits" | "deposit" | "deposits" | "cr" | "additions" | "receipts"
             | "credited" | "incoming" | "refund" | "refunds" => Credit,
-            "balance" | "bal" => Balance,
+            "balance" | "bal" | "owed" => Balance,
             "amount" | "amt" => Amount,
-            "fee" | "fees" | "charges" | "commission" => Fee,
+            "fee" | "fees" | "charge" | "charges" | "commission" => Fee,
             "currency" | "ccy" | "curr" => Currency,
             "status" | "state" => Status,
             "transaction" | "transactions" | "trans" | "tran" | "txn" => {
@@ -121,6 +121,35 @@ pub(super) fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
             } else {
                 fields.entry(field).or_insert(i);
             }
+        }
+    }
+    let is = |i: &usize, words: &[&str]| {
+        let text = line.cells[*i].text.trim().to_lowercase();
+        words.contains(&text.as_str())
+    };
+    // "Trans" and "Post" above two dates.
+    if !fields.contains_key(&Date) {
+        let find = |words: &[&str]| (0..line.cells.len()).find(|i| is(i, words));
+        if let (Some(day), Some(_)) = (find(&["trans", "tran"]), find(&["post", "posted"])) {
+            fields.retain(|_, i| *i != day);
+            fields.insert(Date, day);
+            let name = (0..line.cells.len())
+                .find(|i| *i != day && header_field(&line.cells[*i].text) == Some(Description));
+            fields.extend(name.map(|i| (Description, i)));
+        }
+    }
+    // Beside "Credit" or "Payments", and without another amount, "Charges" are what was spent.
+    let charges = fields.get(&Fee).copied();
+    if let Some(i) = charges.filter(|i| is(i, &["charge", "charges"])) {
+        let paid = fields.get(&Debit).copied();
+        let is_paid = paid.is_some_and(|i| is(&i, &["payments"]));
+        if !fields.contains_key(&Amount)
+            && (is_paid || paid.is_none())
+            && (is_paid != fields.contains_key(&Credit))
+        {
+            fields.remove(&Fee);
+            fields.insert(Debit, i);
+            fields.extend(paid.map(|i| (Credit, i)));
         }
     }
     // Beside another amount, "Value" is the day it counts from.

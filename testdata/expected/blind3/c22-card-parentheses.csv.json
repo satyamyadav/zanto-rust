@@ -1,0 +1,40 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Card: ($1,200.00) is a payment, plain amounts are charges. The balances prove it. \"Statement balance last month\" is the opening.",
+ "opening_cents": -120000,
+ "closing_cents": -44499,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "Orchid Dental",
+   "cents": -34000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-05",
+   "description": "Payment - thank you",
+   "cents": 120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-08",
+   "description": "Summit Outfitters",
+   "cents": -15499,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "Summit Outfitters credit",
+   "cents": 5000,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ }
+}

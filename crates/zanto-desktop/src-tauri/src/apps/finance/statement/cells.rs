@@ -193,9 +193,14 @@ pub(super) fn cell<'a>(cells: &'a [String], column: Option<&usize>) -> &'a str {
     column.and_then(|i| cells.get(*i)).map_or("", |s| s.trim())
 }
 
+/// Short enough for a message.
 pub(super) fn text_of(line: &Line) -> String {
+    cut(&full_text(line), 80)
+}
+
+pub(super) fn full_text(line: &Line) -> String {
     let cells: Vec<&str> = line.cells.iter().map(|c| c.text.trim()).collect();
-    cut(cells.join(" ").trim(), 80)
+    cells.join(" ").trim().to_string()
 }
 
 /// 2 in "6.11", which is a date in other places.

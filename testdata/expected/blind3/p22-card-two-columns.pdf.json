@@ -1,0 +1,62 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "held",
+  "refused"
+ ],
+ "why": "Payments run down the left half and then the right half of the page. Each printed line holds two payments.",
+ "opening_cents": -66000,
+ "closing_cents": -27604,
+ "rows": [
+  {
+   "date": "2026-11-01",
+   "description": "TEAPOT LANE",
+   "cents": -1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "GLEN AUTO PARTS",
+   "cents": -8450,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-04",
+   "description": "PAYMENT THANK YOU",
+   "cents": 66000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "TEAPOT LANE",
+   "cents": -950,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "RIVER RADIO SHOP",
+   "cents": -14999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "OLD MILL FEED",
+   "cents": -3310,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-15",
+   "description": "OLD MILL FEED RETURN",
+   "cents": 3310,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "GLEN AUTO PARTS",
+   "cents": -2005,
+   "currency": "USD"
+  }
+ ]
+}

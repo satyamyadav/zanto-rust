@@ -2,6 +2,7 @@
  "account_type": "checking",
  "account_currency": "GBP",
  "outcome": "checked",
+ "answer": {"totalRows": "skip"},
  "or": [
   "ask",
   "held"

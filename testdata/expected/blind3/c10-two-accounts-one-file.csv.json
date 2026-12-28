@@ -1,0 +1,49 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": "4417",
+ "then": "checked",
+ "or": [
+  "refused"
+ ],
+ "other_account": {
+  "opening": 900000,
+  "closing": 950731,
+  "rows": [
+   [
+    "2026-10-05",
+    "TRANSFER FROM 4417",
+    50000
+   ],
+   [
+    "2026-10-31",
+    "INTEREST",
+    731
+   ]
+  ]
+ },
+ "why": "Two accounts one after the other, with a transfer between them. The rows must not be mixed. Two imports, one for each, are as good.",
+ "opening_cents": 150000,
+ "closing_cents": 305488,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "GROCER HILLTOP",
+   "cents": -4512,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "TRANSFER TO 7702",
+   "cents": -50000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "PAYROLL",
+   "cents": 210000,
+   "currency": "USD"
+  }
+ ]
+}

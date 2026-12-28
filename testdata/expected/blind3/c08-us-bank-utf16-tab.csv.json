@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "UTF-16 with tabs under the name .csv. The check number is not an amount.",
+ "opening_cents": 501230,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-08-03",
+   "description": "CHECK #1042",
+   "cents": -120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-08-04",
+   "description": "DEBIT CARD PURCHASE 08/02 JUNIPER DELI",
+   "cents": -1843,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-08-14",
+   "description": "DIRECT DEP ACORN MILLS PAYROLL",
+   "cents": 198766,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-08-21",
+   "description": "WIRE TRANSFER FEE",
+   "cents": -2500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-08-31",
+   "description": "INTEREST PAID",
+   "cents": 12,
+   "currency": "USD"
+  }
+ ]
+}

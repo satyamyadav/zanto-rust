@@ -107,6 +107,15 @@ pub(super) fn period_in(text: &str) -> Option<(String, String)> {
     .then(|| (with_year.unwrap_or(from.clone()), to.clone()))
 }
 
+/// The words of a line are those of a period: "Statement period: 1 Dec 2026 to 31 Dec 2026".
+pub(super) fn is_only_period(text: &str) -> bool {
+    let is_month = |w: &str| is_date(&format!("1 {w} 2024"));
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty() && !is_month(w))
+        .all(|w| PERIOD_WORDS.has(w) || SMALL_WORDS.has(w))
+}
+
 /// The day without a year that stands before `to`: as printed, and with the year it must have.
 pub(super) fn day_before(text: &str, to: &str) -> Option<(String, String)> {
     let before = &text[..text.find(to)?];

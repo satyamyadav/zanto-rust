@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "refused"
+ ],
+ "why": "No payments in the month. Zero rows; saying \"no payments in this file\" is as good.",
+ "opening_cents": 41209,
+ "closing_cents": 41209,
+ "rows": []
+}

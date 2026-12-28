@@ -1,0 +1,32 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Line breaks, doubled quotes, commas and an amount and a date inside names; the second line of one name begins with \"Opening balance\". No currency in the file.",
+ "opening_cents": 1000000,
+ "closing_cents": 921925,
+ "rows": [
+  {
+   "date": "2026-09-02",
+   "description": "Transfer to \"The Loft, Studio 4\" Ref: 2026-08-31 1,200.00",
+   "cents": -120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "Card payment Maple & Birch Opening balance special",
+   "cents": -3075,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-12",
+   "description": "Deposit cash; branch 12, counter 3",
+   "cents": 45000,
+   "currency": "USD"
+  }
+ ],
+ "spaces_count": false
+}

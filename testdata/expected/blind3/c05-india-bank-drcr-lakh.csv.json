@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "why": "Direction only in the Dr/Cr column. The narrations hold DR, CR, \"Total\", \"Balance\" and dates. \"CHQ ... PAID\" is money out. Cr after a balance means the customer has money.",
+ "opening_cents": 12543250,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "NEFT CR-VANTARA TEXTILES-JUNE SALARY",
+   "cents": 8500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-03",
+   "description": "UPI/DR/615402118833/Total Kirana/Balance pmt",
+   "cents": -124500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-05",
+   "description": "ATM WDL MG ROAD 05/06/26",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-12",
+   "description": "CHQ 000451 PAID TO R MENON",
+   "cents": -10000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-30",
+   "description": "INT.PD:01-04-2026 TO 30-06-2026",
+   "cents": 98200,
+   "currency": "INR"
+  }
+ ]
+}

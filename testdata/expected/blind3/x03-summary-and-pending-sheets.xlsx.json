@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "any_balance": true,
+ "why": "The payments are on the second sheet; the first repeats one of them, the third has pending ones. No currency in the file. Opening and closing null is fine if only the second sheet is used.",
+ "opening_cents": 77700,
+ "closing_cents": 56480,
+ "rows": [
+  {
+   "date": "2026-03-03",
+   "description": "Kestrel Coffee",
+   "cents": -420,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-06",
+   "description": "Tax refund",
+   "cents": 31200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-19",
+   "description": "Orchard School fees",
+   "cents": -52000,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "totalRows": "skip"
+ }
+}

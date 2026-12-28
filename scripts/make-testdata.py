@@ -57,7 +57,7 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Except for `public/`, `blind/`, `blind2/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+Except for `public/`, `blind/`, `blind2/`, `blind3/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
 `scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
@@ -68,6 +68,8 @@ Except for `public/`, `blind/`, `blind2/` and `cases/`, `scripts/make-testdata.p
 - `blind/`: files by a tester who had never seen the reader. The expected results are as the tester wrote them
   before the first run; where zanto differs, the test names it and says why. Never fit them to the reader.
 - `blind2/`: the same by a second tester. A few invented names were replaced before they were added here.
+- `blind3/`: the same by a third tester. Only the form of the answers was changed: `ask` and `refused` without
+  their reason, and the answer to a question as zanto takes it.
 - `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 

@@ -1,0 +1,574 @@
+//! Every line of a file has one outcome, and one that nobody understands is never "checked".
+//! Each case is a small file: a CSV, or a drawing of a PDF page whose columns are where they stand.
+
+use super::tests::{csv, pdf, said};
+use super::*;
+
+/// The page as it is drawn. Two spaces end a cell, "===" ends a page.
+fn drawn(text: &str) -> Table {
+    let mut pages: Vec<Vec<(f64, f64, String)>> = vec![vec![]];
+    let mut y = 40.0;
+    for line in text.lines() {
+        if line.starts_with("===") {
+            pages.push(vec![]);
+            y = 40.0;
+            continue;
+        }
+        let mut from = 0;
+        for part in line.split("  ") {
+            let text = part.trim();
+            if !text.is_empty() {
+                let start = from + part.find(text).unwrap_or(0);
+                let is_right = is_amount(text) && !is_date(text)
+                    || [
+                        "Debit", "Credit", "Amount", "Balance", "Charges", "Payments",
+                    ]
+                    .contains(&text)
+                        && line.contains("Date ");
+                let at = |i: usize| 30.0 + 6.0 * i as f64;
+                let page = pages.last_mut().unwrap();
+                match is_right {
+                    true => page.push((at(start + text.len()), y, format!(">{text}"))),
+                    false => page.push((at(start), y, text.to_string())),
+                }
+            }
+            from += part.len() + 2;
+        }
+        y += 12.0;
+    }
+    let pages: Vec<Vec<(f64, f64, &str)>> = pages
+        .iter()
+        .map(|p| p.iter().map(|(x, y, t)| (*x, *y, t.as_str())).collect())
+        .collect();
+    pdf(&pages)
+}
+
+/// What zanto says about a file, and behind "|" its notes.
+fn told(kind: &str, account: &str, text: &str, choices: &str) -> String {
+    let table = match kind {
+        "pdf" => drawn(text),
+        _ => csv(text),
+    };
+    let answers: Choices = serde_json::from_str(choices).unwrap();
+    let (is_card, currency) = account.split_once(' ').unwrap();
+    let notes = read(&table, &answers, is_card == "card", currency).map_or(vec![], |s| s.notes);
+    format!("{} | {}", said(&table, account, choices), notes.join(" "))
+}
+
+/// `(what it is about, "csv" or "pdf", account, file, how the answer starts, what it contains)`
+type Case<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str);
+
+fn all_are(cases: &[Case]) {
+    let wrong: Vec<String> = cases
+        .iter()
+        .map(|c| (c, told(c.1, c.2, c.3, "{}")))
+        .filter(|(c, found)| !found.starts_with(c.4) || !found.contains(c.5))
+        .map(|(c, found)| format!("{}\n  expected {} … {}\n  found    {found}", c.0, c.4, c.5))
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+const TABLE: &str = "\
+Date          Description               Debit    Credit    Balance
+2026-12-01    Alpha                     10.00              990.00
+2026-12-02    Bravo                     10.00              980.00
+";
+const ENDS: &str = "\
+Opening balance   1000.00
+Date          Description               Amount
+2026-12-01    Alpha                     -10.00
+2026-12-02    Bravo                     -10.00
+Closing balance   980.00
+";
+const CSV: &str = "Date,Description,Debit,Credit,Balance\n2026-12-01,Alpha,10.00,,990.00\n2026-12-02,Bravo,10.00,,980.00\n";
+
+#[test]
+fn a_dated_line_with_an_unusual_amount_never_vanishes() {
+    let below = |more: &str| format!("{TABLE}{more}");
+    let ends = |more: &str| format!("{ENDS}{more}");
+    let table = |more: &str| format!("{CSV}{more}");
+    let refused = "unreadable_rows: ";
+    all_are(&[
+        ("all in one cell", "csv", "bank USD", &table("2026-12-05 Cash withdrawal 50.00,,,,\n"), refused, "Cash withdrawal"),
+        ("in the column for names", "csv", "bank USD", &table(",2026-12-05 Cash withdrawal 50.00,,,\n"), refused, ""),
+        ("a footnote", "csv", "bank USD", &table("Reward days,,,,\n2026-12-03,Hotel,50.00*,,\n"), refused, ""),
+        ("in a second table", "pdf", "bank USD", &below("\nDay           Shop                      Sum\n2026-12-05    Hotel                     50.00*\n2026-12-06    Taxi                      25.00*\n"), refused, ""),
+        ("whole amounts above the table", "pdf", "bank USD", &format!("2026-11-30 Hotel stay      45\n{TABLE}"), refused, "\"2026-11-30 Hotel stay 45\""),
+        ("below the end balance", "pdf", "bank USD", &ends("2026-12-07 Hotel      50.00*\n"), "unverified", "50.00*"),
+        ("on another page", "pdf", "bank USD", &ends("===\nFees charged after the end of this statement\nDay           Fee for                   Sum\n2026-12-07    Card replacement          15.00 1)\n"), "unverified", "Card replacement"),
+        // 20.00 is also all that was paid.
+        ("the same as the sum", "pdf", "bank USD", &ends("2026-12-07 Hotel      20.00*\n"), "unverified", "Hotel"),
+        ("a date in the middle", "csv", "bank USD", &table("Not yet in the balance: 2026-12-03 Hotel -200.00,,,,\n"), "unverified", "Hotel"),
+        ("a number in the header", "pdf", "bank USD", &TABLE.replacen("Balance\n", "Balance    Fee 35.00\n", 1), "unverified", "35.00"),
+        // Two dates and no money.
+        ("a period", "pdf", "bank USD", &below("2026-12-01 to 2026-12-31\n"), "verified", ""),
+    ]);
+}
+
+#[test]
+fn a_dated_line_never_becomes_a_part_of_the_next_payment() {
+    let refused = "unreadable_rows: ";
+    all_are(&[
+        ("newest first", "pdf", "bank USD", "Date          Description               Amount    Balance\n2026-12-06    Foxtrot                   -71.56*   888.44*\n              Echo                      -10.00    960.00\n2026-12-05    Charlie                   -10.00    970.00\n              Bravo                     -10.00    980.00\n", refused, "Foxtrot"),
+        ("oldest first", "pdf", "bank USD", "Date          Description               Amount    Balance\n2026-12-01    Alpha                     -10.00    990.00\n2026-12-02    Hotel                     -50.00*   940.00*\n              Taxi                      -5.00     935.00\n2026-12-03    Bravo                     -10.00    925.00\n", refused, "Hotel"),
+    ]);
+}
+
+#[test]
+fn the_end_of_a_page_is_not_the_end_of_the_file() {
+    let two = |next: &str| {
+        format!(
+            "{}===\n{next}",
+            ENDS.replace("Closing balance", "Balance carried forward")
+        )
+    };
+    all_are(&[
+        ("another header", "pdf", "bank USD", &two("Day           What happened             Sum\n2026-12-05    Charlie                   -20.00\n2026-12-06    Delta                     -30.00\nBalance at close of business 930.00\n"), "ask totalRows", ""),
+        ("no footer", "pdf", "bank USD", &two("Date          Shop                      Paid     Got\n2026-12-05    Charlie                   20.00\n"), "ask totalRows", ""),
+        ("a balance of the day", "pdf", "bank USD", &format!("{}Later items\n2026-12-05 Charlie    20.00\n", ENDS.replace("Closing balance", "Balance on 2026-12-02")), "un", "Charlie"),
+        // The balance goes on from table to table.
+        ("the same account", "pdf", "bank USD", &format!("{TABLE}===\nDay           What happened             Debit    Credit    Balance\n2026-12-05    Charlie                   20.00              960.00\n2026-12-06    Delta                     30.00              930.00\n"), "verified -10.00 -10.00 -20.00 -30.00", ""),
+        ("a row is missing", "pdf", "bank USD", &format!("{TABLE}===\nDay           What happened             Debit    Credit    Balance\n2026-12-05    Charlie                   20.00              950.00\n2026-12-06    Delta                     30.00              920.00\n"), "ask totalRows", ""),
+    ]);
+}
+
+#[test]
+fn a_missing_page_is_noticed() {
+    let page = |n: u32, start: &str, rows: &str, end: &str, foot: &str| {
+        let foot = match foot {
+            "" => String::new(),
+            of => format!("Page {n} of {of}\n"),
+        };
+        format!("Date          Description               Debit    Credit    Balance\n{start}{rows}{end}{foot}")
+    };
+    let line =
+        |label: &str, value: &str| format!("              {label:26}                   {value}\n");
+    let first = "2026-12-01    Alpha                     10.00              990.00\n";
+    let next = "2026-12-05    Bravo                     10.00              980.00\n";
+    let [open, close] = [
+        ("Opening balance", "1000.00"),
+        ("Closing balance", "980.00"),
+    ]
+    .map(|(l, v)| line(l, v));
+    let [on, from] =
+        ["Balance carried forward", "Balance brought forward"].map(|l| line(l, "990.00"));
+    let missing = "Pages of this statement may be missing";
+    all_are(&[
+        (
+            "all of it",
+            "pdf",
+            "bank USD",
+            &format!(
+                "{}===\n{}",
+                page(1, &open, first, &on, "2"),
+                page(2, &from, next, &close, "2")
+            ),
+            "verified -10.00 -10.00 | ",
+            "",
+        ),
+        (
+            "no last page, by its number",
+            "pdf",
+            "bank USD",
+            &page(1, &open, first, "", "2"),
+            "unverified",
+            missing,
+        ),
+        (
+            "no first page, by its number",
+            "pdf",
+            "bank USD",
+            &page(2, "", next, &close, "2"),
+            "unverified",
+            missing,
+        ),
+        (
+            "no last page, by its balance",
+            "pdf",
+            "bank USD",
+            &page(1, &open, first, &on, ""),
+            "unverified",
+            missing,
+        ),
+        (
+            "no first page, by its balance",
+            "pdf",
+            "bank USD",
+            &page(2, &from, next, &close, ""),
+            "unverified",
+            missing,
+        ),
+    ]);
+}
+
+#[test]
+fn a_blank_date_is_not_that_of_the_line_above_if_the_file_repeats_dates() {
+    let rows = |date: &str, next: &str| {
+        format!("Date,Description,Debit,Credit,Balance\n2026-12-01,Alpha,10.00,,990.00\n2026-12-01,Bravo,10.00,,980.00\n{date},Charlie,30.00,,950.00\n{next},Delta,50.00,,900.00\n2026-12-15,Echo,5.00,,895.00\n")
+    };
+    all_are(&[
+        (
+            "between two days",
+            "csv",
+            "bank USD",
+            &rows("", "2026-12-15"),
+            "unreadable_rows: ",
+            "no date",
+        ),
+        (
+            "within a day",
+            "csv",
+            "bank USD",
+            &rows("", "2026-12-01"),
+            "verified",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn a_period_in_a_sentence_does_not_give_the_year() {
+    let rows = "Date          Description               Debit    Credit    Balance\n01 Dec        Alpha                     10.00              990.00\n15 Dec        Bravo                     10.00              980.00\n";
+    all_are(&[
+        ("above", "pdf", "bank USD", &format!("Printed on 5 January 2027\nYour fees for the period 1 January 2025 to 31 December 2025 are below\n{rows}"), "ask year", ""),
+        ("below", "pdf", "bank USD", &format!("Printed on 5 January 2027\n{rows}Contract period 1 January 2025 to 31 December 2025\n"), "ask year", ""),
+    ]);
+}
+
+#[test]
+fn pending_payments_end_where_their_table_ends() {
+    let pending = "Pending transactions\nDate          Description               Debit    Credit    Balance\n2026-12-16    Hotel                     40.00\n";
+    let booked = "Date          Description               Debit    Credit    Balance\n2026-12-15    Bravo                     10.00              980.00\n2026-12-01    Alpha                     10.00              990.00\n";
+    all_are(&[
+        ("another table", "pdf", "bank USD", &format!("{pending}December 2026\n{booked}"), "verified -10.00 -10.00, 1 pending", ""),
+        ("without a title", "pdf", "bank USD", &format!("{pending}{booked}"), "verified -10.00 -10.00, 1 pending", ""),
+        ("another heading", "pdf", "bank USD", &format!("{TABLE}Pending transactions\n2026-12-16    Hotel                     40.00\nCard payments\n2026-12-17    Taxi                      25.00              955.00\n2026-12-18    Bus                       5.00               950.00\n"), "verified -10.00 -10.00 -25.00 -5.00, 1 pending", ""),
+    ]);
+}
+
+#[test]
+fn amounts_that_contradict_the_payments_are_told() {
+    let note = "zanto didn't read";
+    all_are(&[
+        ("beside a balance", "pdf", "bank USD", &format!("{TABLE}Closing balance   980.00     Uncollected charges   12.50\n"), "unverified", "12.50"),
+        ("a summary", "pdf", "bank USD", &format!("Previous balance    Total withdrawals    Total deposits\n1000.00             75.00                0.00\n{TABLE}"), "unverified", "75.00"),
+        ("one cell", "pdf", "bank USD", &format!("{TABLE}Balance at close of business 31 December 2026: 700.00\n"), "unverified", "700.00"),
+        ("not a sum", "pdf", "bank USD", &format!("{ENDS}Rent    500.00\n"), "un", ""),
+        ("a summary that fits", "pdf", "bank USD", &format!("Previous balance    Total withdrawals    Total deposits\n1000.00             20.00                0.00\n{TABLE}"), "verified -10.00 -10.00 | ", ""),
+        // Together they are all that was spent.
+        ("a summary in parts", "pdf", "card USD", "Previous balance   100.00\nPurchases   20.00\nFees charged   5.00\nNew balance   125.00\nDate          Description               Amount\n2026-12-01    Alpha                     10.00\n2026-12-02    Bravo                     10.00\n2026-12-03    Late fee                  5.00\n", "verified", "| "),
+        ("a summary in parts, wrong", "pdf", "card USD", "Previous balance   100.00\nPurchases   20.00\nCash advances   7.00\nNew balance   125.00\nDate          Description               Amount\n2026-12-01    Alpha                     10.00\n2026-12-02    Bravo                     10.00\n2026-12-03    Late fee                  5.00\n", "unverified", note),
+    ]);
+}
+
+/// The only place that says what may hold an amount and still doesn't matter.
+#[test]
+fn amounts_that_are_no_payment_are_known_by_a_rule() {
+    let fine = [
+        "If one of your payments is late, we may ask you for up to 40.00 for each of them.",
+        "Overdraft limit   500.00",
+        "Interest rate 3.75% above base",
+        "Total fees charged in 2026   58.00",
+        "Page 1 of 1",
+        "Printed at 10:12",
+    ];
+    for line in fine {
+        let found = told("pdf", "bank USD", &format!("{ENDS}{line}\n"), "{}");
+        assert_eq!(found, "verified -10.00 -10.00 | ", "{line}");
+    }
+    let unread = [
+        "Monthly account fee    12.50",
+        "Refund due to you, not paid yet: 60.00",
+        "Hotel 45.00",
+    ];
+    for line in unread {
+        let found = told("pdf", "bank USD", &format!("{ENDS}{line}\n"), "{}");
+        assert!(!found.starts_with("verified"), "{line}: {found}");
+    }
+}
+
+#[test]
+fn a_payment_is_no_sum_because_its_amount_is_the_same() {
+    let text = "Date,Description,Amount\n2026-12-01,Shop,-25.00\nSecond table,,\n2026-12-02,Service fee,-25.00\n2026-12-03,Shop,-12.00\n";
+    assert!(told("csv", "bank USD", text, "{}").starts_with("ask totalRows"));
+    let found = told("csv", "bank USD", text, r#"{"totalRows":"import"}"#);
+    assert!(
+        found.starts_with("unverified -25.00 -25.00 -12.00"),
+        "{found}"
+    );
+}
+
+#[test]
+fn an_unknown_heading_ends_the_direction_of_the_one_above() {
+    let text = |heading: &str| {
+        format!("Deposits\nDate          Description               Amount\n2026-12-01    Salary                    1000.00\n{heading}\n2026-12-05    Rent                      500.00\n")
+    };
+    all_are(&[
+        (
+            "in",
+            "pdf",
+            "bank USD",
+            &text("Card payments and subscriptions"),
+            "unclear_direction: ",
+            "",
+        ),
+        (
+            "known",
+            "pdf",
+            "bank USD",
+            &text("Withdrawals"),
+            "unverified +1000.00 -500.00",
+            "",
+        ),
+        (
+            "a new page",
+            "pdf",
+            "bank USD",
+            &text("===\nMy Test Bank\nWithdrawals"),
+            "unverified +1000.00 -500.00",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn several_accounts_in_one_file_are_noticed() {
+    let refused = "several_accounts: ";
+    let table = |title: &str, day: &str| {
+        format!("{title}\nDate          Description               Debit    Credit\n2026-12-{day}    Alpha                     10.00\n")
+    };
+    all_are(&[
+        ("titles", "pdf", "bank USD", &(table("Everyday account 12345678", "01") + &table("Savings account 99998888", "05")), refused, ""),
+        ("the same one", "pdf", "bank USD", &(table("Everyday account 12345678", "01") + "===\n" + &table("Everyday account 12345678", "05")), "unverified -10.00 -10.00", ""),
+        ("products", "csv", "bank USD", "Date,Product,Description,Amount\n2026-12-01,Current,Alpha,-30.00\n2026-12-02,Savings,Bravo,25.00\n", refused, ""),
+        ("a product", "csv", "bank USD", "Date,Product,Description,Amount\n2026-12-01,Tea,Alpha,-30.00\n2026-12-02,Shoes,Bravo,25.00\n", "unverified -30.00 +25.00", ""),
+        ("cards", "csv", "bank USD", "Date,Description,Card No.,Amount\n2026-12-01,Alpha,1111,-30.00\n2026-12-02,Bravo,2222,-25.00\n2026-12-02,Thanks,2222,25.00\n", "", "more than one card"),
+    ]);
+}
+
+#[test]
+fn two_amounts_in_one_place_are_not_one() {
+    let text = "Date          Description               Amount\n2026-12-01    Alpha shop                 2  350.00\n2026-12-02    Bravo shop                   -20.00\n";
+    all_are(&[(
+        "a small number before it",
+        "pdf",
+        "bank USD",
+        text,
+        "unreadable_rows: ",
+        "",
+    )]);
+}
+
+#[test]
+fn a_name_that_may_be_cut_is_told() {
+    let text = "Date          Description               Category      Amount    Balance\n2026-12-01    Alpha shop                Food          -10.00    990.00\n              in Zorbia town            and drink\n2026-12-02    Bravo shop                Food          -10.00    980.00\n";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(
+        found.contains(INCOMPLETE_NAMES)
+            || found.contains("| ")
+                && read(&drawn(text), &Choices::default(), false, "USD")
+                    .unwrap()
+                    .rows[0]
+                    .description
+                    == "Alpha shop in Zorbia town",
+        "{found}"
+    );
+}
+
+#[test]
+fn a_line_at_the_edge_of_a_page_is_told_as_well() {
+    let text = format!("{}2026-12-02    Hotel                     50.00*\n", ENDS);
+    all_are(&[("last line", "pdf", "bank USD", &text, "unverified", "Hotel")]);
+}
+
+#[test]
+fn rows_outside_of_the_balances_are_asked_about() {
+    let table = "Opening balance,,,100.00\nDate,Description,Amount,Balance\n2026-03-14,Lark,-20.00,80.00\n2026-03-20,Salary,300.00,380.00\n";
+    let end = "Closing balance,,,380.00\n";
+    let pair = "2026-04-14,Sofa,-5.00,\n2026-04-15,Sofa refund,5.00,\n";
+    let head = "Date,Description,Amount,Balance\n";
+    let plain = "Date,Description,Amount\n2026-03-14,Lark,-20.00\n2026-03-20,Salary,300.00\n";
+    let ask = "ask totalRows";
+    all_are(&[
+        ("below the end, together nothing", "csv", "bank GBP", &format!("{table}{end}{pair}"), ask, ""),
+        ("below the end", "csv", "bank GBP", &format!("{table}{end}2026-04-14,Sofa,-5.00,\n"), ask, ""),
+        ("a second table", "csv", "bank GBP", &format!("{table}{end},,,\nStanding orders,,,\n{head}{pair}"), ask, ""),
+        ("without a title", "csv", "bank GBP", &format!("{table}{end},,,\n{head}{pair}"), ask, ""),
+        ("no end balance", "csv", "bank GBP", &format!("{table},,,\nStanding orders,,,\n{head}2026-04-14,Sofa,-5.00,\n"), ask, ""),
+        ("pending names", "csv", "bank GBP", &format!("{table}2026-04-14,PENDING Sofa,-5.00,\n2026-04-15,PENDING Sofa refund,5.00,\n{end}"), ask, ""),
+        ("no balances", "csv", "bank GBP", &format!("{plain},,\nDate,Description,Amount\n2026-04-14,Rent,-500.00\n"), ask, ""),
+        ("booked, under the header again", "csv", "bank GBP", &format!("{table}{head}2026-03-21,Rent,-80.00,300.00\n"), "verified -20.00 +300.00 -80.00", ""),
+    ]);
+    let text = format!("{table}{end}{pair}");
+    let found = told("csv", "bank GBP", &text, r#"{"totalRows":"skip"}"#);
+    assert_eq!(found, "verified -20.00 +300.00 | You left out 2 lines: 2026-04-14 Sofa -5.00, 2026-04-15 Sofa refund 5.00.");
+}
+
+#[test]
+fn a_card_statement_in_a_bank_account_is_asked_about() {
+    let card = |above: &str, name: &str| {
+        format!(
+            "{above}\nDate,Description,Amount\n2026-03-03,Lark,20.00\n2026-03-14,{name},-200.00\n"
+        )
+    };
+    let ask = "ask accountType";
+    all_are(&[
+        (
+            "a card number",
+            "csv",
+            "bank GBP",
+            &card("Card number,XXXX 1188\nPrevious balance,200.00", "Transfer"),
+            ask,
+            "",
+        ),
+        (
+            "its last digits",
+            "csv",
+            "bank GBP",
+            &card("Card ending 5085", "Transfer"),
+            ask,
+            "",
+        ),
+        (
+            "the title",
+            "csv",
+            "bank GBP",
+            &card("Zorbia Platinum Credit Card", "Transfer"),
+            ask,
+            "",
+        ),
+        (
+            "the bill was paid",
+            "csv",
+            "bank GBP",
+            &card("Zorbia", "Payment received - thank you"),
+            ask,
+            "",
+        ),
+        (
+            "a debit card",
+            "csv",
+            "bank GBP",
+            &card("Debit card ending 5085", "Debit card payment"),
+            "unverified",
+            "",
+        ),
+        (
+            "a payment for a card",
+            "csv",
+            "bank GBP",
+            &card("Zorbia", "Payment to credit card 5085"),
+            "unverified",
+            "",
+        ),
+        (
+            "in a card account",
+            "csv",
+            "card GBP",
+            &card("Zorbia Platinum Credit Card", "Transfer"),
+            "ask unsignedIs",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn common_layouts_are_not_refused() {
+    let card = "Previous Balance    642.18\nPayments and Credits    -642.18\nPurchases    +390.00\nFees Charged    +29.00\nNew Balance    419.00\nOpening/Closing Date 12/12/25 - 01/11/26\nPAYMENTS AND OTHER CREDITS\nTrans     Post      Description               $ Amount\n12/27     12/27     PAYMENT THANK YOU           -642.18\nPURCHASE\nTrans     Post      Description               $ Amount\n12/14     12/14     SKI SHOP                     312.50\n01/02     01/02     PARTY BARN                    77.50\nFEES AND INTEREST CHARGED\nTrans     Post      Description               $ Amount\n01/11     01/11     LATE FEE                      29.00\n";
+    let yen = "Credit limit    JPY 500,000\nPrevious balance    JPY 48,200\nPayments    -JPY 48,200\nNew balance    JPY 43,932\nDate          Shop                                  Amount (JPY)\n2026/08/10    PAYMENT RECEIVED                           -48,200\n2026/08/15    KAZE DENKI 2,000 POINTS USED                31,080\n2026/08/22    KUMO AIR (USD 85.00 x 151.20)               12,852\n";
+    let both =
+        "Date,Description,Charge,Credit\n2026-12-19,Market,56.00,\n2026-12-28,Thanks,,410.00\n";
+    let sections = "Beginning Balance    100.00\nEnding Balance    130.00\nDeposits and Additions\nDate          Description               Amount\n12/05/2026    Payroll                   50.00\nTotal Deposits and Additions            50.00\nChecks Paid\nDate          Description               Amount\n12/14/2026    Check 2051                20.00\nTotal Checks Paid                       20.00\nDaily Ending Balance\nDate                                    Amount\n12/05/2026                              150.00\n12/14/2026                              130.00\n";
+    all_are(&[
+        (
+            "sections, no years",
+            "pdf",
+            "card USD",
+            card,
+            "verified +642.18 -312.50 -77.50 -29.00 | ",
+            "",
+        ),
+        (
+            "yen",
+            "pdf",
+            "card JPY",
+            yen,
+            "verified +482.00 -310.80 -128.52 | ",
+            "",
+        ),
+        (
+            "charge",
+            "csv",
+            "card USD",
+            both,
+            "unverified -56.00 +410.00",
+            "",
+        ),
+        (
+            "charges and payments",
+            "csv",
+            "card USD",
+            &both.replace("Charge,Credit", "Charges,Payments"),
+            "unverified -56.00 +410.00",
+            "",
+        ),
+        (
+            "a fee is still a fee",
+            "csv",
+            "bank USD",
+            "Date,Description,Amount,Charges\n2026-12-19,Market,-56.00,1.00\n",
+            "ask feeInside",
+            "",
+        ),
+        (
+            "daily balances",
+            "pdf",
+            "bank USD",
+            sections,
+            "verified +50.00 -20.00 | ",
+            "",
+        ),
+        (
+            "daily balances that don't fit",
+            "pdf",
+            "bank USD",
+            &sections.replace("              150.00", "              155.00"),
+            "unverified",
+            "155.00",
+        ),
+    ]);
+    // Real numbers have no comma that could be a separator between cells.
+    let mut table = csv("Date,Merchant,Category,Amount,Owed\n2026-06-04,Tea,Food,12.9,257.9\n2026-06-10,Thanks,Food,-200,57.9\n");
+    table.typed_numbers = true;
+    assert!(!said(&table, "card GBP", "{}").starts_with("unreadable_rows"));
+}
+
+#[test]
+fn a_sheet_with_something_else_is_asked_about() {
+    let mut table = csv("Opening balance,777,\nMoney out,-524.2,\nBiggest payments,,\n2026-03-19,Orchard School,-520\nDate,Description,Amount,Balance\n2026-03-03,Coffee,-4.2,772.8\n2026-03-19,Orchard School,-520,252.8\nDate,Description,Amount\n2026-03-31,Lakeside Inn,-150\n");
+    table.typed_numbers = true;
+    for (i, line) in table.lines.iter_mut().enumerate() {
+        line.page = if i < 4 { 1 } else { 2 + u32::from(i > 6) };
+    }
+    assert_eq!(said(&table, "bank GBP", "{}"), "ask totalRows");
+    assert_eq!(
+        said(&table, "bank GBP", r#"{"totalRows":"skip"}"#),
+        "verified -4.20 -520.00"
+    );
+}
+
+/// 6,000 lines took 33 seconds, 12,000 nearly two minutes.
+#[test]
+fn many_lines_that_look_like_headings_are_read_in_time() {
+    let text = format!(
+        "Reference,Date,Description,Amount,Balance\nx,2026-12-01,A,-1.00,99.00\n{}",
+        ",,Fees,,\n".repeat(20_000)
+    );
+    let start = Instant::now();
+    let _ = read(&csv(&text), &Choices::default(), false, "USD");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
+}

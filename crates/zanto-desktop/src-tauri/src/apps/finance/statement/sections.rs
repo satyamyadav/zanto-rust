@@ -8,8 +8,21 @@ pub(super) enum Section {
     /// They have this direction.
     Money(&'static str),
     NotBooked,
-    /// Rates or balances of the day, and no payments.
+    /// Balances of the day, and no payments.
+    Daily,
+    /// Rates or plans, and no payments.
     Other,
+}
+
+/// "Add-on card 5123XXXXXXXX9929": the payments of another card of the same account.
+fn is_card_title(line: &Line) -> bool {
+    let mut filled = line.cells.iter().filter(|c| !printed(&c.text).is_empty());
+    let only = filled.next().filter(|_| filled.next().is_none());
+    only.is_some_and(|c| {
+        let digits = |w: &str| w.chars().filter(char::is_ascii_digit).count() >= 4;
+        let text = c.text.to_lowercase();
+        text.contains("card") && !dates_begin(&text) && text.split_whitespace().any(digits)
+    })
 }
 
 /// `None`: no heading. `Some(None)`: one that ends the section above it.
@@ -24,6 +37,10 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         .replace('&', "and")
         .replace("continued", "")
         .replace("installment", "instalment");
+    // "Schedule of charges (from 1 November)"
+    let text = text
+        .split_once(" (")
+        .map_or(text.as_str(), |(title, _)| title);
     let text = text
         .trim_end_matches(|c: char| !c.is_alphabetic())
         .trim_start();
@@ -36,8 +53,10 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         Section::Money("out")
     } else if LATER_HEADINGS.has(&text) {
         Section::NotBooked
-    } else if OTHER_HEADINGS.has(&text) && !line.cells.iter().any(has_digit) {
+    } else if OTHER_HEADINGS.has(&text) {
         Section::Other
+    } else if DAILY_HEADINGS.has(&text) && !line.cells.iter().any(has_digit) {
+        Section::Daily
     } else if BOOKED_HEADINGS.has(&text) {
         return Some(None);
     } else {
@@ -50,6 +69,10 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
 pub(super) struct Headings {
     /// What the heading above it says.
     pub(super) section: Vec<Option<Section>>,
+    /// The one that ended above it with something zanto doesn't know: it may still go on.
+    pub(super) after: Vec<Option<Section>>,
+    /// A known heading stands above the header of its table.
+    pub(super) named: Vec<bool>,
     /// The lines that are a heading.
     pub(super) at: Vec<usize>,
     /// It is about points.
@@ -66,52 +89,102 @@ pub(super) fn headings(r: &Reader) -> Headings {
     // "TRANSFER" and below it "Scheduled payments", both in the column for names: that is a name.
     // At the top of a page it can be either.
     let mut is_top_name = false;
+    let name = fields.get(&Description);
+    let is_only_name = |n: usize| {
+        let mut filled = grid.lines[n].1.iter().enumerate();
+        filled.all(|(c, text)| text.is_empty() || Some(&c) == name)
+    };
+    let is_paid = |n: usize| {
+        let get = |f| r.get(&grid.lines[n].1, f);
+        let has_amount = [Debit, Credit, Amount].iter().any(|f| is_amount(get(*f)));
+        has_amount && !TOTALS.starts(get(Description))
+    };
+    // For each line, the last one above it that is more than a name, and the last payment.
+    let (mut other, mut paid) = (None, None);
+    let above: Vec<(Option<usize>, Option<usize>)> = (0..grid.lines.len())
+        .map(|n| {
+            let found = (other, paid);
+            other = if is_only_name(n) { other } else { Some(n) };
+            paid = if is_paid(n) { Some(n) } else { paid };
+            found
+        })
+        .collect();
     let mut is_wrapped = |i: usize| {
         let Ok(n) = grid.at.binary_search(&i) else {
             return false;
         };
-        let name = fields.get(&Description);
-        let is_only_name = |n: usize| {
-            let filled = grid.lines[n].1.iter().enumerate();
-            filled
-                .filter(|(_, c)| !c.is_empty())
-                .all(|(c, _)| Some(&c) == name)
-        };
-        let is_paid = |n: usize| {
-            let get = |f| cell(&grid.lines[n].1, fields.get(&f));
-            let has_amount = [Debit, Credit, Amount].iter().any(|f| is_amount(get(*f)));
-            has_amount && !TOTALS.starts(get(Description))
-        };
         // Below a name stands no payment without one.
         let is_nameless = grid.lines.get(n + 1).is_some_and(|(_, cells)| {
-            let get = |f| cell(cells, fields.get(&f));
-            is_date(get(Date)) && get(Description).is_empty()
+            is_date(r.get(cells, Date)) && r.get(cells, Description).is_empty()
         });
-        let could_be = name != Some(&0) && !is_nameless && is_only_name(n);
-        if !could_be {
+        if name == Some(&0) || is_nameless || !is_only_name(n) {
             return false;
         }
         let page = |n: usize| grid.lines[n].0.page;
-        let above = (0..n).rev().find(|a| !is_only_name(*a));
-        let is_below = above.is_some_and(|a| is_paid(a) && page(a) == page(n));
-        let payment = (0..n).rev().find(|a| is_paid(*a));
+        let (other, payment) = above[n];
         is_top_name |= payment.is_some_and(|a| page(a) != page(n));
-        is_below
+        other.is_some_and(|a| is_paid(a) && page(a) == page(n))
     };
-    // The heading of a section can stand in that column as well.
-    let mut unclear_heading = false;
+    // One text where the dates stand, right above a header or a payment: a title that zanto
+    // doesn't know. At the edge of a page it can be the name of the bank.
+    let is_unknown_title = |i: usize| {
+        let line = &table.lines[i];
+        let next = table.lines.get(i + 1).filter(|l| l.page == line.page);
+        let is_begin = i == 0 || table.lines[i - 1].page != line.page;
+        let mut filled = line.cells.iter().filter(|c| !c.text.trim().is_empty());
+        let only = filled.next().filter(|_| filled.next().is_none());
+        !is_begin
+            && only.is_some_and(|c| {
+                c.text.contains(char::is_alphabetic) && numbers(r, &c.text).is_empty()
+            })
+            && next.is_some_and(|l| {
+                grid.is_header[i + 1] || l.cells.iter().any(|c| dates_begin(&c.text))
+            })
+            && grid
+                .at
+                .binary_search(&i)
+                .is_ok_and(|n| !r.get(&grid.lines[n].1, Date).is_empty())
+    };
+    let is_row = |line: &Line| {
+        let mut cells = line.cells.iter();
+        cells.any(|c| dates_begin(&c.text) || !numbers(r, &c.text).is_empty())
+    };
+    let mut after: Vec<Option<Section>> = Vec::new();
+    let mut ended = None;
+    // The page of the last line below the heading.
+    let mut last_page = None;
     let sections: Vec<Option<Section>> = (0..table.lines.len())
         .map(|i| {
+            let page = table.lines[i].page;
             let found = heading(&table.lines[i], is_card);
-            if found.is_some() && is_wrapped(i) {
-                unclear_heading |= matches!(found, Some(Some(Section::Money(_))));
-            } else if let Some(found) = found {
-                section = found;
+            if let Some(found) = found.filter(|_| !is_wrapped(i)) {
+                (section, ended, last_page) = (found, None, None);
                 headings.push(i);
-            } else if section == Some(Section::Other) && grid.is_header[i] {
+            } else if last_page == Some(page) && (grid.is_header[i] || is_unknown_title(i)) {
+                ended = section.take().or(ended);
+                last_page = None;
+            } else if last_page.is_some()
+                && grid.is_header[i]
+                && matches!(section, Some(Section::Daily | Section::Other))
+            {
                 section = None;
+            } else if !grid.is_header[i] && is_row(&table.lines[i]) {
+                last_page = Some(page);
             }
+            after.push(ended);
             section
+        })
+        .collect();
+    let mut last = false;
+    let mut is_named = false;
+    let named = (0..table.lines.len())
+        .map(|i| {
+            if headings.binary_search(&i).is_ok() || is_card_title(&table.lines[i]) {
+                (last, is_named) = (true, true);
+            } else if grid.is_header[i] {
+                is_named = std::mem::take(&mut last);
+            }
+            is_named
         })
         .collect();
     // "Reward points earned" above a table, until the next header or heading.
@@ -130,6 +203,8 @@ pub(super) fn headings(r: &Reader) -> Headings {
         .collect();
     Headings {
         section: sections,
+        after,
+        named,
         at: headings,
         is_points,
         is_name_unsure: is_top_name,

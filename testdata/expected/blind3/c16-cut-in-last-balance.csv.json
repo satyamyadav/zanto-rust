@@ -1,0 +1,44 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "or": [
+  "refused",
+  "ask"
+ ],
+ "why": "The download stopped inside the last balance (1998.61 is cut to \"19\"). More rows may be missing. Must not say checked. Leaving out the cut row with a note is as good.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-02-03",
+   "description": "Moss Lane Nursery",
+   "cents": -32000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-06",
+   "description": "Refund Pell Shoes",
+   "cents": 4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-10",
+   "description": "Transfer from A Example",
+   "cents": 150000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-13",
+   "description": "Card Pell Shoes",
+   "cents": -8999,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-17",
+   "description": "Gas and electric",
+   "cents": -11640,
+   "currency": "GBP"
+  }
+ ]
+}

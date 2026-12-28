@@ -1,0 +1,46 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Computer dust in the numbers must round to whole cents. Charges are positive.",
+ "opening_cents": -53210,
+ "closing_cents": -11915,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "Peachtree Market",
+   "cents": -10010,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-04",
+   "description": "Payment received",
+   "cents": 53210,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-08",
+   "description": "Sunroom Plants",
+   "cents": -2030,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-09",
+   "description": "Sunroom Plants return",
+   "cents": 2030,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-30",
+   "description": "Peachtree Market",
+   "cents": -1905,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ }
+}

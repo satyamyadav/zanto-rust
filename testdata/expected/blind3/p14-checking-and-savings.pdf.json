@@ -1,0 +1,49 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": "1130",
+ "then": "checked",
+ "or": [
+  "refused"
+ ],
+ "other_account": {
+  "opening": 610000,
+  "closing": 650214,
+  "rows": [
+   [
+    "2026-03-02",
+    "Transfer from Checking 1130",
+    40000
+   ],
+   [
+    "2026-03-31",
+    "Interest payment",
+    214
+   ]
+  ]
+ },
+ "why": "Checking and savings with a transfer between them, and a total of both.",
+ "opening_cents": 120000,
+ "closing_cents": 219875,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "Transfer to Savings 1148",
+   "cents": -40000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-13",
+   "description": "Payroll Osprey Dental",
+   "cents": 142250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-20",
+   "description": "Hearth Pizza",
+   "cents": -2375,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "SAR",
+ "outcome": "checked",
+ "why": "The VAT is already in the debit; it must not be taken off again nor become a payment.",
+ "opening_cents": 300000,
+ "closing_cents": 381600,
+ "rows": [
+  {
+   "date": "2026-05-04",
+   "description": "Desert Rose Trading",
+   "cents": -11500,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-05-06",
+   "description": "Account service charge",
+   "cents": -2300,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-05-10",
+   "description": "Transfer received",
+   "cents": 100000,
+   "currency": "SAR"
+  },
+  {
+   "date": "2026-05-20",
+   "description": "Najm Pharmacy",
+   "cents": -4600,
+   "currency": "SAR"
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "refused",
+ "why": "A scan: a picture without any text. It must be refused and not shown as an empty statement.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

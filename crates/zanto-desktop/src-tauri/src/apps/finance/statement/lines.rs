@@ -1,0 +1,564 @@
+//! What became of each line of the file. Each one is explained, or it is unread, and a file with an
+//! unread line is never "checked". Whatever isn't recognised here is unread: that a line isn't
+//! a clean amount is no reason to pass over it.
+
+use super::*;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Outcome {
+    Payment,
+    /// Part of the name of a payment.
+    Part,
+    Header,
+    /// Balances and sums that the payments lead to.
+    Fits,
+    /// Pending or cancelled.
+    Later,
+    /// By the answer of the user, or because the balances show that nothing happened.
+    LeftOut,
+    /// Its numbers are something else, by a rule of `is_no_payment`.
+    Other,
+    /// Nothing that could be money.
+    Words,
+    Unread {
+        why: String,
+        /// It begins with a date, like a payment.
+        dated: bool,
+    },
+}
+
+/// Every number of a text that could be money. `None`: like one, but it can't be read.
+pub(super) fn numbers(r: &Reader, text: &str) -> Vec<Option<i64>> {
+    let text = printed(text);
+    let decimals = r.decimals as usize;
+    let is_fraction = |t: &str| {
+        let part = t.rsplit_once([',', '.']).map_or("", |(_, f)| f);
+        let is_digit = |c: char| c.is_ascii_digit() || ['O', 'o', 'l', 'I'].contains(&c);
+        part.len() == decimals && part.chars().all(is_digit)
+    };
+    // "6.11" is a date in other places.
+    if text.is_empty()
+        || is_date(text) && !(decimals > 0 && fraction_len(text, r.separator) == decimals)
+    {
+        return vec![];
+    }
+    let has_whole = decimals == 0 || r.table.typed_numbers;
+    if let Ok(value) = parse_amount(text, r.decimals, r.separator) {
+        let is_money = has_whole || is_fraction(text.trim_matches(|c: char| !c.is_ascii_digit()));
+        return if is_money {
+            vec![Some(value.abs())]
+        } else {
+            vec![]
+        };
+    }
+    let mut rest = text.to_string();
+    for date in dates_in(text) {
+        rest = rest.replacen(&date, " ", 1);
+    }
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let read = |(i, word): (usize, &&str)| {
+        let is_rate = word.contains('%') || words.get(i + 1).is_some_and(|w| w.starts_with('%'));
+        // "50.00*", "(15.00)", "USD85.00", "5O.00"
+        let core = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let from = core.find(|c: char| c.is_ascii_digit())?;
+        let core = &core[from..];
+        let is_money = match decimals {
+            0 => core.contains(',') || word.contains(['¥', '₩', '￥']),
+            _ => is_fraction(core),
+        };
+        // "10:12", "01/12", "1.2.3"
+        let is_other = core.contains([':', '/'])
+            || is_date(core) && fraction_len(core, r.separator) != decimals;
+        (is_money && !is_rate && !is_other).then(|| {
+            parse_amount(core, r.decimals, r.separator)
+                .ok()
+                .map(i64::abs)
+        })
+    };
+    words.iter().enumerate().filter_map(read).collect()
+}
+
+/// The words of a line that name nothing but a number: "Account 12345", "Page 3".
+const NUMBERED: List = List(
+    "account|acct|a/c|checking|savings|current|count|no|nr|number|ref|reference|id|page|statement|card|ending|branch|code|sort|\
+     points|year|phone|tel|fax|box|days|to|von|of",
+);
+
+/// "Hotel stay 45": a whole number at the end of a dated line, that nothing says is something else.
+fn whole_at_end(text: &str) -> Option<i64> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let [.., before, last] = words[..] else {
+        return None;
+    };
+    let last = last.trim_matches(|c: char| !c.is_ascii_digit() && c != ',' && c != '.');
+    let before = before.to_lowercase();
+    let before = before.trim_matches(|c: char| !c.is_alphanumeric());
+    let is_name = before.contains(char::is_alphabetic) && !is_date(&format!("1 {before} 2024"));
+    (last.len() <= 6 && is_name && !NUMBERED.has(before) && !last.contains([',', '.']))
+        .then(|| last.parse().ok())?
+}
+
+/// The amounts of a line, each with the words that say what it is.
+fn labelled(r: &Reader, i: usize) -> Vec<(String, Option<i64>)> {
+    let lines = &r.table.lines;
+    let cells = &lines[i].cells;
+    let words = |c: &Cell| {
+        let is_word = |w: &&str| w.contains(char::is_alphabetic);
+        let words = c.text.split_whitespace().filter(is_word);
+        words.collect::<Vec<_>>().join(" ").to_lowercase()
+    };
+    let mut out = Vec::new();
+    for (at, c) in cells.iter().enumerate() {
+        let found = numbers(r, &c.text);
+        if found.is_empty() {
+            continue;
+        }
+        // "USD 45.00" says nothing about it.
+        let own = |t: &String| t.len() > 3;
+        let left = || cells[..at].iter().rev().map(words).find(own);
+        let above = || {
+            let near = lines[..i].iter().rev().take(2);
+            let mut near = near.filter(|l| l.page == lines[i].page);
+            near.find_map(|l| {
+                let over = l.cells.iter().find(|a| a.x0 <= c.x1 && c.x0 <= a.x1);
+                over.map(words).filter(own)
+            })
+        };
+        let right = || cells[at + 1..].iter().map(words).find(own);
+        let label = Some(words(c)).filter(own).or_else(left);
+        let label = label.or_else(above).or_else(right).unwrap_or_default();
+        // "Dr Count", and below it 3.
+        let is_whole = !c.text.contains([',', '.']);
+        if is_whole && label.split_whitespace().any(|w| NUMBERED.has(w)) {
+            continue;
+        }
+        out.extend(found.into_iter().map(|v| (label.clone(), v)));
+    }
+    out
+}
+
+/// The only rules by which an amount may be passed over. Each is a reason, and has a test.
+fn is_no_payment(r: &Reader, i: usize, label: &str, headings: &Headings) -> bool {
+    let line = &r.table.lines[i];
+    let text = full_text(line);
+    let small = text.to_lowercase();
+    // A rate and what it was counted on: "Cash advances 29.99% 124.86 3.18".
+    headings.section[i] == Some(Section::Other)
+        || text.contains('%')
+        || is_of_a_year(&small)
+        || is_sentence(r, line, &text)
+        || r.table.is_pdf && ends_sentence(r, i)
+        // A fee that wasn't taken: "Monthly service fee 10.00  You paid 0.00".
+        || small.split_once("you paid").is_some_and(|(_, paid)| numbers(r, paid) == [Some(0)])
+        || is_limit(label)
+}
+
+/// "Total fees charged in 2026".
+fn is_of_a_year(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let is_year = |w: &[&str]| {
+        let year = w[1].trim_matches(|c: char| !c.is_ascii_digit());
+        w[0] == "in" && year.len() == 4 && year.starts_with("20")
+    };
+    List("year to date|year-to-date|last year|this year|calendar year").is_in(text)
+        || words.windows(2).any(is_year)
+}
+
+/// The bank explains something, in one cell or cut at its commas.
+fn is_sentence(r: &Reader, line: &Line, text: &str) -> bool {
+    let mut filled = line.cells.iter().filter(|c| !printed(&c.text).is_empty());
+    let is_one = match r.table.is_pdf {
+        true => filled.count() == 1,
+        false => !filled.any(|c| is_amount(&c.text)),
+    };
+    // "Refund due to you, not paid yet: 60.00" says how much it is.
+    let is_label =
+        numbers(r, text).len() == 1 && text.rsplit_once(':').is_some_and(|(_, v)| is_amount(v));
+    // "… 3 December Hotel 45.00" may be a payment, "… for deposits above 500.00" is none.
+    let mut from_end = text.split_whitespace().rev();
+    let is_last = from_end
+        .next()
+        .is_some_and(|w| is_amount(w) && !w.ends_with('.'))
+        && !from_end
+            .next()
+            .is_some_and(|w| List("above|below|over|under|than").has(w));
+    is_one
+        && text.split_whitespace().count() >= 8
+        && !is_label
+        && !(is_last && !dates_in(text).is_empty())
+}
+
+/// The last words of a sentence, on the next line: "to 40.00."
+fn ends_sentence(r: &Reader, i: usize) -> bool {
+    let near = || {
+        r.table.lines[..i]
+            .iter()
+            .rev()
+            .take(2)
+            .flat_map(|l| &l.cells)
+    };
+    let goes_on = |text: &str| {
+        let text = text.trim_end().to_lowercase();
+        text.split_whitespace().count() >= 6 && (!text.ends_with('.') || text.ends_with(" rs."))
+    };
+    r.table.lines[i].cells.iter().any(|c| {
+        c.text.trim_end().ends_with('.')
+            && !numbers(r, &c.text).is_empty()
+            && near().any(|a| (a.x0 - c.x0).abs() < 2.0 && goes_on(&a.text))
+    })
+}
+
+/// "Credit limit", "Minimum payment", "Points". What the bank takes is money, whatever else the
+/// label says, and the last balance has to fit, whatever kind it is.
+fn is_limit(label: &str) -> bool {
+    let mut words = label.split(|c: char| !c.is_alphanumeric());
+    let is_taken = words
+        .clone()
+        .any(|w| List("fee|fees|charge|charges|charged|refund|refunded|paid").has(w));
+    !is_taken
+        && !balances::names_end(label)
+        && (words.any(|w| NO_PAYMENT.has(w)) || NO_PAYMENT_PHRASES.is_in(label))
+}
+
+/// It looks like a payment.
+pub(super) fn is_dated_amount(r: &Reader, line: &Line) -> bool {
+    line.cells.iter().any(|c| dates_begin(&c.text))
+        && line.cells.iter().any(|c| !numbers(r, &c.text).is_empty())
+}
+
+/// A browser prints the time of printing above or below each page.
+pub(super) fn is_printed_at(line: &Line) -> bool {
+    let text = text_of(line);
+    let mut words = text.split([' ', ',']).filter(|w| !w.is_empty());
+    let day = words.next().is_some_and(is_date);
+    let time = words.next().and_then(|w| w.split_once(':'));
+    day && time.is_some_and(|(h, m)| {
+        h.parse::<u8>().is_ok() && m.get(..2).is_some_and(|m| m.parse::<u8>().is_ok())
+    })
+}
+
+/// There are words beside its dates and amounts.
+fn has_name(line: &Line) -> bool {
+    line.cells.iter().any(|c| {
+        let mut text = c.text.clone();
+        for date in dates_in(&c.text) {
+            text = text.replacen(&date, " ", 1);
+        }
+        let mut words = text.split(|c: char| !c.is_alphabetic());
+        let is_word = |w: &str| {
+            let is_unit = CURRENCIES.has(&w.to_uppercase()) || mark(w).is_some();
+            w.chars().count() > 1 && !is_unit
+        };
+        !is_date(&c.text) && words.any(is_word)
+    })
+}
+
+/// What the payments lead to.
+struct Known {
+    balances: HashSet<i64>,
+    sums: HashSet<i64>,
+    paid_in: i64,
+    paid_out: i64,
+}
+
+impl Known {
+    fn of(rows: &[Row], raws: &[Raw], opening: Option<i64>) -> Known {
+        let net = |r: &Row| net(r.amount, r.direction).unwrap_or(0);
+        // A table of daily balances goes by day, the payments can go by section.
+        let mut by_day: Vec<&Row> = rows.iter().collect();
+        by_day.sort_by(|a, b| a.date.cmp(&b.date));
+        // Also of rows that were left out.
+        let own = raws.iter().filter_map(|r| r.row.balance);
+        let mut balances: HashSet<i64> = own.chain(opening).map(i64::abs).collect();
+        for order in [rows.iter().collect(), by_day] {
+            let mut running = opening;
+            for row in order {
+                running = running.map(|b| b + net(row));
+                balances.extend(running.map(i64::abs));
+            }
+        }
+        let paid = |is_in: bool| -> i64 {
+            let nets = rows.iter().map(net).filter(|n| (*n > 0) == is_in);
+            nets.map(i64::abs).sum()
+        };
+        let (paid_in, paid_out) = (paid(true), paid(false));
+        Known {
+            balances,
+            sums: [
+                paid_in,
+                paid_out,
+                (paid_in - paid_out).abs(),
+                paid_in + paid_out,
+            ]
+            .into(),
+            paid_in,
+            paid_out,
+        }
+    }
+}
+
+/// Values below each other, or beside each other, that together are all that was paid in or out:
+/// "Purchases 390.00", "Fees 29.00".
+fn add_up(values: &[(usize, i64)], known: &Known) -> HashSet<(usize, i64)> {
+    let mut out = HashSet::new();
+    for from in 0..values.len() {
+        let mut sum = 0;
+        for (n, (_, value)) in values[from..].iter().take(12).enumerate() {
+            sum += value;
+            if n > 0 && sum > 0 && [known.paid_in, known.paid_out].contains(&sum) {
+                out.extend(&values[from..=from + n]);
+            }
+        }
+    }
+    out
+}
+
+/// What the payments say about each line. `rows` are those that are imported.
+pub(super) struct Told<'a> {
+    pub(super) headings: &'a Headings,
+    pub(super) sorted: &'a Sorted,
+    /// For each line of the table, the payment whose name it is a part of.
+    pub(super) owners: &'a [Option<usize>],
+    pub(super) claims: &'a [balances::Claim],
+    pub(super) rows: &'a [Row],
+    pub(super) found: &'a Check,
+    /// The balances at both ends are printed, and prove the payments.
+    pub(super) ends_proven: bool,
+    /// Lines without an amount, between balances that show that nothing is missing.
+    pub(super) harmless: &'a [usize],
+}
+
+/// The outcome of each line of the file, and the first balance that isn't understood.
+pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<String>), Problem> {
+    let (table, grid) = (r.table, &r.grid);
+    let (raws, rows) = (&told.sorted.raws, told.rows);
+    let mut known = Known::of(rows, raws, told.found.opening);
+    // "Pending charges 163.20"
+    let later = raws.iter().filter(|r| r.not_booked).map(|r| r.value);
+    known.sums.insert(later.sum::<i64>().abs());
+    let all = table.lines.len();
+    let mut out: Vec<Option<Outcome>> = vec![None; all];
+
+    let imported: HashMap<usize, i64> = rows
+        .iter()
+        .map(|r| (r.position, net(r.amount, r.direction).unwrap_or(0)))
+        .collect();
+    let mut paid: Vec<Option<i64>> = vec![None; all];
+    for raw in raws {
+        let own = imported.get(&raw.row.position).copied();
+        paid[grid.at[raw.at]] = own;
+        let outcome = match (own.is_some(), raw.not_booked) {
+            (true, _) => Outcome::Payment,
+            (_, true) => Outcome::Later,
+            _ => Outcome::LeftOut,
+        };
+        for at in [raw.first, raw.at] {
+            out[grid.at[at]] = Some(outcome.clone());
+        }
+    }
+    // A payment of 0.00, beside a balance that didn't change.
+    for i in &told.sorted.empty {
+        let mut all = labelled(r, grid.at[*i]).into_iter();
+        if all.all(|(_, v)| v.is_some_and(|v| v == 0 || known.balances.contains(&v))) {
+            out[grid.at[*i]] = Some(Outcome::LeftOut);
+        }
+    }
+    // "Purchases", "SUB TOTAL": all that stands below one heading, or in one table.
+    // The amount of a single payment is no sum: it would hide a second one of the same amount.
+    // Only "Interest charged 4.07" may be that of the one payment below "Interest charged".
+    let (mut group, mut paid_so_far, mut title) = ([0i64; 3], 0, String::new());
+    let mut titled: HashSet<(String, i64)> = HashSet::new();
+    let mut so_far: Vec<[i64; 3]> = Vec::with_capacity(all);
+    for (i, value) in paid.iter().enumerate() {
+        if grid.is_header[i] || told.headings.at.binary_search(&i).is_ok() {
+            known.sums.extend(so_far.last().into_iter().flatten());
+            (group, paid_so_far) = ([0; 3], 0);
+            title = text_of(&table.lines[i]).to_lowercase();
+        }
+        let value = value.unwrap_or(0);
+        group[usize::from(value < 0)] += value.abs();
+        group[2] += value;
+        paid_so_far += usize::from(value != 0);
+        titled.insert((title.clone(), group[2].abs()));
+        so_far.push(match paid_so_far {
+            0 | 1 => [0; 3],
+            _ => group.map(i64::abs),
+        });
+    }
+    known.sums.extend(so_far.last().into_iter().flatten());
+    for i in &told.sorted.pending_lines {
+        out[grid.at[*i]] = Some(Outcome::Later);
+    }
+    for i in told.harmless {
+        out[grid.at[*i]] = Some(Outcome::LeftOut);
+    }
+
+    // Balances first: one that doesn't fit is told by its name.
+    let is_known = |v: i64| known.balances.contains(&v.abs());
+    let mut doubted: HashSet<(usize, i64)> = HashSet::new();
+    let mut unclear = None;
+    for claim in told.claims {
+        // "Current balance" can be that of the day on which the file was made.
+        let is_later = claim.role == Role::Now && told.ends_proven;
+        match claim.value {
+            Some((value, _)) if is_known(value) => {}
+            Some((value, _)) => {
+                doubted.insert((claim.value_line, value.abs()));
+                if !is_later && unclear.is_none() {
+                    unclear = Some(claim.text.clone());
+                }
+            }
+            None => unclear = unclear.or_else(|| Some(claim.text.clone())),
+        }
+    }
+
+    // What stands beside or below a sum, to add up.
+    let is_dated = |i: usize| {
+        let cells = &table.lines[i].cells;
+        let first = cells.iter().find(|c| !printed(&c.text).is_empty());
+        let place = grid.at.binary_search(&i).ok();
+        first.is_some_and(|c| dates_begin(&c.text))
+            || place.is_some_and(|n| is_date(r.get(&grid.lines[n].1, Date)))
+    };
+    let amounts: Vec<Vec<(String, Option<i64>)>> = (0..all)
+        .map(|i| match out[i] {
+            Some(_) => vec![],
+            None => labelled(r, i),
+        })
+        .collect();
+    let undated = (0..all).filter(|i| out[*i].is_none() && !is_dated(*i));
+    let values: Vec<(usize, i64)> = undated
+        .flat_map(|i| amounts[i].iter().filter_map(move |(_, v)| Some((i, (*v)?))))
+        .collect();
+    let together = add_up(&values, &known);
+
+    // For each payment its name, amount and day, for a list of the largest ones.
+    let same_as_paid = |i: usize, value: i64| {
+        let text = text_of(&table.lines[i]).to_lowercase();
+        rows.iter().any(|row| {
+            row.amount == value
+                && row.page != table.lines[i].page
+                && !row.description.is_empty()
+                && text.contains(&row.description.to_lowercase())
+        })
+    };
+    // "Total" of what stands above it, from any line on.
+    let above = |i: usize, value: i64| {
+        let mut sums = [0i64; 3];
+        let own = (0..i).rev().filter_map(|j| paid[j]);
+        own.into_iter().any(|v| {
+            sums[usize::from(v < 0)] += v.abs();
+            sums[2] += v;
+            sums.iter().any(|s| s.abs() == value)
+        })
+    };
+    // The sum of a column that isn't used, like the VAT in each amount.
+    let used: HashSet<usize> = r.fields.values().copied().collect();
+    let columns: Vec<Option<i64>> = (0..grid.columns.len())
+        .map(|c| {
+            let own = raws
+                .iter()
+                .filter(|r| imported.contains_key(&r.row.position));
+            let values = own.map(|raw| r.money(cell(&raw.row.cells, Some(&c))));
+            let sum = values
+                .map(|v| v.map(|v| v.unwrap_or(0).abs()))
+                .sum::<Result<i64, _>>();
+            sum.ok().filter(|_| !used.contains(&c))
+        })
+        .collect();
+    let is_column_sum = |i: usize, value: i64| {
+        grid.at.binary_search(&i).is_ok_and(|n| {
+            let mut cells = columns.iter().zip(&grid.lines[n].1);
+            cells.any(|(sum, text)| *sum == Some(value) && r.money(text) == Ok(Some(value)))
+        })
+    };
+    let unreadable = |i: usize| {
+        let place = grid.at.binary_search(&i).ok()?;
+        match &told.sorted.kinds[place] {
+            Kind::Unreadable(why) => Some(why.clone()),
+            _ => None,
+        }
+    };
+
+    // The numbers below "Opening balance", "Debits", "Closing balance" are no payment.
+    let is_value = |i: usize| told.claims.iter().any(|c| c.value_line == i);
+    for i in 0..all {
+        if i % 1000 == 0 {
+            r.in_time()?;
+        }
+        if out[i].is_some() {
+            continue;
+        }
+        let line = &table.lines[i];
+        let dated = is_dated(i);
+        let quoted = || format!("\"{}\"", text_of(line));
+        let is_part = grid
+            .at
+            .binary_search(&i)
+            .is_ok_and(|n| told.owners[n].is_some());
+        // Below "Statement date" and "Minimum payment", or "Daily balances", a date is no payment.
+        let section = told.headings.section[i];
+        let is_listed = matches!(section, Some(Section::Other | Section::Daily));
+        // "4.07" can be an amount as well.
+        let has_date = dated
+            || line
+                .cells
+                .iter()
+                .any(|c| is_date(&c.text) && !is_amount(&c.text));
+        let is_named = has_date && !is_listed && has_name(line);
+        // Words beside a date and an amount are those of a payment, whatever else fits.
+        let is_fitting = |(label, value): &(String, Option<i64>)| {
+            let Some(value) = *value else { return false };
+            if value == 0 || doubted.contains(&(i, value)) {
+                return true;
+            }
+            let names_sum = is_sum_only(label) || balances::is_plain(label);
+            let fits = known.balances.contains(&value) || known.sums.contains(&value);
+            if is_named {
+                return names_sum && fits || same_as_paid(i, value);
+            }
+            fits || so_far[i].contains(&value)
+                || titled.contains(&(label.trim().to_string(), value))
+                || together.contains(&(i, value))
+                || is_column_sum(i, value)
+                || names_sum && (above(i, value) || rows.iter().any(|row| row.amount == value))
+        };
+        let own = &amounts[i];
+        // "ground rent 1,140.00 agreed", in the column for names and nothing beside it.
+        let is_text = grid.at.binary_search(&i).is_ok_and(|n| {
+            let last = r.get(&grid.lines[n].1, Description);
+            matches!(told.sorted.kinds[n], Kind::Text)
+                && !last.split_whitespace().last().is_some_and(is_amount)
+        });
+        let rest: Vec<_> = own.iter().filter(|a| !is_fitting(a)).collect();
+        let whole = || {
+            let text = text_of(line);
+            // Points are whole numbers, and no money.
+            let is_no_money = told.headings.is_points[i] || is_printed_at(line);
+            dated && !is_no_money && own.is_empty() && whole_at_end(&text).is_some()
+        };
+        let is_excused = |(label, value): &(String, Option<i64>)| {
+            *value == Some(0) || is_no_payment(r, i, label, told.headings)
+        };
+        out[i] = Some(match unreadable(i) {
+            Some(why) if !is_value(i) && (dated || !own.iter().all(is_excused)) => {
+                Outcome::Unread { why, dated: true }
+            }
+            _ if (is_part || is_text) && !(dated && !own.is_empty()) => Outcome::Part,
+            _ if rest.is_empty() && whole() => Outcome::Unread {
+                why: quoted(),
+                dated,
+            },
+            _ if rest.is_empty() && grid.is_header[i] => Outcome::Header,
+            _ if rest.is_empty() && own.is_empty() => Outcome::Words,
+            _ if rest.is_empty() => Outcome::Fits,
+            _ if !(dated && is_named) && rest.iter().all(|a| is_excused(a)) => Outcome::Other,
+            _ => Outcome::Unread {
+                why: quoted(),
+                dated: has_date && !is_listed,
+            },
+        });
+    }
+    Ok((out.into_iter().flatten().collect(), unclear))
+}

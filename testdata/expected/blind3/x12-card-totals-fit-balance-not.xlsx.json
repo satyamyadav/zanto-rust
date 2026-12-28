@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "held",
+ "why": "The totals fit the rows shown, but the new balance is 26.00 higher: a row was deleted. Totals alone must not earn \"checked\".",
+ "opening_cents": -70000,
+ "closing_cents": -45400,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "Hazel Interiors",
+   "cents": -34000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "Payment",
+   "cents": 70000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-23",
+   "description": "Hazel Interiors",
+   "cents": -8800,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Each name ends or begins with a number, date, CR, a minus or BALANCE that is not the payment's own.",
+ "opening_cents": 1500000,
+ "closing_cents": 1440512,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "INVOICE 4471 DATED 03/02/2026 GBP 1,250.00",
+   "cents": -12500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-05",
+   "description": "REF 05/03 250.00 CR NOTE 18",
+   "cents": -25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "2026 CALENDAR CO 12 X 9.99",
+   "cents": -11988,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-16",
+   "description": "RECEIPT 16/03/2026 BALANCE 900.00",
+   "cents": 90000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-23",
+   "description": "FLAT 3 14 MAY ST 1,000.00-",
+   "cents": -100000,
+   "currency": "GBP"
+  }
+ ]
+}

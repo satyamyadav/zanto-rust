@@ -1,0 +1,40 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Days without a year on both sides of New Year, newest first; a name holds the wrong year 2027.",
+ "opening_cents": -41000,
+ "closing_cents": -31700,
+ "rows": [
+  {
+   "date": "2025-12-19",
+   "description": "Frostfair Market",
+   "cents": -5600,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-28",
+   "description": "Payment - thank you",
+   "cents": 41000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "Midnight Cabs",
+   "cents": -3200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Frostfair Market refund",
+   "cents": 1100,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-11",
+   "description": "Thistle Gym annual 2027",
+   "cents": -24000,
+   "currency": "GBP"
+  }
+ ]
+}

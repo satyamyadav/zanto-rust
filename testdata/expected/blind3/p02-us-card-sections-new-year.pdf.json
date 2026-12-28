@@ -1,0 +1,58 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "December is 2025 and January 2026. Year totals and rates are not payments. Payments are negative, charges positive.",
+ "opening_cents": -64218,
+ "closing_cents": -35734,
+ "rows": [
+  {
+   "date": "2025-12-27",
+   "description": "ONLINE PAYMENT THANK YOU",
+   "cents": 64218,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-03",
+   "description": "WINTERGREEN SKI RETURN",
+   "cents": 8999,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-14",
+   "description": "WINTERGREEN SKI",
+   "cents": -31250,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "PARTY BARN 0126",
+   "cents": -7745,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "CORNER BODEGA",
+   "cents": -1260,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "CORNER BODEGA",
+   "cents": -1260,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-11",
+   "description": "LATE FEE",
+   "cents": -2900,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-11",
+   "description": "INTEREST CHARGE ON CASH ADVANCES",
+   "cents": -318,
+   "currency": "USD"
+  }
+ ]
+}
