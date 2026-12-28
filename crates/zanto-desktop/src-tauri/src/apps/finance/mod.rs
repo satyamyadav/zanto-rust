@@ -13,6 +13,7 @@ use zanto_core::store::OpenError;
 use zanto_core::time::{format_ts_display, unix_now};
 
 mod accounts;
+pub mod assistant;
 mod categories;
 mod import;
 mod ledger;

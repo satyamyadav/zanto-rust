@@ -1,12 +1,17 @@
 mod apps;
+mod assistant;
+mod interaction;
 mod ipc;
 
 /// For `examples/statement_check.rs`.
 pub use apps::finance::{compare as compare_statement, describe as describe_statement};
 
 use apps::finance::FinanceApp;
+use assistant::AppTools;
+use interaction::Questions;
 use ipc::{base::Base, files::Picked};
-use tauri::{Builder, DragDropEvent, Manager, Runtime, Window, WindowEvent};
+use std::sync::Arc;
+use tauri::{Builder, DragDropEvent, Manager, RunEvent, Runtime, Window, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,7 +27,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let folder = zanto_core::config::data_dir().ok_or("no home folder")?;
+            let folder = zanto_core::settings::data_dir().ok_or("no home folder")?;
             let database = zanto_core::store::db_path().ok_or("no home folder")?;
             let base = Base::new(&folder, database);
             // The window asks `start_state` whether it worked.
@@ -31,14 +36,21 @@ pub fn run() {
             Ok(())
         });
     with_commands(builder)
-        .run(tauri::generate_context!())
-        .expect("error while running zanto desktop");
+        .build(tauri::generate_context!())
+        .expect("error while running zanto desktop")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                interaction::on_exit(app);
+            }
+        });
 }
 
 fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
         .manage(FinanceApp::default())
         .manage(Picked::default())
+        .manage(Arc::new(Questions))
+        .manage(Arc::new(AppTools))
         .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
             ipc::base::start_state,
@@ -64,6 +76,48 @@ fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             ipc::finance::preview_statement,
             ipc::finance::import_statement,
             ipc::finance::finance_export,
+            ipc::files::open_path,
+            ipc::files::which_exist,
+            ipc::files::load_remote_image,
+            ipc::files::list_changed_files,
+            ipc::chats::send_message,
+            ipc::chats::retry_turn,
+            ipc::chats::stop_turn,
+            ipc::chats::list_chats,
+            ipc::chats::read_chat,
+            ipc::chats::update_chat,
+            ipc::chats::delete_chat,
+            ipc::chats::restore_chat,
+            ipc::models::list_models,
+            ipc::models::test_model,
+            ipc::models::pull_model,
+            ipc::models::cancel_pull,
+            ipc::settings::set_assistant,
+            ipc::settings::set_tuning,
+            ipc::settings::set_provider_options,
+            ipc::settings::set_key,
+            ipc::settings::clear_key,
+            ipc::settings::pick_folder,
+            ipc::settings::set_folders,
+            ipc::settings::set_advanced,
+            ipc::settings::read_project_folder,
+            ipc::settings::trust_project_folder,
+            ipc::skills::list_skills,
+            ipc::skills::read_skill,
+            ipc::skills::write_skill,
+            ipc::skills::delete_skill,
+            ipc::skills::restore_skill,
+            ipc::library::list_library,
+            ipc::library::read_library,
+            ipc::library::save_library,
+            ipc::library::rename_library,
+            ipc::library::delete_library,
+            ipc::library::restore_library,
+            ipc::library::export_library,
+            ipc::library::read_picture,
+            ipc::library::save_picture,
+            interaction::answer,
+            assistant::suggest_categories,
         ])
 }
 
@@ -120,11 +174,15 @@ mod tests {
         assert_eq!(accounts(), Err(json!("Your data isn't open yet.")));
         let look = call("set_look", json!({"theme": "dark", "hideAmounts": true})).unwrap();
         assert_eq!(look, call("get_settings", json!({})).unwrap());
-        assert_eq!(
-            look,
-            json!({"theme": "dark", "density": "normal", "hideAmounts": true,
-                   "lastBackup": null, "remindBackup": true})
-        );
+        let expected = json!({"theme": "dark", "density": "normal", "hideAmounts": true,
+            "lastBackup": null, "remindBackup": true, "sites": [], "notifications": true,
+            "assistant": {"on": false, "provider": null, "model": null}});
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(&look[key], value, "{key}");
+        }
+        assert_eq!(look["providers"]["openai"]["online"], json!(true));
+        let not_yet = call("stop_turn", json!({"chatId": "1"}));
+        assert_eq!(not_yet, Err(json!("This isn't ready yet.")));
         assert_eq!(told(), r#"{"areas":["settings"]}"#);
 
         std::fs::remove_dir(&database).unwrap();

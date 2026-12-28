@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-pub(super) const TOOLS: &[ToolDef] = &[
+pub const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "list_directory",
         group: Group::Files,

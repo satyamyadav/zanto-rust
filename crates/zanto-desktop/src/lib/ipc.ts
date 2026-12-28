@@ -459,6 +459,221 @@ export type ActionAnswer<K extends keyof FinanceActions> = { change: number | nu
   ? FinanceAnswers[K]
   : unknown);
 
+// ── The assistant ────────────────────────────────────────────────────────────
+// The same types as in `zanto-core`: `chat/types.rs`, `ask.rs`, `models/mod.rs`.
+
+export type Provider = "ollama" | "anthropic" | "openai" | "gemini";
+export type ModelInfo = {
+  name: string;
+  /** In tokens. null: the provider doesn't say, here and below. */
+  window: number | null;
+  tools: boolean | null;
+  images: boolean | null;
+  sizeBytes: number | null;
+  /** Ollama runs it on its own servers. */
+  remote: boolean;
+};
+export type ErrorCode =
+  | "not_running"
+  | "no_model"
+  | "bad_key"
+  | "no_credit"
+  | "busy"
+  | "offline"
+  | "too_long"
+  | "refused"
+  | "timeout"
+  | "empty"
+  | "needs_consent"
+  | "other";
+/** `detail`: only for "Details". */
+export type ChatError = { code: ErrorCode; provider: Provider | null; detail: string };
+
+/** `seconds`: until the answer began. */
+export type ModelTest = {
+  ok: boolean;
+  problem: ChatError | null;
+  window: number | null;
+  tools: boolean | null;
+  images: boolean | null;
+  seconds: number;
+};
+
+/** `path`: a picked file. `fileId`: a stored picture. */
+export type Attachment = {
+  path?: string;
+  fileId?: number;
+  name: string;
+  size: number;
+  isImage: boolean;
+  /** The user lets the assistant read this bank statement. */
+  asStatement?: "read";
+};
+
+/** What `data` of a card holds. The last three come only from zanto itself. */
+export type BlockData = {
+  table: { columns: { key: string; label: string; align?: "left" | "right" }[]; rows: Record<string, string | number | null>[] };
+  chart: { type: "line" | "bar" | "area" | "pie"; labels: string[]; series: { name: string; values: (number | null)[] }[] };
+  metric: { items: { label: string; value: string | number; note?: string }[] };
+  list: { items: string[] };
+  facts: { items: { label: string; value: string | number }[] };
+  /** Markdown. */
+  text: string;
+  html: string;
+  month_summary: {
+    month: string;
+    currency: string;
+    income: number;
+    spent: number;
+    net: number;
+    previous: { month: string; income: number; spent: number; net: number } | null;
+    categories: { name: string; amount: number; previous: number }[];
+    quality: Quality;
+  };
+  /** `rows`: the first 20 of `total`. `filter` opens the page with all of them. */
+  transactions: { filter: TxFilter; rows: Tx[]; total: number; sums: Sum[]; quality: Quality };
+  /** `operationId`: for "Undo". */
+  change: { operationId: number; text: string };
+};
+export type BlockKind = keyof BlockData;
+export type Block = {
+  [K in BlockKind]: {
+    kind: K;
+    title: string;
+    data: BlockData[K];
+    origin: "app" | "assistant";
+    asOf?: string;
+    hasFinance: boolean;
+    /** Open it beside the chat. */
+    side?: boolean;
+  };
+}[BlockKind];
+
+export type ToolUse = { id: string; name: string; args: Record<string, unknown>; ok: boolean; text: string };
+/** `text`: only for "remark", a line that zanto adds. */
+export type Notice = {
+  kind: "summarized" | "summary_failed" | "loading_model" | "trying_again" | "waiting_for_another_chat" | "remark";
+  text?: string;
+};
+/** A page the assistant opens, with names as the user knows them. */
+export type PageLink = {
+  page: "overview" | "transactions" | "accounts" | "budgets" | "import" | "categories";
+  filter?: { month?: string; text?: string; category?: string; account?: string };
+};
+/** A button under the last answer. "app": a click sends `text`, or opens `page`. "assistant":
+ * a click only puts `text` into the ask box. */
+export type NextStep = { text: string; from: "app" | "assistant"; page?: PageLink };
+
+/** A question, or one part of an answer: the text before some steps, and those steps. Parts of
+ * one answer have the same `turnId`. */
+export type Msg = {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  /** It can't be read any more. */
+  broken: boolean;
+  turnId: string | null;
+  state: "done" | "stopped" | "failed";
+  error: ChatError | null;
+  attachments: Attachment[];
+  thinking: string;
+  tools: ToolUse[];
+  blocks: Block[];
+  notices: Notice[];
+  nextSteps: NextStep[];
+};
+export type ChatInfo = {
+  id: string;
+  title: string;
+  /** Seconds since 1970. */
+  updatedAt: number;
+  archived: boolean;
+  state: "idle" | "running" | "waiting" | "needs_you" | "failed";
+  /** null: the model of the settings. */
+  provider: Provider | null;
+  model: string | null;
+  /** An id of `listSkills`. */
+  skill: string | null;
+  sawFinance: boolean;
+};
+export type Usage = { inputTokens: number; outputTokens: number; estimated: boolean };
+
+export type TurnEvent = { chatId: string; turnId: string } & (
+  | { type: "turn_started" }
+  | { type: "turn_text"; text: string }
+  | { type: "turn_thinking"; text: string }
+  | { type: "turn_tool"; id: string; name: string; args: Record<string, unknown> }
+  | { type: "turn_tool_done"; id: string; ok: boolean; text: string }
+  | { type: "turn_block"; block: Block }
+  | ({ type: "turn_notice" } & Notice)
+  | { type: "turn_next_steps"; steps: NextStep[] }
+  | { type: "turn_ended"; state: Msg["state"]; error?: ChatError; usage: Usage }
+);
+const TURN_EVENTS: TurnEvent["type"][] = [
+  "turn_started",
+  "turn_text",
+  "turn_thinking",
+  "turn_tool",
+  "turn_tool_done",
+  "turn_block",
+  "turn_notice",
+  "turn_next_steps",
+  "turn_ended",
+];
+
+export type Field = {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date" | "choice";
+  required: boolean;
+  /** Only for "choice". */
+  options: string[];
+};
+/** `chatId`: null if no chat caused it. `waiting`: how many more wait behind it. */
+export type ChatQuestion = { id: string; chatId: string | null; turnId: string | null; waiting: number } & (
+  | {
+      kind: "file";
+      tool: string;
+      access: "read" | "change";
+      path: string;
+      /** What "Always" would cover. */
+      folder: string;
+      canAlways: boolean;
+      /** Only for "change". `old` is null for a new file. */
+      preview: { old: string | null; new: string } | null;
+    }
+  | { kind: "site"; url: string; host: string }
+  | { kind: "command"; command: string; folder: string }
+  | { kind: "confirm"; text: string; yes: string; no: string }
+  /** "box": in place of the ask box. "inline": a card in the answer. */
+  | { kind: "form"; title: string; fields: Field[]; place: "box" | "inline" }
+);
+/** File: once, chat, always. Site: chat, always. Command: run. Confirm: yes. Form: the fields
+ * by name. */
+export type AskAnswer = "once" | "chat" | "always" | "run" | "yes" | "no" | Record<string, string | number | null>;
+
+export type Skill = { id: string; name: string; place: "own" | "folder"; path: string };
+/** `version`: send it back with `writeSkill`. */
+export type SkillText = Skill & { text: string; version: string };
+export type ProjectContent = { name: string; skills: string[]; settings: string[] };
+/** For "Sort by shop". */
+export type Suggestion = { shop: string; category: string };
+
+export type LibraryKind = Exclude<BlockKind, "month_summary" | "transactions" | "change">;
+export type LibraryItem = {
+  id: number;
+  title: string;
+  kind: LibraryKind;
+  origin: "app" | "assistant";
+  asOf: string | null;
+  updatedAt: number;
+  hasFinance: boolean;
+  chatId: string | null;
+};
+/** `data`: base64. */
+export type Picture = { mime: string; data: string };
+export type FileCopy = { path: string; copy: string; time: string };
+
 // ── Base ─────────────────────────────────────────────────────────────────────
 
 export type Area = "finance" | "library" | "chats" | "settings";
@@ -478,8 +693,39 @@ export type Look = {
   hideAmounts: boolean;
   remindBackup: boolean;
 };
-export type Settings = Look & { lastBackup: string | null };
-export type PickedFile = { path: string; name: string; size: number };
+export type Tuning = {
+  temperature: number | null;
+  max_tokens: number | null;
+  top_p: number | null;
+  seed: number | null;
+  thinking: boolean | null;
+  stop: string[];
+};
+export type ContextFolder = { path: string; on: boolean };
+export type Settings = Look & {
+  lastBackup: string | null;
+  /** On without a model: not set up yet. */
+  assistant: { on: boolean; provider: Provider | null; model: string | null };
+  /** `online`: what is sent there leaves this computer. */
+  providers: Record<Provider, { address: string | null; window: number | null; keySaved: boolean; online: boolean }>;
+  /** Keys that come from the environment: they can't be changed here. */
+  envKeys: Provider[];
+  /** Online services that may see finance data. */
+  financeConsent: Provider[];
+  tuning: Tuning;
+  commandsEnabled: boolean;
+  folders: string[];
+  sites: string[];
+  /** `trusted` null: not asked yet. */
+  projectFolder: { path: string; trusted: boolean | null } | null;
+  contextFolders: ContextFolder[];
+  notifications: boolean;
+  showContext: boolean;
+  lastSkill: string | null;
+};
+export type FilePurpose = "statement" | "attach";
+/** The last two are only found out for "attach". */
+export type PickedFile = { path: string; name: string; size: number; isImage: boolean; statement: boolean };
 export type BackupInfo = { id: string; date: string; accounts: number; transactions: number; chats: number };
 
 type StatementArgs = [
@@ -512,8 +758,9 @@ export const ipc = {
   deleteCopy: (name: string) => invoke<null>("delete_copy", { name }),
 
   // Rust reads only files that were chosen here, or dropped on the window and accepted.
-  pickFiles: () => invoke<PickedFile[]>("pick_files", { purpose: "statement" }),
-  acceptDropped: (paths: string[]) => invoke<PickedFile[]>("accept_dropped", { paths, purpose: "statement" }),
+  pickFiles: (purpose: FilePurpose = "statement") => invoke<PickedFile[]>("pick_files", { purpose }),
+  acceptDropped: (paths: string[], purpose: FilePurpose = "statement") =>
+    invoke<PickedFile[]>("accept_dropped", { paths, purpose }),
   onFileDrop: (onDrop: (paths: string[]) => void): Promise<UnlistenFn> =>
     getCurrentWebviewWindow().onDragDropEvent((e) => {
       if (e.payload.type === "drop") onDrop(e.payload.paths);
@@ -531,6 +778,97 @@ export const ipc = {
     invoke<Preview>("preview_statement", { path, accountId, choices, password, balances }),
   importStatement: (...[path, accountId, choices, password, balances]: StatementArgs) =>
     invoke<ImportAnswer>("import_statement", { path, accountId, choices, password, balances }),
+
+  /** Answers at once; the answer comes with `onTurn`. chatId null: a new chat. */
+  sendMessage: (chatId: string | null, text: string, attachments: Attachment[] = [], lookingAt: object | null = null) =>
+    invoke<{ chatId: string; turnId: string }>("send_message", { chatId, text, attachments, lookingAt }),
+  /** turnId null: nothing started, because the answer had changed something. Then ask, and call
+   * again with "undo" or "keep". */
+  retryTurn: (chatId: string, changes: "undo" | "keep" | null = null) =>
+    invoke<{ turnId: string | null; changes: number; canUndo: boolean }>("retry_turn", { chatId, changes }),
+  stopTurn: (chatId: string) => invoke<null>("stop_turn", { chatId }),
+  /** The newest first. */
+  listChats: (a: { archived: boolean; search?: string; offset: number; limit: number }) =>
+    invoke<{ chats: ChatInfo[]; total: number }>("list_chats", a),
+  /** The newest messages, or those before the message `before`. The oldest comes first. */
+  readChat: (chatId: string, before: number | null, limit: number) =>
+    invoke<{ messages: Msg[]; hasMore: boolean }>("read_chat", { chatId, before, limit }),
+  /** An empty `skill` takes it away. */
+  updateChat: (chatId: string, set: { title?: string; archived?: boolean; provider?: Provider; model?: string; skill?: string }) =>
+    invoke<ChatInfo>("update_chat", { chatId, ...set }),
+  deleteChat: (chatId: string) => invoke<null>("delete_chat", { chatId }),
+  restoreChat: (chatId: string) => invoke<null>("restore_chat", { chatId }),
+  answer: (id: string, value: AskAnswer) => invoke<null>("answer", { id, value }),
+  suggestCategories: (statementId: number | null = null) => invoke<Suggestion[]>("suggest_categories", { statementId }),
+  onTurn: async (onEvent: (event: TurnEvent) => void): Promise<UnlistenFn> => {
+    const stops = await Promise.all(TURN_EVENTS.map((name) => listen<TurnEvent>(name, (e) => onEvent(e.payload))));
+    return () => stops.forEach((stop) => stop());
+  },
+  onAsk: (onAsk: (ask: ChatQuestion) => void): Promise<UnlistenFn> => listen<ChatQuestion>("ask", (e) => onAsk(e.payload)),
+  /** Answered, or its answer was stopped. */
+  onAskClosed: (onClosed: (id: string) => void): Promise<UnlistenFn> =>
+    listen<{ id: string }>("ask_closed", (e) => onClosed(e.payload.id)),
+  onOpenPage: (onOpen: (link: PageLink & { chatId: string }) => void): Promise<UnlistenFn> =>
+    listen<PageLink & { chatId: string }>("open_page", (e) => onOpen(e.payload)),
+
+  // `key` and `address`: typed, not saved yet.
+  listModels: (provider: Provider, key: string | null = null, address: string | null = null) =>
+    invoke<{ models: ModelInfo[]; problem: ChatError | null }>("list_models", { provider, key, address }),
+  testModel: (provider: Provider, model: string, key: string | null = null, address: string | null = null) =>
+    invoke<ModelTest>("test_model", { provider, model, key, address }),
+  /** Answers when the download has ended. */
+  pullModel: (model: string) => invoke<null>("pull_model", { model }),
+  cancelPull: () => invoke<null>("cancel_pull"),
+  /** In bytes. */
+  onPullProgress: (onProgress: (p: { model: string; done: number; total: number }) => void): Promise<UnlistenFn> =>
+    listen<{ model: string; done: number; total: number }>("pull_progress", (e) => onProgress(e.payload)),
+
+  setAssistant: (on: boolean, provider: Provider | null, model: string | null) =>
+    invoke<Settings>("set_assistant", { on, provider, model }),
+  setTuning: (tuning: Tuning) => invoke<Settings>("set_tuning", { tuning }),
+  setProviderOptions: (provider: Provider, set: { address?: string; window?: number; financeConsent?: boolean }) =>
+    invoke<Settings>("set_provider_options", { provider, ...set }),
+  setKey: (provider: Provider, key: string) => invoke<Settings>("set_key", { provider, key }),
+  clearKey: (provider: Provider) => invoke<Settings>("clear_key", { provider }),
+  /** The user chooses it in the system dialog. */
+  pickFolder: (purpose: "read" | "project" | "context") => invoke<Settings>("pick_folder", { purpose }),
+  /** What stays: this can only take away. */
+  setFolders: (folders: string[], sites: string[]) => invoke<Settings>("set_folders", { folders, sites }),
+  setAdvanced: (set: {
+    commandsEnabled?: boolean;
+    showContext?: boolean;
+    notifications?: boolean;
+    contextFolders?: ContextFolder[];
+    removeProjectFolder?: boolean;
+  }) => invoke<Settings>("set_advanced", set),
+  readProjectFolder: () => invoke<ProjectContent | null>("read_project_folder"),
+  trustProjectFolder: (trusted: boolean) => invoke<Settings>("trust_project_folder", { trusted }),
+
+  listSkills: () => invoke<Skill[]>("list_skills"),
+  readSkill: (id: string) => invoke<SkillText>("read_skill", { id }),
+  /** id null: a new one. A new name renames it. `changedOutside`: nothing was written. */
+  writeSkill: (id: string | null, name: string, text: string, version: string | null) =>
+    invoke<{ id: string; version: string; changedOutside: boolean }>("write_skill", { id, name, text, version }),
+  deleteSkill: (id: string) => invoke<null>("delete_skill", { id }),
+  restoreSkill: (id: string) => invoke<null>("restore_skill", { id }),
+
+  listLibrary: (a: { search?: string; kind?: LibraryKind; offset: number; limit: number }) =>
+    invoke<{ items: LibraryItem[]; total: number }>("list_library", a),
+  readLibrary: (id: number) => invoke<LibraryItem & { content: unknown }>("read_library", { id }),
+  saveLibrary: (item: Pick<LibraryItem, "title" | "kind" | "origin" | "asOf" | "chatId"> & { content: unknown }) =>
+    invoke<LibraryItem>("save_library", item),
+  renameLibrary: (id: number, title: string) => invoke<null>("rename_library", { id, title }),
+  deleteLibrary: (id: number) => invoke<null>("delete_library", { id }),
+  restoreLibrary: (id: number) => invoke<null>("restore_library", { id }),
+  exportLibrary: (id: number) => invoke<{ path: string } | null>("export_library", { id }),
+  readPicture: (from: { fileId: number } | { path: string }) => invoke<Picture>("read_picture", from),
+  savePicture: (picture: Picture) => invoke<{ fileId: number }>("save_picture", picture),
+
+  openPath: (path: string) => invoke<null>("open_path", { path }),
+  whichExist: (paths: string[]) => invoke<string[]>("which_exist", { paths }),
+  loadRemoteImage: (url: string, from: { chatId?: string; libraryId?: number }) =>
+    invoke<Picture>("load_remote_image", { url, ...from }),
+  listChangedFiles: () => invoke<FileCopy[]>("list_changed_files"),
 
   /** Sent by Rust after each change, whoever made it. */
   onDataChanged: (onChange: (areas: Area[]) => void): Promise<UnlistenFn> =>

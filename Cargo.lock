@@ -6775,7 +6775,9 @@ dependencies = [
 name = "zanto-desktop"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
  "reqwest",
+ "schemars 1.2.1",
  "semver",
  "serde",
  "serde_json",

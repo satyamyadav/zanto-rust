@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use zanto_core::config::{clear_api_key, Provider, SUPPORTED};
 use zanto_core::context::validate_skill_name;
+use zanto_core::keys;
+use zanto_core::models::Provider;
 use zanto_core::rusqlite::{self, params, Connection};
 use zanto_core::settings::{FileState, Settings};
 use zanto_core::store::{file_time, free_path, open_checked, take_turn, OpenError};
@@ -641,9 +642,9 @@ fn prepare_delete(
 }
 
 fn delete_keys() -> Result<(), String> {
-    SUPPORTED.iter().try_for_each(|p| {
-        clear_api_key(Provider(*p)).map_err(|e| format!("The keychain can't be changed: {e}"))
-    })
+    Provider::ALL
+        .into_iter()
+        .try_for_each(|p| keys::clear(p).map_err(|e| format!("The keychain can't be changed: {e}")))
 }
 
 /// Called before the database is opened. Until everything is gone, the data must stay
