@@ -1073,7 +1073,7 @@ fn a_huge_table_is_refused_quickly() {
 
 /// All that matters of an answer in one line: "ask year", "unreadable_rows: …", or
 /// "verified -5.00 +20.00, 1 pending".
-fn said(table: &Table, kind: &str, choices: &str) -> String {
+pub(super) fn said(table: &Table, kind: &str, choices: &str) -> String {
     let (kind, currency) = kind.split_once(' ').unwrap();
     let choices: Choices = serde_json::from_str(choices).unwrap();
     let s = match read(table, &choices, kind == "card", currency) {

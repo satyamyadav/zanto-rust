@@ -1,7 +1,7 @@
 //! Which payment a line of text belongs to. A wrong name is worse than a short one: text that
 //! isn't surely part of a payment stays out of its name.
 
-use super::{is_amount, Cell, Kind, Line, Raw};
+use super::*;
 
 /// Lines of text next to a payment, without anything else between them.
 struct Run {
@@ -277,4 +277,78 @@ pub(super) fn owners(
     });
     let is_unsure = goes_on || (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
     (owner, is_unsure)
+}
+
+/// Puts the wrapped names together. For each line the payment it is a part of, and whether some
+/// names may be incomplete.
+pub(super) fn join(r: &Reader, kinds: &[Kind], raws: &mut [Raw]) -> (Vec<Option<usize>>, bool) {
+    let (table, grid, fields) = (r.table, &r.grid, &r.fields);
+    // Wrapped descriptions, in the order they are printed.
+    let (mut owners, mut is_name_unsure) = owners(&grid.lines, kinds, raws, table.is_pdf);
+    // Right above the header of the next table it can be the title of that one.
+    for (owner, at) in owners.iter_mut().zip(&grid.at) {
+        let is_above = table
+            .lines
+            .get(at + 1)
+            .is_some_and(|next| grid.is_header[at + 1] && next.page == table.lines[*at].page);
+        if owner.is_some() && is_above {
+            *owner = None;
+            is_name_unsure = true;
+        }
+    }
+    let text_column = |i: usize| {
+        // Some files leave the name empty and say only what kind of payment it is.
+        let used = [
+            Date,
+            Debit,
+            Credit,
+            Amount,
+            Balance,
+            Fee,
+            Currency,
+            Status,
+            BalanceMark,
+            Reference,
+        ];
+        let is_text = |c: &&String| {
+            c.contains(char::is_alphabetic) && c.contains(' ') && !is_date(c) && !is_amount(c)
+        };
+        let cells = grid.lines[i].1.iter().enumerate();
+        let mut cells = cells.filter(|(c, _)| !used.iter().any(|f| fields.get(f) == Some(c)));
+        cells
+            .find(|(_, c)| is_text(c))
+            .map_or("", |(_, c)| c.trim())
+    };
+    let mut lines_of: Vec<Vec<usize>> = raws.iter().map(|r| (r.first..=r.at).collect()).collect();
+    for (i, owner) in owners.iter().enumerate() {
+        if let Some(k) = *owner {
+            lines_of[k].push(i);
+        }
+    }
+    for (raw, mut own_lines) in raws.iter_mut().zip(lines_of) {
+        own_lines.sort_unstable();
+        own_lines.dedup();
+        let own = std::mem::take(&mut raw.row.description);
+        let parts = own_lines.into_iter().map(|i| match i == raw.at {
+            true => own.as_str(),
+            false => cell(&grid.lines[i].1, fields.get(&Description)),
+        });
+        let mut name = parts
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if name.is_empty() && !table.is_pdf {
+            name = text_column(raw.at).to_string();
+        }
+        // Excel files mark a text with a leading "'".
+        raw.row.description = cut(name.trim_start_matches('\''), 500);
+    }
+    // Without a name, or with an amount in its place, it may belong to another table.
+    if table.is_pdf && raws.iter().any(|r| !r.row.description.is_empty()) {
+        for raw in raws.iter_mut() {
+            raw.is_total |= raw.row.description.is_empty() || is_amount(&raw.row.description);
+        }
+    }
+
+    (owners, is_name_unsure)
 }

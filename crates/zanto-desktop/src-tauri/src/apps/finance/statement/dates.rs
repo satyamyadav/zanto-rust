@@ -280,3 +280,109 @@ pub(super) fn month_before(date: &str) -> String {
         _ => date.to_string(),
     }
 }
+
+/// Gives each payment its date. True: the day comes before the month.
+pub(super) fn settle_dates(
+    r: &Reader,
+    raws: &mut [Raw],
+    around: &Surroundings,
+    out: &mut Statement,
+) -> Result<bool, Problem> {
+    let (table, choices, grid) = (r.table, r.choices, &r.grid);
+    let where_is = |line: &Line| r.where_is(line);
+    let years = &around.years;
+    // Day or month first, and the year if none is printed.
+    let read_dates = |day_first: bool, year: Option<i64>| -> Option<Reading> {
+        read_dates(
+            raws,
+            day_first,
+            around.period.as_ref(),
+            around.date.as_deref(),
+            year,
+        )
+    };
+    // An answer counts only for a year that the file doesn't print itself.
+    let year = choices.year.filter(|y| {
+        years
+            .iter()
+            .max()
+            .is_none_or(|newest| newest.abs_diff(*y) <= 1)
+    });
+    let reading_of = |day_first: bool| {
+        read_dates(day_first, None)
+            .filter(|r| !r.needs_year)
+            .or_else(|| read_dates(day_first, year))
+    };
+    let readings: Vec<(bool, Reading)> = [true, false]
+        .into_iter()
+        .filter_map(|d| Some((d, reading_of(d)?)))
+        .collect();
+    let mut fitting: Vec<&(bool, Reading)> = readings.iter().filter(|(_, r)| r.in_period).collect();
+    if fitting.is_empty() {
+        fitting = readings.iter().collect();
+    }
+    let reading = match fitting.as_slice() {
+        [] => {
+            return problem(
+                "mixed_dates",
+                "The dates in this file mix two styles: day first and month first.",
+            )
+        }
+        [(_, a), (_, b)] if a.dates != b.dates => choices
+            .day_first
+            .and_then(|d| {
+                fitting
+                    .iter()
+                    .find(|(day_first, _)| *day_first == d)
+                    .copied()
+            })
+            .unwrap_or_else(|| {
+                out.asks.push("dayFirst");
+                fitting[0]
+            }),
+        _ => fitting[0],
+    };
+    if reading.1.needs_year {
+        let without =
+            |r: &&Raw| !r.not_booked && date_with_year(&r.date, reading.0).is_some_and(|d| !d.1);
+        if raws.iter().any(|r| !r.not_booked && !without(&r)) {
+            let line = raws.iter().find(without).map_or(0, |r| r.at);
+            let line = where_is(grid.lines[line].0);
+            return r.refuse(&[format!("{line}: the date has no year")]);
+        }
+        out.asks.push("year");
+    }
+    if !table.is_pdf {
+        // Excel turns some dates of a text into real ones, with day and month the wrong way round.
+        let is_real = |r: &&Raw| r.date.len() == 10 && r.date.as_bytes()[4] == b'-';
+        let is_text = |r: &&Raw| r.date.contains('/') || r.date.contains('.');
+        if let Some(text) = raws
+            .iter()
+            .find(is_text)
+            .filter(|_| raws.iter().any(|r| is_real(&r)))
+        {
+            if raws
+                .iter()
+                .filter(is_real)
+                .all(|r| r.date[8..].parse::<u32>().is_ok_and(|d| d <= 12))
+            {
+                return problem(
+                    "mixed_dates",
+                    format!(
+                        "Some dates are real dates and others are text, like in {}, so day and month can be the wrong way round. Take the CSV or PDF of this statement from your bank instead.",
+                        where_is(grid.lines[text.at].0)
+                    ),
+                );
+            }
+        }
+    }
+    if !matches!(readings.as_slice(), [(_, a), (_, b)] if a.dates == b.dates) {
+        out.used.day_first = Some(reading.0);
+    }
+    out.period = reading.1.period.clone();
+    for (raw, date) in raws.iter_mut().zip(&reading.1.dates) {
+        raw.row.date = date.clone();
+    }
+
+    Ok(reading.0)
+}
