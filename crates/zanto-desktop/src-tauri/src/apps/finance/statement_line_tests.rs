@@ -1693,6 +1693,13 @@ fn a_balance_below_the_table_moves_no_amount() {
     assert!(found.contains(" +88.65 "), "{found}");
 }
 
+#[test]
+fn a_guessed_day_is_told_beside_another_date() {
+    let file = "Date,Value Date,Details,Debit,Credit,Balance\n2026-04-01,2026-04-01,Alpha,20.00,,980.00\n,2026-04-03,Bravo,,50.00,1030.00\n2026-04-05,2026-04-04,Charlie,30.00,,1000.00\n";
+    let found = told("csv", "bank USD", file, "{}");
+    assert!(found.contains("1 payment without a date"), "{found}");
+}
+
 /// Rules that nothing else here would miss.
 #[test]
 fn an_excuse_never_hides_a_payment() {

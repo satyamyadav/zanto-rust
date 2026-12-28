@@ -401,7 +401,7 @@ pub(super) fn settle_dates(
             let mut days = reading.dates.iter().map(year);
             days.all(|day| years.iter().any(|y| y.abs_diff(day) <= 1))
         };
-        if fitting.iter().any(|f| is_near(&f)) {
+        if fitting.iter().any(|f| is_near(f)) {
             fitting.retain(is_near);
         } else {
             // "13/12/26" and "14/12/26" are a day apart, and no year.

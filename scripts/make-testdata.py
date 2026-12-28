@@ -57,7 +57,7 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Except for `public/`, `blind/`, `blind2/`, `blind3/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
 `scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
@@ -70,6 +70,9 @@ Except for `public/`, `blind/`, `blind2/`, `blind3/` and `cases/`, `scripts/make
 - `blind2/`: the same by a second tester. A few invented names were replaced before they were added here.
 - `blind3/`: the same by a third tester. Only the form of the answers was changed: `ask` and `refused` without
   their reason, and the answer to a question as zanto takes it.
+- `blind4/`: the same by a fourth tester. Only the form was changed: `or` holds what the tester allows as well, a balance
+  that no line prints is null, a line of 0.00 is left out where the tester allows both, and payments that a file prints
+  in sections are in that order. A file with a mistake (`FAULT`) may have any outcome but `checked`.
 - `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
@@ -571,7 +574,7 @@ BANKS = {
         ("2026-11-02", "ONLINE PAYMENT THANK YOU", 61240), ("2026-10-22", "ZORBLAT MARKET", -8450),
         ("2026-11-05", "FIZZWOCK CAFE", -875), ("2026-11-16", "BUMBLEPAGE BOOKS", -5000), ("2026-11-19", "LATE FEE", -3500)]),
     # Several checks in one line of the page: only refused.
-    "us-checks-side-by-side.pdf": ("checking", "USD", "refused:unreadable_rows", None, None, []),
+    "us-checks-side-by-side.pdf": ("checking", "USD", "refused:side_by_side", None, None, []),
     "us-additions-subtractions.pdf": ("checking", "USD", "checked", 120411, 247081, [
         ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000), ("2026-11-20", "TRANSFER FROM SAVINGS", 15000),
         ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "CHECK 1042", -12500),

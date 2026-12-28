@@ -777,8 +777,12 @@ fn doubt_days(r: &Reader, out: &mut Sorted) {
         let (own, other) = days(r);
         own.is_none() || own == other
     });
-    if is_twice {
-        let is_wrong = |r: &&Raw| days(r).1.is_some_and(|d| d != r.date) && !r.not_booked;
+    // Only a page prints a day once for all its payments.
+    if is_twice || !r.table.is_pdf {
+        let is_wrong = |r: &&Raw| {
+            let (own, other) = days(r);
+            own.is_none() && other.is_some_and(|d| d != r.date) && !r.not_booked
+        };
         out.day_from_above = raws.iter().filter(is_wrong).map(|r| r.at).collect();
     }
     // "Total Energies" can be a payment.
