@@ -1,11 +1,36 @@
-//! Chats and answers: 2c fills this (spec 02, sections 4, 8 and 9). Progress goes to the window
-//! as the events of `TurnEvent::message`.
+//! Chats and answers (02 sections 4, 8 and 9). Progress goes to the window as the events of
+//! `TurnEvent::message`.
 
-use super::not_ready;
+use super::base::Base;
+use super::files::Picked;
+use super::models::ollama;
+use super::{changed, Area};
+use crate::apps::finance::assistant as finance;
+use crate::assistant::AppTools;
+use crate::interaction::Questions;
+use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
-use zanto_core::chat::{Attachment, ChatInfo, Msg};
-use zanto_core::models::Provider;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tokio::sync::Semaphore;
+use zanto_core::ask::{Answer, Ask, Interactor};
+use zanto_core::chat::{
+    consent_question, run_again, run_turn, Attachment, Cancel, ChatError, ChatInfo, ChatState,
+    Model, Msg, Stop, Turn, TurnEvent, TurnEvents, UserInput,
+};
+use zanto_core::context::{load_context, read_skill_in, SkillScope};
+use zanto_core::models::{
+    client_for, usual_window, ModelClient, ModelInfo, ModelRef, ModelRequest, ModelStream,
+    Provider, MEMORY_LIMIT,
+};
+use zanto_core::permissions::PermissionGuard;
+use zanto_core::settings::Settings;
+use zanto_core::store::{Row, Store, StoreError};
+use zanto_core::tools::{ToolSet, ToolSource};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,51 +63,433 @@ pub struct Retry {
     pub can_undo: bool,
 }
 
+struct Running {
+    stop: Stop,
+    state: ChatState,
+}
+
+/// The answers being given, by chat: one per chat.
+static RUNNING: LazyLock<Mutex<HashMap<String, Running>>> = LazyLock::new(Mutex::default);
+/// Three at once, the others wait.
+static SLOTS: Semaphore = Semaphore::const_new(3);
+
+/// One for the whole program: it remembers what was allowed in each chat.
+pub(super) fn guard(base: &Base) -> Arc<PermissionGuard> {
+    static GUARD: OnceLock<Arc<PermissionGuard>> = OnceLock::new();
+    GUARD
+        .get_or_init(|| Arc::new(PermissionGuard::new(base.settings.clone())))
+        .clone()
+}
+
+fn set_state(chat_id: &str, state: ChatState) {
+    if let Some(running) = RUNNING.lock().unwrap().get_mut(chat_id) {
+        running.state = state;
+    }
+}
+
+fn info(mut chat: ChatInfo) -> ChatInfo {
+    if let Some(running) = RUNNING.lock().unwrap().get(&chat.id) {
+        chat.state = running.state;
+    }
+    chat
+}
+
+/// Sends the events to the window. Text is joined for 30 ms, so that a fast model doesn't
+/// flood it.
+struct Window<R: Runtime> {
+    app: AppHandle<R>,
+    held: Arc<Mutex<Option<(Value, String)>>>,
+}
+
+fn flush<R: Runtime>(app: &AppHandle<R>, held: &mut Option<(Value, String)>) {
+    if let Some((mut data, text)) = held.take() {
+        data["text"] = text.into();
+        let _ = app.emit("turn_text", data);
+    }
+}
+
+impl<R: Runtime> TurnEvents for Window<R> {
+    fn send(&self, turn: &Turn, event: TurnEvent) {
+        let mut held = self.held.lock().unwrap();
+        if let TurnEvent::Text { text } = &event {
+            if let Some((_, so_far)) = held.as_mut() {
+                so_far.push_str(text);
+                return;
+            }
+            *held = Some((event.message(turn).1, text.clone()));
+            let (app, held) = (self.app.clone(), self.held.clone());
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                flush(&app, &mut held.lock().unwrap());
+            });
+            return;
+        }
+        flush(&self.app, &mut held);
+        let (name, data) = event.message(turn);
+        if let Err(e) = self.app.emit(&name, data) {
+            eprintln!("the window was not told: {e}");
+        }
+    }
+}
+
+/// The queue of questions, and the mark "needs you" meanwhile.
+struct Asking(Arc<Questions>);
+
+#[async_trait]
+impl Interactor for Asking {
+    async fn ask(&self, from: Option<&Turn>, ask: Ask) -> Answer {
+        let chat = from.map(|t| t.chat_id.as_str()).unwrap_or_default();
+        set_state(chat, ChatState::NeedsYou);
+        let answer = self.0.ask(from, ask).await;
+        set_state(chat, ChatState::Running);
+        answer
+    }
+}
+
+/// For a provider without a key: the question is saved, and the answer says why.
+struct Refuses(ChatError);
+
+#[async_trait]
+impl ModelClient for Refuses {
+    async fn models(&self) -> Result<Vec<ModelInfo>, ChatError> {
+        Err(self.0.clone())
+    }
+    async fn stream(&self, _: ModelRequest) -> Result<ModelStream, ChatError> {
+        Err(self.0.clone())
+    }
+}
+
+fn skill(settings: &Settings, name: Option<&str>) -> Option<String> {
+    let (scope, name) = name?.split_once(':')?;
+    let project = settings.project_folder.as_ref();
+    let skill = match scope {
+        "own" => read_skill_in(SkillScope::Global, None, name),
+        "folder" => {
+            let folder = project.filter(|p| p.trusted == Some(true))?;
+            read_skill_in(SkillScope::Project, Some(&folder.path), name)
+        }
+        _ => None,
+    };
+    skill.map(|s| s.body)
+}
+
+fn model_of(settings: &Settings, chat: &ChatInfo) -> Result<ModelRef, String> {
+    let own = chat.provider.zip(chat.model.clone());
+    let own = own.map(|(provider, model)| ModelRef { provider, model });
+    settings
+        .assistant
+        .on
+        .then(|| own.or_else(|| settings.model()))
+        .flatten()
+        .ok_or_else(|| "The assistant isn't set up yet.".to_string())
+}
+
+fn text(e: StoreError) -> String {
+    match e {
+        StoreError::NotFound(_) => "This chat doesn't exist any more.".into(),
+        e => e.to_string(),
+    }
+}
+
+/// Start the answer to a new question, or to the last one again. Gives the id of the turn.
+fn start<R: Runtime>(
+    app: AppHandle<R>,
+    chat_id: String,
+    input: UserInput,
+    again: bool,
+) -> Result<String, String> {
+    let base = app.state::<Base>();
+    let store = base.chats()?;
+    let settings = base.settings.get();
+    let chat = store.chat_info(&chat_id).map_err(text)?;
+    let model = model_of(&settings, &chat)?;
+    let flags = Arc::new(store.flags(&chat_id).map_err(text)?);
+    let (stop, cancel) = Cancel::new();
+    let events = Arc::new(Window {
+        app: app.clone(),
+        held: Arc::default(),
+    });
+    let asking = Arc::new(Asking(app.state::<Arc<Questions>>().inner().clone()));
+    let turn = Turn::new(chat_id.clone(), cancel.clone(), flags, asking, events);
+    let turn_id = turn.turn_id.clone();
+    {
+        let mut running = RUNNING.lock().unwrap();
+        if running.contains_key(&chat_id) {
+            return Err("The assistant is still answering in this chat.".into());
+        }
+        let now = Running {
+            stop,
+            state: ChatState::Running,
+        };
+        running.insert(chat_id.clone(), now);
+    }
+    changed(&app, Area::Chats);
+    tauri::async_runtime::spawn(async move {
+        answer(&app, turn, model, settings, chat.skill, input, again).await;
+        RUNNING.lock().unwrap().remove(&chat_id);
+        changed(&app, Area::Chats);
+    });
+    Ok(turn_id)
+}
+
+async fn answer<R: Runtime>(
+    app: &AppHandle<R>,
+    turn: Turn,
+    model: ModelRef,
+    settings: Settings,
+    chosen: Option<String>,
+    mut input: UserInput,
+    again: bool,
+) {
+    let _slot = match SLOTS.try_acquire() {
+        Ok(slot) => Some(slot),
+        Err(_) => {
+            set_state(&turn.chat_id, ChatState::Waiting);
+            turn.send(TurnEvent::Notice(zanto_core::chat::Notice {
+                kind: zanto_core::chat::NoticeKind::WaitingForAnotherChat,
+                text: None,
+            }));
+            let slot = tokio::select! {
+                () = turn.cancel.wait() => None,
+                slot = SLOTS.acquire() => slot.ok(),
+            };
+            set_state(&turn.chat_id, ChatState::Running);
+            slot
+        }
+    };
+    let base = app.state::<Base>();
+    let Ok(store) = base.chats() else { return };
+    let local = (model.provider == Provider::Ollama).then(|| ollama(&settings, None));
+    let mut info = ModelInfo::default();
+    let mut window = usual_window(model.provider);
+    if let Some(local) = &local {
+        let shown = tokio::select! {
+            () = turn.cancel.wait() => None,
+            shown = tokio::time::timeout(Duration::from_secs(10), local.show(&model.model)) => {
+                shown.ok().and_then(Result::ok)
+            }
+        };
+        info = shown.unwrap_or_default();
+        let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
+        window = wanted
+            .clamp(4096, 131_072)
+            .min(info.window.unwrap_or(usize::MAX));
+    }
+    let client = client_for(&settings, model.provider).unwrap_or_else(|e| Box::new(Refuses(e)));
+    let tools: Arc<dyn ToolSource> = app.state::<Arc<AppTools>>().inner().clone();
+    let tools = ToolSet::for_chat(guard(&base), &info, vec![tools], finance::is_statement);
+    input.skill = skill(&settings, chosen.as_deref());
+    let context = load_context(&settings.context_folders);
+    input.context = (!context.is_empty()).then_some(context);
+    let name = model.model.clone();
+    let mut with = Model::new(
+        client.as_ref(),
+        model.provider,
+        name,
+        window,
+        &base.settings,
+    );
+    with.remote = info.remote;
+    match again {
+        true => run_again(&turn, &with, store, &tools, input).await,
+        false => run_turn(&turn, &with, store, &tools, input).await,
+    };
+    // A tool may have changed something.
+    changed(app, Area::Finance);
+    if let Some(local) = local.filter(|_| !info.remote) {
+        let _ = local.unload_above(&model.model, MEMORY_LIMIT).await;
+    }
+}
+
 /// Without a chat: a new one. Answers at once.
 #[tauri::command]
-pub async fn send_message(
+pub async fn send_message<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
+    picked: State<'_, Picked>,
     chat_id: Option<String>,
     text: String,
     attachments: Vec<Attachment>,
     looking_at: Option<Value>,
 ) -> Result<Sent, String> {
-    not_ready((chat_id, text, attachments, looking_at))
+    let store = base.chats()?;
+    let paths: Vec<PathBuf> = attachments
+        .iter()
+        .filter_map(|a| a.path.clone().map(PathBuf::from))
+        .collect();
+    // Only files that the user picked or dropped.
+    for path in &paths {
+        picked.check(path)?;
+    }
+    let chat_id = match chat_id {
+        Some(id) => id,
+        None => new_chat(store, &base.settings.get())?,
+    };
+    for path in paths {
+        guard(&base).grant(&chat_id, path);
+    }
+    let input = UserInput {
+        text,
+        attachments,
+        looking_at,
+        ..Default::default()
+    };
+    let turn_id = start(app, chat_id.clone(), input, false)?;
+    Ok(Sent { chat_id, turn_id })
+}
+
+/// A new chat takes the model and skill used last.
+fn new_chat(store: &Store, settings: &Settings) -> Result<String, String> {
+    let model = settings
+        .model()
+        .ok_or("The assistant isn't set up yet.".to_string())?;
+    let session = zanto_core::store::Session::new("", "default");
+    store.save_session(&session).map_err(text)?;
+    store.set_model(&session.id, &model).map_err(text)?;
+    if let Some(skill) = &settings.last_skill {
+        store.set_skill(&session.id, skill).map_err(text)?;
+    }
+    Ok(session.id)
+}
+
+/// The tools of a part of a chat that changed something: finance, and files.
+fn changes(rows: &[Row]) -> (bool, usize) {
+    let tools = AppTools.defs();
+    let finance = |name: &str| {
+        !["ask", "open_page"].contains(&name)
+            && tools.iter().any(|d| d.name == name && !d.read_only)
+    };
+    let used: Vec<String> = rows
+        .iter()
+        .filter_map(|r| r.meta.as_ref()?["tools"].as_array())
+        .flatten()
+        .filter(|t| t["ok"] == true)
+        .filter_map(|t| t["name"].as_str().map(str::to_string))
+        .collect();
+    let files = used
+        .iter()
+        .filter(|n| *n == "write_file" || *n == "edit_file");
+    (used.iter().any(|n| finance(n)), files.count())
 }
 
 /// `changes`: what to do with changes that the answer made: `undo`, `keep`, or none to be told.
 #[tauri::command]
-pub async fn retry_turn(chat_id: String, changes: Option<String>) -> Result<Retry, String> {
-    not_ready((chat_id, changes))
+pub async fn retry_turn<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
+    chat_id: String,
+    changes: Option<String>,
+) -> Result<Retry, String> {
+    if RUNNING.lock().unwrap().contains_key(&chat_id) {
+        return Err("The assistant is still answering in this chat.".into());
+    }
+    let store = base.chats()?;
+    let mut rows = store.rows(&chat_id).map_err(text)?;
+    let at = rows
+        .iter()
+        .rposition(|r| r.role == "user")
+        .ok_or("There is nothing to try again.")?;
+    let after = rows.split_off(at + 1);
+    let question = Msg::from(rows.pop().expect("the question"));
+    let turn_ids: Vec<String> = question.turn_id.iter().cloned().collect();
+    let (in_finance, files) = self::changes(&after);
+    let done = match in_finance {
+        true => Some(finance::changed_by(base.data()?, &turn_ids)?),
+        false => None,
+    };
+    let count = files + done.as_ref().map_or(0, |d| d.count);
+    let can_undo = files == 0 && done.as_ref().is_none_or(|d| d.can_undo);
+    match changes.as_deref() {
+        None if count > 0 => {
+            return Ok(Retry {
+                turn_id: None,
+                changes: count,
+                can_undo,
+            })
+        }
+        Some("undo") if count > 0 => {
+            if !can_undo {
+                return Err("The changes can't be undone any more.".into());
+            }
+            finance::undo_all_by(base.data()?, &turn_ids)?;
+            changed(&app, Area::Finance);
+        }
+        _ => {}
+    }
+    store
+        .delete_after(&chat_id, question_position(store, &chat_id, question.id)?)
+        .map_err(text)?;
+    let input = UserInput {
+        text: question.text,
+        attachments: question.attachments,
+        ..Default::default()
+    };
+    for path in input.attachments.iter().filter_map(|a| a.path.as_ref()) {
+        guard(&base).grant(&chat_id, path.into());
+    }
+    let turn_id = start(app, chat_id, input, true)?;
+    Ok(Retry {
+        turn_id: Some(turn_id),
+        changes: 0,
+        can_undo: true,
+    })
+}
+
+fn question_position(store: &Store, chat_id: &str, id: i64) -> Result<usize, String> {
+    let rows = store.rows(chat_id).map_err(text)?;
+    let row = rows.iter().find(|r| r.id == id);
+    Ok(row.ok_or("There is nothing to try again.")?.position)
 }
 
 #[tauri::command]
 pub async fn stop_turn(chat_id: String) -> Result<(), String> {
-    not_ready(chat_id)
+    stop(&chat_id);
+    Ok(())
+}
+
+fn stop(chat_id: &str) {
+    if let Some(running) = RUNNING.lock().unwrap().get(chat_id) {
+        running.stop.stop();
+    }
 }
 
 #[tauri::command]
 pub async fn list_chats(
+    base: State<'_, Base>,
     archived: bool,
     search: Option<String>,
     offset: usize,
     limit: usize,
 ) -> Result<ChatList, String> {
-    not_ready((archived, search, offset, limit))
+    let (chats, total) = base
+        .chats()?
+        .list_chats(archived, search.as_deref(), offset, limit)
+        .map_err(text)?;
+    Ok(ChatList {
+        chats: chats.into_iter().map(info).collect(),
+        total,
+    })
 }
 
 /// The newest, or those before the message `before`.
 #[tauri::command]
 pub async fn read_chat(
+    base: State<'_, Base>,
     chat_id: String,
     before: Option<i64>,
     limit: usize,
 ) -> Result<Messages, String> {
-    not_ready((chat_id, before, limit))
+    let store = base.chats()?;
+    let (messages, has_more) = store.read_chat(&chat_id, before, limit).map_err(text)?;
+    Ok(Messages { messages, has_more })
 }
 
 /// Change only what is given. An empty `skill` takes it away.
 #[tauri::command]
-pub async fn update_chat(
+#[allow(clippy::too_many_arguments)] // the names of the command
+pub async fn update_chat<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
     chat_id: String,
     title: Option<String>,
     archived: Option<bool>,
@@ -90,15 +497,97 @@ pub async fn update_chat(
     model: Option<String>,
     skill: Option<String>,
 ) -> Result<ChatInfo, String> {
-    not_ready((chat_id, title, archived, provider, model, skill))
+    let store = base.chats()?;
+    if let Some((provider, model)) = provider.zip(model.filter(|m| !m.is_empty())) {
+        // The history goes along to the new model.
+        let chat = store.chat_info(&chat_id).map_err(text)?;
+        let settings = base.settings.get();
+        if chat.saw_finance
+            && settings.is_online(provider)
+            && !settings.finance_consent.contains(&provider)
+        {
+            let questions = app.state::<Arc<Questions>>().inner().clone();
+            if questions.ask(None, consent_question(provider)).await != Answer::Yes {
+                return Err("Finance data may not be sent there.".into());
+            }
+            base.settings.update(|s| s.finance_consent.push(provider))?;
+        }
+        let model = ModelRef { provider, model };
+        store.set_model(&chat_id, &model).map_err(text)?;
+    }
+    if let Some(title) = title {
+        store.set_title(&chat_id, title.trim()).map_err(text)?;
+    }
+    if let Some(archived) = archived {
+        store.set_archived(&chat_id, archived).map_err(text)?;
+    }
+    if let Some(skill) = skill {
+        store.set_skill(&chat_id, &skill).map_err(text)?;
+    }
+    changed(&app, Area::Chats);
+    Ok(info(store.chat_info(&chat_id).map_err(text)?))
 }
 
 #[tauri::command]
-pub async fn delete_chat(chat_id: String) -> Result<(), String> {
-    not_ready(chat_id)
+pub async fn delete_chat<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
+    chat_id: String,
+) -> Result<(), String> {
+    stop(&chat_id);
+    base.chats()?.trash_chat(&chat_id).map_err(text)?;
+    guard(&base).forget_chat(&chat_id);
+    changed(&app, Area::Chats);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn restore_chat(chat_id: String) -> Result<(), String> {
-    not_ready(chat_id)
+pub async fn restore_chat<R: Runtime>(
+    app: AppHandle<R>,
+    base: State<'_, Base>,
+    chat_id: String,
+) -> Result<(), String> {
+    base.chats()?.restore_chat(&chat_id).map_err(text)?;
+    changed(&app, Area::Chats);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zanto_core::chat::instruction_tokens;
+    use zanto_core::settings::SettingsFile;
+
+    #[test]
+    fn try_again_knows_what_changed() {
+        let row = |name: &str, ok: bool| Row {
+            id: 1,
+            position: 1,
+            role: "assistant".into(),
+            message: None,
+            meta: Some(serde_json::json!({"tools": [{"name": name, "ok": ok}]})),
+        };
+        assert_eq!(changes(&[row("add_transaction", true)]), (true, 0));
+        assert_eq!(changes(&[row("add_transaction", false)]), (false, 0));
+        assert_eq!(
+            changes(&[row("find_transactions", true), row("ask", true)]),
+            (false, 0)
+        );
+        assert_eq!(changes(&[row("write_file", true)]), (false, 1));
+    }
+
+    #[test]
+    fn a_new_chats_instructions_stay_under_3000_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = Arc::new(SettingsFile::open(dir.path().join("settings.json")));
+        let guard = Arc::new(PermissionGuard::new(file));
+        let tools = ToolSet::for_chat(
+            guard,
+            &ModelInfo::default(),
+            vec![Arc::new(AppTools)],
+            finance::is_statement,
+        );
+        let tokens = instruction_tokens(&tools, &Default::default());
+        assert!(tokens <= 3000, "{tokens}");
+    }
 }
