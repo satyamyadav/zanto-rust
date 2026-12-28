@@ -583,4 +583,11 @@ async fn a_search_totals_all_matches_and_points_to_the_category() {
         some.contains("21 payments found") && some.contains("category Eating out has 20"),
         "{some}"
     );
+    // "utility" is the category Utilities.
+    let args = json!({ "ids": [t.id("Bistro")], "category": "Utilities" });
+    t.f.0.action(&t.f.1, "set_category", args).unwrap();
+    let none = t
+        .ok("find_transactions", json!({ "text": "utility" }))
+        .await;
+    assert!(none.contains("category Utilities has 1 payments"), "{none}");
 }
