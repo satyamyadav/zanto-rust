@@ -931,6 +931,72 @@ fn a_last_name_above_a_balance_is_not_cut_in_silence() {
 }
 
 #[test]
+fn an_amount_with_its_direction_is_no_part_of_a_name() {
+    let row = |y: f64, date, name, amount| [(30.0, y, date), (115.0, y, name), (335.0, y, amount)];
+    let mut first = row(40.0, "Txn Date", "Details", ">Amount").to_vec();
+    first.extend(row(60.0, "Jan 6, 2026", "Alpha", ">90.93 DR"));
+    first.push((115.0, 71.0, "Alpha street"));
+    first.extend(row(91.0, "Jan 7, 2026", "Bravo", ">68.00 DR"));
+    first.push((115.0, 102.0, "Bravo street"));
+    let notes = |rest: &'static str| {
+        let mut page = first.clone();
+        page.push((115.0, 113.0, rest));
+        let found = read(&pdf(&[page]), &Choices::default(), false, "USD");
+        found.map_err(|p| p.text).unwrap().notes.join(" ")
+    };
+    for lost in [
+        "2.99 CR PLONKA ZORBA",
+        "PLONKA ZORBA 2.99 CR",
+        "-2.99 PLONKA ZORBA",
+    ] {
+        assert!(notes(lost).contains("didn't read 1 line"), "{lost}");
+    }
+    assert!(!notes("12.50 EUR abroad").contains("didn't read"));
+}
+
+#[test]
+fn a_name_that_goes_on_alone_below_another_header_is_not_cut_in_silence() {
+    let row = |y: f64, x: [f64; 2], cells: [&'static str; 4]| {
+        let x = [x[0], x[1], 291.0, 299.0];
+        let cells = x.into_iter().zip(cells).filter(|c| !c.1.is_empty());
+        cells.map(move |(x, t)| (x, y, t)).collect::<Vec<_>>()
+    };
+    let mut first = row(
+        40.0,
+        [30.0, 108.0],
+        ["Txn Date", "Particulars", ">Amount", "Sign"],
+    );
+    first.extend(row(
+        52.0,
+        [30.0, 108.0],
+        ["01/08/2026", "PLONKA ZORBA", ">8.91", "DR"],
+    ));
+    first.extend(row(
+        64.0,
+        [30.0, 108.0],
+        ["", "PLONKB GLUGB", ">8.91", "DR"],
+    ));
+    first.extend(row(
+        76.0,
+        [30.0, 108.0],
+        ["15/08/2026", "PLONKC ZORBC", ">2130.20", "DR"],
+    ));
+    first.push((30.0, 88.0, "Page 1 of 2"));
+    let mut second = row(
+        52.0,
+        [164.0, 30.0],
+        ["Txn Date", "Particulars", ">Amount", "Sign"],
+    );
+    second.push((30.0, 63.0, "PLONKC BLATC 44347"));
+    second.push((30.0, 75.0, "Page 2 of 2"));
+    let found = read(&pdf(&[first, second]), &Choices::default(), false, "USD");
+    let found = found.map_err(|p| p.text).unwrap();
+    let is_whole = found.rows[2].description.ends_with("44347");
+    let is_told = found.notes.iter().any(|n| n == INCOMPLETE_NAMES);
+    assert!(is_whole || is_told, "{:?}", found.notes);
+}
+
+#[test]
 fn a_title_that_ends_in_card_is_that_of_a_card() {
     let text = |title: &str| {
         format!(

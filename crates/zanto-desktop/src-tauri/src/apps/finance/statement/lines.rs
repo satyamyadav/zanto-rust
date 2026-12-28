@@ -549,6 +549,14 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         // An amount and a balance beside each other are no words of a name.
         let has_money = |c: &&Cell| !numbers(r, &c.text).is_empty();
         let is_row = line.cells.iter().filter(has_money).count() > 1;
+        // "2.99 CR PLONKA ZORBA": with its direction it is a payment in one piece.
+        let is_paid = line.cells.iter().any(|c| {
+            let words: Vec<&str> = c.text.split_whitespace().collect();
+            let is_marked = |w: &[&str]| is_amount(w[0]) && only_mark(w[1]).is_some();
+            let is_minus = |w: &&&str| w.starts_with('-') && is_amount(w);
+            let mut ends = words.first().into_iter().chain(words.last());
+            words.windows(2).any(is_marked) || words.len() > 1 && ends.any(|w| is_minus(&w))
+        });
         let rest: Vec<_> = own.iter().filter(|a| !is_fitting(a)).collect();
         let whole = || {
             let text = text_of(line);
@@ -563,7 +571,13 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             Some(why) if !is_value(i) && (dated || !own.iter().all(is_excused)) => {
                 Outcome::Unread { why, dated: true }
             }
-            _ if (is_part || is_text) && !is_row && !(has_date && !own.is_empty()) => Outcome::Part,
+            _ if (is_part || is_text)
+                && !is_row
+                && !(is_paid && !own.is_empty())
+                && !(has_date && !own.is_empty()) =>
+            {
+                Outcome::Part
+            }
             _ if rest.is_empty() && whole() => Outcome::Unread {
                 why: quoted(),
                 dated,

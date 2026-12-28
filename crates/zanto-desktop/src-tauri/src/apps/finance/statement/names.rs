@@ -311,6 +311,18 @@ pub(super) fn join(r: &Reader, kinds: &[Kind], raws: &mut [Raw]) -> (Vec<Option<
             is_name_unsure = true;
         }
     }
+    // Below the header of another page, whose columns may stand elsewhere, a name can go on.
+    let last = raws.last().map_or(0, |r| r.at);
+    is_name_unsure |= (last + 1..grid.at.len()).any(|i| {
+        let is_below = grid.at[i] > 0 && grid.is_header[grid.at[i] - 1];
+        let name = cell(&grid.lines[i].1, fields.get(&Description));
+        !raws.is_empty()
+            && is_below
+            && matches!(kinds[i], Kind::Text)
+            && owners[i].is_none()
+            && !name.is_empty()
+            && !is_page_number(name)
+    });
     let text_column = |i: usize| {
         // Some files leave the name empty and say only what kind of payment it is.
         let used = [

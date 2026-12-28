@@ -1073,7 +1073,7 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
             // A file that prints no day twice may leave the second one out.
             let is_twin = |w: &[Row]| {
                 let dates = |r: &Row| r.cells.iter().filter(|c| is_day(c)).count();
-                let is_other = |r: &Row| r.position != row.position && dates(r) == dates(row);
+                let is_other = |r: &Row| r.line != row.line && dates(r) == dates(row);
                 w[0].date == w[1].date
                     && w[0].page == w[1].page
                     && w[0].line != w[1].line
