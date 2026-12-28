@@ -1,74 +1,85 @@
-/// End-to-end CLI tests. All but the first need Ollama on this computer, with the model
-/// named in `ZANTO_TEST_MODEL`, and are skipped by plain `cargo test`.
-///
-/// Run with: `ZANTO_TEST_MODEL=… cargo test -p zanto-cli -- --include-ignored`
+//! The program against a small fake Ollama of its own: no model is needed.
 use assert_cmd::Command;
-use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use tempfile::TempDir;
 
+/// Answers every question with "PONG". Returns its address.
+fn fake_ollama() -> String {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().map_while(Result::ok) {
+            let mut head = BufReader::new(stream.try_clone().unwrap());
+            let (mut first, mut line, mut length) = (String::new(), String::new(), 0);
+            head.read_line(&mut first).unwrap();
+            while head.read_line(&mut line).unwrap() > 2 {
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            head.read_exact(&mut vec![0; length]).unwrap();
+            let body = if first.contains("/api/chat") {
+                "{\"message\":{\"content\":\"PONG\"}}\n{\"done\":true}\n"
+            } else {
+                "{}"
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    address
+}
+
 struct Harness {
-    workspace: TempDir,
-    db_dir: TempDir,
+    folder: TempDir,
+    home: TempDir,
 }
 
 impl Harness {
     fn new() -> Self {
-        let workspace = TempDir::new().unwrap();
-        let db_dir = TempDir::new().unwrap();
-
+        let h = Harness {
+            folder: TempDir::new().unwrap(),
+            home: TempDir::new().unwrap(),
+        };
         let settings = serde_json::json!({
             "version": 1,
-            "assistant": {"on": true, "provider": "ollama",
-                          "model": std::env::var("ZANTO_TEST_MODEL").unwrap_or_default()},
-            "commands_enabled": true,
-            "folders": [workspace.path()],
-            "project_folder": {"path": workspace.path(), "trusted": null}
+            "assistant": {"on": true, "provider": "ollama", "model": "fake"},
+            "providers": {"ollama": {"address": fake_ollama()}},
         });
-        let file = workspace.path().join("settings.json");
-        fs::write(file, settings.to_string()).unwrap();
-
-        Self { workspace, db_dir }
+        std::fs::write(h.settings(), settings.to_string()).unwrap();
+        h
     }
 
-    fn db_path(&self) -> String {
-        self.db_dir
-            .path()
-            .join("test.db")
-            .to_str()
-            .unwrap()
-            .to_string()
+    fn settings(&self) -> std::path::PathBuf {
+        self.home.path().join("settings.json")
     }
 
-    fn cmd(&self) -> Command {
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let mut cmd = Command::cargo_bin("zanto").unwrap();
-        cmd.current_dir(self.workspace.path())
-            .env("ZANTO_DB", self.db_path())
-            .env("ZANTO_HOME", self.workspace.path())
-            // Yes to the one question that a change or a command asks.
-            .write_stdin("y\n");
-        cmd
-    }
-
-    fn stdout(&self, args: &[&str]) -> String {
-        let out = self.cmd().args(args).output().unwrap();
-        assert!(
-            out.status.success(),
-            "exit {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).to_string()
+        let out = cmd
+            .current_dir(self.folder.path())
+            .env("ZANTO_HOME", self.home.path())
+            .env("ZANTO_DB", self.home.path().join("zanto.db"))
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
     }
 }
 
 #[test]
 fn without_a_model_it_says_so_and_saves_nothing() {
     let h = Harness::new();
-    fs::remove_file(h.workspace.path().join("settings.json")).unwrap();
+    std::fs::remove_file(h.settings()).unwrap();
     let refused = |args: &[&str], text: &str| {
-        let out = h.cmd().args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(2), "{args:?}");
-        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        let (code, _, said) = h.run(args);
+        assert_eq!(code, Some(2), "{args:?}");
         assert!(said.contains(text), "{said}");
     };
     refused(&["hello"], "No model is set up.");
@@ -77,123 +88,24 @@ fn without_a_model_it_says_so_and_saves_nothing() {
         "ollama, anthropic",
     );
     refused(&["--model", "x", "hello"], "--provider");
-    assert_eq!(fs::read_dir(h.workspace.path()).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(h.folder.path()).unwrap().count(), 0);
 }
 
 #[test]
-#[ignore]
-fn one_shot_returns_output() {
+fn a_question_is_answered_and_its_session_handled() {
     let h = Harness::new();
-    let out = h.stdout(&["say the word PONG and nothing else"]);
-    assert!(
-        out.to_uppercase().contains("PONG"),
-        "expected PONG in output, got:\n{out}"
-    );
-}
+    let (code, out, err) = h.run(&["ping"]);
+    assert_eq!((code, out.as_str()), (Some(0), "PONG\n"), "{err}");
+    assert_eq!(std::fs::read_dir(h.folder.path()).unwrap().count(), 0);
 
-#[test]
-#[ignore]
-fn list_directory_tool_used() {
-    let h = Harness::new();
-    fs::write(h.workspace.path().join("probe.txt"), "sentinel").unwrap();
+    let (code, _, err) = h.run(&["-s", "nothing", "ping"]);
+    assert_eq!(code, Some(2), "{err}");
 
-    let out = h.stdout(&["list all files in the current working directory"]);
-    assert!(
-        out.to_lowercase().contains("probe"),
-        "expected 'probe' in output, got:\n{out}"
-    );
-}
-
-#[test]
-#[ignore]
-fn write_file_creates_file() {
-    let h = Harness::new();
-    let target = h.workspace.path().join("result.txt");
-
-    h.stdout(&["write the text HELLO to result.txt"]);
-
-    assert!(target.exists(), "result.txt was not created");
-    let content = fs::read_to_string(&target).unwrap();
-    assert!(
-        content.to_uppercase().contains("HELLO"),
-        "expected HELLO in file, got: {content}"
-    );
-}
-
-#[test]
-#[ignore]
-fn session_persists_across_runs() {
-    let h = Harness::new();
-
-    h.stdout(&["please remember the number 7741 for me"]);
-
-    // Get the session id from the list
-    let list = h.stdout(&["sessions", "list"]);
-    let session_id = list
-        .lines()
-        .nth(2)
-        .and_then(|line| line.split_whitespace().next())
-        .unwrap_or("")
-        .to_string();
-    assert!(!session_id.is_empty(), "no session id in:\n{list}");
-
-    let second = h.stdout(&[
-        "--session",
-        &session_id,
-        "what number did I ask you to remember?",
-    ]);
-    assert!(
-        second.contains("7741"),
-        "expected 7741 in answer, got:\n{second}"
-    );
-}
-
-#[test]
-#[ignore]
-fn new_flag_starts_fresh_session() {
-    let h = Harness::new();
-
-    h.stdout(&["hello"]);
-    h.stdout(&["--new", "hello again"]);
-
-    let list = h.stdout(&["sessions", "list"]);
-    let session_count = list
-        .lines()
-        .skip(2)
-        .filter(|l| !l.trim().is_empty())
-        .count();
-    assert!(session_count >= 2, "expected >= 2 sessions, got:\n{list}");
-}
-
-#[test]
-#[ignore]
-fn edit_file_modifies_content() {
-    let h = Harness::new();
-    let file = h.workspace.path().join("edit_target.txt");
-    fs::write(&file, "the original line\nsome other content\n").unwrap();
-
-    h.stdout(&["Use the edit_file tool to edit edit_target.txt: \
-         replace the exact string 'the original line' with 'the modified line'"]);
-
-    let content = fs::read_to_string(&file).unwrap();
-    assert!(
-        content.contains("the modified line"),
-        "expected file to contain 'the modified line', got:\n{content}"
-    );
-    assert!(
-        !content.contains("the original line"),
-        "expected 'the original line' to be removed, got:\n{content}"
-    );
-}
-
-#[test]
-#[ignore]
-fn shell_runs_command() {
-    let h = Harness::new();
-
-    let out = h.stdout(&["run the shell command: echo zanto-shell-test"]);
-    assert!(
-        out.contains("zanto-shell-test"),
-        "expected 'zanto-shell-test' in output, got:\n{out}"
-    );
+    // Without a terminal nothing is deleted without --yes.
+    let (code, _, err) = h.run(&["sessions", "clear"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("Delete 1 session(s)?"), "{err}");
+    let (code, out, _) = h.run(&["sessions", "clear", "--yes"]);
+    assert_eq!((code, out.as_str()), (Some(0), "Deleted 1 session(s).\n"));
+    assert_eq!(h.run(&["sessions", "list"]).1, "No sessions found.\n");
 }
