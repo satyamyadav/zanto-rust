@@ -21,32 +21,53 @@ pub(super) struct Surroundings {
     pub(super) cards: usize,
 }
 
-/// The number of each page and of all of them, where the page prints it: "Page 2 of 3".
-fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
-    let number = |w: &str| w.parse::<u32>().ok().filter(|n| (1..1000).contains(n));
-    let of = |line: &Line| {
-        let text = text_of(line).to_lowercase().replace('/', " / ");
-        let words: Vec<&str> = text.split_whitespace().collect();
-        let is_page = |w: &str| {
-            let w = w.trim_end_matches(['.', ':']);
-            ["page", "pag", "pg", "página", "pagina", "seite"].contains(&w)
-        };
-        let is_of = |w: &str| ["of", "/", "von", "de", "di", "sur"].contains(&w);
-        let full = words.windows(4).find_map(|w| {
-            let numbers = number(w[1]).zip(number(w[3]));
-            numbers.filter(|(n, all)| is_page(w[0]) && is_of(w[2]) && n <= all)
-        });
-        let alone = || match words[..] {
-            [a, b] if is_page(a) => number(b),
-            _ => None,
-        };
-        full.map(|(n, all)| (n, Some(all)))
-            .or_else(|| alone().map(|n| (n, None)))
+/// "Page 2 of 3", "P. 2/3", "Page no: 2 | 3": the number of a page and of all of them, and whether
+/// it says so. "2 of 3" can be a payment by instalments as well.
+pub(super) fn page_number(text: &str) -> Option<(u32, Option<u32>, bool)> {
+    let text = text.to_lowercase().replace(['/', '|'], " / ");
+    let words = text
+        .split_whitespace()
+        .map(|w| w.trim_matches(['.', ':', '-', '–', '#', '(', ')']));
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    let number = |i: usize| {
+        let n = words.get(i)?.parse::<u32>().ok();
+        n.filter(|n| (1..1000).contains(n))
     };
+    let has = |i: usize, list: List| words.get(i).is_some_and(|w| list.has(w));
+    // The number at `i`, that of all, and where they end.
+    let read = |i: usize| {
+        let n = number(i)?;
+        let of = has(i + 1, List("of|/|von|de|di|sur"));
+        let all = number(i + 2).filter(|all| of && n <= *all);
+        Some((n, all, if all.is_some() { i + 3 } else { i + 1 }))
+    };
+    let mut named = (0..words.len()).filter(|i| has(*i, PAGE)).filter_map(|i| {
+        let is_numbered = has(i + 1, List("no|nr|number|num"));
+        let (n, all, end) = read(i + 1 + usize::from(is_numbered))?;
+        // Some banks count the sheets of all statements.
+        let is_line = i == 0 && end == words.len() && !has(i, List("sheet"));
+        (all.is_some() || is_line).then_some((n, all, true))
+    });
+    let bare = || read(0).filter(|(_, all, end)| all.is_some() && *end == words.len());
+    named
+        .next()
+        .or_else(|| bare().map(|(n, all, _)| (n, all, false)))
+}
+
+/// The first or the last line of its page.
+fn is_at_edge(lines: &[Line], i: usize) -> bool {
+    let is_here = |l: Option<&Line>| l.is_some_and(|l| l.page == lines[i].page);
+    !is_here(i.checked_sub(1).and_then(|i| lines.get(i))) || !is_here(lines.get(i + 1))
+}
+
+/// The number of each page and of all of them, where the page prints it.
+fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
     let mut out: Vec<(u32, (u32, Option<u32>))> = Vec::new();
-    for line in &table.lines {
+    for (i, line) in table.lines.iter().enumerate() {
         if out.last().is_none_or(|p| p.0 != line.page) {
-            out.extend(of(line).map(|found| (line.page, found)));
+            let found = page_number(&text_of(line));
+            let found = found.filter(|f| f.2 || is_at_edge(&table.lines, i));
+            out.extend(found.map(|(n, all, _)| (line.page, (n, all))));
         }
     }
     out.into_iter().map(|(_, found)| found).collect()
@@ -79,7 +100,11 @@ fn pages(table: &Table) -> (bool, bool) {
     }
     gone += before.map_or(0, |(n, all)| all.map_or(0, |all| all - n));
     let has_end = before.is_some_and(|b| b.1.is_some());
-    (gone as usize > silent, gone as usize <= silent && has_end)
+    let last = table.lines.iter().rev().take(3);
+    let mut last = last.filter(|l| l.page as usize == in_file);
+    let goes_on = last.any(|l| GOES_ON.is_in(&text_of(l).to_lowercase()));
+    let is_missing = gone as usize > silent || goes_on;
+    (is_missing, !is_missing && has_end)
 }
 
 /// The start and the end balance among the claims.

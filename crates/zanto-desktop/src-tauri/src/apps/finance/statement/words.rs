@@ -46,6 +46,13 @@ pub(super) const OTHER_BALANCE: List = List(
      overdraft|limit|required|interest|apr|rate|subject|lowest|highest|low|high|pot|pots|\
      transfer|transfers|credits|uncollected|fee",
 );
+// ---- pages ----
+pub(super) const PAGE: List = List("page|pag|pg|p|página|pagina|seite|sheet");
+/// At the end of the last page: there is one more.
+pub(super) const GOES_ON: List = List(
+    "continued on next page|continued on the next page|continued on page|continued overleaf|\
+     continues on next page|continues on the next page|continues overleaf",
+);
 // ---- sums ----
 pub(super) const TOTAL: List = List("total|totals|subtotal|sum|turnover");
 pub(super) const TOTALS: List =

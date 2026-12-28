@@ -1406,3 +1406,36 @@ fn a_page_that_is_there_twice_or_has_other_columns_is_told() {
         ),
     ]);
 }
+
+#[test]
+fn a_missing_page_is_noticed_however_its_number_is_written() {
+    let file = |number: &str| format!("{ENDS}~\n~\n~\n{number}\n");
+    for number in [
+        "Page 1 of 3",
+        "Page No. 1 of 3",
+        "Page Number 1 of 3",
+        "Page : 1/3",
+        "Page 1 | 3",
+        "P. 1/3",
+        "Sheet 1 of 3",
+        "Seite 1 von 3",
+        "1 of 3",
+        "1/3",
+        "- 1 / 3 -",
+        "Continued on next page",
+    ] {
+        let found = told("pdf", "bank USD", &file(number), "{}");
+        assert!(
+            found.starts_with("unverified") && found.contains("Pages"),
+            "{number}: {found}"
+        );
+    }
+    for number in ["Page 1 of 1", "1/1", "Sheet Number 88", "Page 1"] {
+        let found = told("pdf", "bank USD", &file(number), "{}");
+        assert!(found.starts_with("verified"), "{number}: {found}");
+    }
+    // Not a page number.
+    let table = TABLE.replace("2026-12-02", "              Boiler 1 of 2\n~\n2026-12-02");
+    let s = read(&drawn(&table), &Choices::default(), false, "USD").unwrap();
+    assert_eq!(s.rows[0].description, "Alpha Boiler 1 of 2");
+}

@@ -11,16 +11,19 @@ struct Run {
     below: Option<usize>,
 }
 
-/// "Page 1 of 2", in any language.
-fn is_page_number(text: &str) -> bool {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let is_number = |w: &&str| w.len() <= 3 && w.bytes().all(|b| b.is_ascii_digit());
-    let numbers = words.iter().skip(1).step_by(2);
-    words.len() == 4 && numbers.clone().all(is_number) && !words.iter().step_by(2).any(is_number)
-        || words.len() == 2
-            && is_number(&words[1])
-            && ["page", "pag", "página", "pagina", "seite"]
-                .contains(&words[0].to_lowercase().trim_end_matches('.'))
+/// "Page 1 of 2". In another language, or without a word, only at the edge of just that page:
+/// "Boiler 1 of 2" is a name.
+fn is_page_number(lines: &[(&Line, Vec<String>)], i: usize) -> bool {
+    let line = lines[i].0;
+    let text = text_of(line);
+    let other = || page_number(text.split_once(' ')?.1);
+    let is_edge = |j: usize| lines.get(j).is_none_or(|l| l.0.page != line.page);
+    let is_this = |(n, all, _): (u32, Option<u32>, bool)| {
+        (n, all) == (line.page, lines.last().map(|l| l.0.page))
+            && (i == 0 || is_edge(i - 1) || is_edge(i + 1))
+    };
+    let found = page_number(&text);
+    found.is_some_and(|f| f.2) || found.or_else(other).is_some_and(is_this)
 }
 
 /// For each line, the payment (index in `raws`) whose name it is a part of. True: there is text
@@ -68,7 +71,7 @@ pub(super) fn owners(
             2 * rows().filter(|n| n.1(c.x0) < c.x1).count() > rows().count()
         };
         is_pdf && !raws.is_empty() && cells.iter().any(is_across)
-            || cells.len() == 1 && is_page_number(&cells[0].text)
+            || cells.len() == 1 && is_page_number(lines, i)
     };
     let is_text = |i: &usize| matches!(kinds[*i], Kind::Text) && !is_note(*i);
     let gap = |i: usize| line(i).y - line(i - 1).y;
@@ -321,7 +324,7 @@ pub(super) fn join(r: &Reader, kinds: &[Kind], raws: &mut [Raw]) -> (Vec<Option<
             && matches!(kinds[i], Kind::Text)
             && owners[i].is_none()
             && !name.is_empty()
-            && !is_page_number(name)
+            && !is_page_number(&grid.lines, i)
     });
     let text_column = |i: usize| {
         // Some files leave the name empty and say only what kind of payment it is.
