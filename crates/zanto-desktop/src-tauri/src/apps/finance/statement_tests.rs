@@ -1945,3 +1945,103 @@ fn a_heading_at_the_top_of_a_page_may_be_a_name() {
     let s = read_bank(&pdf(&[first, next]));
     assert_eq!(s.notes, [INCOMPLETE_NAMES]);
 }
+
+/// The balances fit without it, but it stands between payments: the other one can be wrong.
+#[test]
+fn an_undated_amount_between_payments_is_asked_about() {
+    let s = read_bank(&csv("Opening balance,100.00\nClosing balance,90.00\n\
+        Date,Description,Amount,Balance\n\
+        13/12/2026,Tea,-9.40,\n\
+        ,Kiosk,-0.30,\n\
+        ,Diner,-0.60,90.00\n"));
+    assert_eq!(s.asks, ["totalRows"]);
+    assert_eq!(s.total_rows[0].description, "Kiosk");
+}
+
+/// "7.08" of an amount looks like a day, and its balance is one that nothing explains.
+#[test]
+fn an_amount_printed_into_the_date_is_not_lost() {
+    type Cells = &'static [(f64, f64, &'static str)];
+    let lines: [(f64, Cells); 10] = [
+        (
+            64.0,
+            &[(30.0, 236.0, "Statement period 08 Nov 2026 to 12 Nov 2026")],
+        ),
+        (
+            88.0,
+            &[
+                (107.0, 172.0, "Amount (USD)"),
+                (178.0, 245.0, "Date of posting"),
+                (291.0, 322.0, "Details"),
+                (436.0, 512.0, "Running Balance"),
+            ],
+        ),
+        (
+            100.0,
+            &[
+                (136.0, 228.0, "7.08 DR 11/12/2026"),
+                (291.0, 370.0, "Fern Diner"),
+                (484.0, 523.0, "1,683.63"),
+            ],
+        ),
+        (111.0, &[(291.0, 389.0, "Harbour Street")]),
+        (122.0, &[(291.0, 358.0, "Zorbia")]),
+        (
+            134.0,
+            &[
+                (125.0, 228.0, "123.30 DR 11/08/2026"),
+                (291.0, 394.0, "Book Shop"),
+                (484.0, 523.0, "1,690.71"),
+            ],
+        ),
+        (145.0, &[(291.0, 360.0, "Old Town")]),
+        (
+            157.0,
+            &[
+                (125.0, 172.0, "787.02 CR"),
+                (291.0, 366.0, "Salary"),
+                (484.0, 523.0, "1,814.01"),
+            ],
+        ),
+        (
+            169.0,
+            &[(30.0, 89.0, "Start balance"), (290.0, 329.0, "1,026.99")],
+        ),
+        (181.0, &[(56.0, 154.0, "Thank you")]),
+    ];
+    let line = |(i, (y, cells)): (usize, &(f64, Cells))| Line {
+        page: 1,
+        number: i as u32 + 1,
+        y: *y,
+        size: 9.0,
+        cells: cells
+            .iter()
+            .map(|(x0, x1, text)| Cell {
+                text: text.to_string(),
+                x0: *x0,
+                x1: *x1,
+            })
+            .collect(),
+    };
+    let table = Table {
+        lines: lines.iter().enumerate().map(line).collect(),
+        is_pdf: true,
+        typed_numbers: false,
+    };
+    let answers = r#"{"dayFirst":false,"year":2026}"#;
+    assert_eq!(
+        said(&table, "bank USD", answers).split(':').next(),
+        Some("unreadable_rows")
+    );
+}
+
+/// Its balance says that money went out, but the file doesn't say how much.
+#[test]
+fn a_payment_of_nothing_with_another_balance_is_not_lost() {
+    let text =
+        "Opening balance,100.00\nDate,Description,Amount,Balance\n12/13/2026,Tea,-5.00,95.00\n12/14/2026,Bus,0.00,95.00\n";
+    assert_eq!(said(&csv(text), "bank USD", "{}"), "verified -5.00");
+    let text = text.replace("Bus,0.00,95.00", "Bus,0.00,88.00");
+    let found = said(&csv(&text), "bank USD", "{}");
+    assert_eq!(found.split(':').next(), Some("unreadable_rows"));
+}

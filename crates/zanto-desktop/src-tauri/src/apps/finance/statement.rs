@@ -1654,6 +1654,8 @@ struct Raw {
     not_booked: bool,
     /// Maybe a sum, and not a payment.
     is_total: bool,
+    /// Nothing but its missing date says so.
+    is_undated: bool,
     is_cancelled: bool,
     /// It stands below the header of another table.
     elsewhere: bool,
@@ -2327,6 +2329,7 @@ pub(super) fn read(
                                 is_total: is_total
                                     || is_doubtful
                                     || List("pending").starts(description_cell),
+                                is_undated: false,
                                 elsewhere: is_doubtful,
                                 taken_back: TAKEN_BACK.starts(get(Status)),
                                 unclear_type: column == Amount
@@ -2383,7 +2386,8 @@ pub(super) fn read(
                 return false;
             }
             // Beside a balance of its own it is a payment, and that balance has to fit.
-            raw.is_total |= raw.row.balance.is_none();
+            raw.is_undated = !raw.is_total && raw.row.balance.is_none();
+            raw.is_total |= raw.is_undated;
             true
         });
     }
@@ -2785,7 +2789,9 @@ pub(super) fn read(
     out.closing = closing.map(|p| owned(p, is_card));
     // What a minus means where the file doesn't say it: all rows of a column together.
     let booked = |raws: &[Raw]| -> Vec<Raw> {
-        let kept = raws.iter().filter(|r| !r.not_booked && !r.is_total);
+        let kept = raws
+            .iter()
+            .filter(|r| !r.not_booked && (!r.is_total || is_payment));
         kept.cloned().collect()
     };
     let status = |raws: &[Raw], opening: Option<i64>, closing: Option<i64>| {
@@ -3058,7 +3064,12 @@ pub(super) fn read(
     });
     if kept.iter().any(|r| r.is_total) && !proves(&kept, &|r| r.is_total) {
         let rest: Vec<&Raw> = kept.iter().copied().filter(|r| !r.is_total).collect();
-        if goes_without(&kept, &rest) {
+        // Between payments it can be one, and the amount beside it wrong.
+        let is_between = |r: &&Raw| {
+            let is_named = is_sum_only(&r.row.description) || SUMS.starts(&r.row.description);
+            r.is_undated && !is_named && rest.iter().any(|o| o.at > r.at)
+        };
+        if goes_without(&kept, &rest) && !kept.iter().any(is_between) {
             let others: Vec<&&Raw> = kept.iter().filter(|r| r.elsewhere).collect();
             if let Some(first) = others.first() {
                 out.notes.push(format!(
@@ -3152,9 +3163,9 @@ pub(super) fn read(
             }
             let used: Vec<usize> = raws
                 .iter()
-                .flat_map(|r| r.first..=r.at)
+                // Not the line its date comes from: that can be a payment of its own.
+                .map(|r| r.at)
                 .chain(pending_lines.iter().copied())
-                .chain(empty.iter().copied())
                 .chain(unreadable_at.iter().copied())
                 .map(|n| grid.at[n])
                 .chain(claims.iter().flat_map(|c| [c.line, c.value_line]))
