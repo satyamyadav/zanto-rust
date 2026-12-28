@@ -6,11 +6,13 @@ use crate::apps::finance;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Runtime, State};
 use zanto_core::data::{DataError, DataStore, Query};
+use zanto_core::keys;
+use zanto_core::models::Provider;
 use zanto_core::settings::{Density, FileState, Settings, SettingsFile, Theme};
-use zanto_core::store::{take_turn, OpenError};
+use zanto_core::store::{take_turn, OpenError, Store, StoreError};
 
 /// The data has belonged to this workspace since the first version.
 const WORKSPACE: &str = "default";
@@ -23,7 +25,9 @@ pub struct Base {
     data: OnceLock<DataStore>,
     /// Held while opening. Holds what the last try had to say.
     message: Mutex<Option<String>>,
-    pub settings: SettingsFile,
+    /// The saved chats, in the same database.
+    chats: OnceLock<Store>,
+    pub settings: Arc<SettingsFile>,
     /// The id of the backup the user chose. Held while copies are made: one at a time.
     pub(super) chosen: Mutex<Option<String>>,
 }
@@ -36,13 +40,21 @@ impl Base {
             path: database,
             data: OnceLock::new(),
             message: Mutex::default(),
-            settings: SettingsFile::open(folder.join("settings.json")),
+            chats: OnceLock::new(),
+            settings: Arc::new(SettingsFile::open(folder.join("settings.json"))),
             chosen: Mutex::default(),
         }
     }
 
     pub fn data(&self) -> Result<&DataStore, String> {
         self.data
+            .get()
+            .ok_or_else(|| "Your data isn't open yet.".to_string())
+    }
+
+    #[allow(dead_code)] // for `ipc/chats.rs`: 2c
+    pub fn chats(&self) -> Result<&Store, String> {
+        self.chats
             .get()
             .ok_or_else(|| "Your data isn't open yet.".to_string())
     }
@@ -60,8 +72,9 @@ impl Base {
             } else {
                 *message = backup::finish_restore(self);
                 match self.open_data() {
-                    Ok(data) => {
+                    Ok((data, chats)) => {
                         let _ = self.data.set(data);
+                        let _ = self.chats.set(chats);
                     }
                     Err(e) => {
                         eprintln!("{e}");
@@ -86,13 +99,17 @@ impl Base {
         }
     }
 
-    fn open_data(&self) -> Result<DataStore, OpenError> {
+    fn open_data(&self) -> Result<(DataStore, Store), OpenError> {
         let data = DataStore::open_at(&self.path, WORKSPACE).map_err(reason)?;
+        let chats = Store::open_at(&self.path).map_err(|e| match e {
+            StoreError::Open(e) => e,
+            e => OpenError::Damaged(e.to_string()),
+        })?;
         // Also sets the data of beta.3 aside, before the window asks for `old_data_copy`.
         // One start at a time: it may update the tables.
         let _turn = take_turn(&self.path)?;
         finance::open(&data)?;
-        Ok(data)
+        Ok((data, chats))
     }
 
     /// Data or settings of a beta that this version can't use, until the user has seen the notice.
@@ -206,8 +223,29 @@ pub fn close_old_data_notice<R: Runtime>(
     Ok(())
 }
 
-fn look(s: &Settings) -> Value {
+/// `Settings` in `ipc.ts`. Never a key.
+pub fn for_window(s: &Settings) -> Value {
+    let providers = Provider::ALL.map(|p| {
+        let o = s.options(p);
+        let all = json!({"address": o.address, "window": o.window, "keySaved": o.key_saved,
+                         "online": s.is_online(p)});
+        (p.id().to_string(), all)
+    });
+    let from_environment = |p: &Provider| keys::from_environment(*p).is_some();
     json!({
+        "assistant": s.assistant,
+        "providers": Value::Object(providers.into_iter().collect()),
+        "envKeys": Provider::ALL.into_iter().filter(from_environment).collect::<Vec<_>>(),
+        "financeConsent": s.finance_consent,
+        "tuning": s.tuning,
+        "commandsEnabled": s.commands_enabled,
+        "folders": s.folders,
+        "sites": s.sites,
+        "projectFolder": s.project_folder,
+        "contextFolders": s.context_folders,
+        "notifications": s.notifications,
+        "showContext": s.show_context,
+        "lastSkill": s.last_skill,
         "theme": s.theme,
         "density": s.density,
         "hideAmounts": s.hide_amounts,
@@ -218,7 +256,7 @@ fn look(s: &Settings) -> Value {
 
 #[tauri::command]
 pub fn get_settings(base: State<'_, Base>) -> Value {
-    look(&base.settings.get())
+    for_window(&base.settings.get())
 }
 
 /// Change only what is given.
@@ -238,7 +276,7 @@ pub fn set_look<R: Runtime>(
         s.backup.remind = remind_backup.unwrap_or(s.backup.remind);
     })?;
     changed(&app, Area::Settings);
-    Ok(look(&now))
+    Ok(for_window(&now))
 }
 
 #[tauri::command]
@@ -365,7 +403,21 @@ mod tests {
         let store = DataStore::open_at(&dir.path().join("zanto.db"), WORKSPACE).unwrap();
         store.create_store("transactions").unwrap();
         store
-            .with_conn(|c| c.execute_batch("PRAGMA user_version = 5; PRAGMA application_id = 0"))
+            .with_conn(|c| {
+                for new in [
+                    "provider",
+                    "model",
+                    "skill",
+                    "saw_finance",
+                    "saw_outside",
+                    "summary_upto",
+                    "deleted_at",
+                    "made_by",
+                ] {
+                    c.execute_batch(&format!("ALTER TABLE sessions DROP COLUMN {new}"))?;
+                }
+                c.execute_batch("PRAGMA user_version = 5; PRAGMA application_id = 0")
+            })
             .unwrap();
         drop(store);
         // An empty table is nothing old. This start also makes a copy.

@@ -1,123 +1,112 @@
-use crate::config::Settings;
-use async_trait::async_trait;
-use std::collections::HashSet;
+//! Which files the assistant's tools may touch.
+
+use crate::ask::{Answer, Ask, Preview};
+use crate::chat::Turn;
+use crate::settings::{Settings, SettingsFile};
+use crate::tools::ToolError;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ApprovalResponse {
-    AllowOnce,
-    AllowSession,
-    AllowForever,
-    Deny,
-}
-
-#[async_trait]
-pub trait Approver: Send + Sync {
-    async fn confirm(&self, path: &str, op: &str, resolved: &str) -> ApprovalResponse;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Op {
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
     Read,
-    Write,
+    /// Always asks.
+    Change,
 }
 
+/// One for the whole program. Folders that are allowed for good are read from the settings
+/// each time, so removing one there counts at once.
 pub struct PermissionGuard {
-    allowed: Mutex<Vec<PathBuf>>,
-    allow_read_outside: bool,
-    allow_write_outside: bool,
-    approver: Arc<dyn Approver>,
-    session_grants: Mutex<HashSet<PathBuf>>,
-    // Serializes interactive approval prompts so concurrent checks (e.g. a batch of
-    // read-only tools) don't race on the approver's input (stdin).
-    prompt_lock: tokio::sync::Mutex<()>,
+    settings: Arc<SettingsFile>,
+    /// Reading, in one chat, until zanto closes: the chat, and a file or folder.
+    granted: Mutex<Vec<(String, PathBuf)>>,
+    /// One question at a time, so that one answer also counts for equal ones that wait.
+    asking: tokio::sync::Mutex<()>,
 }
 
 impl PermissionGuard {
-    pub fn new<A: Approver + 'static>(settings: &Settings, approver: A) -> Self {
-        let allowed = settings.allowed_paths.iter().map(|p| resolve(p)).collect();
-        Self {
-            allowed: Mutex::new(allowed),
-            allow_read_outside: settings.allow_read_outside,
-            allow_write_outside: settings.allow_write_outside,
-            approver: Arc::new(approver),
-            session_grants: Mutex::new(HashSet::new()),
-            prompt_lock: tokio::sync::Mutex::new(()),
+    pub fn new(settings: Arc<SettingsFile>) -> Self {
+        PermissionGuard {
+            settings,
+            granted: Mutex::default(),
+            asking: tokio::sync::Mutex::default(),
         }
     }
 
-    /// Check permission for a path. Returns the resolved absolute path on success.
-    pub async fn check(&self, path: &str, op: Op) -> Result<PathBuf, String> {
-        let resolved = resolve(path);
-
-        let bypass = match op {
-            Op::Read => self.allow_read_outside,
-            Op::Write => self.allow_write_outside,
-        };
-        if bypass {
-            return Ok(resolved);
-        }
-
-        if self.is_allowed(&resolved) {
-            return Ok(resolved);
-        }
-
-        {
-            let grants = self.session_grants.lock().unwrap();
-            if grants.contains(&resolved) {
-                return Ok(resolved.clone());
-            }
-        }
-
-        // Serialize prompts: only one approval is solicited at a time. After
-        // acquiring, re-check the cache — a concurrent prompt may have already
-        // granted this exact path while we waited.
-        let _prompt = self.prompt_lock.lock().await;
-        {
-            let grants = self.session_grants.lock().unwrap();
-            if grants.contains(&resolved) {
-                return Ok(resolved.clone());
-            }
-        }
-
-        let op_str = match op {
-            Op::Read => "read",
-            Op::Write => "write",
-        };
-
-        let response = self
-            .approver
-            .confirm(path, op_str, &resolved.display().to_string())
-            .await;
-
-        match response {
-            ApprovalResponse::AllowForever => {
-                self.session_grants.lock().unwrap().insert(resolved.clone());
-                crate::config::Settings::persist_allowed_path(&resolved.to_string_lossy());
-                Ok(resolved)
-            }
-            ApprovalResponse::AllowSession => {
-                self.session_grants.lock().unwrap().insert(resolved.clone());
-                Ok(resolved)
-            }
-            ApprovalResponse::AllowOnce => Ok(resolved),
-            ApprovalResponse::Deny => Err(format!("permission denied: {op_str} \"{path}\"")),
-        }
+    pub fn settings(&self) -> Settings {
+        self.settings.get()
     }
 
-    fn is_allowed(&self, path: &Path) -> bool {
-        self.allowed
-            .lock()
-            .unwrap()
+    /// The path to open: only this one, never the text from the model. Asks the user if needed.
+    /// `preview`: what a change would do.
+    pub async fn check(
+        &self,
+        turn: &Turn,
+        tool: &str,
+        path: &str,
+        access: Access,
+        preview: Option<Preview>,
+    ) -> Result<PathBuf, ToolError> {
+        let path = resolve(path);
+        let free = || access == Access::Read && self.may_read(&turn.chat_id, &path);
+        if free() {
+            return Ok(path);
+        }
+        let _one = self.asking.lock().await;
+        if free() {
+            return Ok(path);
+        }
+        let folder = match path.is_dir() {
+            true => path.clone(),
+            false => path.parent().unwrap_or(&path).to_path_buf(),
+        };
+        let ask = Ask::File {
+            tool: tool.into(),
+            access,
+            path: path.display().to_string(),
+            folder: folder.display().to_string(),
+            can_always: access == Access::Read,
+            preview,
+        };
+        match (turn.interactor.ask(Some(turn), ask).await, access) {
+            (Answer::Once, _) => {}
+            (Answer::Chat, Access::Read) => self.grant(&turn.chat_id, path.clone()),
+            (Answer::Always, Access::Read) => {
+                self.settings
+                    .update(|s| s.folders.push(folder))
+                    .map_err(ToolError::new)?;
+            }
+            _ => return Err(ToolError::new("the user didn't allow it")),
+        }
+        Ok(path)
+    }
+
+    /// The user attached this file, or allowed it in this chat.
+    pub fn grant(&self, chat_id: &str, path: PathBuf) {
+        self.granted.lock().unwrap().push((chat_id.into(), path));
+    }
+
+    pub fn forget_chat(&self, chat_id: &str) {
+        self.granted.lock().unwrap().retain(|(c, _)| c != chat_id);
+    }
+
+    fn may_read(&self, chat_id: &str, path: &Path) -> bool {
+        let s = self.settings();
+        let project = s.project_folder.iter().map(|p| &p.path);
+        let context = s.context_folders.iter().filter(|c| c.on).map(|c| &c.path);
+        s.folders
             .iter()
-            .any(|a| path.starts_with(a))
-    }
-
-    /// Grant a folder (and its children) for the rest of this process. The caller
-    /// persists it to config separately for future launches.
-    pub fn add_allowed(&self, path: &str) {
-        self.allowed.lock().unwrap().push(resolve(path));
+            .chain(project)
+            .chain(context)
+            .any(|folder| path.starts_with(resolve(&folder.to_string_lossy())))
+            || self
+                .granted
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(chat, allowed)| chat == chat_id && path.starts_with(allowed))
     }
 }
 
@@ -157,105 +146,75 @@ fn resolve(path: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Settings;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::tools::testing::{Script, turn};
+    use tempfile::TempDir;
 
-    struct PanicApprover;
-    #[async_trait::async_trait]
-    impl Approver for PanicApprover {
-        async fn confirm(&self, _: &str, _: &str, _: &str) -> ApprovalResponse {
-            panic!("approver should not have been called");
-        }
+    fn guard(dir: &TempDir) -> PermissionGuard {
+        PermissionGuard::new(Arc::new(SettingsFile::open(
+            dir.path().join("settings.json"),
+        )))
     }
 
-    struct CountingApprover {
-        count: Arc<AtomicUsize>,
-        response: ApprovalResponse,
-    }
-    #[async_trait::async_trait]
-    impl Approver for CountingApprover {
-        async fn confirm(&self, _: &str, _: &str, _: &str) -> ApprovalResponse {
-            self.count.fetch_add(1, Ordering::SeqCst);
-            self.response.clone()
-        }
-    }
-
-    fn guard_with_allowed(path: &str, approver: impl Approver + 'static) -> PermissionGuard {
-        let settings = Settings {
-            allowed_paths: vec![path.to_string()],
-            ..Default::default()
-        };
-        PermissionGuard::new(&settings, approver)
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let home = std::env::var("HOME").unwrap();
+        assert!(resolve("~/some_nonexistent_path_xyz").starts_with(home));
     }
 
     #[tokio::test]
-    async fn tilde_expands_to_home() {
-        let settings = Settings {
-            allow_read_outside: true,
-            ..Default::default()
-        };
-        let guard = PermissionGuard::new(&settings, PanicApprover);
-        // With allow_read_outside the guard bypasses allowed_paths check.
-        // resolve() must expand ~ so the path is absolute.
-        let result = guard.check("~/some_nonexistent_path_xyz", Op::Read).await;
-        let home = std::env::var("HOME").unwrap_or_default();
-        let resolved = result.unwrap();
-        assert!(
-            resolved.to_string_lossy().starts_with(&home),
-            "expected path to start with HOME, got: {}",
-            resolved.display()
-        );
-    }
-
-    #[tokio::test]
-    async fn allowed_path_passes_without_prompt() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let dir_str = dir.path().to_string_lossy().to_string();
-        let guard = guard_with_allowed(&dir_str, PanicApprover);
-        // Create a file so canonicalize succeeds
-        let file = dir.path().join("test.txt");
+    async fn an_answer_counts_as_far_as_it_says() {
+        let dir = TempDir::new().unwrap();
+        let guard = guard(&dir);
+        let file = dir.path().join("a.txt");
         std::fs::write(&file, "x").unwrap();
-        let result = guard.check(file.to_str().unwrap(), Op::Read).await;
-        assert!(result.is_ok());
+        let path = file.to_str().unwrap();
+        // How many questions two reads and two changes in chat "1" cause, and a read in "2".
+        for (answer, reads, other) in [
+            (Answer::Once, 2, 1),
+            (Answer::Chat, 1, 1),
+            (Answer::Always, 1, 0),
+        ] {
+            let asked = Script::new([answer.clone(), answer.clone()]);
+            let one = turn("1", asked.clone());
+            for _ in 0..2 {
+                guard
+                    .check(&one, "read_file", path, Access::Read, None)
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(asked.count(), reads, "{answer:?}");
+            let asked = Script::new([Answer::Once]);
+            let two = turn("2", asked.clone());
+            let read = guard.check(&two, "read_file", path, Access::Read, None);
+            read.await.unwrap();
+            assert_eq!(asked.count(), other, "{answer:?}");
+
+            // A change asks each time, whatever was allowed, and "Always" isn't an answer to it.
+            let asked = Script::new([Answer::Once, Answer::Always, Answer::No]);
+            let one = turn("1", asked.clone());
+            for good in [true, false, false] {
+                let change = guard.check(&one, "write_file", path, Access::Change, None);
+                assert_eq!(change.await.is_ok(), good);
+            }
+            assert_eq!(asked.count(), 3);
+            guard.forget_chat("1");
+        }
     }
 
     #[tokio::test]
-    async fn deny_returns_error() {
-        let count = Arc::new(AtomicUsize::new(0));
-        let approver = CountingApprover {
-            count: Arc::clone(&count),
-            response: ApprovalResponse::Deny,
-        };
-        let guard = guard_with_allowed("/never/matches", approver);
-        let result = guard.check("/some/other/path", Op::Read).await;
-        assert!(result.is_err());
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn allow_once_does_not_cache() {
-        let count = Arc::new(AtomicUsize::new(0));
-        let approver = CountingApprover {
-            count: Arc::clone(&count),
-            response: ApprovalResponse::AllowOnce,
-        };
-        let guard = guard_with_allowed("/never/matches", approver);
-        guard.check("/some/path", Op::Read).await.unwrap();
-        guard.check("/some/path", Op::Read).await.unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 2);
-    }
-
-    #[tokio::test]
-    async fn allow_session_caches() {
-        let count = Arc::new(AtomicUsize::new(0));
-        let approver = CountingApprover {
-            count: Arc::clone(&count),
-            response: ApprovalResponse::AllowSession,
-        };
-        let guard = guard_with_allowed("/never/matches", approver);
-        guard.check("/some/path", Op::Read).await.unwrap();
-        guard.check("/some/path", Op::Read).await.unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 1);
+    async fn a_folder_removed_in_the_settings_is_closed_at_once() {
+        let dir = TempDir::new().unwrap();
+        let guard = guard(&dir);
+        let folder = dir.path().to_path_buf();
+        let path = folder.to_str().unwrap();
+        guard
+            .settings
+            .update(|s| s.folders.push(folder.clone()))
+            .unwrap();
+        let nobody = turn("1", Script::new([Answer::No]));
+        let read = || guard.check(&nobody, "list_directory", path, Access::Read, None);
+        assert!(read().await.is_ok());
+        guard.settings.update(|s| s.folders.clear()).unwrap();
+        assert!(read().await.is_err());
     }
 }

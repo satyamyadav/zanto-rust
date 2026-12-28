@@ -280,7 +280,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
                                          opening_minor, closing_minor, status, created_at, notes_json, is_doubtful)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64,
+            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now() as i64,
                     json!(s.notes).to_string(), s.is_doubtful],
         )?;
         let id = c.last_insert_rowid();

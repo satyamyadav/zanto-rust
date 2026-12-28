@@ -38,6 +38,11 @@ grep -qF "\"csp\": \"default-src 'none'; script-src 'self'; style-src 'self' 'un
 forbid "the desktop app opens only files the user picked" 'PermissionGuard|add_allowed' \
   crates/zanto-desktop/src-tauri/src
 
+# 2a: replaced by one table of tools, `Provider` with a fixed list, and `chat/`.
+forbid "this was removed; see chat/, models/ and tools/ in zanto-core" \
+  'provider_of|set_project_config_base|ContextPolicy|AppDispatcher|ServerHandler|classify_op|rmcp|192\.168\.1\.66' \
+  crates/zanto-core crates/zanto-cli crates/zanto-desktop/src-tauri
+
 scripts/make-testdata.py --check || failed=1
 
 # One version everywhere, and equal to the tag when there is one.

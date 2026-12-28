@@ -1,6 +1,7 @@
 //! Files the user picked in the system dialog or dropped on the window. zanto opens
 //! no other file, whatever path the window sends.
 
+use super::not_ready;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -54,18 +55,24 @@ impl Picked {
 
 const NOT_PICKED: &str = "choose this file again: zanto only opens files you picked";
 
-/// What the files are for. The assistant's come in phase 3.
-#[derive(Deserialize)]
+/// What the files are for.
+#[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Purpose {
     Statement,
+    /// For the assistant: 2b (spec 01, section 3.3).
+    Attach,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PickedFile {
     path: PathBuf,
     name: String,
     size: u64,
+    is_image: bool,
+    /// Looks like a bank statement. Only found out for `Purpose::Attach`.
+    statement: bool,
 }
 
 fn describe(path: &Path) -> Result<PickedFile, String> {
@@ -82,6 +89,8 @@ fn describe(path: &Path) -> Result<PickedFile, String> {
             .to_string_lossy()
             .into(),
         size: about.len(),
+        is_image: false,
+        statement: false,
     })
 }
 
@@ -92,7 +101,9 @@ pub async fn pick_files<R: Runtime>(
     picked: State<'_, Picked>,
     purpose: Purpose,
 ) -> Result<Vec<PickedFile>, String> {
-    let Purpose::Statement = purpose;
+    if purpose == Purpose::Attach {
+        return not_ready(());
+    }
     let paths = window
         .dialog()
         .file()
@@ -111,7 +122,9 @@ pub fn accept_dropped(
     paths: Vec<PathBuf>,
     purpose: Purpose,
 ) -> Result<Vec<PickedFile>, String> {
-    let Purpose::Statement = purpose;
+    if purpose == Purpose::Attach {
+        return not_ready(());
+    }
     picked.accept(paths)
 }
 
@@ -134,6 +147,36 @@ pub fn open_url(url: String) -> Result<(), String> {
 pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(path)
         .map_err(|e| format!("The file could not be shown: {e}"))
+}
+
+// ── For the chat: 2b (spec 01, sections 3.1, 6.3) ────────────────────────────
+
+/// Open a document in its program; other kinds of files are shown in Finder.
+#[tauri::command]
+pub async fn open_path(path: PathBuf) -> Result<(), String> {
+    not_ready(path)
+}
+
+/// Those of `paths` that are full paths of existing files or folders.
+#[tauri::command]
+pub async fn which_exist(paths: Vec<String>) -> Result<Vec<String>, String> {
+    not_ready(paths)
+}
+
+/// `Picture`. Refused for a chat or an item with finance data.
+#[tauri::command]
+pub async fn load_remote_image(
+    url: String,
+    chat_id: Option<String>,
+    library_id: Option<i64>,
+) -> Result<serde_json::Value, String> {
+    not_ready((url, chat_id, library_id))
+}
+
+/// `Copy[]`: old versions of files that the assistant changed.
+#[tauri::command]
+pub async fn list_changed_files() -> Result<serde_json::Value, String> {
+    not_ready(())
 }
 
 #[cfg(test)]

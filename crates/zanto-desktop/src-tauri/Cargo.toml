@@ -21,6 +21,9 @@ tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The tools of the assistant: their trait, and the arguments as the model sees them.
+async-trait = "0.1"
+schemars = "1"
 # Recognises a statement file that was already imported.
 sha2 = "0.10"
 # For "Check for updates": the same client as in zanto-core, and versions with pre-releases.

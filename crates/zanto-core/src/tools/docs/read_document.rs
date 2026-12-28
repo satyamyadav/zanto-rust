@@ -1,26 +1,16 @@
-use crate::permissions::Op;
-use rmcp::handler::server::router::tool::{AsyncTool, ToolBase};
-use rmcp::{ErrorData, schemars::JsonSchema};
-use serde::{Deserialize, Serialize};
+//! The text of a document.
+
+use crate::chat::Turn;
+use crate::permissions::Access;
+use crate::tools::shapes::ReadDocument;
+use crate::tools::{ToolError, ToolResult, ToolSet};
 use serde_json::json;
-use std::borrow::Cow;
 use std::path::Path;
 
 /// Default cap on extracted characters before truncation.
 const DEFAULT_MAX_CHARS: usize = 32_000;
 /// Cap on rows emitted per spreadsheet sheet.
 const MAX_ROWS_PER_SHEET: usize = 200;
-
-#[derive(Deserialize, Serialize, JsonSchema, Debug, Default)]
-pub struct Args {
-    #[schemars(
-        description = "Filesystem path of the document to read (pdf, docx, xlsx/xls/ods, csv, html, or any text file)"
-    )]
-    pub path: String,
-    #[schemars(description = "Maximum characters of extracted text to return (default 32000)")]
-    #[serde(default)]
-    pub max_chars: Option<usize>,
-}
 
 /// Detected document category. The string form is what we report as `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,68 +40,22 @@ impl Kind {
     }
 }
 
-pub struct ReadDocument;
-
-impl ToolBase for ReadDocument {
-    type Parameter = Args;
-    type Output = String;
-    type Error = ErrorData;
-
-    fn name() -> Cow<'static, str> {
-        "read_document".into()
-    }
-
-    fn description() -> Option<Cow<'static, str>> {
-        Some(
-            "Read and extract text from a document of any common format — PDF, Word (.docx), \
-             Excel/OpenDocument spreadsheets (.xlsx/.xls/.ods), CSV, HTML, or any plaintext/code \
-             file. Use this (not `read_file`) for binary office documents and PDFs. Returns JSON \
-             `{ path, kind, text }`; text is best-effort, layout-lossy, and capped (default 32000 \
-             chars) with a truncation note. Images are not OCR'd — attach them to a vision model \
-             instead. Read-only; the path is permission-gated."
-                .into(),
-        )
-    }
-
-    fn output_schema() -> Option<std::sync::Arc<rmcp::model::JsonObject>> {
-        None
-    }
-}
-
-impl AsyncTool<super::DocTools> for ReadDocument {
-    async fn invoke(svc: &super::DocTools, args: Args) -> Result<String, ErrorData> {
-        let resolved = svc
-            .permissions
-            .check(&args.path, Op::Read)
-            .await
-            .map_err(|e| ErrorData::internal_error(e, None))?;
-
-        let kind = detect_kind(&resolved);
-        // Treat an explicit 0 as "unset" — a 0 cap would silently discard the
-        // whole document and return only the truncation note.
-        let max_chars = match args.max_chars {
-            Some(n) if n > 0 => n,
-            _ => DEFAULT_MAX_CHARS,
-        };
-
-        // Extraction is CPU-bound and the PDF/office crates are blocking; keep the
-        // async runtime free by running it (and the truncation walk over the full
-        // extracted string) on the blocking pool.
-        let path = resolved.clone();
-        let text =
-            tokio::task::spawn_blocking(move || truncate_chars(&extract(kind, &path), max_chars))
-                .await
-                .map_err(|e| {
-                    ErrorData::internal_error(format!("extraction task failed: {e}"), None)
-                })?;
-
-        let out = json!({
-            "path": resolved.to_string_lossy(),
-            "kind": kind.as_str(),
-            "text": text,
-        });
-        serde_json::to_string(&out).map_err(|e| ErrorData::internal_error(e.to_string(), None))
-    }
+pub(in crate::tools) async fn run(set: &ToolSet, turn: &Turn, a: ReadDocument) -> ToolResult {
+    let path = set
+        .open(turn, "read_document", &a.path, Access::Read, None)
+        .await?;
+    let kind = detect_kind(&path);
+    // 0 would throw the whole document away.
+    let max = a.max.filter(|n| *n > 0).unwrap_or(DEFAULT_MAX_CHARS);
+    let from = a.from.unwrap_or(0);
+    let file = path.clone();
+    let text = tokio::task::spawn_blocking(move || {
+        let text: String = extract(kind, &file).chars().skip(from).collect();
+        truncate_chars(&text, max)
+    })
+    .await
+    .map_err(|_| ToolError::new("the document could not be read"))?;
+    Ok(json!({ "path": path, "kind": kind.as_str(), "text": text }).to_string())
 }
 
 /// Classify a path by its (lowercased) extension. Pure.
@@ -154,7 +98,7 @@ fn extract(kind: Kind, path: &Path) -> String {
         }
         Kind::Html => {
             let raw = read_utf8(path);
-            crate::tools::web::fetch_url::extract_text(&raw).text
+            crate::tools::web::extract_text(&raw).text
         }
         Kind::Pdf => extract_pdf(path),
         Kind::Docx => extract_docx(path),
@@ -345,7 +289,7 @@ mod tests {
     fn html_strips_to_readable_text() {
         // Reuses the web crate's extractor.
         let html = "<html><body><script>x()</script><p>Hello</p><p>World</p></body></html>";
-        let got = crate::tools::web::fetch_url::extract_text(html).text;
+        let got = crate::tools::web::extract_text(html).text;
         assert_eq!(got, "Hello World");
     }
 

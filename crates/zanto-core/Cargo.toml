@@ -13,7 +13,6 @@ async-trait = "0.1"
 # Already in the tree transitively; "clock" enables the system-tz reader.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 genai = "0.6"
-rmcp = "1.7.0"
 schemars = "1.2.1"
 serde = "1.0.228"
 serde_json = "1.0.150"
@@ -26,7 +25,8 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 rusqlite_migration = "2.5"
 directories = "6"
 base64 = "0.22"
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+# Without the first two, keys are only kept in memory on a Mac and on Windows.
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # Reuse the reqwest/rustls already pulled in transitively by genai (no duplicate copy).
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "http2"] }
 url = "2"
@@ -43,6 +43,10 @@ csv = "1"
 encoding_rs = "0.8"
 # Unpacks parts of statement files up to a limit, before the libraries above see them.
 flate2 = "1"
+
+[target.'cfg(unix)'.dependencies]
+# Ends a command together with everything it started.
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

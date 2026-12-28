@@ -322,7 +322,7 @@ pub(super) fn save_account(c: &Connection, ws: &str, args: &Value) -> Res<Value>
         }
     };
     if let Some((minor, date)) = balance {
-        let now = (date == today()).then(|| unix_now_pub() as i64);
+        let now = (date == today()).then(|| unix_now() as i64);
         set_balance(c, id, minor, &date, now, None)?;
     }
     Ok(json!({ "id": id }))

@@ -1,4 +1,6 @@
 import type { Area, Copy, PickedFile, Settings, StartState } from "../ipc";
+import * as assistant from "./assistant";
+import * as chat from "./chat";
 import { emit } from "./event";
 import * as ledger from "./ledger";
 
@@ -9,8 +11,10 @@ import * as ledger from "./ledger";
 const test = globalThis as { __mockEmpty?: boolean; __mockStart?: Partial<StartState>; __mockFiles?: string[] };
 if (test.__mockEmpty) ledger.reset(true);
 
-const DEFAULTS: Settings = { theme: "system", density: "normal", hideAmounts: false, remindBackup: true, lastBackup: null };
-let settings = { ...DEFAULTS };
+const DEFAULTS: Settings = {
+  theme: "system", density: "normal", hideAmounts: false, remindBackup: true, lastBackup: null, ...assistant.DEFAULTS,
+};
+let settings: Settings = { ...DEFAULTS, ...assistant.given() };
 let copies: Copy[] = [{ name: "before-update-2026-12-01-0900.db", date: "2026-12-01 09:00", bytes: 2_400_000 }];
 const start = (): StartState => ({
   state: "ok", message: null, path: "/mock/zanto.db", backups: copies, settings: "ok", oldDataCopy: null, ...test.__mockStart,
@@ -21,7 +25,9 @@ const picked = new Set<string>();
 const pick = (paths: string[]): PickedFile[] =>
   paths.map((path) => {
     picked.add(path);
-    return { path, name: path.split("/").pop()!, size: 48_000 };
+    return {
+      path, name: path.split("/").pop()!, size: 48_000, isImage: /\.(png|jpe?g)$/i.test(path), statement: /statement/i.test(path),
+    };
   });
 function onlyPicked<T extends { path: string }>(a: T): T {
   if (!picked.has(a.path)) throw "choose this file again: zanto only opens files you picked";
@@ -83,6 +89,14 @@ export const commands: Record<string, (args: any) => unknown> = {
   finance_export: () => ({ path: "/mock/payments.csv" }),
   preview_statement: (a) => (ledger.previewStatement(onlyPicked(a))),
   import_statement: (a) => ledger.importStatement(onlyPicked(a)),
+  ...chat.commands,
+  ...assistant.commands,
+  ...Object.fromEntries(
+    Object.entries(assistant.changes).map(([name, change]) => [
+      name,
+      (a: any) => (settings = { ...settings, ...change(settings, a) }),
+    ]),
+  ),
 };
 
 const CHANGES: Record<string, Area[]> = {
@@ -93,6 +107,13 @@ const CHANGES: Record<string, Area[]> = {
   make_backup: ["settings"],
   finance_action: ["finance"],
   import_statement: ["finance"],
+  ...Object.fromEntries(Object.keys(assistant.changes).map((name) => [name, ["settings"]])),
+  ...Object.fromEntries(
+    ["send_message", "retry_turn", "update_chat", "delete_chat", "restore_chat"].map((name) => [name, ["chats"]]),
+  ),
+  ...Object.fromEntries(
+    ["save_library", "rename_library", "delete_library", "restore_library"].map((name) => [name, ["library"]]),
+  ),
 };
 
 // Mock of @tauri-apps/api/core. An unknown command throws, so that a missing one is

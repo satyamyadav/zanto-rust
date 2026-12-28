@@ -320,7 +320,7 @@ pub(super) fn insert_txn(c: &Connection, ws: &str, t: &NewTxn) -> rusqlite::Resu
         t.note,
         t.date,
         t.source,
-        unix_now_pub() as i64
+        unix_now() as i64
     ])?;
     Ok(c.last_insert_rowid())
 }
@@ -455,7 +455,7 @@ pub(super) fn update(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
                FROM fin_transactions WHERE id = ?1) n
          WHERE t.id = n.id AND (t.account_id, t.amount_minor, t.direction, t.transaction_date, t.merchant, t.notes)
                         IS NOT (n.account, n.amount, n.direction, n.date, n.name, n.note)",
-        params![old.id, account_id, amount, direction, date, set["name"].as_str(), set["note"].as_str(), unix_now_pub() as i64],
+        params![old.id, account_id, amount, direction, date, set["name"].as_str(), set["note"].as_str(), unix_now() as i64],
     )?;
     if let Some(category) = set.get("category") {
         categorize(c, ws, &[old.id], category.as_str())?;
@@ -507,7 +507,7 @@ fn delete_payment(c: &Connection, id: i64) -> rusqlite::Result<usize> {
             "UPDATE fin_transactions SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL
                AND EXISTS(SELECT 1 FROM fin_statement_rows WHERE transaction_id = ?1)",
         )?
-        .execute(params![id, unix_now_pub() as i64])?;
+        .execute(params![id, unix_now() as i64])?;
     let gone = c
         .prepare_cached("DELETE FROM fin_transactions WHERE id = ?1 AND deleted_at IS NULL")?
         .execute([id])?;

@@ -1,13 +1,15 @@
 //! The database file: opening it safely, its versions, and the saved chats in it.
 //! Finance has its own tables in the same file (`data::DataStore`).
 
-use crate::session::{Session, SessionError, SessionMeta};
+use crate::chat::{ChatFlags, MessageMeta};
+use crate::time::{new_id, unix_now};
 use genai::chat::{ChatMessage, ChatRole};
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, ErrorCode, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 
 /// Marks a file as zanto's ("ZNTO"). A file from before version 6 has 0.
@@ -67,7 +69,7 @@ impl From<std::io::Error> for OpenError {
 pub fn db_path() -> Option<PathBuf> {
     match std::env::var_os("ZANTO_DB") {
         Some(path) => Some(path.into()),
-        None => crate::config::data_dir().map(|d| d.join("zanto.db")),
+        None => crate::settings::data_dir().map(|d| d.join("zanto.db")),
     }
 }
 
@@ -182,7 +184,7 @@ pub fn free_path(path: &Path) -> PathBuf {
 }
 
 /// The number of migrations below.
-const VERSION: i32 = 6;
+const VERSION: i32 = 7;
 
 fn migrations() -> &'static Migrations<'static> {
     static MIGRATIONS: OnceLock<Migrations<'static>> = OnceLock::new();
@@ -213,8 +215,103 @@ fn migrations() -> &'static Migrations<'static> {
             M::up("ALTER TABLE messages ADD COLUMN metadata TEXT;"),
             // 6: `APPLICATION_ID`. A restore recognises the file by it.
             M::up("PRAGMA application_id = 1515082831;"),
+            // 7: what belongs to a chat. A chat of a beta's command line has a folder as its
+            // workspace.
+            M::up(
+                "ALTER TABLE sessions ADD COLUMN provider TEXT;
+                 ALTER TABLE sessions ADD COLUMN model TEXT;
+                 ALTER TABLE sessions ADD COLUMN skill TEXT;
+                 ALTER TABLE sessions ADD COLUMN saw_finance INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE sessions ADD COLUMN saw_outside INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE sessions ADD COLUMN summary_upto INTEGER;
+                 ALTER TABLE sessions ADD COLUMN deleted_at INTEGER;
+                 ALTER TABLE sessions ADD COLUMN made_by TEXT NOT NULL DEFAULT 'app';
+                 UPDATE sessions SET saw_finance = 1 WHERE app_id = 'finance';
+                 UPDATE sessions SET made_by = 'cli' WHERE workspace <> 'default';",
+            ),
         ])
     })
+}
+
+#[derive(Debug)]
+pub enum StoreError {
+    Db(rusqlite::Error),
+    Open(OpenError),
+    Json(serde_json::Error),
+    NotFound(String),
+    AmbiguousPrefix(String),
+    NoDataDir,
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Db(e) => write!(f, "database error: {e}"),
+            Self::Open(e) => write!(f, "{e}"),
+            Self::Json(e) => write!(f, "json error: {e}"),
+            Self::NotFound(id) => write!(f, "session not found: {id}"),
+            Self::AmbiguousPrefix(p) => write!(f, "ambiguous session prefix: {p}"),
+            Self::NoDataDir => write!(f, "could not resolve app data directory"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Db(e)
+    }
+}
+impl From<OpenError> for StoreError {
+    fn from(e: OpenError) -> Self {
+        Self::Open(e)
+    }
+}
+impl From<serde_json::Error> for StoreError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Json(e)
+    }
+}
+
+pub struct Session {
+    pub id: String,
+    pub title: String,
+    pub workspace: String,
+    pub app_id: Option<String>,
+    pub created_at: u64,
+    pub updated_at: u64,
+    pub archived: bool,
+    pub summary: Option<String>,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SessionMeta {
+    pub id: String,
+    pub title: String,
+    pub workspace: String,
+    pub app_id: Option<String>,
+    pub created_at: u64,
+    pub updated_at: u64,
+    pub message_count: usize,
+    pub archived: bool,
+}
+
+impl Session {
+    pub fn new(title: impl Into<String>, workspace: impl Into<String>) -> Self {
+        let now = unix_now();
+        Session {
+            id: new_id(),
+            title: title.into(),
+            workspace: workspace.into(),
+            app_id: None,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            summary: None,
+            messages: Vec::new(),
+        }
+    }
 }
 
 pub struct Store {
@@ -226,22 +323,22 @@ unsafe impl Sync for Store {}
 
 impl Store {
     /// Open `db_path()`.
-    pub fn open() -> Result<Self, SessionError> {
-        Self::open_at(&db_path().ok_or(SessionError::NoDataDir)?)
+    pub fn open() -> Result<Self, StoreError> {
+        Self::open_at(&db_path().ok_or(StoreError::NoDataDir)?)
     }
 
-    pub fn open_at(path: &Path) -> Result<Self, SessionError> {
+    pub fn open_at(path: &Path) -> Result<Self, StoreError> {
         Ok(Store {
             conn: Mutex::new(open_database(path)?),
         })
     }
 
     /// Upsert the session metadata row (does not touch messages).
-    pub fn save_session(&self, session: &Session) -> Result<(), SessionError> {
+    pub fn save_session(&self, session: &Session) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO sessions (id, title, workspace, app_id, created_at, updated_at, archived, summary)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO sessions (id, title, workspace, app_id, created_at, updated_at, archived, summary, made_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, iif(?3 = 'default', 'app', 'cli'))
              ON CONFLICT(id) DO UPDATE SET
                  title = excluded.title, app_id = excluded.app_id, updated_at = excluded.updated_at,
                  archived = excluded.archived, summary = excluded.summary",
@@ -256,7 +353,7 @@ impl Store {
         session_id: &str,
         pos: usize,
         msg: &ChatMessage,
-    ) -> Result<(), SessionError> {
+    ) -> Result<(), StoreError> {
         self.append_message_meta(session_id, pos, msg, None)
     }
 
@@ -267,7 +364,7 @@ impl Store {
         pos: usize,
         msg: &ChatMessage,
         metadata: Option<&serde_json::Value>,
-    ) -> Result<(), SessionError> {
+    ) -> Result<(), StoreError> {
         let content = serde_json::to_string(msg)?;
         let role = role_str(&msg.role);
         let metadata = match metadata {
@@ -282,17 +379,65 @@ impl Store {
         Ok(())
     }
 
+    /// Replace what is saved beside one message.
+    pub fn set_message_meta(
+        &self,
+        session_id: &str,
+        pos: usize,
+        meta: &MessageMeta,
+    ) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE messages SET metadata = ?1 WHERE session_id = ?2 AND position = ?3",
+            params![serde_json::to_string(meta)?, session_id, pos as i64],
+        )?;
+        Ok(())
+    }
+
+    /// What the chat has seen so far.
+    pub fn flags(&self, id: &str) -> Result<ChatFlags, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let found = conn.query_row(
+            "SELECT saw_finance, saw_outside FROM sessions WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(ChatFlags {
+                    saw_finance: AtomicBool::new(r.get(0)?),
+                    saw_outside: AtomicBool::new(r.get(1)?),
+                    has_files: AtomicBool::default(),
+                })
+            },
+        );
+        found
+            .optional()?
+            .ok_or_else(|| StoreError::NotFound(id.into()))
+    }
+
+    /// Never takes one back.
+    pub fn save_flags(&self, id: &str, flags: &ChatFlags) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE sessions SET saw_finance = max(saw_finance, ?1), saw_outside = max(saw_outside, ?2)
+             WHERE id = ?3",
+            params![flags.finance(), flags.outside(), id],
+        )?;
+        match n {
+            0 => Err(StoreError::NotFound(id.into())),
+            _ => Ok(()),
+        }
+    }
+
     /// Load per-message metadata, positionally parallel to `Session.messages`.
     pub fn load_message_meta(
         &self,
         session_id: &str,
-    ) -> Result<Vec<Option<serde_json::Value>>, SessionError> {
+    ) -> Result<Vec<Option<serde_json::Value>>, StoreError> {
         let conn = self.conn.lock().unwrap();
         let mut stmt =
             conn.prepare("SELECT metadata FROM messages WHERE session_id = ?1 ORDER BY position")?;
         stmt.query_map(params![session_id], |r| r.get::<_, Option<String>>(0))?
             .map(|r| {
-                r.map_err(SessionError::from).and_then(|opt| match opt {
+                r.map_err(StoreError::from).and_then(|opt| match opt {
                     Some(s) => Ok(Some(serde_json::from_str(&s)?)),
                     None => Ok(None),
                 })
@@ -301,7 +446,7 @@ impl Store {
     }
 
     /// Load a full session including all messages.
-    pub fn load_session(&self, id: &str) -> Result<Session, SessionError> {
+    pub fn load_session(&self, id: &str) -> Result<Session, StoreError> {
         let conn = self.conn.lock().unwrap();
 
         let row = conn.query_row(
@@ -321,7 +466,7 @@ impl Store {
         let (title, workspace, app_id, created_at, updated_at, archived, summary) = match row {
             Ok(r) => r,
             Err(rusqlite::Error::QueryReturnedNoRows) => {
-                return Err(SessionError::NotFound(id.to_string()));
+                return Err(StoreError::NotFound(id.to_string()));
             }
             Err(e) => return Err(e.into()),
         };
@@ -329,11 +474,11 @@ impl Store {
         let mut stmt =
             conn.prepare("SELECT content FROM messages WHERE session_id = ?1 ORDER BY position")?;
 
-        let messages: Result<Vec<ChatMessage>, SessionError> = stmt
+        let messages: Result<Vec<ChatMessage>, StoreError> = stmt
             .query_map(params![id], |r| r.get::<_, String>(0))?
             .map(|r| {
-                r.map_err(SessionError::from)
-                    .and_then(|s| serde_json::from_str(&s).map_err(SessionError::from))
+                r.map_err(StoreError::from)
+                    .and_then(|s| serde_json::from_str(&s).map_err(StoreError::from))
             })
             .collect();
 
@@ -350,26 +495,11 @@ impl Store {
         })
     }
 
-    /// Load a window of display (role, text) pairs for a session, ordered
-    /// newest-last. Applies the same user/assistant text filtering as
-    /// `Session::display_messages`, then windows the *filtered* list by
-    /// `offset`/`limit` counting from the start (oldest). An `offset` past the
-    /// end yields an empty vec.
-    pub fn load_messages_page(
-        &self,
-        session_id: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<Vec<(String, String)>, SessionError> {
-        let filtered = self.load_session(session_id)?.display_messages();
-        Ok(filtered.into_iter().skip(offset).take(limit).collect())
-    }
-
-    pub fn delete_session(&self, id: &str) -> Result<(), SessionError> {
+    pub fn delete_session(&self, id: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
         if n == 0 {
-            return Err(SessionError::NotFound(id.to_string()));
+            return Err(StoreError::NotFound(id.to_string()));
         }
         Ok(())
     }
@@ -380,7 +510,7 @@ impl Store {
         &self,
         workspace_filter: Option<&str>,
         app_filter: Option<&str>,
-    ) -> Result<Vec<SessionMeta>, SessionError> {
+    ) -> Result<Vec<SessionMeta>, StoreError> {
         self.list_sessions_filtered(workspace_filter, app_filter, false, 0, None)
     }
 
@@ -389,7 +519,7 @@ impl Store {
         &self,
         workspace_filter: Option<&str>,
         app_filter: Option<&str>,
-    ) -> Result<Vec<SessionMeta>, SessionError> {
+    ) -> Result<Vec<SessionMeta>, StoreError> {
         self.list_sessions_filtered(workspace_filter, app_filter, true, 0, None)
     }
 
@@ -402,7 +532,7 @@ impl Store {
         archived: bool,
         offset: usize,
         limit: usize,
-    ) -> Result<Vec<SessionMeta>, SessionError> {
+    ) -> Result<Vec<SessionMeta>, StoreError> {
         self.list_sessions_filtered(workspace_filter, app_filter, archived, offset, Some(limit))
     }
 
@@ -415,7 +545,7 @@ impl Store {
         archived: bool,
         offset: usize,
         limit: Option<usize>,
-    ) -> Result<Vec<SessionMeta>, SessionError> {
+    ) -> Result<Vec<SessionMeta>, StoreError> {
         let conn = self.conn.lock().unwrap();
 
         let mut sql = String::from(
@@ -451,32 +581,32 @@ impl Store {
 
         let mut stmt = conn.prepare(&sql)?;
         stmt.query_map(rusqlite::params_from_iter(binds.iter()), row_to_meta)?
-            .map(|r| r.map_err(SessionError::from))
+            .map(|r| r.map_err(StoreError::from))
             .collect()
     }
 
     /// Set or clear the archived flag on a session.
-    pub fn set_archived(&self, id: &str, archived: bool) -> Result<(), SessionError> {
+    pub fn set_archived(&self, id: &str, archived: bool) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute(
             "UPDATE sessions SET archived = ?1 WHERE id = ?2",
             params![archived as i64, id],
         )?;
         if n == 0 {
-            return Err(SessionError::NotFound(id.to_string()));
+            return Err(StoreError::NotFound(id.to_string()));
         }
         Ok(())
     }
 
     /// Set or clear the session summary text.
-    pub fn set_summary(&self, id: &str, summary: Option<&str>) -> Result<(), SessionError> {
+    pub fn set_summary(&self, id: &str, summary: Option<&str>) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();
         let n = conn.execute(
             "UPDATE sessions SET summary = ?1 WHERE id = ?2",
             params![summary, id],
         )?;
         if n == 0 {
-            return Err(SessionError::NotFound(id.to_string()));
+            return Err(StoreError::NotFound(id.to_string()));
         }
         Ok(())
     }
@@ -501,7 +631,7 @@ impl Store {
     }
 
     /// Find a session ID by exact match or unique prefix. Returns error if ambiguous.
-    pub fn find_by_prefix(&self, prefix: &str) -> Result<String, SessionError> {
+    pub fn find_by_prefix(&self, prefix: &str) -> Result<String, StoreError> {
         let conn = self.conn.lock().unwrap();
         let pattern = format!("{}%", prefix);
         let mut stmt =
@@ -512,19 +642,19 @@ impl Store {
             .collect();
 
         match ids.len() {
-            0 => Err(SessionError::NotFound(prefix.to_string())),
+            0 => Err(StoreError::NotFound(prefix.to_string())),
             1 => Ok(ids.into_iter().next().unwrap()),
             _ => {
                 if let Some(exact) = ids.iter().find(|id| id.as_str() == prefix) {
                     Ok(exact.clone())
                 } else {
-                    Err(SessionError::AmbiguousPrefix(prefix.to_string()))
+                    Err(StoreError::AmbiguousPrefix(prefix.to_string()))
                 }
             }
         }
     }
 
-    pub fn clear(&self, workspace_filter: Option<&str>) -> Result<usize, SessionError> {
+    pub fn clear(&self, workspace_filter: Option<&str>) -> Result<usize, StoreError> {
         let conn = self.conn.lock().unwrap();
         let n = if let Some(ws) = workspace_filter {
             conn.execute("DELETE FROM sessions WHERE workspace = ?1", params![ws])?
@@ -615,6 +745,50 @@ mod tests {
         drop(conn);
         open_database(&path).unwrap();
         assert_eq!(files(&dir, "before-update-").len(), 1);
+    }
+
+    #[test]
+    fn old_chats_get_their_flags_and_their_maker() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("zanto.db");
+        let mut conn = Connection::open(&path).unwrap();
+        migrations().to_version(&mut conn, 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sessions (id, workspace, app_id, created_at, updated_at) VALUES
+               ('app', 'default', NULL, 1, 1), ('money', 'default', 'finance', 1, 1), ('cli', '/some/folder', NULL, 1, 1);",
+        )
+        .unwrap();
+        // As beta.3 wrote it.
+        conn.execute(
+            "INSERT INTO messages (session_id, position, role, content) VALUES ('app', 0, 'user', ?1)",
+            [r#"{"role":"User","content":[{"Text":"hi"}],"options":null}"#],
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open_at(&path).unwrap();
+        let row = |id: &str| -> (bool, String) {
+            let sql = "SELECT saw_finance, made_by FROM sessions WHERE id = ?1";
+            let conn = store.conn.lock().unwrap();
+            conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+        };
+        assert_eq!(row("app"), (false, "app".into()));
+        assert_eq!(row("money"), (true, "app".into()));
+        assert_eq!(row("cli"), (false, "cli".into()));
+        let old = store.load_session("app").unwrap();
+        assert_eq!(old.messages[0].content.first_text(), Some("hi"));
+
+        // New ones as well, and a flag is never taken back.
+        let new = Session::new("", "/some/folder");
+        store.save_session(&new).unwrap();
+        assert_eq!(row(&new.id).1, "cli");
+        let flags = store.flags(&new.id).unwrap();
+        assert!(!flags.finance() && !flags.outside());
+        flags.set_outside();
+        store.save_flags(&new.id, &flags).unwrap();
+        store.save_flags(&new.id, &ChatFlags::default()).unwrap();
+        assert!(store.flags(&new.id).unwrap().outside());
+        assert!(store.save_flags("gone", &flags).is_err());
     }
 
     #[test]
@@ -821,48 +995,6 @@ mod tests {
     }
 
     #[test]
-    fn load_messages_page_windows_filtered_list() {
-        let (store, _dir) = temp_store();
-        let s = make_session("/ws");
-        store.save_session(&s).unwrap();
-        // 10 display messages (alternating user/assistant) plus a system + an
-        // empty-text message that the filter must drop.
-        store
-            .append_message(&s.id, 0, &ChatMessage::system("you are a bot"))
-            .unwrap();
-        let mut pos = 1;
-        for i in 0..10u8 {
-            let m = if i % 2 == 0 {
-                ChatMessage::user(format!("u{i}"))
-            } else {
-                ChatMessage::assistant(format!("a{i}"))
-            };
-            store.append_message(&s.id, pos, &m).unwrap();
-            pos += 1;
-        }
-        store
-            .append_message(&s.id, pos, &ChatMessage::assistant("   "))
-            .unwrap();
-        // Full list (system + blank filtered out) = 10 entries, newest-last.
-        let all = store.load_messages_page(&s.id, 0, 100).unwrap();
-        assert_eq!(all.len(), 10);
-        assert_eq!(all[0], ("user".to_string(), "u0".to_string()));
-        assert_eq!(all[9], ("assistant".to_string(), "a9".to_string()));
-        // Most-recent page of 4 = offset 6.
-        let page = store.load_messages_page(&s.id, 6, 4).unwrap();
-        assert_eq!(page.len(), 4);
-        assert_eq!(page[0], ("user".to_string(), "u6".to_string()));
-        assert_eq!(page[3], ("assistant".to_string(), "a9".to_string()));
-        // Older page of 4 = offset 2.
-        let older = store.load_messages_page(&s.id, 2, 4).unwrap();
-        assert_eq!(older.len(), 4);
-        assert_eq!(older[0].1, "u2");
-        assert_eq!(older[3].1, "a5");
-        // Offset past the end yields empty.
-        assert!(store.load_messages_page(&s.id, 50, 4).unwrap().is_empty());
-    }
-
-    #[test]
     fn last_session_id_returns_most_recent() {
         let (store, _dir) = temp_store();
         let mut s1 = make_session("/ws");
@@ -908,7 +1040,7 @@ mod tests {
         if both_match {
             assert!(matches!(
                 store.find_by_prefix(prefix8),
-                Err(SessionError::AmbiguousPrefix(_))
+                Err(StoreError::AmbiguousPrefix(_))
             ));
         }
         // If they don't share the prefix, the test is vacuously satisfied —
@@ -938,7 +1070,7 @@ mod tests {
         store.delete_session(&s.id).unwrap();
         assert!(matches!(
             store.load_session(&s.id),
-            Err(SessionError::NotFound(_))
+            Err(StoreError::NotFound(_))
         ));
     }
 
@@ -985,60 +1117,6 @@ mod tests {
         assert_eq!(loaded.len(), 2);
         assert!(loaded[0].is_none());
         assert_eq!(loaded[1].as_ref().unwrap(), &meta);
-    }
-
-    #[test]
-    fn attachment_metadata_survives_round_trip() {
-        // Verifies that attachment metadata written via append_message_meta is
-        // faithfully recovered by load_message_meta and that display_messages_meta
-        // exposes it in the third element of each tuple (so RenderMsg::from_meta can
-        // extract it). This is the keystone contract for finding #7.
-        let (store, _dir) = temp_store();
-        let mut s = make_session("/ws");
-        store.save_session(&s).unwrap();
-        // Simulate what send_message does: user message with attachment metadata.
-        let attachment_meta = serde_json::json!({
-            "attachments": [
-                { "path": "/home/user/photo.png", "name": "photo.png", "is_image": true }
-            ]
-        });
-        let user_msg = ChatMessage::user("here is an image");
-        let pos = s.messages.len();
-        s.messages.push(user_msg.clone());
-        store
-            .append_message_meta(&s.id, pos, &user_msg, Some(&attachment_meta))
-            .unwrap();
-        let assistant_msg = ChatMessage::assistant("nice photo");
-        let pos2 = s.messages.len();
-        s.messages.push(assistant_msg.clone());
-        store.append_message(&s.id, pos2, &assistant_msg).unwrap();
-        // Round-trip: load metadata and check the attachments survive.
-        let loaded_meta = store.load_message_meta(&s.id).unwrap();
-        assert_eq!(loaded_meta.len(), 2);
-        let user_meta = loaded_meta[0]
-            .as_ref()
-            .expect("user message must have metadata");
-        let attachments = user_meta
-            .get("attachments")
-            .expect("attachments key must be present");
-        let arr = attachments
-            .as_array()
-            .expect("attachments must be an array");
-        assert_eq!(arr.len(), 1);
-        assert_eq!(arr[0]["path"], "/home/user/photo.png");
-        assert_eq!(arr[0]["name"], "photo.png");
-        assert_eq!(arr[0]["is_image"], true);
-        // Assistant message has no metadata.
-        assert!(loaded_meta[1].is_none());
-        // display_messages_meta passes the metadata through as the third tuple element.
-        let display = s.display_messages_meta(&loaded_meta);
-        assert_eq!(display.len(), 2);
-        let (role, _text, meta) = &display[0];
-        assert_eq!(role, "user");
-        let meta = meta
-            .as_ref()
-            .expect("user display entry must carry metadata");
-        assert!(meta.get("attachments").is_some());
     }
 
     #[test]

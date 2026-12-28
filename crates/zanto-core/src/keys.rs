@@ -1,0 +1,65 @@
+//! API keys: in the system's keychain, or in an environment variable. Nowhere else.
+
+use crate::models::Provider;
+use crate::settings::own_data_folder;
+
+/// Builds with their own data folder also have their own keys.
+fn service() -> &'static str {
+    match own_data_folder() {
+        true => "zanto-dev",
+        false => "zanto",
+    }
+}
+
+fn entry(p: Provider) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(service(), p.id()).map_err(|e| e.to_string())
+}
+
+/// None: this provider needs no key.
+fn variable(p: Provider) -> Option<&'static str> {
+    match p {
+        Provider::Ollama => None,
+        Provider::Anthropic => Some("ANTHROPIC_API_KEY"),
+        Provider::OpenAI => Some("OPENAI_API_KEY"),
+        Provider::Gemini => Some("GEMINI_API_KEY"),
+    }
+}
+
+/// The keychain first.
+pub fn read(p: Provider) -> Option<String> {
+    variable(p)?;
+    let saved = entry(p).and_then(|e| e.get_password().map_err(|e| e.to_string()));
+    saved
+        .ok()
+        .filter(|k| !k.is_empty())
+        .or_else(|| from_environment(p))
+}
+
+/// It can't be deleted in the app.
+pub fn from_environment(p: Provider) -> Option<String> {
+    std::env::var(variable(p)?).ok().filter(|k| !k.is_empty())
+}
+
+pub fn save(p: Provider, key: &str) -> Result<(), String> {
+    entry(p)?
+        .set_password(key)
+        .map_err(|e| format!("The key could not be saved: {e}"))
+}
+
+pub fn clear(p: Provider) -> Result<(), String> {
+    match entry(p)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_in_progress_have_their_own_keys_and_ollama_has_none() {
+        assert_eq!(service(), "zanto-dev");
+        assert_eq!(read(Provider::Ollama), None);
+    }
+}

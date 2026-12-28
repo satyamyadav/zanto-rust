@@ -1,12 +1,54 @@
 //! `settings.json` in the data folder, read once and kept in memory. The file is
 //! replaced as a whole or not at all, and one that can't be read is never overwritten.
 
+use crate::models::{ModelRef, OLLAMA_ADDRESS, Provider};
 use crate::store::{file_time, free_path};
+use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+/// The folder for the database, settings, skills and artifacts (macOS
+/// `~/Library/Application Support/zanto`, Linux `~/.local/share/zanto`).
+/// `ZANTO_HOME` moves all of it. `None` if no home dir is known.
+pub fn data_dir() -> Option<PathBuf> {
+    test_home().or_else(|| os_data_dir("zanto"))
+}
+
+/// Whether this build has a data folder of its own.
+pub(crate) fn own_data_folder() -> bool {
+    test_home().is_some()
+}
+
+/// Set unless this is a released build on the user's real data. Only
+/// `release.yml` builds with `ZANTO_RELEASE=1`.
+fn test_home() -> Option<PathBuf> {
+    pick_test_home(
+        std::env::var_os("ZANTO_HOME"),
+        option_env!("ZANTO_HOME"),
+        option_env!("ZANTO_RELEASE") == Some("1"),
+    )
+}
+
+/// Run-time value, then the one built in, then a folder of its own for every
+/// build that isn't a release, so that no build in progress ever opens the
+/// user's real data.
+fn pick_test_home(run: Option<OsString>, built: Option<&str>, release: bool) -> Option<PathBuf> {
+    run.filter(|v| !v.is_empty())
+        .or(built.map(OsString::from))
+        .filter(|v| !v.is_empty())
+        // A relative value must not end up in the real folder.
+        .map(|v| std::path::absolute(&v).unwrap_or_else(|_| PathBuf::from(v)))
+        .or_else(|| os_data_dir("zanto-dev").filter(|_| !release))
+}
+
+fn os_data_dir(name: &str) -> Option<PathBuf> {
+    ProjectDirs::from("", "", name).map(|d| d.data_dir().to_path_buf())
+}
 
 const VERSION: u32 = 1;
 /// The new name of a beta's file, once there is a new one.
@@ -50,6 +92,64 @@ impl Default for Backup {
     }
 }
 
+/// `on` without a provider and a model: not set up yet.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Assistant {
+    pub on: bool,
+    pub provider: Option<Provider>,
+    pub model: Option<String>,
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderOptions {
+    /// Only Ollama has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// In tokens. Only for Ollama.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<usize>,
+    /// The key itself is in the keychain.
+    #[serde(skip_serializing_if = "is_default")]
+    pub key_saved: bool,
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+/// None: the model decides.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tuning {
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u32>,
+    pub top_p: Option<f64>,
+    pub seed: Option<u64>,
+    pub thinking: Option<bool>,
+    pub stop: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectFolder {
+    pub path: PathBuf,
+    /// May its skills and settings be used? None: not asked yet.
+    #[serde(default)]
+    pub trusted: Option<bool>,
+}
+
+/// A file or folder that is added to the instructions of every chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContextFolder {
+    pub path: PathBuf,
+    pub on: bool,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -59,6 +159,33 @@ pub struct Settings {
     pub hide_amounts: bool,
     pub backup: Backup,
     pub old_data_notice_done: bool,
+    pub notifications: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub assistant: Assistant,
+    #[serde(skip_serializing_if = "is_default")]
+    pub providers: BTreeMap<Provider, ProviderOptions>,
+    /// Online services that may see finance data.
+    #[serde(skip_serializing_if = "is_default")]
+    pub finance_consent: Vec<Provider>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub tuning: Tuning,
+    #[serde(skip_serializing_if = "is_default")]
+    pub commands_enabled: bool,
+    /// The assistant may read these without asking.
+    #[serde(skip_serializing_if = "is_default")]
+    pub folders: Vec<PathBuf>,
+    /// Exact hosts it may open without asking.
+    #[serde(skip_serializing_if = "is_default")]
+    pub sites: Vec<String>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub project_folder: Option<ProjectFolder>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub context_folders: Vec<ContextFolder>,
+    /// Show how full the window of the model is.
+    #[serde(skip_serializing_if = "is_default")]
+    pub show_context: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub last_skill: Option<String>,
     /// What this version doesn't know is kept when saving.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -73,23 +200,67 @@ impl Default for Settings {
             hide_amounts: false,
             backup: Backup::default(),
             old_data_notice_done: false,
+            notifications: true,
+            assistant: Default::default(),
+            providers: Default::default(),
+            finance_consent: Default::default(),
+            tuning: Default::default(),
+            commands_enabled: Default::default(),
+            folders: Default::default(),
+            sites: Default::default(),
+            project_folder: Default::default(),
+            context_folders: Default::default(),
+            show_context: Default::default(),
+            last_skill: Default::default(),
             other: Map::new(),
         }
     }
 }
 
 impl Settings {
-    /// Only what this version knows. The rest may belong to one Mac (folders, permissions)
-    /// or hold something secret, so it neither goes into a backup nor comes out of one.
+    /// Only the look and the reminders. The rest may belong to one Mac (folders, permissions,
+    /// models) or hold something secret, so it neither goes into a backup nor comes out of one.
     pub fn for_backup(self) -> Settings {
         Settings {
-            version: VERSION,
-            other: Map::new(),
+            theme: self.theme,
+            density: self.density,
+            hide_amounts: self.hide_amounts,
+            notifications: self.notifications,
+            old_data_notice_done: self.old_data_notice_done,
             backup: Backup {
                 other: Map::new(),
                 ..self.backup
             },
-            ..self
+            ..Settings::default()
+        }
+    }
+
+    /// None: the assistant is off or not set up.
+    pub fn model(&self) -> Option<ModelRef> {
+        let a = &self.assistant;
+        Some(ModelRef {
+            provider: a.provider.filter(|_| a.on)?,
+            model: a.model.clone().filter(|m| !m.is_empty())?,
+        })
+    }
+
+    pub fn options(&self, provider: Provider) -> ProviderOptions {
+        self.providers.get(&provider).cloned().unwrap_or_default()
+    }
+
+    /// Whether what is sent to this provider leaves this computer.
+    // shortcut: a model that Ollama runs on its own servers isn't seen here; 2c asks `ModelInfo::remote`.
+    pub fn is_online(&self, provider: Provider) -> bool {
+        if provider != Provider::Ollama {
+            return true;
+        }
+        let address = self.options(provider).address;
+        let url = url::Url::parse(address.as_deref().unwrap_or(OLLAMA_ADDRESS));
+        match url.as_ref().map(url::Url::host) {
+            Ok(Some(url::Host::Domain(name))) => name != "localhost",
+            Ok(Some(url::Host::Ipv4(ip))) => !ip.is_loopback(),
+            Ok(Some(url::Host::Ipv6(ip))) => !ip.is_loopback(),
+            _ => true,
         }
     }
 }
@@ -253,7 +424,97 @@ mod tests {
         assert_eq!(
             saved,
             json!({"version": 1, "theme": "dark", "density": "normal", "hide_amounts": false,
-                   "backup": {"last": "2026-12-01", "remind": true}, "old_data_notice_done": false})
+                   "backup": {"last": "2026-12-01", "remind": true}, "old_data_notice_done": false,
+                   "notifications": true})
+        );
+    }
+
+    #[test]
+    fn the_file_of_the_spec_is_read_and_permissions_never_go_into_a_backup() {
+        let text = r#"{ "version": 1,
+          "assistant": { "on": true, "provider": "ollama", "model": "m", "new": 1 },
+          "providers": { "ollama": { "address": "http://localhost:11434", "window": 16384 },
+                         "openai": { "key_saved": true } },
+          "finance_consent": ["openai"],
+          "tuning": { "temperature": null, "max_tokens": 5, "top_p": null, "seed": null, "thinking": null, "stop": [] },
+          "commands_enabled": true, "folders": ["/a"], "sites": ["example.com"],
+          "project_folder": { "path": "/p", "trusted": true }, "context_folders": [{ "path": "/c", "on": true }],
+          "notifications": false, "show_context": true, "last_skill": "own:x" }"#;
+        let (file, path, _dir) = with(text);
+        assert_eq!(file.state(), FileState::Ok);
+        let s = file.get();
+        assert_eq!(s.model().unwrap().model, "m");
+        assert_eq!(s.options(Provider::Ollama).window, Some(16384));
+        assert!(s.options(Provider::OpenAI).key_saved && s.commands_enabled);
+        assert_eq!(s.tuning.max_tokens, Some(5));
+        let backup = Settings {
+            notifications: false,
+            ..Default::default()
+        };
+        assert_eq!(s.for_backup(), backup);
+        file.update(|s| s.assistant.on = false).unwrap();
+        let mut wanted: Value = serde_json::from_str(text).unwrap();
+        wanted["assistant"]["on"] = json!(false);
+        let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for (key, value) in wanted.as_object().unwrap() {
+            assert_eq!(&saved[key], value, "{key}");
+        }
+        assert_eq!(file.get().model(), None);
+    }
+
+    #[test]
+    fn only_this_computer_is_not_online() {
+        let online = |address: Option<&str>| {
+            let mut s = Settings::default();
+            s.providers.entry(Provider::Ollama).or_default().address = address.map(Into::into);
+            s.is_online(Provider::Ollama)
+        };
+        for here in [
+            "http://localhost:11434",
+            "http://127.0.0.1:1/",
+            "http://[::1]:1",
+        ] {
+            assert!(!online(Some(here)), "{here}");
+        }
+        assert!(!online(None));
+        for away in [
+            "http://192.168.1.5:11434",
+            "http://localhost.example.com",
+            "http://localhost@example.com",
+            "nonsense",
+            "",
+        ] {
+            assert!(online(Some(away)), "{away}");
+        }
+        assert!(Settings::default().is_online(Provider::OpenAI));
+    }
+
+    #[test]
+    fn builds_in_progress_never_use_the_real_data() {
+        let pick = |run: Option<&str>, built, release| {
+            pick_test_home(run.map(OsString::from), built, release)
+        };
+        assert_eq!(pick(Some("/a"), Some("/b"), false), Some("/a".into()));
+        assert_eq!(pick(None, Some("/b"), true), Some("/b".into()));
+        // Empty means "not set": the built-in folder stays.
+        assert_eq!(pick(Some(""), Some("/b"), true), Some("/b".into()));
+        // Without the variable, a build in progress has a folder of its own.
+        if let Some(dir) = os_data_dir("zanto-dev") {
+            assert_eq!(pick(None, None, false), Some(dir.clone()));
+            assert_eq!(pick(Some(""), None, false), Some(dir));
+        }
+        // Relative values stay relative to here, never to the real folder.
+        assert!(pick(Some("x"), None, true).unwrap().is_absolute());
+        // Only a release without the variable opens the real data.
+        assert_eq!(pick(None, None, true), None);
+        // Tests are no release: every place follows `data_dir`.
+        let dir = data_dir().unwrap();
+        assert_ne!(Some(&dir), os_data_dir("zanto").as_ref());
+        assert!(crate::store::db_path().unwrap().starts_with(&dir));
+        assert!(
+            crate::context::skill_dir(crate::context::SkillScope::Global, None)
+                .unwrap()
+                .starts_with(&dir)
         );
     }
 
