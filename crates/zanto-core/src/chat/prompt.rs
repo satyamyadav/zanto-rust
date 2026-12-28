@@ -54,7 +54,7 @@ fn language(text: &str) -> &'static str {
     const WORDS: [(&str, &str); 6] = [
         (
             "English",
-            " the is are how much what my did i of show and spend this ",
+            " the is are how much what my did i of show and spend this that than or more less ",
         ),
         (
             "German",
@@ -134,6 +134,10 @@ mod tests {
     fn the_answer_language_follows_the_question() {
         assert_eq!(language("How much did I spend?"), "English");
         assert_eq!(language("Wie viel habe ich ausgegeben?"), "German");
+        assert_eq!(
+            language("Was that more or less than in September?"),
+            "English"
+        );
         assert_eq!(language("今月はいくら使いましたか"), "Japanese");
     }
 

@@ -1,16 +1,25 @@
 use async_trait::async_trait;
 use clap::{Parser, Subcommand};
-use std::io::Write;
-use std::sync::Arc;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zanto_core::ask::{Answer, Ask, Interactor};
 use zanto_core::chat::history::auto_title;
-use zanto_core::chat::{Cancel, Model, Silent, Turn, TurnEnd, UserInput, run_turn};
-use zanto_core::models::{ModelClient, ModelInfo, ModelRef, Provider, client_for, usual_window};
+use zanto_core::chat::{
+    Cancel, Model, NoticeKind, Stop, Turn, TurnEnd, TurnEvent, TurnEvents, UserInput, run_turn,
+};
+use zanto_core::context::load_context;
+use zanto_core::models::{
+    MEMORY_LIMIT, ModelClient, ModelInfo, ModelRef, OLLAMA_ADDRESS, OllamaClient, Provider,
+    client_for, usual_window,
+};
 use zanto_core::permissions::{Access, PermissionGuard};
 use zanto_core::settings::{Settings, SettingsFile, data_dir};
-use zanto_core::store::{Session, Store};
+use zanto_core::store::{Session, SessionMeta, Store};
 use zanto_core::time::{format_ts_display, unix_now};
-use zanto_core::tools::ToolSet;
+use zanto_core::tools::{ToolSet, docs::parse_table, outside};
 
 // ---- CLI definition ----
 
@@ -64,12 +73,20 @@ enum SessionAction {
     /// Print all messages in a session
     Show { id: String },
     /// Delete a session
-    Delete { id: String },
+    Delete {
+        id: String,
+        /// Don't ask
+        #[arg(long)]
+        yes: bool,
+    },
     /// Delete sessions (current workspace by default)
     Clear {
         /// Clear sessions from all workspaces
         #[arg(long)]
         all: bool,
+        /// Don't ask
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -84,8 +101,12 @@ struct Terminal;
 
 #[async_trait]
 impl Interactor for Terminal {
-    async fn ask(&self, _: Option<&Turn>, ask: Ask) -> Answer {
+    async fn ask(&self, from: Option<&Turn>, ask: Ask) -> Answer {
         use Answer::*;
+        // No one to ask.
+        if !std::io::stdin().is_terminal() {
+            return No;
+        }
         let (text, answers): (String, &[(char, &str, Answer)]) = match &ask {
             Ask::File {
                 access,
@@ -139,7 +160,15 @@ impl Interactor for Terminal {
             Ask::Form { .. } => return No,
         };
         eprintln!("\n[zanto] {text}");
-        choose(answers).await
+        let Some(turn) = from else {
+            return choose(answers).await;
+        };
+        // shortcut: after Ctrl+C here, the waiting read takes the next line typed. Use a
+        // reader thread of our own if that annoys.
+        tokio::select! {
+            () = turn.cancel.wait() => No,
+            answer = choose(answers) => answer,
+        }
     }
 }
 
@@ -164,6 +193,117 @@ async fn choose(answers: &[(char, &str, Answer)]) -> Answer {
             None => eprintln!("  please enter one of the letters"),
         }
     }
+}
+
+// ---- Output ----
+
+/// The answer goes to stdout as it arrives, everything else to stderr.
+#[derive(Default)]
+struct Screen {
+    /// Whether the last thing on stdout was part of a line.
+    open: AtomicBool,
+}
+
+impl Screen {
+    fn end_line(&self) {
+        if self.open.swap(false, SeqCst) {
+            println!();
+        }
+    }
+}
+
+impl TurnEvents for Screen {
+    fn send(&self, _: &Turn, event: TurnEvent) {
+        match event {
+            TurnEvent::Text { text } => {
+                // A closed pipe is no reason to lose the chat.
+                let mut out = std::io::stdout();
+                let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+                self.open.store(!text.ends_with('\n'), SeqCst);
+            }
+            TurnEvent::Tool { name, args, .. } => {
+                self.end_line();
+                eprintln!("[zanto] {name} {args}");
+            }
+            TurnEvent::Notice(notice) => {
+                self.end_line();
+                match notice.kind {
+                    NoticeKind::Remark => eprintln!("[zanto] {}", notice.text.unwrap_or_default()),
+                    NoticeKind::LoadingModel => eprintln!("[zanto] loading the model"),
+                    NoticeKind::TryingAgain => eprintln!("[zanto] trying again"),
+                    NoticeKind::Summarized => eprintln!("[zanto] older messages were summarized"),
+                    NoticeKind::SummaryFailed => {
+                        eprintln!("[zanto] older messages could not be summarized")
+                    }
+                    NoticeKind::WaitingForAnotherChat => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Ends the running answer at Ctrl+C.
+type Running = Arc<Mutex<Option<Stop>>>;
+
+fn on_ctrl_c(running: Running) {
+    tokio::spawn(async move {
+        while tokio::signal::ctrl_c().await.is_ok() {
+            match running.lock().unwrap().take() {
+                Some(stop) => stop.stop(),
+                // Nothing to stop or to save.
+                None => std::process::exit(130),
+            }
+        }
+    });
+}
+
+// ---- Bank statements ----
+
+/// Whether a file looks like a bank statement: two lines with a day and an amount. A file that
+/// can't be read counts as one.
+// shortcut: simpler than the desktop app's reader, and errs towards "yes"; move that one to
+// zanto-core if the two must agree.
+fn is_statement(path: &Path) -> bool {
+    let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= parse_table::MAX_BYTES);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let Some(bytes) = small.then(|| std::fs::read(path).ok()).flatten() else {
+        return true;
+    };
+    let Ok(table) = parse_table::read_table(&name, &bytes, None) else {
+        return false;
+    };
+    let lines = table.lines.iter().filter(|line| {
+        let words = line.cells.iter().flat_map(|c| c.text.split_whitespace());
+        dated_amount(words)
+    });
+    lines.take(2).count() == 2
+}
+
+fn dated_amount<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let (mut day, mut amount) = (false, false);
+    for word in words {
+        let word = word
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        let digits = word.chars().filter(char::is_ascii_digit).count();
+        let marks = word
+            .chars()
+            .filter(|c| matches!(c, '-' | '/' | '.'))
+            .count();
+        let date = (marks == 2 && digits >= 4)
+            || (marks == 1 && word.contains('/') && digits >= 2)
+            || MONTHS.iter().any(|m| word.starts_with(m));
+        day |= date;
+        amount |= !date
+            && word
+                .rsplit_once(['.', ','])
+                .is_some_and(|(_, d)| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()));
+    }
+    day && amount
 }
 
 // ---- Entry point ----
@@ -199,25 +339,47 @@ async fn main() {
     let client = client_for(&settings, model.provider).unwrap_or_else(|e| stop(&e.to_string(), 1));
     let store = Store::open().unwrap_or_else(|e| stop(&e.to_string(), 1));
     let session = resolve_session(&store, &workspace, args.session, args.new, args.title);
+
+    // As the app: what the model can do, and how large its window is.
+    let local = (model.provider == Provider::Ollama).then(|| {
+        let address = settings.options(Provider::Ollama).address;
+        OllamaClient::new(address.as_deref().unwrap_or(OLLAMA_ADDRESS))
+    });
+    let mut info = ModelInfo::default();
+    let mut window = usual_window(model.provider);
+    if let Some(local) = &local {
+        let shown = tokio::time::timeout(Duration::from_secs(10), local.show(&model.model)).await;
+        info = shown.ok().and_then(Result::ok).unwrap_or_default();
+        let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
+        window = wanted
+            .clamp(4096, 131_072)
+            .min(info.window.unwrap_or(usize::MAX));
+    }
+
+    let running = Running::default();
+    on_ctrl_c(running.clone());
     let mut chat = Chat {
         store,
         session,
         client,
+        local: local.filter(|_| !info.remote),
+        info,
+        window,
         model,
         settings,
         guard: Arc::new(PermissionGuard::new(file.clone())),
         file,
+        running,
     };
-    let good = match args.question {
+    let code = match args.question {
         Some(q) => chat.answer(&q).await,
         None => {
             chat.interactive().await;
-            true
+            0
         }
     };
-    if !good {
-        std::process::exit(1);
-    }
+    // Not `return`: a read of stdin may still be waiting.
+    std::process::exit(code);
 }
 
 fn stop(message: &str, code: i32) -> ! {
@@ -238,15 +400,14 @@ fn resolve_session(
         return Session::new(title.unwrap_or_default(), workspace);
     }
 
-    if let Some(ref id_or_prefix) = session_arg {
-        match store.find_by_prefix(id_or_prefix) {
-            Ok(id) => {
-                if let Ok(s) = store.load_session(&id) {
-                    eprintln!("[zanto] resumed session: {} — {}", s.id, s.title);
-                    return s;
-                }
+    if let Some(prefix) = session_arg {
+        let id = resolve_id(store, &prefix);
+        match store.load_session(&id) {
+            Ok(s) => {
+                eprintln!("[zanto] resumed session: {} — {}", s.id, s.title);
+                return s;
             }
-            Err(e) => eprintln!("[zanto] session not found: {e}"),
+            Err(e) => stop(&e.to_string(), 2),
         }
     }
 
@@ -266,66 +427,73 @@ struct Chat {
     store: Store,
     session: Session,
     client: Box<dyn ModelClient>,
+    /// Set for a model on this computer: its memory is looked after.
+    local: Option<OllamaClient>,
+    info: ModelInfo,
+    window: usize,
     model: ModelRef,
     settings: Settings,
     guard: Arc<PermissionGuard>,
     file: Arc<SettingsFile>,
+    running: Running,
 }
 
 impl Chat {
-    /// Print the answer. Whether it worked.
-    async fn answer(&mut self, question: &str) -> bool {
+    /// Print the answer. The exit code.
+    async fn answer(&mut self, question: &str) -> i32 {
         match self.ask(question).await {
-            Ok((end, text)) => {
-                println!("{text}");
-                match end {
-                    TurnEnd::Failed(e) => eprintln!("Error: {e}"),
-                    _ => return true,
-                }
+            Ok(TurnEnd::Done) => return 0,
+            Ok(TurnEnd::Stopped) => {
+                eprintln!("[zanto] stopped");
+                return 130;
             }
+            Ok(TurnEnd::Failed(e)) => eprintln!("Error: {e}"),
             Err(e) => eprintln!("Error: {e}"),
         }
-        false
+        1
     }
 
-    async fn ask(
-        &mut self,
-        question: &str,
-    ) -> Result<(TurnEnd, String), Box<dyn std::error::Error>> {
+    async fn ask(&mut self, question: &str) -> Result<TurnEnd, Box<dyn std::error::Error>> {
         if self.session.title.is_empty() {
             self.session.title = auto_title(&[zanto_core::models::ChatMessage::user(question)]);
         }
         self.session.updated_at = unix_now();
         self.store.save_session(&self.session)?;
+        let (stop, cancel) = Cancel::new();
+        let screen = Arc::new(Screen::default());
         let turn = Turn::new(
             self.session.id.clone(),
-            Cancel::new().1,
+            cancel,
             Arc::new(self.store.flags(&self.session.id)?),
             Arc::new(Terminal),
-            Arc::new(Silent),
+            screen.clone(),
         );
-        // No finance tools here.
-        let tools = ToolSet::for_chat(
-            self.guard.clone(),
-            &ModelInfo::default(),
-            Vec::new(),
-            |_| false,
-        );
+        // No finance tools and no skills here.
+        let tools = ToolSet::for_chat(self.guard.clone(), &self.info, Vec::new(), is_statement);
         let provider = self.model.provider;
-        let window = self.settings.options(provider).window;
-        let model = Model::new(
+        let mut model = Model::new(
             self.client.as_ref(),
             provider,
             self.model.model.clone(),
-            window.unwrap_or(usual_window(provider)),
+            self.window,
             &self.file,
         );
+        model.tuning = self.settings.with_project().tuning;
+        model.remote = self.info.remote;
+        let context = load_context(&self.settings.context_folders);
         let input = UserInput {
             text: question.into(),
+            context: (!context.is_empty()).then(|| outside::wrap("context files", &context)),
             ..Default::default()
         };
+        *self.running.lock().unwrap() = Some(stop);
         let result = run_turn(&turn, &model, &self.store, &tools, input).await;
-        Ok((result.end, result.text))
+        self.running.lock().unwrap().take();
+        screen.end_line();
+        if let Some(local) = &self.local {
+            let _ = local.unload_above(&self.model.model, MEMORY_LIMIT).await;
+        }
+        Ok(result.end)
     }
 
     async fn interactive(&mut self) {
@@ -359,35 +527,77 @@ impl Chat {
 
 // ---- Sessions subcommand ----
 
+/// The chats of the command line. The app's chats are never listed or touched: theirs is the
+/// workspace "default", which no folder has.
+fn chats(store: &Store, workspace: Option<&str>) -> Vec<SessionMeta> {
+    match store.list_sessions(workspace, None) {
+        Ok(mut all) => {
+            all.retain(|s| s.workspace != "default");
+            all
+        }
+        Err(e) => stop(&e.to_string(), 1),
+    }
+}
+
+/// The one chat that starts like this, or exit code 2.
+fn resolve_id(store: &Store, prefix: &str) -> String {
+    let mut all = chats(store, None);
+    all.retain(|s| s.id.starts_with(prefix));
+    let exact = all.iter().position(|s| s.id == prefix);
+    match (exact, all.len()) {
+        (Some(i), _) => all.swap_remove(i).id,
+        (None, 1) => all.swap_remove(0).id,
+        (None, 0) => stop(&format!("There is no session \"{prefix}\"."), 2),
+        (None, n) => stop(&format!("{n} sessions start with \"{prefix}\"."), 2),
+    }
+}
+
+fn delete(store: &Store, ids: &[String], yes: bool) {
+    if ids.is_empty() {
+        println!("No sessions found.");
+        return;
+    }
+    if !yes {
+        eprint!("Delete {} session(s)? (y/n) > ", ids.len());
+        std::io::stderr().flush().ok();
+        let mut line = String::new();
+        let terminal = std::io::stdin().is_terminal();
+        if !terminal || std::io::stdin().read_line(&mut line).is_err() || line.trim() != "y" {
+            stop("Nothing was deleted. Use --yes in scripts.", 1);
+        }
+    }
+    for id in ids {
+        if let Err(e) = store.delete_session(id) {
+            stop(&e.to_string(), 1);
+        }
+    }
+    println!("Deleted {} session(s).", ids.len());
+}
+
 fn handle_sessions(action: SessionAction, workspace: &str) {
     let store = match Store::open() {
         Ok(s) => s,
-        Err(e) => {
-            eprintln!("Error opening session DB: {e}");
-            return;
-        }
+        Err(e) => stop(&format!("Error opening session DB: {e}"), 1),
     };
+    let here = |all: bool| (!all).then_some(workspace);
 
     match action {
         SessionAction::List { all } => {
-            let filter = if all { None } else { Some(workspace) };
-            match store.list_sessions(filter, None) {
-                Ok(sessions) if sessions.is_empty() => println!("No sessions found."),
-                Ok(sessions) => {
-                    println!("  {:<22}  {:<43}  {:>4}  UPDATED", "ID", "TITLE", "MSGS");
-                    println!("  {:-<22}  {:-<43}  {:-<4}  {:-<16}", "", "", "", "");
-                    for s in sessions {
-                        let title = truncate(&s.title, 43);
-                        println!(
-                            "  {:<22}  {:<43}  {:>4}  {}",
-                            s.id,
-                            title,
-                            s.message_count,
-                            format_ts_display(s.updated_at)
-                        );
-                    }
-                }
-                Err(e) => eprintln!("Error: {e}"),
+            let sessions = chats(&store, here(all));
+            if sessions.is_empty() {
+                println!("No sessions found.");
+                return;
+            }
+            println!("  {:<22}  {:<43}  {:>4}  UPDATED", "ID", "TITLE", "MSGS");
+            println!("  {:-<22}  {:-<43}  {:-<4}  {:-<16}", "", "", "", "");
+            for s in sessions {
+                println!(
+                    "  {:<22}  {:<43}  {:>4}  {}",
+                    s.id,
+                    truncate(&s.title, 43),
+                    s.message_count,
+                    format_ts_display(s.updated_at)
+                );
             }
         }
 
@@ -405,33 +615,17 @@ fn handle_sessions(action: SessionAction, workspace: &str) {
                         println!();
                     }
                 }
-                Err(e) => eprintln!("Error: {e}"),
+                Err(e) => stop(&e.to_string(), 1),
             }
         }
 
-        SessionAction::Delete { id } => {
-            let id = resolve_id(&store, &id);
-            match store.delete_session(&id) {
-                Ok(_) => println!("Deleted session {id}."),
-                Err(e) => eprintln!("Error: {e}"),
-            }
-        }
+        SessionAction::Delete { id, yes } => delete(&store, &[resolve_id(&store, &id)], yes),
 
-        SessionAction::Clear { all } => {
-            let filter = if all { None } else { Some(workspace) };
-            match store.clear(filter) {
-                Ok(n) => println!("Deleted {n} session(s)."),
-                Err(e) => eprintln!("Error: {e}"),
-            }
+        SessionAction::Clear { all, yes } => {
+            let ids: Vec<String> = chats(&store, here(all)).into_iter().map(|s| s.id).collect();
+            delete(&store, &ids, yes);
         }
     }
-}
-
-fn resolve_id(store: &Store, id_or_prefix: &str) -> String {
-    store.find_by_prefix(id_or_prefix).unwrap_or_else(|e| {
-        eprintln!("[zanto] {e}");
-        id_or_prefix.to_string()
-    })
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -439,5 +633,30 @@ fn truncate(s: &str, max: usize) -> String {
         s.to_string()
     } else {
         format!("{}…", s.chars().take(max - 1).collect::<String>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_statement_has_days_and_amounts() {
+        let dir = std::env::temp_dir().join(format!("zanto-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            is_statement(&dir.join(name))
+        };
+        assert!(file(
+            "a.csv",
+            "Date,Name,Amount\n2026-10-03,Tea,-4.50\n09/10/2026,Bus,20.00\n"
+        ));
+        assert!(file(
+            "b.csv",
+            "Day;Text;Out\n3 Oct;Tea;4,50\n9 Oct;Bus;20,00\n"
+        ));
+        assert!(!file("c.txt", "Shopping list\nTea 2.50\nCake, 3 May\n"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

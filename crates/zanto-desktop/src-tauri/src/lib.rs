@@ -225,3 +225,8 @@ mod tests {
         assert_eq!(told(), r#"{"areas":["finance"]}"#);
     }
 }
+
+/// The model test of spec 02 section 3.5: here, so that it can use the finance tools.
+#[cfg(test)]
+#[path = "../../../../testdata/questions/model_test.rs"]
+mod model_test;
