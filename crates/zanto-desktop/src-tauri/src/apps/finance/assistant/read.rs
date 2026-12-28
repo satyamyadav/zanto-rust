@@ -527,12 +527,7 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     let quality = env.read(|c, ws| Ok(quality(c, ws, None)?))?;
     let data =
         json!({ "filter": filter, "rows": rows, "total": total, "sums": sums, "quality": quality });
-    card(
-        turn,
-        BlockKind::Transactions,
-        payments_word(total),
-        data,
-    );
+    card(turn, BlockKind::Transactions, payments_word(total), data);
     if let (true, Ok(mut searched)) = (fits_page, SEARCHED.lock()) {
         let link = json!({ "page": "transactions", "filter": Value::Object(page) });
         *searched = Some((turn.turn_id.clone(), total, link));
