@@ -287,13 +287,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         }
         // A remembered layout learns what this file shows, like a day after the 12th.
         let is_known = layout.is_some() && result.status != "held";
-        // Amounts that all go one way don't show what one without a sign is in the next file.
-        let is_one_way = s.rows.windows(2).all(|w| w[0].direction == w[1].direction);
-        let mut learned = s.used.clone();
-        learned.columns = s.answered.clone();
-        if is_one_way {
-            learned.unsigned_is = layout.and_then(|l| l.1.unsigned_is);
-        }
+        let learned = s.learned(layout.map(|l| l.1));
         if result.status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)

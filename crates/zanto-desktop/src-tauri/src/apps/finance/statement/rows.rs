@@ -87,6 +87,19 @@ impl Raw {
     }
 }
 
+/// The days of the first and the last booked payment. A doubtful one says nothing about the order,
+/// unless all are.
+pub(super) fn days(raws: &[Raw]) -> (&str, &str) {
+    let is_all = raws.iter().all(|r| r.not_booked || r.is_total);
+    let days = raws.iter();
+    let mut days = days.filter(|r| !r.not_booked && (is_all || !r.is_total));
+    let first = days.next().map_or("", |r| r.row.date.as_str());
+    (
+        first,
+        days.next_back().map_or(first, |r| r.row.date.as_str()),
+    )
+}
+
 /// A dated line whose amount is printed on the next line.
 struct Waiting {
     line: usize,
@@ -187,6 +200,11 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
     };
     for (i, (line, cells)) in grid.lines.iter().enumerate() {
         r.in_time()?;
+        // The last day of the pending payments isn't that of the first booked one.
+        let is_new = |n: usize| sections[grid.at[i]] != sections[grid.at[n]];
+        if i.checked_sub(1).is_some_and(is_new) {
+            previous_date = None;
+        }
         // A currency below its amount is no amount.
         let get = |f| match cell(cells, fields.get(&f)) {
             text if MONEY.contains(&f) && CURRENCIES.has(text) => "",

@@ -257,6 +257,21 @@ pub(super) struct Statement {
 }
 
 impl Statement {
+    /// What to remember for the next file with this layout. `known` is what was remembered so far.
+    pub(super) fn learned(&self, known: Option<Choices>) -> Choices {
+        // Amounts that all go one way don't show what one without a sign is in the next file.
+        let is_one_way = self
+            .rows
+            .windows(2)
+            .all(|w| w[0].direction == w[1].direction);
+        let mut learned = self.used.clone();
+        learned.columns = self.answered.clone();
+        if is_one_way {
+            learned.unsigned_is = known.and_then(|k| k.unsigned_is);
+        }
+        learned
+    }
+
     /// Whether the balances prove the rows.
     pub(super) fn check(&self) -> Check {
         let mut found = check_rows(self.opening, self.closing, &self.rows);
@@ -720,7 +735,8 @@ fn refuse_cut_off(r: &Reader, sorted: &Sorted) -> Result<(), Problem> {
 /// before and after show that nothing is missing, and each is the only one between them.
 fn harmless(r: &Reader, sorted: &Sorted, ends: (Option<i64>, Option<i64>)) -> Vec<usize> {
     let raws = &sorted.raws;
-    let is_turned = raws.first().map(|r| &r.row.date) > raws.last().map(|r| &r.row.date);
+    let (first, last) = rows::days(raws);
+    let is_turned = first > last;
     let (above, below) = match is_turned {
         true => (ends.1, ends.0),
         false => ends,

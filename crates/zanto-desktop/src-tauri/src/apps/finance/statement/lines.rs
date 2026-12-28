@@ -175,9 +175,12 @@ fn is_of_a_year(text: &str) -> bool {
 /// The bank explains something, in one cell or cut at its commas.
 fn is_sentence(r: &Reader, line: &Line, text: &str) -> bool {
     let mut filled = line.cells.iter().filter(|c| !printed(&c.text).is_empty());
+    // Also "12.50*".
+    let is_number =
+        |t: &str| t.contains(|c: char| c.is_ascii_digit()) && !t.contains(char::is_alphabetic);
     let is_one = match r.table.is_pdf {
         true => filled.count() == 1,
-        false => !filled.any(|c| is_amount(&c.text)),
+        false => !filled.any(|c| is_number(&c.text)),
     };
     // "Refund due to you, not paid yet: 60.00" says how much it is.
     let is_label =
@@ -537,6 +540,9 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             matches!(told.sorted.kinds[n], Kind::Text)
                 && !last.split_whitespace().last().is_some_and(is_amount)
         });
+        // An amount and a balance beside each other are no words of a name.
+        let has_money = |c: &&Cell| !numbers(r, &c.text).is_empty();
+        let is_row = line.cells.iter().filter(has_money).count() > 1;
         let rest: Vec<_> = own.iter().filter(|a| !is_fitting(a)).collect();
         let whole = || {
             let text = text_of(line);
@@ -551,7 +557,7 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             Some(why) if !is_value(i) && (dated || !own.iter().all(is_excused)) => {
                 Outcome::Unread { why, dated: true }
             }
-            _ if (is_part || is_text) && !(dated && !own.is_empty()) => Outcome::Part,
+            _ if (is_part || is_text) && !is_row && !(dated && !own.is_empty()) => Outcome::Part,
             _ if rest.is_empty() && whole() => Outcome::Unread {
                 why: quoted(),
                 dated,

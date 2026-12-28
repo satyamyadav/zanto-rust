@@ -138,7 +138,7 @@ pub(super) const OUT_HEADINGS: List = List(
      purchase|money out|paid out",
 );
 pub(super) const LATER_HEADINGS: List = List(
-    "pending transactions|pending payments|pending purchases|pending charges|\
+    "pending|upcoming|scheduled|pending transactions|pending payments|pending purchases|pending charges|\
      pending authorisations|pending authorizations|upcoming payments|upcoming transactions|\
      scheduled payments|scheduled transactions|future payments|future instalments|\
      upcoming instalments|transactions not yet posted",

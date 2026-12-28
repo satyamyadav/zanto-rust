@@ -1,6 +1,6 @@
 //! Made-up statements in layouts chosen by dice, whole and broken, with the truth known: whatever
 //! the layout, a file that is read wrong is never "checked".
-//! More of them: `ZANTO_FILES=20000 ZANTO_SEED=7 cargo test -p zanto-desktop random_layouts`.
+//! More of them: `ZANTO_FILES=20000 ZANTO_SEED=7 cargo test -p zanto-desktop random_`.
 
 use super::tests::{csv, pdf};
 use super::*;
@@ -50,6 +50,8 @@ enum Harm {
     Start,
     End,
     Cut,
+    /// The first or last page of a PDF is missing.
+    Page(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,7 +88,12 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-fn make(dice: &mut Dice) -> File {
+/// Two files with the same layout dice look the same, and hold other payments.
+fn make(seed: u64) -> File {
+    make_with(&mut Dice(seed), &mut Dice(seed.rotate_left(17)))
+}
+
+fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
     // ---- the truth ----
     let count = 3 + dice.below(10);
     let start = dice.one(&[100_000, 52_317, 0, 1_234_567, -20_000]) + dice.below(9_999) as i64;
@@ -94,8 +101,8 @@ fn make(dice: &mut Dice) -> File {
     let mut balance = start;
     let mut truth: Vec<Payment> = Vec::new();
     // Words that are headings elsewhere. In the first column nobody could tell.
-    let has_headings = dice.percent(15);
-    let most_lines = dice.one(&[1, 1, 2, 3]);
+    let has_headings = layout.percent(15);
+    let most_lines = layout.one(&[1, 1, 2, 3]);
     for i in 0..count {
         day.2 += dice.one(&[0, 0, 1, 2, 4]);
         if day.2 > 28 {
@@ -148,7 +155,13 @@ fn make(dice: &mut Dice) -> File {
         });
     }
 
+    // ---- what goes wrong ----
+    let which = dice.below(count);
+    let harm = dice.below(21);
+    let wrong = dice.one(&[1, 9, 100, 990, -90]);
+
     // ---- the layout ----
+    let dice = layout;
     let is_pdf = dice.percent(50);
     let style = dice.one(&[
         Style::TwoColumns,
@@ -220,7 +233,7 @@ fn make(dice: &mut Dice) -> File {
     ]);
     // With an empty column for the marks of the payments, the only marks are those of the balance.
     let is_silent = marks.0.is_empty() && truth.iter().all(|p| p.net < 0);
-    let balance_mark = !is_card && style != Style::OnlyBalance && !is_silent && dice.percent(12);
+    let balance_mark = dice.percent(12) && !is_card && style != Style::OnlyBalance && !is_silent;
     let zeros = dice.percent(20);
 
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -295,9 +308,7 @@ fn make(dice: &mut Dice) -> File {
     };
     let header: Vec<String> = columns.iter().map(|c| head(*c)).collect();
 
-    // ---- what goes wrong ----
-    let which = dice.below(count);
-    let harm = match dice.below(20) {
+    let harm = match harm {
         0..=8 => Harm::None,
         9 | 10 => Harm::Lost(which),
         11 | 12 => Harm::Twice(which),
@@ -306,6 +317,7 @@ fn make(dice: &mut Dice) -> File {
         16 => Harm::Balance(which),
         17 => Harm::Start,
         18 => Harm::End,
+        19 if is_pdf => Harm::Page(which.is_multiple_of(2)),
         _ if is_pdf => Harm::None,
         _ => Harm::Cut,
     };
@@ -321,7 +333,6 @@ fn make(dice: &mut Dice) -> File {
         (never.name, never.lines, never.net) = (vec!["NEVER PAID".to_string()], 1, -777);
         printed.insert(dice.below(count), never);
     }
-    let wrong = dice.one(&[1, 9, 100, 990, -90]);
     match harm {
         Harm::Lost(i) => drop(printed.remove(i)),
         Harm::Twice(i) => printed.insert(i, printed[i].clone()),
@@ -385,10 +396,35 @@ fn make(dice: &mut Dice) -> File {
         lines.push(free(&["Minimum payment due", "25.00"]));
     }
     lines.push(free(&[]));
+    // Not booked yet, in a section of its own above or below the payments.
+    let pending = dice.below(12); // 0: above, 1: below
+    let later_title = dice.one(&["Pending transactions", "Pending"]);
+    let later = |lines: &mut Vec<(Vec<String>, bool)>| {
+        lines.push(free(&[later_title]));
+        lines.push((header.clone(), false));
+        for value in [-1_250, -333] {
+            let place = |c: &Col| match c {
+                Col::Date | Col::ValueDate => date(last),
+                Col::Name => "WRONGLATER".to_string(),
+                Col::Out => number(value),
+                Col::Amount => signed(turned * value),
+                Col::Mark => marks.0.to_string(),
+                _ => String::new(),
+            };
+            lines.push((columns.iter().map(place).collect(), false));
+        }
+    };
+    if pending == 0 {
+        later(&mut lines);
+        lines.push(free(&["Booked transactions"]));
+    }
     lines.push((header.clone(), false));
+    // Lines of the payments, and the balance after them.
     let mut rows: Vec<Vec<(Vec<String>, bool)>> = Vec::new();
+    let mut after: Vec<i64> = Vec::new();
     if start_place == 2 && can_hold {
         rows.push(vec![in_table(&start_label, &start_value)]);
+        after.push(start);
     }
     let above = if is_pdf { dice.below(3) } else { 0 }; // lines of the name above its payment
     let once_a_day = dice.percent(20);
@@ -459,14 +495,21 @@ fn make(dice: &mut Dice) -> File {
             }
         };
         rows.push(p.name.iter().enumerate().map(part).collect());
+        after.push(p.balance);
     }
     if end_place == 2 && can_hold {
         rows.push(vec![in_table(&end_label, &end_value)]);
+        after.push(balance);
     }
     if newest_first {
         rows.reverse();
     }
-    let page_break = (is_pdf && dice.percent(35)).then(|| dice.below(rows.len()));
+    let has_pages = is_pdf && (dice.percent(35) || matches!(harm, Harm::Page(_)));
+    let page_break = has_pages.then(|| dice.below(rows.len()));
+    // The balance at the end of a page, and once more on the next one.
+    let is_carried = has_balances && !newest_first && dice.percent(30);
+    // The second page has its columns in another order.
+    let is_mixed = dice.percent(12);
     let mut breaks = Vec::new();
     for (i, mut row) in rows.into_iter().enumerate() {
         if page_break == Some(i) {
@@ -474,10 +517,18 @@ fn make(dice: &mut Dice) -> File {
             if above == 0 && !has_headings && dice.percent(50) {
                 lines.push(row.remove(0));
             }
+            let carried = i.checked_sub(1).filter(|_| is_carried).map(|i| after[i]);
+            let carried = carried.map(|b| signed(owed * b));
+            if let Some(b) = &carried {
+                lines.push(in_table("Balance carried forward", b));
+            }
             lines.push(free(&["Page 1 of 2"]));
             breaks.push(lines.len());
-            if dice.percent(70) {
+            if dice.percent(70) || is_mixed {
                 lines.push((header.clone(), false));
+            }
+            if let Some(b) = &carried {
+                lines.push(in_table("Balance brought forward", b));
             }
         }
         lines.extend(row);
@@ -498,6 +549,9 @@ fn make(dice: &mut Dice) -> File {
             _ => String::new(),
         };
         lines.push((columns.iter().map(place).collect(), false));
+    }
+    if pending == 1 && harm != Harm::Cut {
+        later(&mut lines);
     }
     if own(start_place) && start_place == 3 {
         lines.push(free(&[&start_label, &start_value]));
@@ -527,6 +581,10 @@ fn make(dice: &mut Dice) -> File {
         ]));
     }
 
+    if page_break.is_some() && (dice.percent(50) || matches!(harm, Harm::Page(_))) {
+        lines.push(free(&["Page 2 of 2"]));
+    }
+
     // ---- the file ----
     let quote = |c: &String| match c.contains([',', '"']) {
         true => format!("\"{c}\""),
@@ -545,19 +603,25 @@ fn make(dice: &mut Dice) -> File {
     let table = if is_pdf {
         let is_right = |c: Col| [Col::Out, Col::In, Col::Amount, Col::Balance].contains(&c);
         let column_gap = dice.one(&[8.0, 14.0, 30.0]);
-        let mut x = 30.0;
-        let mut places = Vec::new();
-        for (k, c) in columns.iter().enumerate() {
-            let cells = lines.iter().filter(|(l, _)| l.len() == columns.len());
-            let widest = cells.map(|(l, _)| l[k].chars().count()).max().unwrap_or(0);
-            let width = 7.0 * widest as f64 + column_gap;
-            places.push(if is_right(*c) {
-                x + width - column_gap
-            } else {
-                x
-            });
-            x += width;
-        }
+        let mut order: Vec<usize> = (0..columns.len()).collect();
+        let place = |order: &[usize]| {
+            let mut x = 30.0;
+            let mut places = vec![0.0; columns.len()];
+            for k in order.iter().copied() {
+                let c = &columns[k];
+                let cells = lines.iter().filter(|(l, _)| l.len() == columns.len());
+                let widest = cells.map(|(l, _)| l[k].chars().count()).max().unwrap_or(0);
+                let width = 7.0 * widest as f64 + column_gap;
+                places[k] = if is_right(*c) {
+                    x + width - column_gap
+                } else {
+                    x
+                };
+                x += width;
+            }
+            places
+        };
+        let mut places = place(&order);
         // Names around their payment and the same distance everywhere: nobody could tell.
         let gap = if above == 1 || has_headings {
             20.0
@@ -570,6 +634,11 @@ fn make(dice: &mut Dice) -> File {
             if breaks.contains(&i) {
                 pages.push(Vec::new());
                 y = 40.0;
+                if is_mixed {
+                    let k = dice.below(order.len() - 1);
+                    order.swap(k, k + 1);
+                    places = place(&order);
+                }
             }
             y += if *joined { 11.0 } else { gap };
             let in_columns = cells.len() == columns.len();
@@ -588,6 +657,11 @@ fn make(dice: &mut Dice) -> File {
                 pages.last_mut().unwrap().push((x, y, cell));
             }
         }
+        match harm {
+            Harm::Page(true) => drop(pages.remove(0)),
+            Harm::Page(false) => pages.truncate(1),
+            _ => {}
+        }
         let pages: Vec<Vec<(f64, f64, &str)>> = pages
             .iter()
             .map(|p| p.iter().map(|(x, y, t)| (*x, *y, t.as_str())).collect())
@@ -596,6 +670,7 @@ fn make(dice: &mut Dice) -> File {
     } else if harm == Harm::None && dice.percent(10) {
         // A second sheet without a header, with the payments of something else.
         let rows = lines.iter().filter(|(l, _)| l.len() == columns.len());
+        let rows = rows.filter(|(l, _)| !l.contains(&"WRONGLATER".to_string()));
         let mut row = rows.map(|(l, _)| l.clone()).nth(1 + dice.below(2)).unwrap();
         for (cell, c) in row.iter_mut().zip(&columns) {
             if [Col::Name, Col::Date].contains(c) {
@@ -618,8 +693,9 @@ fn make(dice: &mut Dice) -> File {
     let has = |place: usize| place > 0 && (harm != Harm::Cut || place != 3);
     File {
         text: format!(
-            "{} card={is_card} {style:?} {harm:?} newest_first={newest_first} above={above}\n{text}",
-            if is_pdf { "pdf" } else { "csv" }
+            "{} card={is_card} {style:?} {harm:?} newest_first={newest_first} above={above} mixed={}\n{text}",
+            if is_pdf { "pdf" } else { "csv" },
+            is_mixed && page_break.is_some(),
         ),
         table,
         start: has(start_place).then_some(start),
@@ -641,8 +717,12 @@ fn make(dice: &mut Dice) -> File {
 }
 
 /// What is wrong with how a file was read, and what zanto said about it.
-fn judge(file: &File) -> (Option<String>, String) {
+/// `known` is what an earlier file with this layout left behind.
+fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
     let mut choices = Choices::default();
+    if let Some(known) = known.clone() {
+        choices = choices.or(known);
+    }
     let mut s = None;
     for _ in 0..5 {
         match read(&file.table, &choices, file.is_card, "USD") {
@@ -699,6 +779,7 @@ fn judge(file: &File) -> (Option<String>, String) {
         return (None, "ask again".into());
     };
     let check = s.check();
+    *known = Some(s.learned(known.take()));
     let mut got: Vec<(String, i64)> = s
         .rows
         .iter()
@@ -775,6 +856,10 @@ fn judge(file: &File) -> (Option<String>, String) {
     if is_checked && is_against {
         problems.push("checked against a balance that doesn't fit".into());
     }
+    if is_checked && matches!(file.harm, Harm::Page(_)) {
+        problems.push("checked with a page missing".into());
+        return (Some(problems.join("\n")), check.status.to_string());
+    }
     if is_checked && !file.has_balances {
         problems.push("checked without a balance".into());
     }
@@ -808,6 +893,10 @@ fn judge(file: &File) -> (Option<String>, String) {
     )
 }
 
+fn seed_of(seed: u64, n: u64) -> u64 {
+    ((seed << 32) | (n + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
 fn number(name: &str, or: u64) -> u64 {
     let given = std::env::var(name).ok().and_then(|v| v.parse().ok());
     given.unwrap_or(or)
@@ -819,18 +908,22 @@ fn random_layouts_are_never_read_wrong_and_checked() {
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong = Vec::new();
     for n in 0..files {
-        let file = make(&mut Dice(
-            ((seed << 32) | (n + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        ));
-        let (problem, outcome) = judge(&file);
-        let whole = if file.harm == Harm::None {
-            "whole"
-        } else {
-            "broken"
-        };
-        *said.entry(format!("{whole}: {outcome}")).or_default() += 1;
-        if let Some(problem) = problem {
-            wrong.push(format!("==== file {n}\n{}\n{problem}", file.text));
+        let layout = seed_of(seed, n);
+        let mut known = None;
+        // The second one has the same layout, and is read with what the first one taught.
+        for (time, truth) in [("first", layout), ("second", seed_of(!seed, n))] {
+            let file = make_with(&mut Dice(truth), &mut Dice(layout.rotate_left(17)));
+            let (problem, outcome) = judge(&file, &mut known);
+            let whole = if file.harm == Harm::None {
+                "whole"
+            } else {
+                "broken"
+            };
+            let what = format!("{time} {whole}: {outcome}");
+            *said.entry(what).or_default() += 1;
+            if let Some(problem) = problem {
+                wrong.push(format!("==== file {n} {time}\n{}\n{problem}", file.text));
+            }
         }
     }
     println!("{said:#?}");
@@ -935,8 +1028,8 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong = Vec::new();
     for n in 0..files {
-        let mut dice = Dice(((seed << 32) | (n + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let file = make(&mut dice);
+        let mut dice = Dice(seed_of(seed, n) ^ 1);
+        let file = make(seed_of(seed, n));
         let choices = Choices {
             day_first: Some(file.day_first),
             decimal: Some(if file.comma { ',' } else { '.' }),

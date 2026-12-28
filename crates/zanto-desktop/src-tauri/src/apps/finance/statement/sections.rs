@@ -123,7 +123,14 @@ pub(super) fn headings(r: &Reader) -> Headings {
         let page = |n: usize| grid.lines[n].0.page;
         let (other, payment) = above[n];
         is_top_name |= payment.is_some_and(|a| page(a) != page(n));
-        other.is_some_and(|a| is_paid(a) && page(a) == page(n))
+        // A name goes on where it began.
+        let start = |n: usize| grid.lines[n].0.cells.iter().map(|c| c.x0);
+        let is_below = |a: usize| {
+            let size = grid.lines[n].0.size;
+            let own = start(n).next().unwrap_or(0.0);
+            !table.is_pdf || start(a).any(|x| (x - own).abs() < size)
+        };
+        other.is_some_and(|a| is_paid(a) && page(a) == page(n) && is_below(a))
     };
     // One text where the dates stand, right above a header or a payment: a title that zanto
     // doesn't know. At the edge of a page it can be the name of the bank.
@@ -156,7 +163,10 @@ pub(super) fn headings(r: &Reader) -> Headings {
     let sections: Vec<Option<Section>> = (0..table.lines.len())
         .map(|i| {
             let page = table.lines[i].page;
-            let found = heading(&table.lines[i], is_card);
+            // "Pending" in the column for it is about one payment.
+            let place = grid.at.binary_search(&i);
+            let is_status = place.is_ok_and(|n| !r.get(&grid.lines[n].1, Status).is_empty());
+            let found = heading(&table.lines[i], is_card).filter(|_| !is_status);
             if let Some(found) = found.filter(|_| !is_wrapped(i)) {
                 (section, ended, last_page) = (found, None, None);
                 headings.push(i);

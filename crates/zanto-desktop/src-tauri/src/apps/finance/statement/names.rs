@@ -43,7 +43,7 @@ pub(super) fn owners(
         .map(|r| {
             let size = line(r.at).size;
             let cells = &line(r.at).cells;
-            move |x: f64| {
+            let next = move |x: f64| {
                 // Some files print each word of a name on its own.
                 let mut end = f64::MAX;
                 for c in cells.iter().filter(|c| c.x1 > x) {
@@ -53,14 +53,18 @@ pub(super) fn owners(
                     end = c.x1;
                 }
                 f64::MAX
-            }
+            };
+            (line(r.at).page, next)
         })
         .collect::<Vec<_>>();
     let is_note = |i: usize| {
         let cells = &line(i).cells;
         let is_across = |c: &Cell| {
-            let crossed = next_column.iter().filter(|next| next(c.x0) < c.x1);
-            2 * crossed.count() > next_column.len()
+            // Another page can have its columns elsewhere.
+            let here = |n: &&(u32, _)| n.0 == line(i).page;
+            let is_alone = !next_column.iter().any(|n| here(&n));
+            let rows = || next_column.iter().filter(|n| is_alone || here(n));
+            2 * rows().filter(|n| n.1(c.x0) < c.x1).count() > rows().count()
         };
         is_pdf && !raws.is_empty() && cells.iter().any(is_across)
             || cells.len() == 1 && is_page_number(&cells[0].text)

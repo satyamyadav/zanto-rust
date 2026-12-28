@@ -190,7 +190,9 @@ pub(super) const MAX_HEADER: usize = 100;
 /// Header lines below each other as one, joining the cells that share a column.
 pub(super) fn stacked(lines: &[Line]) -> Option<Line> {
     let close = |w: &[Line]| w[0].page == w[1].page && w[1].y - w[0].y <= 1.5 * w[1].size;
-    if !lines.windows(2).all(close) {
+    // "Opening balance 1,005.45" right above it is no part of it.
+    let has_amount = |l: &Line| l.cells.iter().any(|c| is_amount(&c.text));
+    if !lines.windows(2).all(close) || lines.len() > 1 && lines.iter().any(has_amount) {
         return None;
     }
     let split =
@@ -275,7 +277,22 @@ pub(super) fn same_header(a: &Line, b: &Line) -> bool {
 
 /// For each column of a second header, the column of the first one with the same use. `None`: it
 /// is a table of another kind.
-pub(super) fn same_uses(line: &Line, first: &BTreeMap<Field, usize>) -> Option<Vec<Option<usize>>> {
+pub(super) fn same_uses(
+    line: &Line,
+    header: &Line,
+    first: &BTreeMap<Field, usize>,
+) -> Option<Vec<Option<usize>>> {
+    // The same columns in another order.
+    let mut free: Vec<usize> = (0..header.cells.len()).collect();
+    let same = line.cells.iter().map(|c| {
+        let is_it = |i: &usize| header.cells[*i].text.eq_ignore_ascii_case(&c.text);
+        let at = free.iter().position(is_it)?;
+        Some(Some(free.remove(at)))
+    });
+    let same: Option<Vec<Option<usize>>> = same.collect();
+    if same.is_some() && free.is_empty() {
+        return same;
+    }
     let fields = header_fields(line)?;
     let use_of = |i: usize| fields.iter().find(|(_, c)| **c == i).map(|(f, _)| *f);
     let columns: Vec<Option<usize>> = (0..line.cells.len())

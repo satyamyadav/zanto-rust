@@ -276,7 +276,15 @@ pub(super) fn settle(
     day: &dyn Fn(&str) -> Option<String>,
 ) -> (Option<usize>, Option<usize>) {
     let (first, last) = around.lines;
-    let with = |role: Role| (0..claims.len()).filter(move |i| claims[*i].role == role);
+    // At the end of one page, and once more at the top of the next: that is neither.
+    let is_pair = |i: usize| {
+        claims.get(i..i + 2).is_some_and(|c| {
+            (c[0].role, c[1].role) == (Role::Carried, Role::Brought) && c[0].value == c[1].value
+        })
+    };
+    let is_repeated = |i: usize| is_pair(i) || i > 0 && is_pair(i - 1);
+    let with =
+        |role: Role| (0..claims.len()).filter(move |i| claims[*i].role == role && !is_repeated(*i));
     let readable = |i: &usize| claims[*i].value.is_some();
     let (oldest, newest) = (
         around.days.0.min(around.days.1),

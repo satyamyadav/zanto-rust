@@ -148,7 +148,7 @@ pub(super) fn place(
                 let near = money_distance(cell, spans, fields, align.by).filter(|_| !is_text);
                 near.map(|(_, i)| i)
             };
-            if let Some(i) = last_amount.or_else(nearest) {
+            if let Some(i) = last_amount.filter(|_| !is_text).or_else(nearest) {
                 put(i, &cell.text);
                 continue;
             }
@@ -404,12 +404,9 @@ pub(super) fn grid<'a>(
         let mut i = start;
         while i < table.lines.len() {
             in_time(started)?;
-            let here = |spans: &Spans| -> Spans {
-                MONEY
-                    .iter()
-                    .filter_map(|f| fields.get(f))
-                    .filter_map(|c| spans.get(*c).copied())
-                    .collect()
+            let here = |spans: &Spans, fields: &BTreeMap<Field, usize>| -> Spans {
+                let money = MONEY.iter().filter_map(|f| fields.get(f));
+                money.filter_map(|c| spans.get(*c).copied()).collect()
             };
             let again = header_line(table, i, *n).filter(|line| same_header(line, first));
             let other = || header_at(table, i).map(|(n, line, _)| (n, line));
@@ -419,9 +416,10 @@ pub(super) fn grid<'a>(
             };
             let is_new_sheet = !table.is_pdf && table.lines[i].page != page;
             let Some((height, line)) = found else {
+                let last = &parts[parts.len() - 1];
                 let money = match table.is_pdf {
-                    true => here(&parts[parts.len() - 1].spans),
-                    false => here(&first_spans),
+                    true => here(&last.spans, &last.fields),
+                    false => here(&first_spans, &fields),
                 };
                 let is_unknown = is_unknown_header(&table.lines[i], &money)
                     || !table.is_pdf && is_title(&table.lines[i], fields.get(&Date));
@@ -437,7 +435,7 @@ pub(super) fn grid<'a>(
                         from: if is_new_sheet { i } else { i + 1 },
                         spans: last.spans.clone(),
                         fields: last.fields.clone(),
-                        to: None,
+                        to: last.to.clone(),
                         is_other: true,
                         is_again: false,
                         check: None,
@@ -451,7 +449,7 @@ pub(super) fn grid<'a>(
             let to = if is_same {
                 None
             } else {
-                same_uses(&line, &fields)
+                same_uses(&line, first, &fields)
             };
             let moved = |(a, b): (&(f64, f64), &Cell)| (a.0 - b.x0).abs() > 0.5 * line.size;
             // Sections of one account can be shifted. With balances it can be another account.
@@ -461,7 +459,9 @@ pub(super) fn grid<'a>(
                 from: i + height,
                 spans: spans(&line),
                 fields: match &to {
-                    Some(_) => header_fields(&line).unwrap_or_default(),
+                    Some(to) => (fields.iter())
+                        .filter_map(|(f, c)| Some((*f, to.iter().position(|t| *t == Some(*c))?)))
+                        .collect(),
                     None => fields.clone(),
                 },
                 is_other: is_moved || is_new_sheet || !is_same && to.is_none(),
@@ -473,13 +473,18 @@ pub(super) fn grid<'a>(
                 }),
                 to,
             });
-            // Whatever a later page prints above its own header. Payments can go on there.
+            // Whatever a later page prints above its own header. If payments go on there, it is
+            // the table of the page before, and the header that of another one.
             if line.page != page {
                 page = line.page;
-                (0..i)
-                    .rev()
-                    .take_while(|j| table.lines[*j].page == page)
-                    .for_each(|j| above[j] = true);
+                let is_payment = |l: &Line| {
+                    let is_paid = |c: &Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
+                    l.cells.iter().any(|c| dates_begin(&c.text)) && l.cells.iter().any(is_paid)
+                };
+                let top = (0..i).rev().take_while(|j| table.lines[*j].page == page);
+                let top = top.last().unwrap_or(i);
+                let goes_on = table.lines[top..i].iter().any(is_payment);
+                above[top..i].fill(!goes_on);
             }
             i += height;
         }

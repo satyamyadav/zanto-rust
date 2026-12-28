@@ -110,9 +110,12 @@ pub(super) fn settle_signs(
         let is_said = choices.unsigned_is.is_some() && !is_owed
             // "CR" on some of them says what the others are.
             || raws.iter().any(|r| r.row.direction.is_some());
-        if is_said && status(raws, out.opening, out.closing) != "verified" {
+        let owed = status(raws, out.opening, out.closing);
+        if is_said && owed != "verified" {
             flip(raws, out);
-            if status(raws, out.opening, out.closing) != "verified" {
+            // Balances that fit are better than some that don't, also if they prove less.
+            let own = status(raws, out.opening, out.closing);
+            if own != "verified" && (own == "held" || owed != "held") {
                 flip(raws, out);
             }
         }

@@ -81,8 +81,7 @@ pub(super) fn settle_balances(
     raws: &[Raw],
     is_day_first: bool,
 ) -> (Option<usize>, Option<usize>) {
-    let days = raws.first().zip(raws.last());
-    let days = days.map_or(("", ""), |(a, b)| (&a.row.date, &b.row.date));
+    let days = days(raws);
     let day = |text: &str| {
         // A day without a year is in one of the years of the payments.
         let (first, last) = days;
@@ -105,20 +104,18 @@ pub(super) fn doubt_outside(
     claims: &[balances::Claim],
     (start, end): (Option<usize>, Option<usize>),
 ) {
-    let days = |raws: &[Raw]| {
-        Some((
-            raws.first()?.row.date.clone(),
-            raws.last()?.row.date.clone(),
-        ))
-    };
-    let is_turned = days(raws).is_some_and(|(first, last)| first > last);
+    let (first, last) = days(raws);
+    let is_turned = first > last;
     for (claim, is_below) in [(start, is_turned), (end, !is_turned)] {
         let Some(line) = claim.map(|i| claims[i].line) else {
             continue;
         };
         let is_out = |raw: &Raw| (grid.at[raw.at] > line) == is_below;
         // A summary above or below all payments is about all of them.
-        if raws.iter().all(is_out) {
+        if (raws.iter())
+            .filter(|r| !r.not_booked && !r.is_total)
+            .all(is_out)
+        {
             continue;
         }
         for raw in raws.iter_mut().filter(|r| is_out(r)) {
@@ -151,8 +148,9 @@ pub(super) fn surroundings(
             .filter(|r| is_payment || !r.is_total || r.elsewhere && !is_left_out)
     };
     let row_lines: Vec<usize> = payments().map(|r| grid.at[r.at]).collect();
-    let first_row = row_lines.first().copied().unwrap_or(0);
-    let last_row = row_lines.last().copied().unwrap_or(0);
+    let mut booked = payments().filter(|r| !r.not_booked).map(|r| grid.at[r.at]);
+    let first_row = booked.next().unwrap_or(0);
+    let last_row = booked.next_back().unwrap_or(first_row);
     let mut period_text: Option<(String, String)> = None;
     // "Your fees for the period … are below": maybe of another one.
     let mut in_sentence: Option<(String, String)> = None;

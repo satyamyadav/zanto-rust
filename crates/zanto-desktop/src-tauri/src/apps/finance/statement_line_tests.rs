@@ -650,6 +650,74 @@ fn a_line_that_repeats_a_payment_on_another_page_is_named() {
 }
 
 #[test]
+fn what_is_left_on_a_card_is_seen_also_without_a_balance_at_the_start() {
+    let text = "Date,Description,Amount,Balance\n2026-12-01,Alpha,10.00 DR,\n\
+                2026-12-01,Bravo,5.00 CR,-105.00\n2026-12-02,Charlie,20.00 DR,-125.00\n";
+    let found = told("csv", "card USD", text, "{}");
+    assert!(
+        found.starts_with("unverified -10.00 +5.00 -20.00"),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_balance_right_above_a_second_header_is_no_part_of_it() {
+    let text = "\
+Date          Description               Amount    Balance
+2026-12-02    Bravo                     -20.00    -110.00
+2026-12-01    Alpha                     -100.00    -90.00
+              Opening balance                       50.00
+Pending transactions
+Date          Description               Amount    Balance
+2026-12-03    Charlie                   -5.00
+";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(found.starts_with("held"), "{found}");
+}
+
+#[test]
+fn a_name_on_a_page_without_a_header_is_whole_also_above_another_table() {
+    let text = "\
+Date          Description               Amount    Balance
+2026-12-01    Alpha                     -10.00    90.00
+              Street
+
+2026-12-01    Bravo                     -10.00    80.00
+===
+2026-12-02    Charlie                   -10.00    70.00
+              Road
+
+2026-12-03    Delta                     -10.00    60.00
+
+Pending
+Date          Description               Amount    Balance
+2026-12-03    Echo                      -5.00
+";
+    let found = read(&drawn(text), &Choices::default(), false, "USD");
+    let rows = found.ok().unwrap().rows;
+    let names: Vec<&str> = rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Alpha Street", "Bravo", "Charlie Road", "Delta"]);
+}
+
+#[test]
+fn the_day_of_a_pending_payment_is_not_that_of_the_next_one() {
+    let text = "Pending transactions\nDate,Description,Amount,Balance\n2026-12-14,Echo,-5.00,\n\
+                Booked transactions\nDate,Description,Amount,Balance\n,Alpha,-10.00,90.00\n\
+                2026-12-02,Bravo,-10.00,80.00\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.contains("line 6: no date"), "{found}");
+}
+
+#[test]
+fn a_starred_line_above_the_table_is_no_sentence() {
+    let text = "1.25*,Alpha Beta,-20.00*,\"Dec 1, 2026\",70.00*\nOpening balance,,,,90.00\n\
+                Fee,Description,Amount,Date,Balance\n0.00,Bravo,-10.00,\"Dec 2, 2026\",80.00\n\
+                0.00,Charlie,-10.00,\"Dec 3, 2026\",70.00\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(!found.starts_with("verified"), "{found}");
+}
+
+#[test]
 fn a_balance_before_its_name_is_understood() {
     let text = "\
 1000.00   Opening balance
