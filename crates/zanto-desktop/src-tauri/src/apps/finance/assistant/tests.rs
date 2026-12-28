@@ -378,15 +378,81 @@ async fn an_answer_knows_what_it_changed_and_can_take_it_back() {
     assert_eq!(t.count(), 3);
 }
 
-#[test]
-fn a_statement_is_known_by_its_dated_amounts() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = |name: &str, text: &str| {
-        let path = dir.path().join(name);
-        std::fs::write(&path, text).unwrap();
-        path
-    };
-    let statement = "Date,Description,Amount\n2026-11-13,Tea,-5.00\n2026-11-14,Cake,-4.50\n";
-    assert!(is_statement(&file("a.csv", statement)));
-    assert!(!is_statement(&file("b.csv", "Shopping list\nTea\nCake\n")));
+#[tokio::test]
+async fn unknown_arguments_are_refused_and_an_empty_minimum_is_ignored() {
+    let t = setup();
+    let error = t.err("find_transactions", json!({ "year": 2026 })).await;
+    assert!(
+        error.contains("year") && error.contains("month") && error.contains("from"),
+        "{error}"
+    );
+    let error = t
+        .err(
+            "month_summary",
+            json!({ "month": "October", "category": "x" }),
+        )
+        .await;
+    assert!(error.contains("currency"), "{error}");
+    for min in [-999999, 0] {
+        let args = json!({ "month": "October", "min": min });
+        let found = t.ok("find_transactions", args).await;
+        assert!(
+            found.starts_with("<outside") && found.contains("3 payments"),
+            "{found}"
+        );
+    }
+    let none = t
+        .ok(
+            "find_transactions",
+            json!({ "text": "Bakery", "category": "none", "kind": "in" }),
+        )
+        .await;
+    assert!(
+        none.contains("Without category and kind, 1 is found"),
+        "{none}"
+    );
+    let error = t.err("find_transactions", json!({ "to": "savings" })).await;
+    assert!(error.contains("`to`"), "{error}");
+}
+
+#[tokio::test]
+async fn the_tool_computes_income_parts_budgets_of_any_month_transfers_and_totals() {
+    let t = setup();
+    let savings = save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    typed(&t.f, savings, "2026-10-31", "Interest paid", 1.5);
+    let pay = t.id("Example Payroll");
+    let interest = t.id("Interest paid");
+    for (id, category) in [
+        (pay, "Salary"),
+        (interest, "Other income"),
+        (t.id("Corner Bakery"), "Groceries"),
+    ] {
+        t.ok(
+            "change_transactions",
+            json!({ "ids": [id], "set": { "category": category } }),
+        )
+        .await;
+    }
+    t.ok("set_budget", json!({ "category": "Groceries", "limit": 4 }))
+        .await;
+    t.ok("add_transfer", json!({ "from_account": "Everyday", "to_account": "Nest egg", "amount": 40, "date": "2026-10-26" })).await;
+    let month = t.ok("month_summary", json!({ "month": "2026-10" })).await;
+    for part in [
+        "Income 2001.50 USD: Salary 2000.00 USD, Other income 1.50 USD.",
+        "- Groceries: spent 4.50 USD of 4.00 USD, 0.50 USD over",
+        "Over budget in 2026-10: Groceries.",
+        "Moved between own accounts, not spending: 40.00 USD into Nest egg.",
+    ] {
+        assert!(month.contains(part), "{part}: {month}");
+    }
+    let facts = t.ok("finance_facts", json!({})).await;
+    assert!(
+        facts.contains("All accounts together, debts subtracted:"),
+        "{facts}"
+    );
+    assert!(facts.contains("Groceries 4.00 USD"), "{facts}");
 }

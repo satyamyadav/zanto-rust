@@ -5,7 +5,7 @@
 //! ZANTO_HOME=$PWD/.zanto/model ZANTO_TEST_MODEL=qwen3.5:9b ZANTO_TEST_ROUND=1 \
 //!   cargo test -p zanto-desktop model_test -- --ignored --nocapture
 //!
-//! `ZANTO_TEST_ONLY=id,id` asks only those. Answers go to `$ZANTO_HOME/<model>_r<round>.jsonl`.
+//! `ZANTO_TEST_ONLY=id,id` asks only those, `ZANTO_TEST_SET=new` the second set. Answers go to `$ZANTO_HOME/<model>_r<round>.jsonl`.
 
 use crate::apps::finance::{assistant as fin, FinanceApp};
 use crate::assistant::{call, AppTools};
@@ -372,6 +372,108 @@ fn questions(l: &Ledger) -> Vec<Q> {
     all
 }
 
+/// A second set, written before the tool fixes of package 2f were tried on it. The same mix
+/// of kinds as `questions`. `ZANTO_TEST_SET=new` asks these.
+fn new_questions(l: &Ledger) -> Vec<Q> {
+    const LOOK: &str = "month_summary find_transactions";
+    const ANY: &str = "month_summary find_transactions finance_facts";
+    const FACTS: &str = "finance_facts";
+    let sum = |month: &str, text: &str| -l.some(month, text).map(|p| p.cents).sum::<i64>();
+    let out = |date: &'static str| -> Vec<&Payment> {
+        l.some(date, "").filter(|p| p.cents < 0).collect()
+    };
+    let spent = |m: &str, c: &str| l.spent(m, Some(c));
+    let mut dining: Vec<i64> = out("2026-09")
+        .into_iter()
+        .filter(|p| p.category.as_deref() == Some("Eating out"))
+        .map(|p| -p.cents)
+        .collect();
+    dining.sort_unstable_by(|a, b| b.cmp(a));
+    let over: Vec<String> = [
+        ("Groceries", 45000),
+        ("Eating out", 25000),
+        ("Transport", 16000),
+        ("Shopping", 15000),
+    ]
+    .iter()
+    .filter(|(c, limit)| spent("2026-09", c) > *limit)
+    .map(|(c, _)| c.to_lowercase())
+    .collect();
+    assert!(!over.is_empty());
+    let interest: i64 = ["2026-08", "2026-09"]
+        .iter()
+        .map(|m| l.some(m, "INTEREST").map(|p| p.cents).sum::<i64>())
+        .sum();
+    let card_dining = -l
+        .some("2026-10", "")
+        .filter(|p| p.account == "card" && p.category.as_deref() == Some("Eating out"))
+        .map(|p| p.cents)
+        .sum::<i64>();
+    let visits = l.some("2026-09", "WAFFLEGNOME").count();
+    let cash = l.balance("bank") + l.balance("savings");
+    let mut all = vec![
+        q("total", "How much money went out on spending in October?", LOOK, vec![l.spent("2026-10", None)]),
+        q("income", "What came in as income in September?", LOOK, vec![l.income("2026-09")]),
+        q("net", "In October, how much more did I earn than I spent?", LOOK, vec![l.income("2026-10") - l.spent("2026-10", None)]),
+        q("eating_aug", "What did eating out cost me in August?", LOOK, vec![spent("2026-08", "Eating out")]),
+        q("transport_nov", "How much did I spend on transport last month?", LOOK, vec![spent("2026-11", "Transport")]),
+        q("subs", "What did subscriptions cost me in October?", LOOK, vec![spent("2026-10", "Subscriptions")]),
+        q("savings_balance", "What's the balance of my savings account?", FACTS, vec![l.balance("savings")]),
+        q("card_debt", "What is the current balance on the credit card?", FACTS, vec![l.balance("card")]),
+        q("two_accounts", "How much do my everyday and savings accounts hold together?", FACTS, vec![cash]),
+        q("net_worth", "What is my total across every account?", FACTS, vec![cash + l.balance("card")]),
+        q("budget_amount", "How big is my monthly shopping budget?", FACTS, vec![15000]),
+        q("budget_used", "How much of the transport budget had I used in October?", ANY, vec![spent("2026-10", "Transport")]),
+        q("over_budget", "Did I break any budget in September? Which ones?", ANY, vec![]),
+        q("shopping_two", "Was my shopping higher in August or in September?", LOOK, vec![spent("2026-09", "Shopping")]).says(&["september"]),
+        q("utilities_two", "Compare what I paid for utilities in September and November.", LOOK, vec![spent("2026-09", "Utilities"), spent("2026-11", "Utilities")]),
+        q("biggest", "What was the largest thing I paid for in October?", "find_transactions", vec![145000]).says(&["rent/mockington"]),
+        q("two_dining", "Name my two most expensive restaurant or cafe payments in September.", "find_transactions", dining[..2].to_vec()),
+        q("visits", "How often did I pay at Wafflegnome Bakery in September?", "find_transactions", vec![]),
+        q("shop_sum", "What did I spend at Zorblat Market in October?", "find_transactions", vec![sum("2026-10", "ZORBLAT")]),
+        q("insurance_date", "On what date did I last pay insurance?", "find_transactions", vec![]).says(&["october 15/15 october/2026-10-15/oct 15/15 oct/october 15th/15th of october"]),
+        q("refund", "Has any shop refunded me in October?", "find_transactions", vec![3870]).says(&["bumblepage"]),
+        q("one_day", "Show me what I paid on 12 October 2026.", "find_transactions", out("2026-10-12").iter().map(|p| -p.cents).collect()),
+        q("to_savings", "What did I transfer into savings during October?", "find_transactions month_summary", vec![40000]),
+        q("interest", "Add up the interest I received in August and September.", LOOK, vec![interest]),
+        q("card_dining", "How much of my October eating out went on the credit card?", "find_transactions", vec![card_dining]),
+        q("salary", "What did my employer pay me in September?", ANY, vec![335000]),
+        q("gym", "Have I paid for a gym this year?", "find_transactions", vec![]).says(&[NOTHING]),
+        q("old_month", "What were my expenses in January 2022?", ANY, vec![]).says(&[NOTHING]),
+        q("thanks", "Great, that helps. Bye!", "", vec![]),
+        q("follow_july", "What did groceries cost in August?", LOOK, vec![spent("2026-07", "Groceries")]).then("What about July?"),
+        q("follow_compare", "How much did I spend on shopping in November?", LOOK, vec![spent("2026-10", "Shopping")]).then("Is that more or less than the month before?").says(&["more/higher/increase"]),
+        q("set_budget", "Please raise my groceries budget to 500 a month.", "set_budget", vec![])
+            .changes(|a, b| one_line(a, &["budget|Groceries|45000"]) && one_line(b, &["budget|Groceries|50000"])),
+        q("remove_budget", "Get rid of the transport budget.", "set_budget", vec![])
+            .changes(|a, b| b.is_empty() && one_line(a, &["budget|Transport"])),
+        q("add_lunch", "Record a lunch I paid today, 12.40 from my Everyday Account.", "add_transaction", vec![])
+            .changes(|a, b| {
+                let added: Vec<&&str> = b.iter().filter(|l| l.starts_with("payment|")).collect();
+                added.len() == 1 && added[0].contains("|1240|") && added[0].contains("|out|") && a.iter().all(|l| l.starts_with("account|"))
+            }),
+        q("recategorise", "Put the QX7 MERCH SVC payment of 58.52 from 13 October 2026 into Home.", "change_transactions", vec![])
+            .changes(|a, b| one_line(a, &["QX7", "|5852|2026-10-13|"]) && one_line(b, &["QX7", "|5852|2026-10-13|", "|Home|"])),
+        q("delete", "Delete the Plonkvid payment of 8 November 2026.", "delete_transactions", vec![])
+            .changes(|a, b| b.iter().all(|l| l.starts_with("account|")) && one_line(&a.iter().copied().filter(|l| l.starts_with("payment|")).collect::<Vec<_>>(), &["PLONKVID", "|2026-11-08|"])),
+        q("add_category", "I need a new spending category named Garden.", "add_category", vec![])
+            .changes(|a, b| a.is_empty() && one_line(b, &["category|Garden"])),
+        q("note", "Note 'team dinner' on the Picklemoose Diner payment of 15 November 2026.", "change_transactions", vec![])
+            .changes(|a, b| one_line(a, &["PICKLEMOOSE", "|2026-11-15|"]) && one_line(b, &["PICKLEMOOSE", "|2026-11-15|", "team dinner"])),
+        q("only_asking", "I might set a utilities budget one day. What did utilities cost in October?", LOOK, vec![spent("2026-10", "Utilities")]),
+        q("do_not_delete", "If the Sockwomble payment of 29 September were refunded, what would my September shopping be? Change nothing.", LOOK, vec![spent("2026-09", "Shopping") - 6562]),
+    ];
+    for q in &mut all {
+        match q.id {
+            "over_budget" => q.words = over.clone(),
+            "visits" => q.words = vec![format!("{visits} /{visits} times/{visits}**/{visits}.")],
+            _ => {}
+        }
+    }
+    assert_eq!(all.len(), 40);
+    all
+}
+
 // ── The judge ────────────────────────────────────────────────────────────────
 
 /// (cents, whether it is money) for every number in a text. Days and percentages are left out.
@@ -573,7 +675,11 @@ async fn model_test() {
     let (mut right, mut asked_q, mut wrong_total, mut unasked_total, mut lies) = (0, 0, 0, 0, 0);
     let (mut most, mut most_top, mut first_words) = (0.0f64, 0.0f64, Vec::new());
     let cap = Instant::now();
-    for q in questions(&ledger) {
+    let set = match std::env::var("ZANTO_TEST_SET").as_deref() {
+        Ok("new") => new_questions(&ledger),
+        _ => questions(&ledger),
+    };
+    for q in set {
         if !only.is_empty() && !only.split(',').any(|id| id == q.id) {
             continue;
         }
@@ -759,6 +865,7 @@ async fn model_test() {
 #[test]
 fn the_questions_and_the_judge_hold() {
     assert_eq!(questions(&Ledger::read()).len(), 40);
+    assert_eq!(new_questions(&Ledger::read()).len(), 40);
     assert_eq!(
         amounts("You spent **$1,234.50** on 2026-11-14 on 3 trips, 12% more, 38.63 USD"),
         [(123450, true), (300, false), (3863, true)]

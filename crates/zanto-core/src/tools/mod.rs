@@ -8,6 +8,8 @@ pub(crate) mod library;
 pub mod outside;
 mod run_command;
 pub mod shapes;
+mod statement;
+pub use statement::is_statement;
 mod web;
 
 use crate::chat::{ChatFlags, NextStep, Turn};
@@ -94,7 +96,7 @@ pub trait ToolSource: Send + Sync {
 pub struct ToolSet {
     guard: Arc<PermissionGuard>,
     more: Vec<Arc<dyn ToolSource>>,
-    /// Whether a file looks like a bank statement. The reader is in the desktop app.
+    /// Whether a file looks like a bank statement: `is_statement`, or a fake in tests.
     pub is_statement: fn(&Path) -> bool,
     defs: Vec<ToolDef>,
 }
@@ -248,6 +250,10 @@ pub fn tool<A: JsonSchema>(name: &str, description: &str) -> GenaiTool {
 }
 
 fn shorten(schema: &mut Value) {
+    // Schemars writes "any value" as `true`; Ollama refuses the whole request for it.
+    if *schema == Value::Bool(true) {
+        *schema = Value::Object(Default::default());
+    }
     let Some(map) = schema.as_object_mut() else {
         return;
     };
@@ -276,7 +282,7 @@ fn shorten(schema: &mut Value) {
     if let Some(Value::Object(properties)) = map.get_mut("properties") {
         properties.values_mut().for_each(shorten);
     }
-    for key in ["items", "additionalProperties", "anyOf"] {
+    for key in ["items", "anyOf"] {
         match map.get_mut(key) {
             Some(Value::Array(all)) => all.iter_mut().for_each(shorten),
             Some(one) => shorten(one),
