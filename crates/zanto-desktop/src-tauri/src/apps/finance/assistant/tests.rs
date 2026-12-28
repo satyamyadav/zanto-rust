@@ -37,6 +37,17 @@ impl T {
         }
     }
 
+    /// What the reading tools say about all there is.
+    async fn listed(&self) -> Vec<(&'static str, String)> {
+        let turn = turn("1", Script::new([]));
+        let mut out = Vec::new();
+        for tool in ["finance_facts", "find_transactions", "list_reviews"] {
+            let text = call(&self.env(), &turn, tool, json!({})).await;
+            out.push((tool, text.unwrap().to_string()));
+        }
+        out
+    }
+
     /// The result, how often it asked, and the turn.
     async fn run_as(
         &self,
@@ -47,6 +58,10 @@ impl T {
     ) -> (ToolResult, Arc<Script>) {
         let asked = Script::new(answers);
         let turn = turn("1", asked.clone());
+        // As in a chat where everything was looked up before.
+        for (tool, text) in self.listed().await {
+            turn.saw(tool, &text);
+        }
         if outside {
             turn.flags.set_outside();
         }
@@ -164,13 +179,9 @@ async fn wrong_names_and_ids_change_nothing() {
         .await;
     assert!(text.contains("Groceries"), "{text}");
     assert_eq!(t.count(), 3);
-    let some = t
-        .ok(
-            "change_transactions",
-            json!({ "ids": [t.id("Metro Card"), 999], "set": { "note": "x" } }),
-        )
-        .await;
-    assert!(some.contains("1 of 2"), "{some}");
+    let some = json!({ "ids": [t.id("Metro Card"), 999], "set": { "note": "x" } });
+    let text = t.err("change_transactions", some).await;
+    assert!(text.contains("999"), "{text}");
 }
 
 #[tokio::test]
@@ -234,10 +245,8 @@ async fn deletes_bulk_changes_and_balances_ask() {
         .await;
     out.unwrap();
     assert_eq!(asked.count(), 0);
-    let text = t
-        .ok("delete_transactions", json!({ "ids": [both[0], 999] }))
+    t.ok("delete_transactions", json!({ "ids": [both[0]] }))
         .await;
-    assert!(text.contains("1 of 2"), "{text}");
     assert_eq!(t.count(), 2);
     assert!(t.ok("undo_last", json!({})).await.contains("Undone"));
     assert_eq!(t.count(), 3);
@@ -279,6 +288,9 @@ async fn asks_again_if_the_data_changed_meanwhile() {
         asked: Default::default(),
     });
     let turn = turn("1", meanwhile.clone());
+    for (tool, text) in t.listed().await {
+        turn.saw(tool, &text);
+    }
     let args = json!({ "ids": [meanwhile.id] });
     let out = call(&t.env(), &turn, "delete_transactions", args).await;
     assert!(out.unwrap_err().text.contains("Nothing was changed"));
@@ -455,4 +467,67 @@ async fn the_tool_computes_income_parts_budgets_of_any_month_transfers_and_total
         "{facts}"
     );
     assert!(facts.contains("Groceries 4.00 USD"), "{facts}");
+}
+
+#[tokio::test]
+async fn an_id_that_nothing_showed_changes_nothing() {
+    let t = setup();
+    let rent = t.id("Corner Bakery");
+    let fresh = turn("1", Script::new([Answer::Yes]));
+    for (tool, args) in [
+        (
+            "change_transactions",
+            json!({ "ids": [rent], "set": { "category": "Home" } }),
+        ),
+        ("delete_transactions", json!({ "ids": [rent] })),
+        ("save_account", json!({ "id": t.account, "name": "Mine" })),
+        ("answer_review", json!({ "id": 1, "same": true })),
+    ] {
+        let error = call(&t.env(), &fresh, tool, args).await.unwrap_err().text;
+        assert!(
+            error.contains("first") && error.contains("Nothing was changed"),
+            "{tool}: {error}"
+        );
+    }
+    assert_eq!(t.count(), 3);
+    // Text of another tool, or a name inside a row, shows no id.
+    fresh.saw("read_document", &format!("id {rent} | x"));
+    fresh.saw(
+        "find_transactions",
+        &format!("id 999 | d | Shop id {rent} | -1"),
+    );
+    let delete = json!({ "ids": [rent] });
+    assert!(
+        call(&t.env(), &fresh, "delete_transactions", delete.clone())
+            .await
+            .is_err()
+    );
+    // One id of a search does not open another.
+    let found = call(
+        &t.env(),
+        &fresh,
+        "find_transactions",
+        json!({ "text": "Metro" }),
+    )
+    .await;
+    fresh.saw("find_transactions", &found.unwrap());
+    let both = json!({ "ids": [t.id("Metro Card"), rent] });
+    assert!(call(&t.env(), &fresh, "delete_transactions", both)
+        .await
+        .is_err());
+    assert_eq!(t.count(), 3);
+    // The accounts and payments of the page the user is looking at count.
+    fresh.saw(
+        "looking_at",
+        &json!({ "page": "transactions", "filter": { "accountIds": [t.account] }, "ids": [rent] })
+            .to_string(),
+    );
+    let renamed = json!({ "id": t.account, "name": "Mine" });
+    call(&t.env(), &fresh, "save_account", renamed)
+        .await
+        .unwrap();
+    call(&t.env(), &fresh, "delete_transactions", delete)
+        .await
+        .unwrap();
+    assert_eq!(t.count(), 2);
 }

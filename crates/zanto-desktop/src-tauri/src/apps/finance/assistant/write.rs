@@ -189,6 +189,61 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
     .await
 }
 
+#[derive(Clone, Copy)]
+enum Listed {
+    Payment,
+    Account,
+    Pair,
+}
+
+/// Whether a result of this chat, or the page the user is on, showed this id. Names can't
+/// fake it: a row starts its line, and an account's id is the last "(id " of its line.
+fn was_shown(turn: &Turn, kind: Listed, id: i64) -> bool {
+    turn.has_seen(|tool, text| {
+        if tool == "looking_at" {
+            let page: Value = serde_json::from_str(text).unwrap_or_default();
+            let key = match kind {
+                Listed::Payment => "ids",
+                Listed::Account => "accountIds",
+                Listed::Pair => return false,
+            };
+            return [&page[key], &page["filter"][key]]
+                .iter()
+                .any(|ids| ids.as_array().is_some_and(|a| a.contains(&json!(id))));
+        }
+        let row = |mark: &str| {
+            let start = format!("id {id}{mark}");
+            text.lines().any(|line| line.starts_with(&start))
+        };
+        match (kind, tool) {
+            (Listed::Payment, "find_transactions") => row(" |"),
+            (Listed::Pair, "list_reviews") => row(":"),
+            (Listed::Account, "finance_facts") => text.lines().any(|line| {
+                line.starts_with("- ")
+                    && line
+                        .rsplit_once("(id ")
+                        .is_some_and(|(_, rest)| rest.starts_with(&format!("{id},")))
+            }),
+            _ => false,
+        }
+    })
+}
+
+/// Models make up ids. Before anything changes by id, the chat must have shown it.
+fn shown(turn: &Turn, kind: Listed, ids: &[i64]) -> Result<(), ToolError> {
+    let Some(id) = ids.iter().find(|id| !was_shown(turn, kind, **id)) else {
+        return Ok(());
+    };
+    let tool = match kind {
+        Listed::Payment => "find_transactions",
+        Listed::Account => "finance_facts",
+        Listed::Pair => "list_reviews",
+    };
+    Err(error(format!(
+        "Nothing in this chat has shown id {id}. Call {tool} first and take the id from it. {NOTHING}"
+    )))
+}
+
 /// The payments of `ids` that exist, one line each.
 fn lines(c: &Connection, ws: &str, ids: &[i64]) -> Res<(Vec<i64>, Vec<String>)> {
     let rows = Found::by_ids(ws, ids).to_json(c, 0, -1)?;
@@ -251,6 +306,7 @@ pub(crate) async fn change_transactions(
     turn: &Turn,
     a: ChangeTransactions,
 ) -> ToolResult {
+    shown(turn, Listed::Payment, &a.ids)?;
     let ids = existing(env, &a.ids)?;
     let set = a.set;
     let mut fields = serde_json::Map::new();
@@ -341,6 +397,7 @@ pub(crate) async fn delete_transactions(
     turn: &Turn,
     a: DeleteTransactions,
 ) -> ToolResult {
+    shown(turn, Listed::Payment, &a.ids)?;
     let ids = existing(env, &a.ids)?;
     let summary = format!("Deleted {}", some_of(ids.len(), &a.ids));
     let title = format!(
@@ -529,6 +586,9 @@ pub(crate) async fn add_rule(env: &Env<'_>, turn: &Turn, a: AddRule) -> ToolResu
 pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount) -> ToolResult {
     let accounts = env.query("accounts", json!({}))?;
     let accounts = accounts["accounts"].as_array().cloned().unwrap_or_default();
+    if let Some(id) = a.id {
+        shown(turn, Listed::Account, &[id])?;
+    }
     let old = match a.id {
         Some(id) => Some(
             accounts
@@ -694,6 +754,7 @@ pub(crate) async fn answer_review(env: &Env<'_>, turn: &Turn, a: AnswerReview) -
             .into()
         })
     };
+    shown(turn, Listed::Pair, &[a.id])?;
     let kind = env.read(open)?["kind"].clone();
     let what = match (kind.as_str(), a.same) {
         (Some("same"), true) => "the same payment, keep one",

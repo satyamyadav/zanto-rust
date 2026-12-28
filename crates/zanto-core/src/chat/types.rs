@@ -21,6 +21,8 @@ pub struct Turn {
     pub events: Arc<dyn TurnEvents>,
     /// Shown by the tool that is running, not saved yet.
     shown: Mutex<Vec<Block>>,
+    /// What the model was given: (tool, result), of the whole chat.
+    seen: Mutex<Vec<(String, String)>>,
 }
 
 impl Turn {
@@ -39,7 +41,22 @@ impl Turn {
             interactor,
             events,
             shown: Mutex::default(),
+            seen: Mutex::default(),
         }
+    }
+
+    /// A result that went to the model. "looking_at" is the page the user asks from.
+    pub fn saw(&self, tool: &str, text: &str) {
+        self.seen.lock().unwrap().push((tool.into(), text.into()));
+    }
+
+    /// For tools that take an id: whether something of this chat showed it.
+    pub fn has_seen(&self, mut found: impl FnMut(&str, &str) -> bool) -> bool {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(t, text)| found(t, text))
     }
 
     pub fn send(&self, event: TurnEvent) {

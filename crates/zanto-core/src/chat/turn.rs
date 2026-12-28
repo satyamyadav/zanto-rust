@@ -239,6 +239,16 @@ impl<'a> Run<'a> {
                     .filter_map(|a| Some((a["fileId"].as_i64()?, a["name"].as_str()?.to_string())));
                 self.pictures.insert(row.position, pictures.collect());
             }
+            let tools = row.meta.as_ref().and_then(|m| m["tools"].as_array());
+            for tool in tools.into_iter().flatten() {
+                if let (Some(name), Some(text), Some(true)) = (
+                    tool["name"].as_str(),
+                    tool["text"].as_str(),
+                    tool["ok"].as_bool(),
+                ) {
+                    self.turn.saw(name, text);
+                }
+            }
             let stopped = row.meta.is_some_and(|m| m["state"] == "stopped");
             let empty = !message.content.contains_tool_call()
                 && message
@@ -337,6 +347,9 @@ impl<'a> Run<'a> {
             }
         }
         let system = prompt::instructions(self.tools, &input);
+        if let Some(page) = &input.looking_at {
+            self.turn.saw("looking_at", &page.to_string());
+        }
 
         let local = self.model.provider == Provider::Ollama;
         let (mut rounds, mut same, mut empty_searches) = (0, 0, 0);
@@ -422,6 +435,10 @@ impl<'a> Run<'a> {
             }
             for tool in &meta.tools {
                 self.used.push((tool.name.clone(), tool.ok));
+                // Only after the step: a call can't use what it has not read yet.
+                if tool.ok {
+                    self.turn.saw(&tool.name, &tool.text);
+                }
                 if is_search(&tool.name) {
                     empty_searches = if found_nothing(tool) {
                         empty_searches + 1
