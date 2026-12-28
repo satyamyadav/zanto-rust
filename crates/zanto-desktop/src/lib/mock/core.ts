@@ -60,6 +60,7 @@ export const commands: Record<string, (args: any) => unknown> = {
     ["/mock/Documents/notes.txt", "/mock/Documents/rent.pdf"].filter(
       (p) => settings.folders.some((f) => p.startsWith(`${f}/`)) && p.slice(p.lastIndexOf("/") + 1).includes(a.typed.toLowerCase()),
     ),
+  cancel_scan: () => null,
   set_look: (look) => (settings = { ...settings, ...look }),
   about: () => ({ version: "1.0.0" }),
   check_update: () => ({ newer: null }),
