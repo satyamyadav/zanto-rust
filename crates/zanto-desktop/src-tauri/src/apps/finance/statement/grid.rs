@@ -1,0 +1,585 @@
+//! The lines of the file with their cells in the columns of the header.
+
+use super::*;
+
+/// Where each column is on the page: left and right edge.
+pub(super) type Spans = Vec<(f64, f64)>;
+
+pub(super) fn spans(header: &Line) -> Spans {
+    header.cells.iter().map(|c| (c.x0, c.x1)).collect()
+}
+
+/// Columns of a table without a header, from the gaps that all its rows share.
+pub(super) fn guess_spans(table: &Table) -> Spans {
+    let rows = table
+        .lines
+        .iter()
+        .filter(|l| l.cells.len() >= 3 && l.cells.iter().any(|c| is_date(&c.text)));
+    let mut cells: Spans = rows
+        .flat_map(|l| l.cells.iter().map(|c| (c.x0, c.x1)))
+        .collect();
+    cells.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Spans = Vec::new();
+    for (x0, x1) in cells {
+        match out.last_mut() {
+            Some(last) if x0 <= last.1 => last.1 = last.1.max(x1),
+            _ => out.push((x0, x1)),
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Edge {
+    Right,
+    Left,
+    Middle,
+}
+
+pub(super) fn edge((x0, x1): (f64, f64), edge: Edge) -> f64 {
+    match edge {
+        Edge::Right => x1,
+        Edge::Left => x0,
+        Edge::Middle => (x0 + x1) / 2.0,
+    }
+}
+
+pub(super) fn money_distance(
+    cell: &Cell,
+    spans: &Spans,
+    fields: &BTreeMap<Field, usize>,
+    by: Edge,
+) -> Option<(f64, usize)> {
+    MONEY
+        .iter()
+        .filter_map(|f| fields.get(f))
+        .filter_map(|&i| {
+            Some((
+                (edge((cell.x0, cell.x1), by) - edge(*spans.get(i)?, by)).abs(),
+                i,
+            ))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// How a table's cells line up with its header.
+#[derive(Clone, Copy)]
+pub(super) struct Align {
+    /// The side on which amounts do.
+    pub(super) by: Edge,
+    /// Text starts where its header starts. If not, the header is centred.
+    pub(super) text_left: bool,
+}
+
+impl Align {
+    pub(super) fn of(lines: &[&Line], spans: &Spans, fields: &BTreeMap<Field, usize>) -> Self {
+        let cells = || {
+            lines
+                .iter()
+                .flat_map(|l| l.cells.iter().map(|c| (c, l.size)))
+        };
+        let cost = |by: Edge| -> f64 {
+            let amounts = cells().filter(|(c, _)| is_amount(&c.text));
+            let distances = amounts.filter_map(|(c, _)| money_distance(c, spans, fields, by));
+            distances.map(|(d, _)| d.min(50.0)).sum()
+        };
+        let by = [Edge::Right, Edge::Left, Edge::Middle]
+            .into_iter()
+            .map(|by| (cost(by), by))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(Edge::Right, |(_, by)| by);
+        let mut starts: Vec<f64> = cells()
+            .filter(|(c, _)| !is_amount(&c.text))
+            .map(|(c, size)| {
+                let distances = spans.iter().map(|s| (s.0 - c.x0).abs());
+                distances.fold(f64::MAX, f64::min) / size
+            })
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        let middle = starts.get(starts.len() / 2);
+        Align {
+            by,
+            text_left: middle.is_none_or(|middle| *middle < 1.0),
+        }
+    }
+}
+
+/// Put a PDF line's cells into columns. Amounts go to the money column whose header
+/// they line up with; anything else to the column it is printed under.
+pub(super) fn place(
+    line: &Line,
+    spans: &Spans,
+    fields: &BTreeMap<Field, usize>,
+    has_header: bool,
+    align: &Align,
+) -> Vec<String> {
+    let mut out = vec![String::new(); spans.len()];
+    let mut put = |i: usize, text: &str| {
+        let cell: &mut String = &mut out[i];
+        if !cell.is_empty() {
+            cell.push(' ');
+        }
+        cell.push_str(text);
+    };
+    let mut last_amount = None;
+    for cell in &line.cells {
+        if !has_header {
+            let overlap = |s: &(f64, f64)| cell.x1.min(s.1) - cell.x0.max(s.0);
+            if let Some(i) =
+                (0..spans.len()).max_by(|a, b| overlap(&spans[*a]).total_cmp(&overlap(&spans[*b])))
+            {
+                put(i, &cell.text);
+            }
+            continue;
+        }
+        // "CR" printed apart from its amount. Without an amount on this line it makes the
+        // line unreadable, so it is never lost.
+        // Where text starts it is a kind of payment, "CR" next to "DD" and "SO".
+        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) {
+            let is_text = (0..spans.len()).any(|i| {
+                (spans[i].0 - cell.x0).abs() < 0.5 * line.size
+                    && !MONEY.iter().any(|f| fields.get(f) == Some(&i))
+            });
+            let nearest = || {
+                let near = money_distance(cell, spans, fields, align.by).filter(|_| !is_text);
+                near.map(|(_, i)| i)
+            };
+            if let Some(i) = last_amount.or_else(nearest) {
+                put(i, &cell.text);
+                continue;
+            }
+        }
+        // Any other column reaches to the next one: up to its header, or half way to a
+        // centred one.
+        let under = (0..spans.len())
+            .filter(|i| !MONEY.iter().any(|f| fields.get(f) == Some(i)))
+            .map(|i| {
+                let half = |i: usize| (spans[i].1 + spans[i + 1].0) / 2.0;
+                let (left, right) = match (align.text_left, i + 1 < spans.len()) {
+                    (true, true) => (spans[i].0, spans[i + 1].0.max(spans[i].1)),
+                    (true, false) => (spans[i].0, f64::MAX),
+                    (false, more) => (
+                        if i > 0 { half(i - 1) } else { 0.0 },
+                        if more { half(i) } else { f64::MAX },
+                    ),
+                };
+                (
+                    (left - cell.x1).max(cell.x0 - right).max(0.0) + 0.01 * (cell.x0 - left).abs(),
+                    i,
+                )
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // The currency can stand below its amount.
+        let is_currency = CURRENCIES.has(cell.text.trim());
+        let money = money_distance(cell, spans, fields, align.by)
+            .filter(|_| is_amount(&cell.text) || is_currency);
+        let is_below = |i: usize| cell.x0 < spans[i].1 && spans[i].0 < cell.x1;
+        let column = match (money, under) {
+            (Some((m, i)), Some((u, text)))
+                if m <= u + 0.5 * line.size || (is_below(i) && !is_below(text)) =>
+            {
+                last_amount = Some(i);
+                i
+            }
+            (Some((_, i)), None) => i,
+            (_, Some((_, i))) => i,
+            (None, None) => continue,
+        };
+        // A narrow gap can glue the date to the description.
+        if let (Some(&date), Some(&description)) = (fields.get(&Date), fields.get(&Description)) {
+            if column == date && !is_date(&cell.text) {
+                let words: Vec<&str> = cell.text.split(' ').collect();
+                let split = (1..words.len().min(4))
+                    .rev()
+                    .find(|n| is_date(&words[..*n].join(" ")));
+                if let Some(n) = split {
+                    put(date, &words[..n].join(" "));
+                    put(description, &words[n..].join(" "));
+                    continue;
+                }
+            }
+        }
+        // "SAMPLE MART62.578": a long name that runs into its amount.
+        let glued = cell.text.rfind(char::is_alphabetic).and_then(|at| {
+            let at = at + cell.text[at..].chars().next()?.len_utf8();
+            let (name, amount) = cell.text.split_at(at);
+            let (d, i) = money_distance(cell, spans, fields, align.by)?;
+            let is_next = fields.get(&Description) == Some(&column) && d < 0.8 * line.size;
+            (is_next && amount.contains(['.', ',']) && is_amount(amount))
+                .then_some((name, amount, i))
+        });
+        if let Some((name, amount, i)) = glued {
+            put(column, name);
+            put(i, amount);
+            continue;
+        }
+        put(column, &cell.text);
+    }
+    out
+}
+
+/// The table's lines, each with its cells in the columns of the first header.
+pub(super) struct Grid<'a> {
+    pub(super) columns: Vec<String>,
+    pub(super) fields: BTreeMap<Field, usize>,
+    pub(super) fingerprint: String,
+    pub(super) lines: Vec<(&'a Line, Vec<String>)>,
+    /// Index in `Table::lines` of each of `lines`.
+    pub(super) at: Vec<usize>,
+    /// Which of `Table::lines` belong to a header.
+    pub(super) is_header: Vec<bool>,
+    pub(super) header: Option<Line>,
+    /// Of each of `lines`: it stands above the header of its page.
+    pub(super) above_header: Vec<bool>,
+    /// Of each of `lines`: it belongs to another table, whose columns zanto doesn't know.
+    pub(super) is_other: Vec<bool>,
+}
+
+/// The columns below one header, and which column of the first header each of them is.
+pub(super) struct Part {
+    pub(super) from: usize,
+    pub(super) spans: Spans,
+    pub(super) fields: BTreeMap<Field, usize>,
+    /// `None`: the same columns.
+    pub(super) to: Option<Vec<Option<usize>>>,
+    /// Its columns aren't those of the first header.
+    pub(super) is_other: bool,
+    /// The column for the number of a check, which is its only name.
+    pub(super) check: Option<usize>,
+}
+
+/// Where the amounts really stand, if the header doesn't show it: "Debit" on the left of its
+/// column and the amounts on the right. `Err`: nobody can tell which column an amount is in.
+pub(super) fn settle_spans(
+    spans: &mut Spans,
+    fields: &BTreeMap<Field, usize>,
+    lines: &[&Line],
+) -> Result<(), ()> {
+    let mut money: Vec<usize> = MONEY
+        .iter()
+        .filter_map(|f| fields.get(f).copied())
+        .collect();
+    money.sort_unstable();
+    money.dedup();
+    let Some(first) = money.first().map(|i| spans[*i].0) else {
+        return Ok(());
+    };
+    let amounts = lines
+        .iter()
+        .flat_map(|l| l.cells.iter().map(move |c| (c, l.size)));
+    let mut amounts: Vec<(f64, f64, f64)> = amounts
+        .filter(|(c, _)| c.x1 >= first && c.text.contains(['.', ',']) && is_amount(&c.text))
+        .map(|(c, size)| (c.x1, c.x0, size))
+        .collect();
+    amounts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let is_below = |a: &(f64, f64, f64)| {
+        money
+            .iter()
+            .any(|i| a.1 <= spans[*i].1 && spans[*i].0 <= a.0)
+    };
+    let outside = amounts.iter().filter(|a| !is_below(a)).count();
+    if 2 * outside <= amounts.len() {
+        return Ok(());
+    }
+    let mut groups: Spans = Vec::new();
+    for (x1, x0, size) in amounts {
+        match groups.last_mut() {
+            Some(last) if x1 - last.1 <= size => *last = (last.0.min(x0), x1),
+            _ => groups.push((x0, x1)),
+        }
+    }
+    if groups.len() != money.len() {
+        return Err(());
+    }
+    money
+        .iter()
+        .zip(groups)
+        .for_each(|(i, group)| spans[*i] = group);
+    Ok(())
+}
+
+pub(super) fn grid<'a>(
+    table: &'a Table,
+    chosen: &BTreeMap<Field, usize>,
+    started: Option<Instant>,
+) -> Result<Grid<'a>, Problem> {
+    let kind = if table.is_pdf { "pdf" } else { "table" };
+    let header = (0..table.lines.len()).find_map(|i| {
+        let (n, line, fields) = header_at(table, i)?;
+        // Skip a summary box that only looks like a header.
+        let followed = table.lines[i + n..].iter().take(20).any(|l| {
+            l.cells
+                .iter()
+                .any(|c| is_date(&c.text) || c.text.split(' ').next().is_some_and(is_date))
+        });
+        // "Currency: INR" above the header is no part of it.
+        let is_better =
+            |next: &(usize, Line, BTreeMap<Field, usize>)| n > 1 && next.2.len() > fields.len();
+        if header_at(table, i + 1).is_some_and(|next| is_better(&next)) {
+            return None;
+        }
+        followed.then_some((i, n, line, fields))
+    });
+
+    let (start, columns, found, fingerprint, first_spans) = match &header {
+        Some((i, n, line, fields)) => {
+            let columns: Vec<String> = line.cells.iter().map(|c| c.text.clone()).collect();
+            let fingerprint = format!("{kind}|{}", columns.join("|").to_lowercase());
+            (i + n, columns, fields.clone(), fingerprint, spans(line))
+        }
+        None => {
+            let spans = if table.is_pdf {
+                guess_spans(table)
+            } else {
+                let width = table.lines.iter().map(|l| l.cells.len()).max().unwrap_or(0);
+                (0..width).map(|i| (i as f64, i as f64)).collect()
+            };
+            if spans.len() < 2 {
+                return no_table();
+            }
+            let columns = (1..=spans.len()).map(|n| format!("Column {n}")).collect();
+            (
+                0,
+                columns,
+                BTreeMap::new(),
+                format!("{kind}|#{}", spans.len()),
+                spans,
+            )
+        }
+    };
+    let mut fields = found.clone();
+    if chosen.contains_key(&Date) {
+        fields.retain(|field, _| !is_choice(field));
+    }
+    // A column has one use.
+    fields.retain(|_, column| !chosen.values().any(|c| c == column));
+    fields.extend(chosen);
+    if fields.values().any(|i| *i >= columns.len()) {
+        return problem(
+            "bad_choice",
+            "This file doesn't have one of the columns you chose.",
+        );
+    }
+
+    // Every later header: the first one again, or that of another table.
+    let mut is_header = vec![false; table.lines.len()];
+    let mut parts = vec![Part {
+        from: start,
+        spans: first_spans.clone(),
+        fields: fields.clone(),
+        to: None,
+        is_other: false,
+        check: None,
+    }];
+    let mut above = vec![false; table.lines.len()];
+    if let Some((at, n, first, _)) = &header {
+        is_header[*at..at + n].fill(true);
+        let mut page = table.lines[*at].page;
+        let mut i = start;
+        while i < table.lines.len() {
+            in_time(started)?;
+            let here = |spans: &Spans| -> Spans {
+                MONEY
+                    .iter()
+                    .filter_map(|f| fields.get(f))
+                    .filter_map(|c| spans.get(*c).copied())
+                    .collect()
+            };
+            let again = header_line(table, i, *n).filter(|line| same_header(line, first));
+            let other = || header_at(table, i).map(|(n, line, _)| (n, line));
+            let found = match again {
+                Some(line) => Some((*n, line)),
+                None => other(),
+            };
+            let is_new_sheet = !table.is_pdf && table.lines[i].page != page;
+            let Some((height, line)) = found else {
+                let money = match table.is_pdf {
+                    true => here(&parts[parts.len() - 1].spans),
+                    false => here(&first_spans),
+                };
+                let is_unknown = is_unknown_header(&table.lines[i], &money)
+                    || !table.is_pdf && is_title(&table.lines[i], fields.get(&Date));
+                if is_new_sheet {
+                    page = table.lines[i].page;
+                }
+                // It holds no number, so nothing gets lost with it.
+                let mut cells = table.lines[i].cells.iter();
+                is_header[i] = is_unknown && cells.any(|c| header_field(&c.text) == Some(Date));
+                if is_unknown || is_new_sheet {
+                    let last = &parts[parts.len() - 1];
+                    parts.push(Part {
+                        from: if is_new_sheet { i } else { i + 1 },
+                        spans: last.spans.clone(),
+                        fields: last.fields.clone(),
+                        to: None,
+                        is_other: true,
+                        check: None,
+                    });
+                }
+                i += 1;
+                continue;
+            };
+            is_header[i..i + height].fill(true);
+            let is_same = same_header(&line, first);
+            let to = if is_same {
+                None
+            } else {
+                same_uses(&line, &fields)
+            };
+            let moved = |(a, b): (&(f64, f64), &Cell)| (a.0 - b.x0).abs() > 0.5 * line.size;
+            // Sections of one account can be shifted. With balances it can be another account.
+            let is_moved = is_same && first_spans.iter().zip(&line.cells).any(moved);
+            let is_moved = is_moved && fields.contains_key(&Balance);
+            parts.push(Part {
+                from: i + height,
+                spans: spans(&line),
+                fields: match &to {
+                    Some(_) => header_fields(&line).unwrap_or_default(),
+                    None => fields.clone(),
+                },
+                is_other: is_moved || !is_same && to.is_none(),
+                check: line.cells.iter().position(|c| {
+                    let text = c.text.to_lowercase();
+                    !is_same && (text.starts_with("check") || text.starts_with("cheque"))
+                }),
+                to,
+            });
+            // Whatever a later page prints above its own header. Payments can go on there.
+            if line.page != page {
+                page = line.page;
+                (0..i)
+                    .rev()
+                    .take_while(|j| table.lines[*j].page == page)
+                    .for_each(|j| above[j] = true);
+            }
+            i += height;
+        }
+    }
+
+    let body = |p: usize| {
+        let until = parts.get(p + 1).map_or(table.lines.len(), |next| next.from);
+        let is_header = &is_header;
+        (parts[p].from..until).filter(move |i| !is_header[*i])
+    };
+    // The header of every page is at the same place: all its pages show what stands below it.
+    let own: Vec<&Line> = (0..parts.len())
+        .filter(|p| parts[*p].to.is_none() && !parts[*p].is_other)
+        .flat_map(body)
+        .filter(|i| !above[*i])
+        .map(|i| &table.lines[i])
+        .collect();
+    let mut own_spans = first_spans.clone();
+    if table.is_pdf && header.is_some() && settle_spans(&mut own_spans, &fields, &own).is_err() {
+        return problem("unknown_layout", cant_read(table));
+    }
+    let own_align = Align::of(&own, &own_spans, &fields);
+
+    let mut lines = Vec::new();
+    let mut at = Vec::new();
+    let mut is_other = Vec::new();
+    for (p, part) in parts.iter().enumerate() {
+        // A table that has other columns in fact is read by those of the first header, so that
+        // its payments are seen. They are doubtful.
+        let is_own = part.to.is_none() && (!part.is_other || part.spans.len() != columns.len());
+        let mut spans = if is_own {
+            own_spans.clone()
+        } else {
+            part.spans.clone()
+        };
+        let below: Vec<&Line> = body(p).map(|i| &table.lines[i]).collect();
+        if table.is_pdf && !is_own {
+            // If nobody can tell, these lines stay unread, and the user hears about them.
+            let _ = settle_spans(&mut spans, &part.fields, &below);
+        }
+        let align = match is_own {
+            true => own_align,
+            false => Align::of(&below, &spans, &part.fields),
+        };
+        for i in body(p) {
+            let line = &table.lines[i];
+            let mut cells = match table.is_pdf {
+                true => place(line, &spans, &part.fields, header.is_some(), &align),
+                false => line.cells.iter().map(|c| c.text.clone()).collect(),
+            };
+            if let Some(number) = part.check.and_then(|c| cells.get_mut(c)) {
+                if number.starts_with(|c: char| c.is_ascii_digit()) {
+                    number.insert_str(0, "CHECK ");
+                }
+            }
+            if let Some(to) = &part.to {
+                let mut own = vec![String::new(); columns.len()];
+                let names = to.iter().zip(cells.iter().zip(&parts[p].spans));
+                for (column, (text, _)) in names {
+                    let Some(cell) = column.and_then(|c| own.get_mut(c)) else {
+                        continue;
+                    };
+                    if cell.is_empty() {
+                        *cell = text.clone();
+                    }
+                }
+                cells = own;
+            }
+            lines.push((line, cells));
+            at.push(i);
+            is_other.push(part.is_other);
+        }
+    }
+    Ok(Grid {
+        columns,
+        fields,
+        fingerprint,
+        lines,
+        above_header: at.iter().map(|i| above[*i]).collect(),
+        at,
+        is_header,
+        header: header.map(|h| h.2),
+        is_other,
+    })
+}
+
+/// A date printed over two lines: "10" and "Feb", "01-08-" and "2025", "28 Jun" and "2026". Or
+/// with the time below it, which isn't needed.
+pub(super) fn join_dates(lines: &mut [(&Line, Vec<String>)], fields: &BTreeMap<Field, usize>) {
+    let Some(&date) = fields.get(&Date) else {
+        return;
+    };
+    let is_time = |s: &str| {
+        s.contains(':') && s.chars().all(|c| c.is_ascii_digit() || c == ':') && s.len() <= 8
+    };
+    let has_amount = |cells: &[String]| MONEY.iter().any(|f| is_amount(cell(cells, fields.get(f))));
+    let is_full = |s: &str| {
+        [true, false]
+            .iter()
+            .any(|d| date_with_year(s, *d).is_some_and(|d| d.1))
+    };
+    // The amount can stand between them.
+    for (i, gap) in (1..lines.len()).flat_map(|i| [(i, 1), (i, 2)]) {
+        if gap > i {
+            continue;
+        }
+        let (above, below) = lines.split_at_mut(i);
+        let (first, next) = (&mut above[i - gap], &mut below[0]);
+        if first.0.page != next.0.page || has_amount(&next.1) {
+            continue;
+        }
+        for c in 0..first.1.len().min(next.1.len()) {
+            let (a, b) = (first.1[c].trim(), next.1[c].trim());
+            // "28 Jun" in the column for the other date.
+            if a.is_empty() || b.is_empty() || c != date && !(is_date(a) && b.len() == 4) {
+                continue;
+            }
+            if is_full(a) {
+                if is_time(b) {
+                    next.1[c].clear();
+                }
+                continue;
+            }
+            let joined = [format!("{a} {b}"), format!("{a}{b}")];
+            let better = |s: &&String| if is_date(a) { is_full(s) } else { is_date(s) };
+            if let Some(joined) = joined.iter().find(better).filter(|_| !is_date(b)) {
+                first.1[c] = joined.clone();
+                next.1[c].clear();
+            }
+        }
+    }
+}
