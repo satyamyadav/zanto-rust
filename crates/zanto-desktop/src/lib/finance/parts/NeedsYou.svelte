@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import type { Account, Match, StatementInfo } from "$lib/ipc";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { tryAct } from "./act";
   import BalanceQuestion from "./BalanceQuestion.svelte";
   import Line from "./Line.svelte";
@@ -9,6 +9,7 @@
   import { steady } from "./steady";
   import { some } from "./words";
 
+  const nav = usePlace();
   /** What only the user can decide. All groups are named at the top and one is open, so nothing waits hidden further down. */
   let { group, held, asked, matches, open: compare, code, done }: {
     group?: Extract<Page, { kind: "import" }>["group"];

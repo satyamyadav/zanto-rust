@@ -7,7 +7,7 @@
   import { amount, day, month as monthName } from "$lib/format";
   import { ipc, type Subscription, type TxFilter } from "$lib/ipc";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -30,6 +30,7 @@
   import { qualityTodos, type Todo } from "./parts/todos";
   import { budgetState, NO_CATEGORY, notExact, some } from "./parts/words";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "overview" }> } = $props();
 
   const data = live(() => ipc.financeQuery("overview", { month: page.month, currency: page.currency }), "finance");
@@ -56,7 +57,7 @@
   // ── What needs the user, the most important first ──
   const todos = $derived.by(() => {
     if (!o) return [];
-    const list: Todo[] = qualityTodos(o.quality, o.accounts, o.currency);
+    const list: Todo[] = qualityTodos(nav, o.quality, o.accounts, o.currency);
     if (o.uncategorized) list.push({ key: "sort", text: `${some(o.uncategorized, "payment")} without a category.`, button: "Sort by shop", go: () => nav.go({ kind: "categories", section: "shops" }) });
     const s = settings.data;
     if (o.latestMonth && s?.remindBackup && (!s.lastBackup || s.lastBackup.slice(0, 10) < plusDays(today(), -30))) {
@@ -115,7 +116,7 @@
   {#snippet action()}
     <div class="flex items-center gap-2">
       {#if o && !empty}
-        <Button onclick={() => importFor()}>Import a statement</Button>
+        <Button onclick={() => importFor(nav)}>Import a statement</Button>
       {/if}
       <PageMenu />
     </div>
@@ -158,7 +159,7 @@
     {#if empty}
       <EmptyState icon={ChartPie} text="Here you see what came in, what went out, and where it went. Import a statement to begin.">
         <div class="flex flex-wrap justify-center gap-2">
-          <Button onclick={() => importFor()}>Import a statement</Button>
+          <Button onclick={() => importFor(nav)}>Import a statement</Button>
           {#if !o.accounts.length}<Button variant="ghost" onclick={() => nav.go({ kind: "first_start" })}>Set up step by step</Button>{/if}
         </div>
       </EmptyState>
@@ -183,7 +184,7 @@
           {:else if o.leftToSpend?.state === "no_income"}
             {@render noNumber("Left to spend", "Tell zanto your monthly income to see what is left.", "Type your income", () => nav.go({ kind: "settings", section: "money" }))}
           {:else if o.leftToSpend}
-            {@render noNumber("Left to spend", "Some of your accounts are not up to date.", `Import ${monthName(o.month)} to see what is left`, () => importFor())}
+            {@render noNumber("Left to spend", "Some of your accounts are not up to date.", `Import ${monthName(o.month)} to see what is left`, () => importFor(nav))}
           {/if}
         </section>
 

@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { usePlace } from "$lib/stores/nav.svelte";
 
-  /** At the bottom of the window, below what scrolls: how far a job is and the button that finishes it, or the pages of a list. */
+  /** At the bottom of its place, below what scrolls: how far a job is and the button that finishes it, or the pages of a list. */
   let { label = "Next step", children }: { label?: string; children: Snippet } = $props();
 
+  const name = `${usePlace().id}-bar`;
   let height = $state(0);
   // The line with "Undo" stands above it.
   $effect(() => {
     const { style } = document.documentElement;
-    style.setProperty("--page-bar", `${height}px`);
-    return () => style.removeProperty("--page-bar");
+    style.setProperty(`--${name}`, `${height}px`);
+    return () => style.removeProperty(`--${name}`);
   });
   /** To its place in the window. */
   function move(bar: HTMLElement) {
-    document.getElementById("page-bar")?.append(bar);
+    document.getElementById(name)?.append(bar);
     return { destroy: () => bar.remove() };
   }
 </script>

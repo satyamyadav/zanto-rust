@@ -239,12 +239,12 @@ test("nothing scrolls sideways, and nothing is cut off", async ({ page }) => {
   }
 });
 
-// The assistant comes back in phase 3; until then nothing may lead to it.
-test("nothing points to an assistant", async ({ page }) => {
+test("without the assistant, only one line in the menu names it", async ({ page }) => {
   await page.goto("/");
   for (const name of NAMES) {
     await menu(page).getByRole("button", { name }).click();
     await expect(title(page)).toHaveText(name);
-    await expect(page.locator("body")).not.toContainText(/\b(AI|ask|chat|assistant|auto-categorize)\b/i);
+    await expect(page.getByRole("main")).not.toContainText(/\b(AI|ask|chat|assistant|auto-categorize)\b/i);
+    expect(await menu(page).innerText()).toMatch(/^[^]*Import\s+(\d+\s+)?Turn on the assistant\s+Settings$/);
   }
 });

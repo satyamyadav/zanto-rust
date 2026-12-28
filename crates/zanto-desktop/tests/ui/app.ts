@@ -7,6 +7,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const load = (page: Page) =>
   run(page, `
     import { nav } from "/src/lib/stores/nav.svelte.ts";
+    import { assistant } from "/src/lib/stores/assistant.svelte.ts";
     import { say } from "/src/lib/stores/toast.svelte.ts";
     import { confirm } from "/src/lib/stores/confirm.svelte.ts";
     import { amount } from "/src/lib/format.ts";
@@ -14,7 +15,7 @@ export const load = (page: Page) =>
     import { commands } from "/src/lib/mock/core.ts";
     import { emitDrop } from "/src/lib/mock/webviewWindow.ts";
     import { parseAmount } from "/src/lib/finance/parts/money.ts";
-    window.app = { nav, say, confirm, amount, ipc, commands, emitDrop, parseAmount };`);
+    window.app = { nav, assistant, say, confirm, amount, ipc, commands, emitDrop, parseAmount };`);
 
 /** Runs a module in the page. Its last act is to set `window.app`. */
 export async function run(page: Page, module: string) {

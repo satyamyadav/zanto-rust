@@ -28,7 +28,7 @@
   <div
     role="group"
     aria-label="Last change"
-    class="fixed bottom-[calc(var(--page-bar,0px)+1.25rem)] left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm shadow-lg"
+    class="fixed bottom-[calc(max(var(--page-bar,0px),var(--side-bar,0px))+1.25rem)] left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm shadow-lg"
     onmousemove={() => (mouse = true)}
     onmouseleave={() => (mouse = false)}
     onfocusin={() => (focus = true)}

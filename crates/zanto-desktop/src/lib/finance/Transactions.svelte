@@ -9,7 +9,7 @@
   import { amount, day, month as monthName } from "$lib/format";
   import { ipc, type Tx, type TxFilter } from "$lib/ipc";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -34,6 +34,7 @@
   import { NO_CATEGORY, some } from "./parts/words";
   import { confirm } from "$lib/stores/confirm.svelte";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "transactions" }> } = $props();
   const PART = 100;
 

@@ -9,7 +9,7 @@
   import { confirm } from "$lib/stores/confirm.svelte";
   import { clearDraft, Draft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Tags from "@lucide/svelte/icons/tags";
   import { act, makeRule, tryAct } from "./parts/act";
@@ -24,6 +24,7 @@
   import { steady } from "./parts/steady";
   import { some } from "./parts/words";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "categories" }> } = $props();
   const sorting = $derived(page.section === "shops");
 

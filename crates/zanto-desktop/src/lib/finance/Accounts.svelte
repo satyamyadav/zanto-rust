@@ -8,7 +8,7 @@
   import { amount, day } from "$lib/format";
   import { ipc, type Account } from "$lib/ipc";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import Landmark from "@lucide/svelte/icons/landmark";
   import AccountSheet from "./parts/AccountSheet.svelte";
   import { tryAct } from "./parts/act";
@@ -24,6 +24,7 @@
   import { steady } from "./parts/steady";
   import { ACCOUNT_TYPES, notExact } from "./parts/words";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "accounts" }> } = $props();
 
   const data = live(async () => {
@@ -78,7 +79,7 @@
           label="More for {a.name}"
           items={[
             { label: "Change…", onselect: () => (sheet = { account: a }) },
-            { label: "Import a statement", onselect: () => importFor(a.id) },
+            { label: "Import a statement", onselect: () => importFor(nav, a.id) },
             { label: "All payments", onselect: () => nav.go({ kind: "transactions", filter: { accountIds: [a.id] } }) },
           ]}
         />
@@ -106,7 +107,7 @@
     {#if a.importDue}
       <Line>
         Newer statements are missing.
-        {#snippet actions()}<Button variant="outline" size="sm" aria-label="Import for {a.name}" onclick={() => importFor(a.id)}>Import</Button>{/snippet}
+        {#snippet actions()}<Button variant="outline" size="sm" aria-label="Import for {a.name}" onclick={() => importFor(nav, a.id)}>Import</Button>{/snippet}
       </Line>
     {/if}
   </li>

@@ -19,10 +19,15 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import { ipc } from "$lib/ipc";
+  import ChatList from "$lib/chat/ChatList.svelte";
+  import { assistant } from "$lib/stores/assistant.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav } from "$lib/stores/nav.svelte";
+  import Library from "@lucide/svelte/icons/library";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import Settings from "@lucide/svelte/icons/settings";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
+  import SquarePen from "@lucide/svelte/icons/square-pen";
 
   let { folded, attention, onfold }: {
     folded: boolean;
@@ -41,8 +46,8 @@
   const fold = $derived(folded ? "Show names" : "Hide names");
 </script>
 
-{#snippet item(kind: Page["kind"], name: string, Icon: typeof Settings, keys: string, note: string, badge: string)}
-  {@const open = nav.page.kind === kind}
+{#snippet item(page: Page, name: string, Icon: typeof Settings, keys = "", note = "", badge = "")}
+  {@const open = nav.page.kind === page.kind && !(nav.page.kind === "chat" && nav.page.chatId)}
   <button
     type="button"
     class={[
@@ -51,8 +56,8 @@
     ]}
     aria-current={open ? "page" : undefined}
     aria-label={note ? `${name}, ${note}` : name}
-    title={folded ? `${name} (${keys})` : keys}
-    onclick={() => nav.go({ kind } as Page)}
+    title={(folded ? [name, keys && `(${keys})`].filter(Boolean).join(" ") : keys) || undefined}
+    onclick={() => nav.go(page)}
   >
     <Icon class="size-4 shrink-0" />
     {#if !folded}<span class="flex-1 truncate">{name}</span>{/if}
@@ -80,10 +85,14 @@
       <PanelLeft />
     </Button>
   </div>
+  {#if assistant.on}{@render item({ kind: "chat", chatId: null }, "New chat", SquarePen)}{/if}
   {#each MENU as { kind, name, Icon }, i (kind)}
     {@const count = kind === "import" ? waiting : 0}
-    {@render item(kind, name, Icon, `⌘${i + 1}`, count ? `${count} waiting for you` : "", String(count))}
+    {@render item({ kind }, name, Icon, `⌘${i + 1}`, count ? `${count} waiting for you` : "", String(count))}
   {/each}
-  <div class="flex-1"></div>
-  {@render item("settings", "Settings", Settings, "⌘,", attention ? "needs your attention" : "", "")}
+  <!-- Without the assistant there is nothing to save there. -->
+  {#if assistant.on || assistant.saved}{@render item({ kind: "library" }, "Library", Library)}{/if}
+  {#if assistant.on && !folded}<ChatList />{:else}<div class="flex-1"></div>{/if}
+  {#if !assistant.on}{@render item({ kind: "setup" }, "Turn on the assistant", Sparkles)}{/if}
+  {@render item({ kind: "settings" }, "Settings", Settings, "⌘,", attention ? "needs your attention" : "", "")}
 </nav>
