@@ -21,6 +21,7 @@
   import { ipc } from "$lib/ipc";
   import ChatList from "$lib/chat/ChatList.svelte";
   import { assistant } from "$lib/stores/assistant.svelte";
+  import { chats } from "$lib/stores/chats.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import Library from "@lucide/svelte/icons/library";
@@ -97,7 +98,8 @@
   {/each}
   <!-- Without the assistant there is nothing to save there. -->
   {#if assistant.on || assistant.saved}{@render item({ kind: "library" }, "Library", Library)}{/if}
-  {#if assistant.on && !folded}<ChatList />{:else}<div class="flex-1"></div>{/if}
+  <!-- Chats stay readable with the assistant off. -->
+  {#if (assistant.on || chats.all) && !folded}<ChatList />{:else}<div class="flex-1"></div>{/if}
   {#if !assistant.on}{@render item({ kind: "setup" }, "Turn on the assistant", Sparkles)}{/if}
   {@render item({ kind: "settings" }, "Settings", Settings, "⌘,", attention ? "needs your attention" : "", "")}
 </nav>

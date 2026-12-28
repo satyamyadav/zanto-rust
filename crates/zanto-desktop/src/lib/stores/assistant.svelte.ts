@@ -1,16 +1,40 @@
-/** One line of the list of chats. */
-export type Thread = { id: string; title: string };
+import { ipc, type Provider } from "$lib/ipc";
 
-const TITLES = [
-  "Where did my money go in December?", "Sort my uncategorized payments", "Can I afford a new bike?", "Which subscriptions got more expensive?",
-  "Food this year and last year", "Plan for the summer holiday", "What was unusual in November?", "How much did the car cost me?",
-];
-
-// shortcut: off, and with invented chats behind it, until package 2a has the real types. Connect it here.
+/** What the window knows about the assistant, from the settings and the Library. */
 export const assistant = $state({
   on: false,
-  /** Newest first. */
-  threads: Array.from({ length: 24 }, (_, i): Thread => ({ id: `chat-${i + 1}`, title: TITLES[i % TITLES.length] })),
+  provider: null as Provider | null,
+  model: null as string | null,
+  /** Online providers that have a key. */
+  keys: [] as Provider[],
+  hideAmounts: true,
   /** How many things are in the library. */
   saved: 0,
 });
+
+async function settings() {
+  const s = await ipc.getSettings();
+  Object.assign(assistant, {
+    on: s.assistant.on,
+    provider: s.assistant.provider,
+    model: s.assistant.model,
+    keys: (Object.keys(s.providers) as Provider[]).filter((p) => s.providers[p].keySaved),
+    hideAmounts: s.hideAmounts,
+  });
+}
+async function library() {
+  assistant.saved = (await ipc.listLibrary({ offset: 0, limit: 1 })).total;
+}
+// Until they can be read, the assistant stays off and amounts hidden.
+const read = (load: () => Promise<unknown>) => void load().catch((e) => console.error(e));
+read(settings);
+read(library);
+void ipc.onDataChanged((areas) => {
+  if (areas.includes("settings")) read(settings);
+  if (areas.includes("library")) read(library);
+});
+
+const NAMES: Record<Provider, string> = { ollama: "Ollama", anthropic: "Anthropic", openai: "OpenAI", gemini: "Google" };
+export const providerName = (p: Provider | null) => (p ? NAMES[p] : "the model provider");
+/** Where the answers come from. */
+export const where = (p: Provider | null) => (!p ? "" : p === "ollama" ? "On this Mac" : `Online: ${NAMES[p]}`);

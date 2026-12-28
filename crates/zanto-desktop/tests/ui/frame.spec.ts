@@ -7,17 +7,26 @@ const side = (page: Page) => page.getByRole("complementary");
 const mainTitle = (page: Page) => main(page).getByRole("heading", { level: 1 });
 const sideTitle = (page: Page) => side(page).getByRole("heading", { level: 1 });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
-const chat = (n: number | null) => ({ kind: "chat", chatId: n && `chat-${n}` });
-const thread = (page: Page, n: number) => menu(page).getByRole("region", { name: "Chats" }).getByRole("listitem").nth(n - 1).getByRole("button");
+/** The ids of the chats in the list, from the top. */
+let ids: string[] = [];
+const chat = (n: number | null) => ({ kind: "chat", chatId: n && ids[n - 1] });
+const thread = (page: Page, n: number) => menu(page).getByRole("region", { name: "Chats" }).getByRole("listitem").nth(n - 1).getByRole("button").first();
 const openSide = (page: Page, n: number | null, to: object) =>
   page.evaluate(([id, to]) => (window as any).app.nav.openSide(id, to), [chat(n).chatId, to] as const);
 
-/** With the assistant on, as after its setup. */
+/** With the assistant on, as after its setup, and 24 chats. */
 async function on(page: Page, size = { width: 1200, height: 780 }) {
   await page.setViewportSize(size);
-  await start(page);
-  await page.evaluate(() => ((window as any).app.assistant.on = true));
-  await expect(button(menu(page), "New chat")).toBeVisible();
+  await start(page, { __mockDelay: 0, __mockSettings: { assistant: { on: true, provider: "ollama", model: "mock-small" } } });
+  ids = await page.evaluate(() => {
+    const { commands } = (window as any).app;
+    const made: string[] = [];
+    // The newest is on top, so the first is made last.
+    for (let n = 24; n > 0; n--) made.unshift(commands.send_message({ chatId: null, text: `Chat ${n}`, attachments: [] }).chatId);
+    return made;
+  });
+  await expect(thread(page, 24)).toBeAttached();
+  await expect(menu(page).getByTitle("answering")).toHaveCount(0);
 }
 const width = (page: Page) => side(page).evaluate((el) => el.getBoundingClientRect().width);
 
@@ -45,6 +54,9 @@ test("the menu with the assistant on: its order, and only the chats scroll", asy
 
 test("with the assistant off, one line leads to its setup", async ({ page }) => {
   await start(page);
+  // The mock has two saved things.
+  await expect(button(menu(page), "Library")).toBeVisible();
+  await page.evaluate(() => ((window as any).app.assistant.saved = 0));
   for (const name of ["New chat", "Library"]) await expect(button(menu(page), name)).toHaveCount(0);
   await expect(menu(page).getByRole("region", { name: "Chats" })).toHaveCount(0);
   await button(menu(page), "Turn on the assistant").click();
