@@ -531,3 +531,56 @@ async fn an_id_that_nothing_showed_changes_nothing() {
         .unwrap();
     assert_eq!(t.count(), 2);
 }
+
+#[tokio::test]
+async fn a_search_totals_all_matches_and_points_to_the_category() {
+    let t = setup();
+    let cash = save_account(&t.f.0, &t.f.1, json!({ "name": "Jar", "type": "cash" }));
+    for day in 1..=21 {
+        typed(
+            &t.f,
+            cash,
+            &format!("2026-09-{day:02}"),
+            "Noodle Cafe",
+            -1.0,
+        );
+    }
+    typed(&t.f, t.account, "2026-09-22", "Bistro", -5.0);
+    let filter = json!({ "filter": { "text": "Noodle" }, "offset": 0, "limit": 100 });
+    let noodles = t.f.0.query(&t.f.1, "transactions", filter).unwrap();
+    let rows = noodles["rows"].as_array().unwrap().iter().take(19);
+    let mut ids: Vec<i64> = rows.filter_map(|r| r["id"].as_i64()).collect();
+    ids.push(t.id("Bistro"));
+    let args = json!({ "ids": ids, "category": "Eating out" });
+    t.f.0.action(&t.f.1, "set_category", args).unwrap();
+    let found = t
+        .ok("find_transactions", json!({ "month": "September" }))
+        .await;
+    for part in [
+        "Shown: 20",
+        "By category: Eating out (20) 24.00 USD out; no category (2) 2.00 USD out.",
+        "By account: Everyday (1) 5.00 USD out; Jar (21) 21.00 USD out.",
+    ] {
+        assert!(found.contains(part), "{part}: {found}");
+    }
+    let none = t
+        .ok(
+            "find_transactions",
+            json!({ "month": "September", "text": "restaurant" }),
+        )
+        .await;
+    let part = "No payment text matches \"restaurant\". The category Eating out has 20 payments: 24.00 USD out";
+    assert!(none.contains(part), "{none}");
+    let some = t
+        .ok("find_transactions", json!({ "text": "eating out" }))
+        .await;
+    assert!(
+        some.contains("category Eating out has 20 payments"),
+        "{some}"
+    );
+    let some = t.ok("find_transactions", json!({ "text": "cafe" })).await;
+    assert!(
+        some.contains("21 payments found") && some.contains("category Eating out has 20"),
+        "{some}"
+    );
+}
