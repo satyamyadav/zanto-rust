@@ -612,6 +612,9 @@ async fn suggest(
             if let ModelEvent::Text(part) = event.map_err(failed)? {
                 text += &part;
             }
+            if text.len() > 1_000_000 {
+                return Err("The model's answer couldn't be read.".into());
+            }
         }
         let object = text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b);
         let answer: Value = object

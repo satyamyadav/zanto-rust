@@ -54,13 +54,13 @@ fn client(
             let saved = settings.options(provider);
             // A saved key goes only to the address it was saved with.
             let same = asked.is_some() && asked == saved.address;
-            let key = typed.or_else(|| {
-                let kept = saved.key_saved && same;
-                kept.then(|| keys::read(provider)).flatten()
-            });
             let address = asked.ok_or_else(|| {
                 ChatError::new(ErrorCode::Other, Some(provider), "no server is set up")
             })?;
+            let key = typed.or_else(|| {
+                let kept = saved.key_saved && same;
+                kept.then(|| keys::read_for(&address)).flatten()
+            });
             Ok(Box::new(CloudClient::server(&address, key)))
         }
         (_, Some(key)) => Ok(Box::new(CloudClient::new(provider, key))),

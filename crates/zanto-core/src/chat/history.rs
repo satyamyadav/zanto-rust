@@ -234,6 +234,10 @@ pub(super) async fn summarize(
         if let ModelEvent::Text(text) = event? {
             summary.push_str(&text);
         }
+        // More is cut off below, and a server could send without end.
+        if summary.len() > model.window * 4 {
+            break;
+        }
     }
     if summary.trim().is_empty() {
         return Err(ChatError::new(

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import { ipc, type ChatError } from "$lib/ipc";
-  import { assistant, providerName } from "$lib/stores/assistant.svelte";
+  import { assistant, providerName, receiver } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
@@ -23,7 +23,7 @@
     refused: "The model refused to answer.",
     timeout: `No answer for ${error.provider === "ollama" || error.provider === "server" ? 5 : 2} minutes.`,
     empty: "The model gave no answer.",
-    needs_consent: `This chat holds finance data. To go on, it would be sent to ${who}.`,
+    needs_consent: `This chat holds finance data. To go on, it would be sent to ${receiver(error.provider)}.`,
     other: "Something went wrong with the model.",
   });
   const ACCOUNT = {
@@ -66,7 +66,7 @@
     {#if error.code === "too_long"}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "chat", chatId: null })}>New chat</Button>{/if}
     {#if last && assistant.on && !chat.running}
       {#if error.code === "needs_consent"}
-        <Button size="sm" onclick={allow}>Allow for {who}</Button>
+        <Button size="sm" onclick={allow}>Allow for {receiver(error.provider)}</Button>
         <Button variant="outline" size="sm" onclick={local}>Use the model on this Mac</Button>
         <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "chat", chatId: null })}>New chat</Button>
       {/if}

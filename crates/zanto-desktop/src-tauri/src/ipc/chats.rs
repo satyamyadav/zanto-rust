@@ -609,7 +609,11 @@ pub async fn update_chat<R: Runtime>(
             if !(yes && same) {
                 return Err("Finance data may not be sent there.".into());
             }
-            base.settings.update(|s| s.finance_consent.push(provider))?;
+            base.settings.update(|s| {
+                if s.options(provider).address == settings.options(provider).address {
+                    s.finance_consent.push(provider)
+                }
+            })?;
         }
         let model = ModelRef { provider, model };
         store.set_model(&chat_id, &model).map_err(text)?;

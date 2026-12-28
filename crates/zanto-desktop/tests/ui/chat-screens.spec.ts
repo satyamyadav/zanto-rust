@@ -138,6 +138,14 @@ test("an error has its text and buttons, and stays after reopening", async ({ pa
   await expect(chats(page).getByTitle("failed")).toBeVisible();
 });
 
+test("a yes after a refusal names the computer that gets the data", async ({ page }) => {
+  const away = { address: "http://192.168.1.5:11434", window: null, keySaved: false, online: true, host: "192.168.1.5:11434" };
+  await open(page, { __mockSettings: { ...ON, providers: { ollama: away } } });
+  await send(page, "consent");
+  await expect(main(page).getByRole("alert")).toContainText("it would be sent to Ollama on 192.168.1.5:11434.");
+  await expect(button(main(page), "Allow for Ollama on 192.168.1.5:11434")).toBeVisible();
+});
+
 test("the list: rename, archive, delete at once, with Undo", async ({ page }) => {
   await open(page);
   await send(page, "first one");

@@ -99,6 +99,8 @@ impl<'a> Model<'a> {
 
 /// Characters of one attached document.
 const MOST_ATTACHED: usize = 30_000;
+/// Bytes of one answer. A server could send without end.
+const LONGEST_ANSWER: usize = 1_000_000;
 /// So many of the latest questions are sent with their pictures.
 const PICTURE_QUESTIONS: usize = 4;
 const SUMMARY_FAILED: &str =
@@ -109,7 +111,11 @@ const CONTINUE: &str = "The assistant has been working for a while. Continue?";
 
 /// The question before finance data goes online. It names who gets it, or the host.
 pub fn consent_question(settings: &Settings, provider: Provider) -> Ask {
-    let name = settings.name_of(provider);
+    let name = match provider {
+        // A server on this Mac is asked for only if it passes the data on, which is Ollama.
+        Provider::Server if !settings.is_online(provider) => "Ollama's online service".into(),
+        _ => settings.name_of(provider),
+    };
     Ask::Confirm {
         text: format!(
             "Send finance data to {name}? To answer, the assistant sends the transactions, \
@@ -382,7 +388,11 @@ impl<'a> Run<'a> {
                 return self.stopped(notices);
             }
             if !self.consented().await && self.old_finance {
-                let error = self.error(ErrorCode::NeedsConsent, "");
+                // Not a matter of a yes: that would be for the new address.
+                let error = match self.model.moved() {
+                    true => self.error(ErrorCode::Other, "The address was changed. Try again."),
+                    false => self.error(ErrorCode::NeedsConsent, ""),
+                };
                 return self.failed(error, String::new(), String::new(), notices);
             }
             if self.turn.cancel.stopped() {
@@ -599,13 +609,15 @@ impl<'a> Run<'a> {
         let ask = consent_question(&self.model.settings.get(), provider);
         // The address may change while the question is open.
         if self.question(ask).await == Some(Answer::Yes) && !self.model.moved() {
-            // If it can't be saved, it counts for this time only.
+            // If it can't be saved, it counts for this time only. The file may have another
+            // address by now: another program can have saved it.
             let _ = self.model.settings.update(|s| {
-                if !s.finance_consent.contains(&provider) {
+                let same = s.options(provider).address == self.model.address;
+                if same && !s.finance_consent.contains(&provider) {
                     s.finance_consent.push(provider);
                 }
             });
-            return true;
+            return !self.model.moved();
         }
         self.declined = true;
         false
@@ -813,6 +825,12 @@ impl<'a> Run<'a> {
                 }
                 ModelEvent::ToolCalls(calls) => said.calls.extend(calls),
                 ModelEvent::Done { usage: u } => usage = u,
+            }
+            if said.text.len() + said.thinking.len() > LONGEST_ANSWER {
+                said.broken = Some(Some(
+                    self.error(ErrorCode::Other, "the answer was too long"),
+                ));
+                break;
             }
         }
         (said, usage)

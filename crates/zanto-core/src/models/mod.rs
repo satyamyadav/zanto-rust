@@ -137,7 +137,7 @@ pub fn client_for(
             let address = options.address.as_deref().ok_or_else(|| {
                 ChatError::new(ErrorCode::Other, Some(provider), "no server is set up")
             })?;
-            let key = options.key_saved.then(|| keys::read(provider)).flatten();
+            let key = options.key_saved.then(|| keys::read_for(address)).flatten();
             Ok(Box::new(CloudClient::server(&checked(address)?, key)))
         }
         _ => {

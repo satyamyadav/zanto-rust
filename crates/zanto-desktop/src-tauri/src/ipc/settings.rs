@@ -126,8 +126,9 @@ fn provider_options(
         // 0: the usual one.
         o.window = (window > 0).then(|| window.clamp(4096, 131_072));
     }
-    // Another computer: ask again before it sees finance data (02 section 6).
-    if moved && s.is_online(provider) {
+    // Ask again before finance data goes there (02 section 6). Also on this Mac: a model
+    // there may run on Ollama's servers.
+    if moved {
         s.finance_consent.retain(|p| *p != provider);
     }
     if let Some(allowed) = finance_consent {
@@ -177,7 +178,13 @@ fn store_key(
     if key.is_empty() || key.contains(char::is_whitespace) {
         return Err("Paste the whole key, without spaces.".into());
     }
-    keychain(provider, key)?;
+    if provider == Provider::Server {
+        let address = file.get().options(provider).address;
+        let address = address.ok_or("Set up the address of your server first.")?;
+        keychain(provider, &keys::bound(&address, key))?;
+    } else {
+        keychain(provider, key)?;
+    }
     file.update(|s| s.providers.entry(provider).or_default().key_saved = true)
 }
 
@@ -398,8 +405,6 @@ mod tests {
                 None,
             )
         };
-        set(&mut s, "http://127.0.0.1:1/");
-        assert_eq!(s.finance_consent.len(), 2);
         set(&mut s, "http://192.168.1.5:11434");
         assert_eq!(s.finance_consent, vec![Provider::OpenAI]);
         provider_options(&mut s, Provider::Ollama, None, Some(10), Some(true), None);
@@ -431,16 +436,38 @@ mod tests {
         assert!(address("http://b.example").is_err());
     }
 
+    /// A yes for one address must not come back for an online model behind another one.
+    #[test]
+    fn a_yes_doesnt_survive_a_move_to_this_mac() {
+        for provider in [Provider::Server, Provider::Ollama] {
+            let mut s = Settings::default();
+            let set = |s: &mut Settings, a: &str, yes| {
+                provider_options(s, provider, Some(address(a).unwrap()), None, yes, None);
+            };
+            set(&mut s, "https://a.example", Some(true));
+            set(&mut s, "http://localhost:11434", None);
+            assert!(s.finance_consent.is_empty(), "{provider:?}");
+        }
+    }
+
     #[test]
     fn a_server_key_goes_to_the_keychain_and_nowhere_else() {
         let (file, dir) = file();
         let mut kept = None;
+        let never = |_: Provider, _: &str| -> Result<(), String> { panic!("not reached") };
+        assert!(store_key(&file, Provider::Server, "k", never).is_err());
+        let at = |s: &mut Settings| {
+            s.providers.entry(Provider::Server).or_default().address =
+                Some("https://a.example".into());
+        };
+        file.update(at).unwrap();
         let now = store_key(&file, Provider::Server, "server-key-1", |p, k| {
             kept = Some((p, k.to_string()));
             Ok(())
         })
         .unwrap();
-        assert_eq!(kept, Some((Provider::Server, "server-key-1".into())));
+        let bound = keys::bound("https://a.example", "server-key-1");
+        assert_eq!(kept, Some((Provider::Server, bound)));
         let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         assert!(!written.contains("server-key-1"));
         assert!(!for_window(&now).to_string().contains("server-key-1"));

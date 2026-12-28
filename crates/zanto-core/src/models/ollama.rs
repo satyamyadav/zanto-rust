@@ -66,15 +66,15 @@ impl OllamaClient {
             return Ok(response);
         }
         let body: Value =
-            serde_json::from_slice(&response.bytes().await.unwrap_or_default()).unwrap_or_default();
+            serde_json::from_slice(&super::server::body(response).await.unwrap_or_default())
+                .unwrap_or_default();
         Err(refused(status, body["error"].as_str().unwrap_or_default()))
     }
 
     async fn json(&self, path: &str, body: Option<Value>) -> Result<Value, ChatError> {
         let response = self.call(path, body).await?;
-        let bytes = response.bytes().await;
-        bytes
-            .ok()
+        super::server::body(response)
+            .await
             .and_then(|b| serde_json::from_slice(&b).ok())
             .ok_or_else(|| error(ErrorCode::Other, "the answer could not be read"))
     }
@@ -99,7 +99,8 @@ impl OllamaClient {
             tools: can("tools"),
             images: can("vision"),
             size_bytes: None,
-            remote: found["remote_host"].as_str().is_some_and(|h| !h.is_empty()),
+            remote: found["remote_host"].as_str().is_some_and(|h| !h.is_empty())
+                || super::server::is_cloud_name(model),
         })
     }
 

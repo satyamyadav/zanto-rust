@@ -5,6 +5,7 @@ use super::{ModelInfo, Provider};
 use crate::address;
 use crate::chat::{ChatError, ErrorCode};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// For every address that the user typed. A redirect would take the data somewhere else, and
@@ -16,6 +17,29 @@ pub(super) fn http() -> reqwest::Client {
         .connect_timeout(Duration::from_secs(10))
         .build()
         .expect("the HTTP client starts")
+}
+
+/// More than any list or description of models has.
+const MOST: usize = 16_000_000;
+/// Of one model's name.
+const LONGEST_NAME: usize = 300;
+
+/// None: it was cut off, or never ends.
+pub(super) async fn body(mut response: reqwest::Response) -> Option<Vec<u8>> {
+    let mut all = Vec::new();
+    while let Some(more) = response.chunk().await.ok()? {
+        all.extend_from_slice(&more);
+        if all.len() > MOST {
+            return None;
+        }
+    }
+    Some(all)
+}
+
+/// Ollama passes models with such names on to its own servers, and may not say so.
+pub(super) fn is_cloud_name(model: &str) -> bool {
+    let model = model.to_lowercase();
+    model.ends_with(":cloud") || model.ends_with("-cloud")
 }
 
 fn error(code: ErrorCode, detail: impl Into<String>) -> ChatError {
@@ -42,7 +66,7 @@ async fn get(http: &reqwest::Client, url: String, key: Option<&str>) -> Result<V
     if let Some(code) = code {
         return Err(error(code, format!("HTTP {status}")));
     }
-    let body = response.bytes().await.unwrap_or_default();
+    let body = body(response).await.unwrap_or_default();
     serde_json::from_slice(&body)
         .map_err(|_| error(ErrorCode::Other, "the answer could not be read"))
 }
@@ -57,10 +81,15 @@ pub(super) async fn models(
         .as_array()
         .ok_or_else(|| error(ErrorCode::Other, "this server has no list of models"))?;
     let remote = on_ollamas_servers(http, address).await;
+    let mut known = HashSet::new();
     Ok(all
         .iter()
         .filter_map(|m| {
-            let name = m["id"].as_str()?;
+            let name = m["id"].as_str().filter(|n| n.len() <= LONGEST_NAME)?;
+            // The window can't show a name twice.
+            if !known.insert(name) {
+                return None;
+            }
             // vLLM and llama.cpp say how much a model reads at once.
             let window = [&m["max_model_len"], &m["context_length"]]
                 .into_iter()
@@ -68,7 +97,8 @@ pub(super) async fn models(
             Some(ModelInfo {
                 name: name.into(),
                 window: window.map(|w| w as usize),
-                remote: remote.iter().any(|r| r == name),
+                remote: remote.iter().any(|r| r == name)
+                    || (address::is_here(address) && is_cloud_name(name)),
                 ..Default::default()
             })
         })
@@ -95,6 +125,9 @@ pub(super) async fn passes_on(address: &str, model: &str) -> Result<bool, ChatEr
     let Some(origin) = address::origin(address).filter(|_| address::is_here(address)) else {
         return Ok(false);
     };
+    if is_cloud_name(model) {
+        return Ok(true);
+    }
     let request = http()
         .post(format!("{origin}/api/show"))
         .header("content-type", "application/json")
@@ -104,11 +137,15 @@ pub(super) async fn passes_on(address: &str, model: &str) -> Result<bool, ChatEr
         true => error(ErrorCode::NotRunning, "no connection"),
         false => error(ErrorCode::Offline, "no answer about the model"),
     })?;
-    // Not Ollama: it has no such page.
-    if !response.status().is_success() {
-        return Ok(false);
+    match response.status().as_u16() {
+        200..300 => {}
+        // Not Ollama: it has no such page, or wants its key for it.
+        ..=499 | 501 => return Ok(false),
+        status => return Err(error(ErrorCode::Busy, format!("HTTP {status}"))),
     }
-    let body = response.bytes().await.unwrap_or_default();
+    let body = body(response)
+        .await
+        .ok_or_else(|| error(ErrorCode::Offline, "no answer about the model"))?;
     let shown: Value = serde_json::from_slice(&body).unwrap_or_default();
     Ok(shown["remote_host"].as_str().is_some_and(|h| !h.is_empty()))
 }

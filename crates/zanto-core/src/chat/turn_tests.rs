@@ -812,6 +812,68 @@ async fn nothing_goes_to_the_old_server_once_the_address_is_another_one() {
         ..Default::default()
     };
     let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
-    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::NeedsConsent));
+    // Not "needs consent": the window would ask for a yes for the new address.
+    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::Other));
     assert!(client.requests().is_empty() && asked.count() == 0);
+}
+
+/// The command line version and the app have the same settings file.
+#[tokio::test]
+async fn a_yes_for_one_server_is_not_kept_for_another() {
+    let mut chat = chat();
+    let at = |address: &'static str| {
+        move |s: &mut crate::settings::Settings| {
+            s.providers.entry(Provider::Server).or_default().address = Some(address.into());
+        }
+    };
+    chat.file.update(at("https://old.example")).unwrap();
+    let _ = answering(&mut chat, [Answer::Yes]);
+    // Another program saves another address, which this one hasn't read.
+    let other = SettingsFile::open(chat.file.folder().join("settings.json"));
+    other.update(at("https://new.example")).unwrap();
+    let client = FakeClient::new([looking("1"), vec![Step::text("ok")]]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::Server;
+    model.address = Some("https://old.example".into());
+    let input = UserInput {
+        text: "?".into(),
+        ..Default::default()
+    };
+    run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    let now = SettingsFile::open(chat.file.folder().join("settings.json")).get();
+    assert!(now.finance_consent.is_empty());
+}
+
+#[tokio::test]
+async fn an_online_model_behind_a_server_on_this_mac_is_not_called_this_mac() {
+    let mut chat = chat();
+    let at = |s: &mut crate::settings::Settings| {
+        s.providers.entry(Provider::Server).or_default().address =
+            Some("http://localhost:11434".into());
+    };
+    chat.file.update(at).unwrap();
+    let asked = answering(&mut chat, [Answer::No]);
+    let client = FakeClient::new([looking("1"), vec![Step::text("ok")]]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::Server;
+    model.address = Some("http://localhost:11434".into());
+    model.remote = true;
+    let input = UserInput {
+        text: "?".into(),
+        ..Default::default()
+    };
+    run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    let asked = format!("{:?}", asked.asked.lock().unwrap());
+    assert!(asked.contains("Ollama's online service"), "{asked}");
+    assert!(!asked.contains("localhost"), "{asked}");
+}
+
+#[tokio::test]
+async fn an_answer_that_never_ends_is_cut_off() {
+    let chat = chat();
+    let much = "x".repeat(400_000);
+    let client = FakeClient::new([vec![Step::text(&much); 10]]);
+    let result = chat.ask(&client, "?").await;
+    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::Other));
+    assert!(result.text.len() <= 1_200_000, "{}", result.text.len());
 }

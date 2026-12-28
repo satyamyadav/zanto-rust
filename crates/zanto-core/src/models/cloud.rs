@@ -107,6 +107,9 @@ impl CloudClient {
         o.stop_sequences = t.stop.clone();
         if t.thinking == Some(true) {
             o = o.with_reasoning_effort(ReasoningEffort::Medium);
+        } else if self.provider == Provider::Server {
+            // Sends nothing, and keeps the library from reading "-high" in the name.
+            o = o.with_reasoning_effort(ReasoningEffort::Budget(0));
         }
         o
     }
@@ -147,13 +150,18 @@ impl ModelClient for CloudClient {
         if self.kind(&req.model) == AdapterKind::OpenAIResp {
             (tuning.seed, tuning.stop) = (None, Vec::new());
         }
+        let mut options = self.options(&tuning);
+        if self.provider == Provider::Server {
+            // Exactly the name that was looked at: the library cuts off all before "::".
+            options = options.with_extra_body(serde_json::json!({"model": req.model}));
+        }
         let model = ModelIden::new(self.kind(&req.model), req.model);
         let mut messages = vec![ChatMessage::system(req.system)];
         messages.extend(req.messages);
         let chat = ChatRequest::new(messages).with_tools(req.tools);
         let answer = self
             .client
-            .exec_chat_stream(model, chat, Some(&self.options(&tuning)))
+            .exec_chat_stream(model, chat, Some(&options))
             .await
             .map_err(|e| self.error(e))?;
         let provider = self.provider;
