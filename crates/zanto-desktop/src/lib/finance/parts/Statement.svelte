@@ -127,9 +127,10 @@
         </div>
       {:else if waits}
         <Line warn>
-          {s.status === "accepted" ? "You added this although its balance didn't add up." : "zanto didn't find both the start and the end balance."} Compare the payments with your statement.
+          {s.status === "accepted" ? "You added this although its balance didn't add up." : s.opening !== null && s.closing !== null ? "zanto isn't sure that it read everything right." : "zanto didn't find both the start and the end balance."} Compare the payments with your statement.
         </Line>
       {/if}
+      {#each s.notes as note (note)}<p class="px-1 break-words text-muted-foreground">{note}</p>{/each}
 
       <div class="overflow-clip rounded-xl border bg-card">
         <table bind:this={table} class="w-full table-fixed [&_button]:scroll-mt-10">
