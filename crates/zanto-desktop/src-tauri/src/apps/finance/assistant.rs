@@ -5,7 +5,6 @@
 use super::*;
 use crate::assistant::*;
 use crate::ipc::files::Picked;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::Mutex;
 use zanto_core::ask::{Answer, Ask};
@@ -56,17 +55,8 @@ fn signed(minor: i64, dec: u32) -> String {
 }
 
 /// Names and notes are outside text (01 section 7): cut, and the whole result wrapped.
-// shortcut: the wrapping of `core/tools/outside.rs`, which package 2b writes; use that once joined.
 fn outside(text: String) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let id = format!("{:x}", Sha256::digest(now.to_le_bytes()));
-    let id = &id[..12];
-    let text = text
-        .replace("<outside", "< outside")
-        .replace("</outside", "< /outside");
-    format!("<outside id=\"{id}\" source=\"zanto finance data\">\n{text}\n</outside id=\"{id}\">")
+    zanto_core::tools::outside::wrap("zanto finance data", &text)
 }
 
 fn cut(name: &str) -> String {

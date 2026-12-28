@@ -1,339 +1,260 @@
-//! The text of a document.
+//! The text of a document. PDFs and spreadsheets are read with the same code, and the same
+//! limits, as statements for the import.
 
+use super::parse_table::{MAX_BYTES, ReadError, Table, limits, read_table};
 use crate::chat::Turn;
-use crate::permissions::Access;
+use crate::tools::files::{READING_TIME, name_of, open_file, text_of};
 use crate::tools::shapes::ReadDocument;
-use crate::tools::{ToolError, ToolResult, ToolSet};
-use serde_json::json;
+use crate::tools::web::extract_text;
+use crate::tools::{ToolError, ToolResult, ToolSet, blocking, outside};
+use std::io::Read;
 use std::path::Path;
 
-/// Default cap on extracted characters before truncation.
-const DEFAULT_MAX_CHARS: usize = 32_000;
-/// Cap on rows emitted per spreadsheet sheet.
-const MAX_ROWS_PER_SHEET: usize = 200;
-
-/// Detected document category. The string form is what we report as `kind`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Text,
-    Csv,
-    Html,
-    Pdf,
-    Docx,
-    Spreadsheet,
-    Image,
-    Binary,
-}
-
-impl Kind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Kind::Text => "text",
-            Kind::Csv => "csv",
-            Kind::Html => "html",
-            Kind::Pdf => "pdf",
-            Kind::Docx => "docx",
-            Kind::Spreadsheet => "spreadsheet",
-            Kind::Image => "image",
-            Kind::Binary => "binary",
-        }
-    }
-}
+/// Characters, if the model doesn't say.
+const USUAL_TEXT: usize = 32_000;
+/// Whatever the model says.
+const MOST_TEXT: usize = 100_000;
+const MOST_ROWS: usize = 200;
 
 pub(in crate::tools) async fn run(set: &ToolSet, turn: &Turn, a: ReadDocument) -> ToolResult {
-    let path = set
-        .open(turn, "read_document", &a.path, Access::Read, None)
-        .await?;
-    let kind = detect_kind(&path);
+    let path = set.open(turn, "read_document", &a.path).await?;
     // 0 would throw the whole document away.
-    let max = a.max.filter(|n| *n > 0).unwrap_or(DEFAULT_MAX_CHARS);
+    let max = a
+        .max
+        .filter(|n| *n > 0)
+        .unwrap_or(USUAL_TEXT)
+        .min(MOST_TEXT);
     let from = a.from.unwrap_or(0);
     let file = path.clone();
-    let text = tokio::task::spawn_blocking(move || {
-        let text: String = extract(kind, &file).chars().skip(from).collect();
-        truncate_chars(&text, max)
+    let (text, more) = blocking(turn, READING_TIME, move || {
+        let all = read(&file)?;
+        let mut rest = all.chars().skip(from);
+        let text: String = rest.by_ref().take(max).collect();
+        Ok((text, rest.next().is_some()))
     })
-    .await
-    .map_err(|_| ToolError::new("the document could not be read"))?;
-    Ok(json!({ "path": path, "kind": kind.as_str(), "text": text }).to_string())
+    .await?;
+    set.look_for_finance(turn, &path).await?;
+    let text = outside::wrap(&name_of(&path), &text);
+    Ok(match more {
+        true => format!("{text}\n[the document goes on: from = {}]", from + max),
+        false => text,
+    })
 }
 
-/// Classify a path by its (lowercased) extension. Pure.
-pub(crate) fn detect_kind(path: &Path) -> Kind {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "csv" | "tsv" => Kind::Csv,
-        "html" | "htm" => Kind::Html,
-        "pdf" => Kind::Pdf,
-        "docx" => Kind::Docx,
-        "xlsx" | "xls" | "xlsm" | "xlsb" | "ods" => Kind::Spreadsheet,
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tiff" | "tif" => Kind::Image,
-        // Known binary formats we cannot extract from.
-        "zip" | "tar" | "gz" | "7z" | "rar" | "exe" | "dll" | "so" | "dylib" | "bin" | "o"
-        | "a" | "wasm" | "mp3" | "mp4" | "mov" | "avi" | "mkv" | "wav" | "flac" | "doc" | "ppt"
-        | "pptx" => Kind::Binary,
-        // Everything else (txt/md/json/log/yaml/toml/source code/…) is read as text.
-        _ => Kind::Text,
+fn read(path: &Path) -> ToolResult {
+    let name = name_of(path);
+    let kind = Path::new(&name).extension().unwrap_or_default();
+    let kind = kind.to_string_lossy().to_ascii_lowercase();
+    if [
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "heic",
+    ]
+    .contains(&kind.as_str())
+    {
+        return Err(ToolError::new("this is a picture, it has no text to read"));
+    }
+    let (file, size) = open_file(path)?;
+    if size > MAX_BYTES {
+        return Err(ToolError::new("the file is larger than 50 MB"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ToolError::new("the file could not be read"))?;
+    match kind.as_str() {
+        "pdf" | "xlsx" | "xls" | "xlsm" | "xlsb" | "ods" => match read_table(&name, &bytes, None) {
+            Ok(table) => Ok(as_text(&table)),
+            Err(ReadError::NoText(_)) => Err(ToolError::new(
+                "this PDF has pages that are only pictures, it can't be read",
+            )),
+            Err(e) => Err(ToolError::new(e.to_string())),
+        },
+        "docx" => read_word(&bytes),
+        "html" | "htm" => Ok(extract_text(&text_of(&bytes)?).text),
+        _ => text_of(&bytes),
     }
 }
 
-/// Dispatch extraction by detected kind. Blocking (PDF/office crates are sync).
-fn extract(kind: Kind, path: &Path) -> String {
-    match kind {
-        Kind::Text => read_utf8(path),
-        Kind::Csv => {
-            // The extension tells us the delimiter with certainty (.tsv → tab),
-            // so don't re-sniff it from the content.
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-            let delim = if ext.eq_ignore_ascii_case("tsv") {
-                '\t'
-            } else {
-                ','
-            };
-            csv_to_table(&read_utf8(path), delim)
-        }
-        Kind::Html => {
-            let raw = read_utf8(path);
-            crate::tools::web::extract_text(&raw).text
-        }
-        Kind::Pdf => extract_pdf(path),
-        Kind::Docx => extract_docx(path),
-        Kind::Spreadsheet => extract_spreadsheet(path),
-        Kind::Image => "<note: this is an image; attach it to a vision-capable model to use it. \
-             read_document does not OCR or describe images.>"
-            .to_string(),
-        Kind::Binary => {
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("unknown");
-            format!("unsupported binary format: {ext}")
-        }
-    }
-}
-
-/// Read a file as UTF-8 (lossy). Returns a clear error string on IO failure.
-fn read_utf8(path: &Path) -> String {
-    match std::fs::read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(e) => format!("error reading file: {e}"),
-    }
-}
-
-/// Render delimiter-separated content as a compact text table. Pure.
-///
-/// Splits each line on `delim`, trims fields, and joins cells with " | " per
-/// row. Does not handle quoted fields containing the delimiter — best-effort,
-/// layout-lossy.
-pub(crate) fn csv_to_table(content: &str, delim: char) -> String {
-    content
-        .lines()
-        .map(|line| {
-            line.split(delim)
-                .map(str::trim)
-                .collect::<Vec<_>>()
-                .join(" | ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Extract text from a PDF. Best-effort and layout-lossy; never panics.
-fn extract_pdf(path: &Path) -> String {
-    // pdf-extract can panic on malformed input; isolate it so a bad PDF returns
-    // an error string instead of aborting the process.
-    let path = path.to_path_buf();
-    match std::panic::catch_unwind(move || pdf_extract::extract_text(&path)) {
-        Ok(Ok(text)) => text,
-        Ok(Err(e)) => format!("could not extract PDF text: {e}"),
-        Err(_) => "could not extract PDF text: parser panicked on malformed PDF".to_string(),
-    }
-}
-
-/// Extract paragraph (and table cell) text from a .docx. Best-effort.
-fn extract_docx(path: &Path) -> String {
-    use docx_rust::document::{BodyContent, TableRowContent};
-
-    let docx_file = match docx_rust::DocxFile::from_file(path) {
-        Ok(f) => f,
-        Err(e) => return format!("could not open docx: {e:?}"),
+fn as_text(table: &Table) -> String {
+    let (between, part) = match table.is_pdf {
+        true => ("  ", "Page"),
+        false => (" | ", "Sheet"),
     };
-    let docx = match docx_file.parse() {
-        Ok(d) => d,
-        Err(e) => return format!("could not parse docx: {e:?}"),
-    };
-
-    let mut out: Vec<String> = Vec::new();
-    for content in &docx.document.body.content {
-        match content {
-            BodyContent::Paragraph(p) => out.push(p.text()),
-            BodyContent::Table(t) => {
-                for row in &t.rows {
-                    let cells: Vec<String> = row
-                        .cells
-                        .iter()
-                        .filter_map(|c| match c {
-                            TableRowContent::TableCell(cell) => {
-                                Some(cell.iter_text().map(|s| s.as_ref()).collect::<String>())
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    out.push(cells.join(" | "));
-                }
-            }
-            _ => {}
-        }
-    }
-    out.join("\n")
-}
-
-/// Extract all sheets of a spreadsheet as text tables. Best-effort; caps rows.
-fn extract_spreadsheet(path: &Path) -> String {
-    use calamine::Reader;
-
-    let mut workbook = match calamine::open_workbook_auto(path) {
-        Ok(wb) => wb,
-        Err(e) => return format!("could not open spreadsheet: {e}"),
-    };
-
     let mut out = String::new();
-    for (name, range) in workbook.worksheets() {
-        out.push_str(&format!("# Sheet: {name}\n"));
-        out.push_str(&range_to_table(&range));
-        out.push_str("\n\n");
+    for lines in table.lines.chunk_by(|a, b| a.page == b.page) {
+        out.push_str(&format!("# {part} {}\n", lines[0].page));
+        let most = if table.is_pdf { lines.len() } else { MOST_ROWS };
+        for line in lines.iter().take(most) {
+            let cells: Vec<&str> = line.cells.iter().map(|c| c.text.as_str()).collect();
+            out.push_str(&cells.join(between));
+            out.push('\n');
+        }
+        if lines.len() > most {
+            out.push_str(&format!("[{} more rows left out]\n", lines.len() - most));
+        }
     }
-    if out.is_empty() {
-        return "spreadsheet has no sheets".to_string();
-    }
-    out.trim_end().to_string()
+    out
 }
 
-/// Render a calamine range as a text table, capping at MAX_ROWS_PER_SHEET rows.
-fn range_to_table(range: &calamine::Range<calamine::Data>) -> String {
-    let total = range.height();
-    let mut lines: Vec<String> = Vec::new();
-    for row in range.rows().take(MAX_ROWS_PER_SHEET) {
-        let cells: Vec<String> = row.iter().map(|c| c.to_string()).collect();
-        lines.push(cells.join(" | "));
+/// The text of the main part of a Word file, a zip file with XML. A library would follow
+/// nested tables as deep as a hostile file has them, and end the whole program.
+fn read_word(bytes: &[u8]) -> ToolResult {
+    let damaged = || ToolError::new("this Word file is damaged");
+    limits::check_zip(bytes).map_err(|e| ToolError::new(e.to_string()))?;
+    let name = b"word/document.xml";
+    let mut at = 0;
+    while let Some(found) = limits::find(&bytes[at..], b"PK\x03\x04") {
+        let head = &bytes[at + found..];
+        at += found + 4;
+        let number = |i: usize| {
+            Some(usize::from(u16::from_le_bytes([
+                *head.get(i)?,
+                *head.get(i + 1)?,
+            ])))
+        };
+        let (Some(packed), Some(length), Some(extra)) = (number(8), number(26), number(28)) else {
+            break;
+        };
+        if head.get(30..30 + length) != Some(name) {
+            continue;
+        }
+        let data = head.get(30 + length + extra..).ok_or_else(damaged)?;
+        let xml = match packed {
+            // Not packed: up to the next part of the zip file.
+            0 => data[..limits::find(data, b"PK").unwrap_or(data.len())].to_vec(),
+            _ => {
+                limits::inflate(data, limits::MAX_UNPACKED)
+                    .map_err(|e| ToolError::new(e.to_string()))?
+                    .0
+            }
+        };
+        let xml = String::from_utf8_lossy(&xml);
+        // Line breaks of the XML itself mean nothing.
+        let mut out = String::new();
+        for part in xml.split('<').skip(1) {
+            let (tag, text) = part.split_once('>').ok_or_else(damaged)?;
+            match tag.trim_end_matches('/').split_whitespace().next() {
+                Some("w:t") => out.push_str(&crate::tools::web::decode_entities(text)),
+                Some("w:tab") => out.push('\t'),
+                Some("w:br" | "/w:p" | "/w:tr") => out.push('\n'),
+                Some("/w:tc") => out.push_str(" | "),
+                _ => {}
+            }
+        }
+        return Ok(out);
     }
-    if total > MAX_ROWS_PER_SHEET {
-        lines.push(format!(
-            "… [{} more rows truncated]",
-            total - MAX_ROWS_PER_SHEET
-        ));
-    }
-    lines.join("\n")
-}
-
-/// Truncate `text` to at most `max_chars` characters (Unicode scalar values),
-/// appending a note when content was cut. UTF-8-safe — never splits a char.
-pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
-    // char_indices yields byte offsets at char boundaries; the (max_chars)-th
-    // entry is the boundary at which to cut.
-    match text.char_indices().nth(max_chars) {
-        None => text.to_string(),
-        Some((byte_idx, _)) => format!("{}… [truncated]", &text[..byte_idx]),
-    }
+    Err(damaged())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::tools::testing::{Place, Script, turn};
+    use serde_json::json;
+
+    /// A Word file with this body, not packed.
+    fn word(body: &str) -> Vec<u8> {
+        let xml =
+            format!("<?xml version=\"1.0\"?>\n<w:document><w:body>{body}</w:body></w:document>");
+        let name = "word/document.xml";
+        let mut out = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0".to_vec();
+        out.extend((xml.len() as u32).to_le_bytes());
+        out.extend((xml.len() as u32).to_le_bytes());
+        out.extend([name.len() as u8, 0, 0, 0]);
+        out.extend(name.bytes());
+        out.extend(xml.bytes());
+        out.extend(b"PK\x01\x02");
+        out
+    }
+
+    fn read_as(name: &str, bytes: &[u8]) -> ToolResult {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        read(&path)
+    }
 
     #[test]
-    fn detects_format_by_extension() {
-        let cases = [
-            ("a.csv", Kind::Csv),
-            ("a.TSV", Kind::Csv),
-            ("page.html", Kind::Html),
-            ("page.HTM", Kind::Html),
-            ("doc.pdf", Kind::Pdf),
-            ("doc.docx", Kind::Docx),
-            ("sheet.xlsx", Kind::Spreadsheet),
-            ("sheet.ods", Kind::Spreadsheet),
-            ("img.PNG", Kind::Image),
-            ("img.jpeg", Kind::Image),
-            ("archive.zip", Kind::Binary),
-            ("legacy.doc", Kind::Binary),
-            ("notes.md", Kind::Text),
-            ("data.json", Kind::Text),
-            ("main.rs", Kind::Text),
-            ("noext", Kind::Text),
-        ];
-        for (name, want) in cases {
-            assert_eq!(detect_kind(&PathBuf::from(name)), want, "for {name}");
+    fn each_kind_gives_its_text() {
+        let text = "# Title\nbody";
+        assert_eq!(read_as("notes.md", text.as_bytes()).unwrap(), text);
+        assert_eq!(read_as("noext", b"M\xfcller").unwrap(), "Müller");
+        let utf16: Vec<u8> = "\u{feff}Tee\t5"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(read_as("bank.TSV", &utf16).unwrap(), "Tee\t5");
+        let html = "<body><script>x()</script><p>Hello</p><p>World</p></body>";
+        assert_eq!(read_as("page.HTM", html.as_bytes()).unwrap(), "Hello World");
+        let body = "<w:p><w:r><w:t xml:space=\"preserve\">A &amp; </w:t></w:r>\n<w:r><w:tab/><w:t>B</w:t></w:r></w:p>\
+            <w:tbl><w:tr><w:tc><w:p><w:t>1</w:t></w:p></w:tc></w:tr></w:tbl><w:tblPr>no</w:tblPr>";
+        assert_eq!(read_as("a.docx", &word(body)).unwrap(), "A & \tB\n1\n | \n");
+        for (name, bytes) in [
+            ("photo.PNG", &b"x"[..]),
+            ("a.zip", b"PK\x03\x04\0\0"),
+            ("a.docx", b"not a zip"),
+            ("a.docx", b"PK\x03\x04"),
+            ("a.pdf", b"%PDF-1.4 broken"),
+            ("a.xlsx", b"PK\x03\x04 broken"),
+        ] {
+            assert!(read_as(name, bytes).is_err(), "{name}");
         }
     }
 
     #[test]
-    fn csv_renders_as_table() {
-        let got = csv_to_table("a,b,c\n1, 2 ,3\nx,y,z", ',');
-        assert_eq!(got, "a | b | c\n1 | 2 | 3\nx | y | z");
+    fn a_word_file_nested_very_deep_does_no_harm() {
+        let deep = "<w:tbl><w:tr><w:tc>".repeat(300_000);
+        assert_eq!(read_as("a.docx", &word(&deep)).unwrap(), "");
     }
 
     #[test]
-    fn tsv_splits_on_tab_even_when_first_line_has_no_tab() {
-        // Single-column first line must not flip the delimiter to comma:
-        // the extension (.tsv → '\t') is authoritative, not content sniffing.
-        let got = csv_to_table("header\nval1\tval2", '\t');
-        assert_eq!(got, "header\nval1 | val2");
+    fn a_long_sheet_is_cut() {
+        use super::super::parse_table::{Cell, Line};
+        let line = |page, number| Line {
+            page,
+            number,
+            y: 0.0,
+            size: 1.0,
+            cells: ["a", "b"]
+                .map(|t| Cell {
+                    text: t.into(),
+                    x0: 0.0,
+                    x1: 0.0,
+                })
+                .into(),
+        };
+        let mut lines: Vec<Line> = (1..=250).map(|n| line(1, n)).collect();
+        lines.push(line(2, 1));
+        let table = Table {
+            lines,
+            is_pdf: false,
+            typed_numbers: true,
+        };
+        let text = as_text(&table);
+        assert!(text.starts_with("# Sheet 1\na | b\n"));
+        assert!(text.ends_with("[50 more rows left out]\n# Sheet 2\na | b\n"));
+        assert_eq!(text.matches("a | b").count(), 201);
     }
 
-    #[test]
-    fn html_strips_to_readable_text() {
-        // Reuses the web crate's extractor.
-        let html = "<html><body><script>x()</script><p>Hello</p><p>World</p></body></html>";
-        let got = crate::tools::web::extract_text(html).text;
-        assert_eq!(got, "Hello World");
-    }
-
-    #[test]
-    fn text_passthrough_via_extract() {
-        // Round-trip a plaintext file through the real extract() path.
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("notes.md");
-        std::fs::write(&p, "# Title\nbody line").unwrap();
-        assert_eq!(extract(Kind::Text, &p), "# Title\nbody line");
-    }
-
-    #[test]
-    fn image_returns_vision_note_not_extraction() {
-        let got = extract(Kind::Image, &PathBuf::from("photo.png"));
-        assert!(got.contains("vision"), "got: {got}");
-        assert!(got.contains("does not OCR"), "got: {got}");
-    }
-
-    #[test]
-    fn unknown_binary_returns_clear_message() {
-        let got = extract(Kind::Binary, &PathBuf::from("blob.zip"));
-        assert_eq!(got, "unsupported binary format: zip");
-    }
-
-    #[test]
-    fn truncation_is_noted_when_cut() {
-        let got = truncate_chars("abcdef", 3);
-        assert_eq!(got, "abc… [truncated]");
-    }
-
-    #[test]
-    fn no_truncation_when_under_cap() {
-        let got = truncate_chars("abc", 10);
-        assert_eq!(got, "abc");
-        assert_eq!(truncate_chars("abc", 3), "abc");
-    }
-
-    #[test]
-    fn truncation_is_utf8_safe() {
-        // Multi-byte chars: cutting at a char boundary must not panic or split.
-        let s = "héllo wörld 你好";
-        let got = truncate_chars(s, 7);
-        // First 7 chars: 'h','é','l','l','o',' ','w'
-        assert_eq!(got, "héllo w… [truncated]");
+    #[tokio::test]
+    async fn a_model_gets_at_most_so_much_and_can_go_on() {
+        let place = Place::new(|_| false);
+        place.file("long.txt", &"ä".repeat(MOST_TEXT + 5));
+        std::fs::File::create(place.file("huge.txt", ""))
+            .unwrap()
+            .set_len(MAX_BYTES + 1)
+            .unwrap();
+        let turn = turn("1", Script::new([]));
+        let read = async |args| place.set.run(&turn, "read_document", args).await;
+        let first = read(json!({"path": "long.txt", "max": 10_000_000}))
+            .await
+            .unwrap();
+        assert_eq!(first.matches('ä').count(), MOST_TEXT);
+        assert!(first.ends_with("[the document goes on: from = 100000]"));
+        let last = read(json!({"path": "long.txt", "from": MOST_TEXT}))
+            .await
+            .unwrap();
+        assert_eq!(last.matches('ä').count(), 5);
+        let error = read(json!({"path": "huge.txt"})).await.unwrap_err();
+        assert!(error.text.contains("50 MB"));
     }
 }

@@ -685,6 +685,13 @@ fn delete_all(base: &Base, mark: &Path) -> Result<(), String> {
         }
         // Stays if the user keeps something else in it.
         let _ = std::fs::remove_dir(folder);
+        // Old versions of the user's files, which nobody would find any more.
+        let changed = base.folder.join(zanto_core::tools::changed::FOLDER);
+        match changed.is_symlink() {
+            true => remove(&changed)?,
+            false if changed.exists() => std::fs::remove_dir_all(changed)?,
+            false => {}
+        }
         for name in ["settings.json", "settings.json.new"] {
             remove(&base.folder.join(name))?;
         }

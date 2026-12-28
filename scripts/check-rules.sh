@@ -35,8 +35,13 @@ grep -qF "\"csp\": \"default-src 'none'; script-src 'self'; style-src 'self' 'un
   echo "The content policy or the window's permissions changed"
   failed=1
 }
-forbid "the desktop app opens only files the user picked" 'PermissionGuard|add_allowed' \
+forbid "the window can't allow a path by its name" 'add_allowed' \
   crates/zanto-desktop/src-tauri/src
+# 2b: the assistant is back, and everything it opens goes through the guard. The import by the
+# user stays without it: it opens only files the user picked.
+forbid "the statement import opens only files the user picked" 'PermissionGuard' \
+  crates/zanto-desktop/src-tauri/src/ipc/finance.rs crates/zanto-desktop/src-tauri/src/apps \
+  ':!crates/zanto-desktop/src-tauri/src/apps/finance/assistant.rs'
 
 # 2a: replaced by one table of tools, `Provider` with a fixed list, and `chat/`.
 forbid "this was removed; see chat/, models/ and tools/ in zanto-core" \

@@ -1,9 +1,11 @@
 //! The tools of the assistant: one table (`shapes`), one place that runs them, one rule for
 //! which chat gets which.
 
+pub mod changed;
 pub mod docs;
 mod files;
 mod library;
+pub mod outside;
 mod run_command;
 pub mod shapes;
 mod web;
@@ -18,6 +20,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+pub use run_command::end_all as end_all_commands;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Group {
@@ -84,11 +89,10 @@ pub trait ToolSource: Send + Sync {
     }
 }
 
-/// What one answer may use. Built once per turn; the flags of the chat are looked at again
-/// before each request and each call.
+/// What one answer may use. Built once per turn; the flags of the chat and the settings are
+/// looked at again before each request and each call.
 pub struct ToolSet {
     guard: Arc<PermissionGuard>,
-    settings: Settings,
     more: Vec<Arc<dyn ToolSource>>,
     /// Whether a file looks like a bank statement. The reader is in the desktop app.
     pub is_statement: fn(&Path) -> bool,
@@ -108,7 +112,6 @@ impl ToolSet {
             defs.extend(shapes::TOOLS);
         }
         ToolSet {
-            settings: guard.settings(),
             guard,
             more,
             is_statement,
@@ -117,7 +120,8 @@ impl ToolSet {
     }
 
     pub fn offered(&self, flags: &ChatFlags) -> Vec<ToolDef> {
-        let offered = |d: &&ToolDef| self.refusal(d.group, flags).is_none();
+        let settings = self.guard.settings();
+        let offered = |d: &&ToolDef| refusal(d.group, flags, &settings).is_none();
         self.defs.iter().filter(offered).copied().collect()
     }
 
@@ -126,52 +130,23 @@ impl ToolSet {
     }
 
     pub fn project(&self) -> Option<PathBuf> {
-        self.settings
-            .project_folder
-            .as_ref()
-            .map(|p| p.path.clone())
+        self.guard.settings().project_folder.map(|p| p.path)
     }
 
-    /// Why this chat can't use these tools now.
-    fn refusal(&self, group: Group, flags: &ChatFlags) -> Option<&'static str> {
-        const FINANCE: Option<&str> =
-            Some("not available in this chat because it has seen finance data");
-        let s = &self.settings;
-        match group {
-            Group::App => None,
-            // A web page could have written them.
-            Group::NextSteps => flags
-                .outside()
-                .then_some("not available in this chat because it has seen a web page or command"),
-            Group::Library => Some("the Library isn't ready yet"), // 3c takes this line out
-            Group::Files | Group::Documents => {
-                let some = flags.files()
-                    || !s.folders.is_empty()
-                    || s.project_folder.is_some()
-                    || s.context_folders.iter().any(|c| c.on);
-                (!some).then_some("the user has not shared any file or folder")
-            }
-            Group::ChangeFiles | Group::Web | Group::Commands if flags.finance() => FINANCE,
-            Group::ChangeFiles => s
-                .project_folder
-                .is_none()
-                .then_some("no project folder is set"),
-            Group::Commands => {
-                (!s.commands_enabled).then_some("commands are switched off in the settings")
-            }
-            Group::Web => None,
+    /// Whether this chat may use these tools now. Asked again after each question to the user:
+    /// the answer can take long, and the settings can change meanwhile.
+    fn allowed(&self, turn: &Turn, group: Group) -> Result<(), ToolError> {
+        if turn.cancel.stopped() {
+            return Err(ToolError::new(STOPPED));
         }
+        let why = refusal(group, &turn.flags, &self.guard.settings());
+        why.map_or(Ok(()), |why| Err(ToolError::new(why)))
     }
 
     pub async fn run(&self, turn: &Turn, name: &str, args: Value) -> ToolResult {
         let def = self.defs.iter().find(|d| d.name == name);
         let def = def.ok_or_else(|| ToolError::new(format!("there is no tool {name}")))?;
-        if let Some(why) = self.refusal(def.group, &turn.flags) {
-            return Err(ToolError::new(why));
-        }
-        if turn.cancel.stopped() {
-            return Err(ToolError::new("stopped by the user"));
-        }
+        self.allowed(turn, def.group)?;
         if def.group == Group::App {
             let owns = |s: &&Arc<dyn ToolSource>| s.defs().iter().any(|d| d.name == name);
             let source = self.more.iter().find(owns).expect("its table named it");
@@ -184,7 +159,7 @@ impl ToolSet {
             "write_file" => files::write_file(self, turn, parse(args)?).await,
             "edit_file" => files::edit_file(self, turn, parse(args)?).await,
             "read_document" => docs::read_document::run(self, turn, parse(args)?).await,
-            "fetch_url" => web::fetch_url(turn, parse(args)?).await,
+            "fetch_url" => web::fetch_url(self, turn, parse(args)?).await,
             "run_command" => run_command::run(self, turn, parse(args)?).await,
             "show" => library::show(self, turn, parse(args)?).await,
             "save_document" => library::save_document(self, turn, parse(args)?).await,
@@ -194,6 +169,59 @@ impl ToolSet {
             "suggest_next" => parse::<shapes::SuggestNext>(args).map(|_| "shown".into()),
             _ => unreachable!("{name} is in the table"),
         }
+    }
+}
+
+const STOPPED: &str = "stopped by the user";
+
+/// Why a chat can't use these tools now.
+fn refusal(group: Group, flags: &ChatFlags, s: &Settings) -> Option<&'static str> {
+    const FINANCE: Option<&str> =
+        Some("not available in this chat because it has seen finance data");
+    match group {
+        Group::App => None,
+        // A web page could have written them.
+        Group::NextSteps => flags
+            .outside()
+            .then_some("not available in this chat because it has seen a web page or command"),
+        Group::Library => Some("the Library isn't ready yet"), // 3c takes this line out
+        Group::Files | Group::Documents => {
+            let some = flags.files()
+                || !s.folders.is_empty()
+                || s.project_folder.is_some()
+                || s.context_folders.iter().any(|c| c.on);
+            (!some).then_some("the user has not shared any file or folder")
+        }
+        Group::ChangeFiles | Group::Web | Group::Commands if flags.finance() => FINANCE,
+        Group::ChangeFiles => s
+            .project_folder
+            .is_none()
+            .then_some("no project folder is set"),
+        Group::Commands => {
+            (!s.commands_enabled).then_some("commands are switched off in the settings")
+        }
+        Group::Web => web::client()
+            .is_none()
+            .then_some("web pages can't be opened on this computer"),
+    }
+}
+
+/// Reading and searching: on a thread of its own, until it ends, takes too long or is stopped.
+/// The thread itself can't be ended, so `work` needs limits of its own.
+async fn blocking<T: Send + 'static>(
+    turn: &Turn,
+    limit: Duration,
+    work: impl FnOnce() -> Result<T, ToolError> + Send + 'static,
+) -> Result<T, ToolError> {
+    tokio::select! {
+        biased;
+        () = turn.cancel.wait() => Err(ToolError::new(STOPPED)),
+        done = tokio::time::timeout(limit, tokio::task::spawn_blocking(work)) => match done {
+            Ok(Ok(result)) => result,
+            // The libraries can panic on a damaged file.
+            Ok(Err(_)) => Err(ToolError::new("the file could not be read")),
+            Err(_) => Err(ToolError::new("this took too long")),
+        },
     }
 }
 
@@ -302,6 +330,62 @@ pub mod testing {
         }
     }
 
+    /// A project folder with commands switched on, beside zanto's own folder.
+    #[cfg(test)]
+    pub struct Place {
+        pub set: super::ToolSet,
+        root: std::path::PathBuf,
+        _dir: tempfile::TempDir,
+    }
+
+    #[cfg(test)]
+    impl Place {
+        pub fn new(is_statement: fn(&std::path::Path) -> bool) -> Place {
+            use crate::settings::{ProjectFolder, SettingsFile};
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            std::fs::create_dir(root.join("files")).unwrap();
+            let settings = SettingsFile::open(root.join("data/settings.json"));
+            let change = settings.update(|s| {
+                s.commands_enabled = true;
+                s.project_folder = Some(ProjectFolder {
+                    path: root.join("files"),
+                    trusted: None,
+                });
+            });
+            change.unwrap();
+            let guard = crate::permissions::PermissionGuard::new(Arc::new(settings));
+            let model = crate::models::ModelInfo::default();
+            Place {
+                set: super::ToolSet::for_chat(Arc::new(guard), &model, vec![], is_statement),
+                root,
+                _dir: dir,
+            }
+        }
+
+        pub fn data(&self) -> &std::path::Path {
+            self.set.guard.data_folder()
+        }
+
+        /// The project folder.
+        pub fn files(&self) -> std::path::PathBuf {
+            self.root.join("files")
+        }
+
+        /// A file in the project folder.
+        pub fn file(&self, name: &str, text: &str) -> std::path::PathBuf {
+            self.outside(&format!("files/{name}"), text)
+        }
+
+        /// A file that nobody allowed.
+        pub fn outside(&self, name: &str, text: &str) -> std::path::PathBuf {
+            let path = self.root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
     pub fn turn(chat_id: &str, interactor: Arc<dyn Interactor>) -> Turn {
         let cancel = Cancel::new().1;
         Turn::new(
@@ -324,7 +408,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn set(dir: &TempDir, settings: Settings, tools: Option<bool>) -> ToolSet {
-        let file = SettingsFile::open(dir.path().join("settings.json"));
+        let file = SettingsFile::open(dir.path().join("data/settings.json"));
         let model = ModelInfo {
             tools,
             ..Default::default()

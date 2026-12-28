@@ -63,7 +63,7 @@ pub(in crate::tools::docs) fn inflate(
 
 /// Refuse a zip file (xlsx, xlsb, ods) that unpacks to too much, or that asks for too much
 /// memory in one of its tables.
-pub(super) fn check_zip(bytes: &[u8]) -> Result<(), ReadError> {
+pub(in crate::tools::docs) fn check_zip(bytes: &[u8]) -> Result<(), ReadError> {
     states_too_much(bytes)?;
     let mut left = MAX_UNPACKED;
     let mut at = 0;
