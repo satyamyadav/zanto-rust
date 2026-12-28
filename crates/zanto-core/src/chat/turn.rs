@@ -103,7 +103,7 @@ pub fn consent_question(provider: Provider) -> Ask {
     let name = provider.label();
     Ask::Confirm {
         text: format!(
-            "**Send finance data to {name}?** To answer, the assistant sends the transactions, \
+            "Send finance data to {name}? To answer, the assistant sends the transactions, \
              amounts and names it looks up to {name}. zanto itself keeps no copy anywhere else."
         ),
         yes: format!("Allow for {name}"),
