@@ -52,7 +52,7 @@ impl Turn {
         self.send(TurnEvent::Block { block });
     }
 
-    pub(super) fn take_shown(&self) -> Vec<Block> {
+    pub(crate) fn take_shown(&self) -> Vec<Block> {
         std::mem::take(&mut self.shown.lock().unwrap())
     }
 }

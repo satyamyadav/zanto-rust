@@ -4,7 +4,7 @@
 pub mod changed;
 pub mod docs;
 mod files;
-mod library;
+pub(crate) mod library;
 pub mod outside;
 mod run_command;
 pub mod shapes;
@@ -179,12 +179,11 @@ fn refusal(group: Group, flags: &ChatFlags, s: &Settings) -> Option<&'static str
     const FINANCE: Option<&str> =
         Some("not available in this chat because it has seen finance data");
     match group {
-        Group::App => None,
+        Group::App | Group::Library => None,
         // A web page could have written them.
         Group::NextSteps => flags
             .outside()
             .then_some("not available in this chat because it has seen a web page or command"),
-        Group::Library => Some("the Library isn't ready yet"), // 3c takes this line out
         Group::Files | Group::Documents => {
             let some = flags.files()
                 || !s.folders.is_empty()
@@ -435,9 +434,10 @@ mod tests {
             s.offered(f).iter().map(|d| d.name).collect()
         };
         let plain = set(&dir, Settings::default(), None);
+        let library = ["show", "save_document", "list_saved", "read_saved"];
         assert_eq!(
             names(&plain, &ChatFlags::default()),
-            ["fetch_url", "suggest_next"]
+            [&["fetch_url"][..], &library, &["suggest_next"]].concat()
         );
         let reading = [
             "list_directory",
@@ -449,16 +449,16 @@ mod tests {
         flags.set_files();
         assert_eq!(
             names(&plain, &flags),
-            [&reading[..], &["fetch_url", "suggest_next"]].concat()
+            [&reading[..], &["fetch_url"], &library, &["suggest_next"]].concat()
         );
         let full = set(&dir, all(&dir), None);
-        assert_eq!(names(&full, &ChatFlags::default()).len(), 9);
+        assert_eq!(names(&full, &ChatFlags::default()).len(), 13);
         let flags = ChatFlags::default();
         flags.set_finance();
-        let next = [&reading[..], &["suggest_next"]].concat();
+        let next = [&reading[..], &library, &["suggest_next"]].concat();
         assert_eq!(names(&full, &flags), next);
         flags.set_outside();
-        assert_eq!(names(&full, &flags), reading);
+        assert_eq!(names(&full, &flags), [&reading[..], &library].concat());
         assert!(names(&set(&dir, all(&dir), Some(false)), &flags).is_empty());
     }
 

@@ -3,12 +3,12 @@
 // (the version must match this crate's).
 pub use rusqlite;
 
-pub mod artifacts;
 pub mod ask;
 pub mod chat;
 pub mod context;
 pub mod data;
 pub mod keys;
+pub mod library;
 pub mod models;
 pub mod permissions;
 pub mod settings;

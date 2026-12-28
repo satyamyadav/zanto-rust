@@ -102,7 +102,7 @@ fn describe(path: &Path, purpose: Purpose) -> Result<PickedFile, String> {
         return Err("Drop files, not folders".into());
     }
     let kind = path.extension().unwrap_or_default().to_ascii_lowercase();
-    let is_image = ["png", "jpg", "jpeg", "webp", "gif"]
+    let is_image = ["png", "jpg", "jpeg", "webp", "gif", "heic"]
         .iter()
         .any(|k| kind == *k);
     Ok(PickedFile {

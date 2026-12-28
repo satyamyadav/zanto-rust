@@ -172,10 +172,30 @@ async fn an_answer_with_steps_is_shown_and_saved() {
     assert!(sent[0].system.contains("Say the currency."));
     let names =
         |i: usize| -> Vec<String> { sent[i].tools.iter().map(|t| t.name.to_string()).collect() };
-    assert_eq!(names(0), ["look", "fail", "fetch_url", "suggest_next"]);
+    assert_eq!(
+        names(0),
+        [
+            "look",
+            "fail",
+            "fetch_url",
+            "show",
+            "save_document",
+            "list_saved",
+            "read_saved",
+            "suggest_next"
+        ]
+    );
     assert_eq!(
         names(1),
-        ["look", "fail", "suggest_next"],
+        [
+            "look",
+            "fail",
+            "show",
+            "save_document",
+            "list_saved",
+            "read_saved",
+            "suggest_next"
+        ],
         "no web after finance data"
     );
     let last = &sent[1].messages;
@@ -577,4 +597,52 @@ async fn after_a_failure_try_again_has_the_question_once() {
     assert_eq!(result.end, TurnEnd::Done);
     assert_eq!(chat.store.rows(&chat.turn.chat_id).unwrap().len(), 2);
     assert_eq!(client.requests()[1].messages.len(), 1);
+}
+
+#[tokio::test]
+async fn attached_documents_go_into_the_message_cut_and_marked_but_statements_dont() {
+    let mut chat = chat();
+    let dir = TempDir::new().unwrap();
+    let long = dir.path().join("long.txt");
+    std::fs::write(&long, "a".repeat(40_000)).unwrap();
+    let bank = dir.path().join("bank.csv");
+    std::fs::write(&bank, "secret payments").unwrap();
+    chat.tools.is_statement = |p| p.ends_with("bank.csv");
+    let file = |path: &std::path::Path| Attachment {
+        path: Some(path.display().to_string()),
+        file_id: None,
+        name: "f".into(),
+        size: 1,
+        is_image: false,
+        as_statement: None,
+    };
+    let picture = chat.store.save_picture("image/png", "AAAA").unwrap();
+    let client = FakeClient::new([vec![Step::text("ok")]]);
+    let mut model = chat.model(&client);
+    model.window = 100_000;
+    let input = UserInput {
+        text: "?".into(),
+        attachments: vec![
+            file(&long),
+            file(&bank),
+            Attachment {
+                path: None,
+                file_id: Some(picture),
+                is_image: true,
+                ..file(&long)
+            },
+        ],
+        ..Default::default()
+    };
+    run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    let question = client.requests()[0].messages[0].content.clone();
+    let text = question.texts().join("");
+    assert!(text.contains("<outside") && text.contains("from = 30000"));
+    assert!(text.contains("bank.csv was not read") && !text.contains("secret"));
+    assert!(format!("{question:?}").contains("AAAA"));
+    let shown = chat.saved().pop().flatten().unwrap();
+    assert_eq!(
+        shown["notices"][0]["text"],
+        "zanto sent only the start of long.txt."
+    );
 }

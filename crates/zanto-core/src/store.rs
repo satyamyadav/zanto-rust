@@ -186,7 +186,7 @@ pub fn free_path(path: &Path) -> PathBuf {
 }
 
 /// The number of migrations below.
-const VERSION: i32 = 7;
+const VERSION: i32 = 8;
 
 fn migrations() -> &'static Migrations<'static> {
     static MIGRATIONS: OnceLock<Migrations<'static>> = OnceLock::new();
@@ -230,6 +230,19 @@ fn migrations() -> &'static Migrations<'static> {
                  ALTER TABLE sessions ADD COLUMN made_by TEXT NOT NULL DEFAULT 'app';
                  UPDATE sessions SET saw_finance = 1 WHERE app_id = 'finance';
                  UPDATE sessions SET made_by = 'cli' WHERE workspace <> 'default';",
+            ),
+            // 8: the Library, and the pictures of chats.
+            M::up(
+                "CREATE TABLE IF NOT EXISTS library (
+                   id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+                   kind TEXT NOT NULL CHECK(kind IN ('text','html','table','chart','metric','list','facts','image')),
+                   content TEXT NOT NULL, mime TEXT NOT NULL, chat_id TEXT,
+                   has_finance INTEGER NOT NULL DEFAULT 0, from_web INTEGER NOT NULL DEFAULT 0,
+                   origin TEXT NOT NULL CHECK(origin IN ('app','assistant')), as_of TEXT,
+                   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER );
+                 CREATE INDEX IF NOT EXISTS library_updated ON library(deleted_at, updated_at DESC);
+                 CREATE TABLE IF NOT EXISTS chat_files (id INTEGER PRIMARY KEY, chat_id TEXT, mime TEXT NOT NULL,
+                   bytes BLOB NOT NULL, created_at INTEGER NOT NULL);",
             ),
         ])
     })
@@ -395,6 +408,11 @@ impl Store {
         Ok(Store {
             conn: Mutex::new(open_database(path)?),
         })
+    }
+
+    /// For `library.rs`.
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap()
     }
 
     /// Upsert the session metadata row (does not touch messages).
