@@ -732,6 +732,14 @@ pub(super) fn read(
             without[..without.len().min(3)].join(", ")
         ));
     }
+    let from_above = &sorted.day_from_above;
+    if !from_above.is_empty() {
+        out.notes.push(format!(
+            "{} without a date got the date of the line above: {}.",
+            count(from_above.len(), "payment"),
+            some_of(from_above.iter().map(|i| text_of(r.grid.lines[*i].0)))
+        ));
+    }
     if around.cards > 1 {
         out.notes.push(
             "This file has payments of more than one card. They all go into this account."

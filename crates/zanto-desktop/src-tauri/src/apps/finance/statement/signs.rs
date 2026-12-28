@@ -49,44 +49,44 @@ pub(super) fn settle_signs(
         if minus == 0 || plain == 0 && (column == Debit || is_card) {
             continue;
         }
-        let set = |raws: &mut [Raw], is_minus_back: bool| {
-            for raw in raws.iter_mut().filter(|r| r.column == column) {
-                let is_back = (raw.value < 0) == is_minus_back;
-                raw.row.direction = Some(if is_back { back } else { usual });
+        let line = raws.iter().find(|r| r.column == column && r.value < 0);
+        let line = grid.lines[line.map_or(0, |r| r.at)].0;
+        // The directions of an amount with a minus and of one without. A payment that came back,
+        // a sign that says the same as the column, or a bank that prints each with a minus.
+        let readings = [(back, usual), (usual, usual), (usual, back)];
+        let mut fitting: Vec<Vec<Raw>> = Vec::new();
+        for (with_minus, without) in readings {
+            let mut own = raws.clone();
+            for raw in own.iter_mut().filter(|r| r.column == column) {
+                raw.row.direction = Some(if raw.value < 0 { with_minus } else { without });
             }
-        };
-        // A payment that came back, or a bank that prints money out with a minus.
-        set(raws, true);
-        if fits(raws, out.opening, out.closing) {
-            // Above the first balance, a minus can be both.
-            let mut same = raws.clone();
-            for raw in same.iter_mut().filter(|r| r.column == column) {
-                raw.row.direction = Some(usual);
+            if fits(&own, out.opening, out.closing) {
+                fitting.push(own);
             }
-            if fits(&same, out.opening, out.closing) {
-                let is_it = |r: &&Raw| r.column == column && r.value < 0;
-                let line = raws.iter().find(is_it).map_or(0, |r| r.at);
-                out.is_doubtful = true;
-                out.notes.push(format!(
-                    "The file doesn't show if a minus is money in or out: \"{}\".",
-                    text_of(grid.lines[line].0)
-                ));
+        }
+        // Above the first balance, a minus can be both.
+        if fitting.len() > 1 {
+            out.is_doubtful = true;
+            out.notes.push(format!(
+                "The file doesn't show if a minus is money in or out: \"{}\".",
+                text_of(line)
+            ));
+        }
+        match fitting.into_iter().next() {
+            Some(own) => *raws = own,
+            None if minus >= plain => {
+                return problem(
+                    "unclear_direction",
+                    format!(
+                        "This file doesn't say if the payment on {} is money in or money out.",
+                        where_is(line)
+                    ),
+                )
             }
-        } else {
-            set(raws, false);
-            if !fits(raws, out.opening, out.closing) {
-                if minus >= plain {
-                    let line = raws.iter().find(|r| r.column == column && r.value < 0);
-                    let line = line.map_or(0, |r| r.at);
-                    return problem(
-                        "unclear_direction",
-                        format!(
-                            "This file doesn't say if the payment on {} is money in or money out.",
-                            where_is(grid.lines[line].0)
-                        ),
-                    );
+            None => {
+                for raw in raws.iter_mut().filter(|r| r.column == column) {
+                    raw.row.direction = Some(if raw.value < 0 { back } else { usual });
                 }
-                set(raws, true);
             }
         }
     }

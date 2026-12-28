@@ -129,6 +129,8 @@ pub(super) struct Sorted {
     pub(super) pending_lines: Vec<usize>,
     /// A line above all payments with nothing but a balance.
     pub(super) first_balance: Option<(usize, i64)>,
+    /// Payments without a date in a file that prints one on each line, or can: a CSV.
+    pub(super) day_from_above: Vec<usize>,
 }
 
 pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
@@ -402,6 +404,14 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                             && !CURRENCIES.has(text.trim())
                     });
                     // A name and the text beside it, both on two lines.
+                    // Or a name that goes on below the date it is printed together with.
+                    let merged = i.checked_sub(1).map(|n| grid.lines[n].0).filter(|a| {
+                        let first = a.cells.first().map_or("", |c| c.text.as_str());
+                        dates_begin(first) && !is_date(first) && a.page == line.page
+                    });
+                    let is_words =
+                        !date.is_empty() && !date.starts_with(|c: char| c.is_ascii_digit());
+                    is_name_unsure |= merged.is_some() && table.is_pdf && is_words && !is_total;
                     is_name_unsure |= others
                         && !description.is_empty()
                         && !raws.is_empty()
@@ -474,7 +484,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                                     .or_else(|| mark(get(Amount))),
                             };
                             // A sign in a column of its own.
-                            let value = if get(Mark) == "-" {
+                            let value = if column == Amount && get(Mark) == "-" {
                                 -value.abs()
                             } else {
                                 value
@@ -666,7 +676,8 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
     let repeats = printed.windows(2).filter(is_same).count();
     let is_blank = |r: &Raw| !r.dated && (!r.is_total || r.is_undated);
     let blank = raws.iter().filter(|r| is_blank(r)).count();
-    if blank > 0 && blank <= repeats {
+    let mut day_from_above = Vec::new();
+    if blank > 0 && (repeats > 0 || !table.is_pdf) {
         let mut next: Vec<Option<String>> = vec![None; raws.len()];
         let mut below = None;
         for (i, raw) in raws.iter().enumerate().rev() {
@@ -678,7 +689,12 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         let mut next = next.into_iter();
         raws.retain_mut(|raw| {
             let is_open = next.next().is_none_or(|n| n.as_ref() != Some(&raw.date));
-            raw.is_day_unsure = is_open && is_blank(raw) && !raw.not_booked;
+            let is_unsure = is_open && is_blank(raw) && !raw.not_booked;
+            if blank > repeats {
+                day_from_above.extend(is_unsure.then_some(raw.at));
+                return true;
+            }
+            raw.is_day_unsure = is_unsure;
             // One that may be a sum is asked about.
             let is_lost = raw.is_day_unsure && !raw.is_total;
             if is_lost {
@@ -701,5 +717,6 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         is_name_unsure,
         pending_lines,
         first_balance,
+        day_from_above,
     })
 }

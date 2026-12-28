@@ -1557,3 +1557,71 @@ fn what_a_file_prints_needs_no_question() {
         ("a column with statuses", "csv", "bank USD", "Date,Partner Name,Amount,Info\n2026-12-01,Alpha,-10.00,Umsatz gebucht\n2026-12-02,Bravo,-20.00,Umsatz vorgemerkt\n", "unverified -10.00, 1 pending", ""),
     ]);
 }
+
+/// A date or a part of a name that zanto had to guess is told, where the file shows it.
+#[test]
+fn a_guessed_day_and_a_short_name_are_told() {
+    let head = "Date          Description               Debit    Credit    Balance\n";
+    let pdf = format!("Opening balance   100.00\n{head}2026-12-01    Alpha                     10.00              90.00\n                                        Closing balance\n2026-12-02    Bravo                     10.00              80.00\n");
+    let same =
+        "2026-12-01    Alpha       10.00     90.00\n2026-12-01    Bravo       10.00     80.00\n";
+    let blanks = "              Charlie     10.00     70.00\n              Delta       10.00     60.00\n2026-12-03    Echo        10.00     50.00\n";
+    let rows = format!("Date          Description Debit     Balance\n{same}{blanks}");
+    let once = format!(
+        "Date          Description Debit     Balance\n{}{blanks}",
+        same.replace("2026-12-01    Bravo", "              Bravo")
+    );
+    let table = "Opening balance   100.00\nDate          Description     Amount    Ending daily\n                                        balance\n2026-12-01    Alpha           -10.00    90.00\n2026-12-02    Bravo           -10.00    70.00\n2026-12-03    Charlie         -10.00    70.00\nClosing balance   70.00\n";
+    all_are(&[
+        (
+            "a CSV without a day",
+            "csv",
+            "bank USD",
+            &CSV.replace("2026-12-02,", ","),
+            "verified",
+            "without a date",
+        ),
+        (
+            "a PDF that prints each day",
+            "pdf",
+            "bank USD",
+            &rows,
+            "verified",
+            "without a date",
+        ),
+        (
+            "a PDF that prints a day once",
+            "pdf",
+            "bank USD",
+            &once,
+            "verified",
+            "| ",
+        ),
+        (
+            "a label below a name",
+            "pdf",
+            "bank USD",
+            &pdf,
+            "verified",
+            "may be incomplete",
+        ),
+        (
+            "a header on two lines",
+            "pdf",
+            "bank USD",
+            table,
+            "held",
+            "",
+        ),
+    ]);
+    assert!(!told("pdf", "bank USD", &once, "{}").contains("without a date"));
+    let odd = "Date,Description,Debit,Credit,Balance\n2026-12-01,Salary,,900.00,1000.00\n2026-12-02,Alpha,10.00,,990.00\n2026-12-03,Bravo,,50.00-,1040.00\n";
+    all_are(&[(
+        "one odd minus",
+        "csv",
+        "bank USD",
+        odd,
+        "unverified +900.00 -10.00 +50.00",
+        "if a minus is money in or out",
+    )]);
+}

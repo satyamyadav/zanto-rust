@@ -549,10 +549,15 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         };
         // "ground rent 1,140.00 agreed", in the column for names and nothing beside it.
         let is_text = grid.at.binary_search(&i).is_ok_and(|n| {
-            let last = r.get(&grid.lines[n].1, Description);
-            let is_known = told.ends_proven && line.cells.len() == 1;
-            matches!(told.sorted.kinds[n], Kind::Text)
-                && (is_known || !last.split_whitespace().last().is_some_and(is_amount))
+            let cells = &grid.lines[n].1;
+            let last = r.get(cells, Description);
+            // "Commission 1.39" below the amount in the other currency.
+            let is_beside = [Date, Debit, Credit, Amount, Balance]
+                .iter()
+                .all(|f| r.get(cells, *f).is_empty());
+            told.ends_proven && is_beside && !own.iter().any(|(label, _)| says_sum(label))
+                || matches!(told.sorted.kinds[n], Kind::Text)
+                    && !last.split_whitespace().last().is_some_and(is_amount)
         });
         // An amount and a balance beside each other are no words of a name.
         let has_money = |c: &&Cell| !numbers(r, &c.text).is_empty();

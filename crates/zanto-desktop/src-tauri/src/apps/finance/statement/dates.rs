@@ -198,6 +198,18 @@ pub(super) fn closing_date(lines: &[Line], i: usize, text: &str) -> Option<Strin
         "statement as at",
         "statement",
     ];
+    // "Date 17/08/26" beside the name of the customer.
+    let own = |c: &Cell| {
+        let rest = c
+            .text
+            .trim()
+            .strip_prefix("Date")?
+            .trim_start_matches([' ', ':']);
+        is_date(rest).then(|| rest.to_string())
+    };
+    if let Some(date) = lines[i].cells.iter().find_map(own) {
+        return Some(date);
+    }
     let lower = text.to_lowercase();
     let label = LABELS.iter().find(|l| lower.contains(*l))?;
     let after = |text: &str| {

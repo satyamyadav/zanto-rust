@@ -79,6 +79,8 @@ pub(super) fn owners(
     let same = |i: usize| if is_pdf { 0.15 * line(i).size } else { 0.0 };
     let near = |i: usize| gap(i) <= if is_pdf { 2.2 * line(i).size } else { 1.0 };
 
+    let on_page = |i: usize| line(i).page == line(i - 1).page;
+
     let mut runs: Vec<Run> = Vec::new();
     for k in 0..=raws.len() {
         let from = if k > 0 { raws[k - 1].at + 1 } else { 0 };
@@ -92,7 +94,6 @@ pub(super) fn owners(
         if from >= to {
             continue;
         }
-        let on_page = |i: usize| line(i).page == line(i - 1).page;
         let joins = |i: usize| is_text(&i) && near(i) && on_page(i);
         let above = (k > 0).then(|| k - 1);
         if k > 0 && k < raws.len() && (from..to).all(|i| is_text(&i) && on_page(i)) && on_page(to) {
@@ -287,7 +288,22 @@ pub(super) fn owners(
             && line(i).page != line(last).page
             && (is_named || column(last, left(i)).is_some())
     });
-    let is_unsure = goes_on || (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
+    // "Closing balance" right below a payment, in line with its name and without an amount.
+    let is_label = |k: usize| {
+        let at = raws[k].at;
+        let mut below = (at + 1..lines.len()).skip_while(|i| matches!(kinds[*i], Kind::Text));
+        let i = below.next().unwrap_or(0);
+        let is_next = i > 0 && matches!(kinds[i], Kind::Other) && near(i) && on_page(i);
+        is_next && {
+            let text = text_of(line(i));
+            let is_one = line(i).cells.iter().filter(|c| !c.text.is_empty()).count() == 1;
+            is_one && balances::is_plain(&text) && column(at, left(i)).is_some() && left(i) > 0.0
+        }
+    };
+    let is_unsure = goes_on
+        || (0..raws.len()).any(is_label)
+        || (first..last).any(|i| is_open(&i))
+        || runs.iter().any(is_rest);
     (owner, is_unsure)
 }
 
