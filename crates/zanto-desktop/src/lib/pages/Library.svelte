@@ -7,7 +7,7 @@
   import { Button } from "$lib/components/ui/button";
   import { day } from "$lib/format";
   import { ipc, type LibraryItem, type LibraryKind } from "$lib/ipc";
-  import { assistant } from "$lib/stores/assistant.svelte";
+  import { chats } from "$lib/stores/chats.svelte";
   import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { say } from "$lib/stores/toast.svelte";
@@ -50,7 +50,7 @@
   }, "library");
   const item = $derived(open.data?.item?.id === page.itemId ? open.data?.item : null);
 
-  const chat = (id: string | null) => (id ? assistant.threads.find((t) => t.id === id) : undefined);
+  const chat = (id: string | null) => (id ? chats.list.find((c) => c.id === id) : undefined);
   const when = (time: number) => day(new Date(time * 1000).toLocaleDateString("sv"));
   const back = () => place.go({ kind: "library" });
 

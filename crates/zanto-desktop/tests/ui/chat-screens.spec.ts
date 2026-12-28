@@ -35,10 +35,10 @@ test("a new chat: a suggestion sends its own text, and the answer has steps and 
   await expect(main(page).getByText("What can you do?", { exact: true }).last()).toBeVisible();
   await expect(main(page)).toContainText("You bought groceries.");
   await expect(main(page)).toContainText("Looked at");
-  await expect(page.getByRole("region", { name: "Groceries" })).toBeVisible();
+  await expect(page.getByRole("figure", { name: "Groceries" })).toBeVisible();
   await expect(chats(page)).toContainText("What can you do?");
   await expect(page.getByText("On this Mac", { exact: true })).toBeVisible();
-  await button(page.getByRole("region", { name: "Groceries" }), "Open").click();
+  await button(page, "Open Groceries beside the chat").click();
   await expect(page.getByRole("complementary")).toContainText("Transactions");
 });
 

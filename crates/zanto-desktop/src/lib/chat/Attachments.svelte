@@ -36,7 +36,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
 
-  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel }: {
+  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel, drops = true }: {
     items?: Chip[];
     /** False while the message can't be sent. */
     ready?: boolean;
@@ -46,6 +46,8 @@
     seesPictures?: boolean | null;
     /** "Choose another model". */
     onmodel?: () => void;
+    /** false: a dropped file belongs to the page, not to the message. */
+    drops?: boolean;
   } = $props();
 
   let adding = $state(0);
@@ -119,7 +121,7 @@
 
   // A drop anywhere on the page with this box.
   $effect(() => {
-    if (sent) return;
+    if (sent || !drops) return;
     const off = ipc.onFileDrop(drop);
     return () => void off.then((stop) => stop());
   });

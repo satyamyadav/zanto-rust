@@ -1,30 +1,86 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { Button } from "$lib/components/ui/button";
-  import type { Attachment } from "$lib/ipc";
+  import { ipc, type Attachment, type Skill } from "$lib/ipc";
   import { assistant, where } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
   import { draft } from "$lib/stores/drafts.svelte";
+  import { live } from "$lib/stores/live.svelte";
+  import { nav } from "$lib/stores/nav.svelte";
+  import { say } from "$lib/stores/toast.svelte";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import Square from "@lucide/svelte/icons/square";
   import X from "@lucide/svelte/icons/x";
+  import Attachments, { type Chip } from "./Attachments.svelte";
   import QueueList from "./QueueList.svelte";
 
   /** `onsend` answers false if it didn't work: then the text comes back. */
   /** `focus`: whether a new page puts the cursor here. */
-  let { chatId, chat, onsend, focus = true }: {
+  let { chatId, chat, onsend, onmodel, focus = true }: {
     chatId: string | null;
     chat: Chat | null;
-    onsend: (text: string, attachments: Attachment[]) => Promise<boolean>;
+    /** `skill`: only for a new chat. */
+    onsend: (text: string, attachments: Attachment[], skill?: string) => Promise<boolean>;
+    /** "Choose another model". */
+    onmodel?: () => void;
     focus?: boolean;
   } = $props();
 
   const LONG = 2000;
-  const message = $derived(draft(`composer:${chatId ?? "new"}`, { text: "", pasted: [] as string[], attachments: [] as Attachment[] }));
+  const message = $derived(draft(`composer:${chatId ?? "new"}`, { text: "", pasted: [] as string[], attachments: [] as Chip[], skill: undefined as string | undefined }));
   const empty = $derived(!message.value.text.trim() && !message.value.pasted.length);
   const label = $derived(where(chat?.info?.provider ?? assistant.provider));
   let field = $state<HTMLTextAreaElement>();
   let opened = $state<number | null>(null);
+
+  // ── Files ──
+  let files = $state<ReturnType<typeof Attachments>>();
+  let ready = $state(true);
+  let seesPictures = $state<boolean | null>(null);
+  const hasPicture = $derived(message.value.attachments.some((a) => a.isImage));
+  $effect(() => {
+    const provider = chat?.info?.provider ?? assistant.provider;
+    const model = chat?.info?.model ?? assistant.model;
+    seesPictures = null;
+    if (!hasPicture || !provider) return;
+    ipc.listModels(provider).then((a) => (seesPictures = a.models.find((m) => m.name === model)?.images ?? null), () => {});
+  });
+
+  // ── Skills: "/" as the first character ──
+  const settings = live(ipc.getSettings, "settings");
+  const skill = $derived(chat ? chat.info?.skill : (message.value.skill ?? settings.data?.lastSkill));
+  let skills = $state.raw<Skill[]>([]);
+  const slash = $derived(message.value.text.startsWith("/"));
+  // Read again each time the menu opens: skills are files.
+  $effect(() => {
+    if (slash || skill) ipc.listSkills().then((found) => (skills = found), () => {});
+  });
+  let closed = $state(false);
+  let at = $state(0);
+  const matches = $derived.by(() => {
+    if (!slash || closed) return [];
+    const typed = message.value.text.slice(1).toLowerCase();
+    return skills.filter((s) => s.name.toLowerCase().includes(typed));
+  });
+  $effect(() => {
+    message.value.text;
+    at = 0;
+    if (!slash) closed = false;
+  });
+  /** An empty id takes the skill away. */
+  async function choose(id: string) {
+    if (!chat) return void (message.value.skill = id);
+    try {
+      chat.info = await ipc.updateChat(chat.id, { skill: id });
+    } catch (e) {
+      say(String(e));
+    }
+  }
+  function pick(s: Skill) {
+    message.value.text = "";
+    void choose(s.id);
+    field?.focus();
+  }
 
   /** A next step of the assistant only fills the box. */
   export async function fill(text: string) {
@@ -43,21 +99,33 @@
   });
 
   async function send() {
-    if (empty) return;
+    if (empty || !ready) return;
     const value = message.value;
-    const { text, pasted, attachments } = $state.snapshot(value);
-    Object.assign(value, { text: "", pasted: [], attachments: [] });
+    const { text, pasted, attachments, skill } = $state.snapshot(value);
+    Object.assign(value, { text: "", pasted: [], attachments: [], skill: undefined });
     opened = null;
-    const sent = await onsend([text, ...pasted].filter((t) => t.trim()).join("\n\n"), attachments);
-    if (!sent && !value.text) Object.assign(value, { text, pasted, attachments });
+    const sent = await onsend([text, ...pasted].filter((t) => t.trim()).join("\n\n"), attachments, chat ? undefined : skill);
+    if (!sent && !value.text) Object.assign(value, { text, pasted, attachments, skill });
   }
   function onkeydown(e: KeyboardEvent) {
+    if (matches.length && !e.isComposing) {
+      const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (move) at = (at + move + matches.length) % matches.length;
+      else if (e.key === "Escape") closed = true;
+      else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") pick(matches[at]);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // Enter that confirms a Japanese or Chinese word doesn't send.
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     void send();
   }
   function onpaste(e: ClipboardEvent) {
+    files?.paste(e);
+    if (e.defaultPrevented) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
     if (text.length <= LONG) return;
     e.preventDefault();
@@ -73,7 +141,31 @@
 
 <div class="mx-auto flex w-full max-w-[760px] flex-col gap-2">
   {#if chat}<QueueList {chat} onedit={edit} />{/if}
-  <!-- Package 3c: `Attachments.svelte` goes here (chips, drop, pasted pictures, the "+" button). -->
+  <Attachments
+    bind:this={files}
+    bind:items={message.value.attachments}
+    bind:ready
+    {seesPictures}
+    {onmodel}
+    drops={nav.page.kind !== "import" && nav.side?.page.kind !== "import"}
+  />
+  {#if skill}
+    {@const found = skills.find((s) => s.id === skill)}
+    <div class="flex w-fit items-center gap-1 rounded-lg border bg-card py-1 pr-1 pl-2 text-xs">
+      <span>Skill: {found?.name ?? skill.slice(skill.indexOf(":") + 1)}{!found && skills.length ? " (not found)" : ""}</span>
+      <Button variant="ghost" size="icon-xs" aria-label="Remove the skill" onclick={() => choose("")}><X /></Button>
+    </div>
+  {/if}
+  {#if matches.length}
+    <div role="listbox" aria-label="Skills" id="skill-menu" class="max-h-40 overflow-y-auto rounded-lg border bg-card p-1">
+      {#each matches as s, i (s.id)}
+        <button type="button" role="option" aria-selected={i === at} class={["flex w-full gap-3 rounded-md px-2 py-1 text-left", i === at && "bg-secondary"]} onclick={() => pick(s)}>
+          <span class="flex-1 truncate">{s.name}</span>
+          <span class="text-muted-foreground">{s.place === "own" ? "Yours" : "House"}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#each message.value.pasted as pasted, i}
     <div class="rounded-lg border bg-card p-2">
       <div class="flex items-center gap-2">
@@ -106,7 +198,7 @@
       <!-- What is typed waits; Enter adds it to the list. -->
       <Button size="icon" variant="secondary" aria-label="Stop" title="Stop" onclick={() => chat.stop()}><Square /></Button>
     {:else}
-      <Button size="icon" aria-label="Send" title="Send" disabled={empty} onclick={send}><ArrowUp /></Button>
+      <Button size="icon" aria-label="Send" title="Send" disabled={empty || !ready} onclick={send}><ArrowUp /></Button>
     {/if}
   </div>
   {#if label}<p class="px-1 text-xs text-muted-foreground">{label}</p>{/if}

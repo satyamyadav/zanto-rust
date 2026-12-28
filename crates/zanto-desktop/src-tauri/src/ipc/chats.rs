@@ -16,11 +16,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_notification::{Notification, NotificationExt};
 use tokio::sync::Semaphore;
 use zanto_core::ask::{Answer, Ask, Interactor};
 use zanto_core::chat::{
     consent_question, run_again, run_turn, Attachment, Cancel, ChatError, ChatInfo, ChatState,
-    Model, Msg, Stop, Turn, TurnEvent, TurnEvents, UserInput,
+    Model, Msg, MsgState, Stop, Turn, TurnEvent, TurnEvents, UserInput,
 };
 use zanto_core::context::{load_context, read_skill_in, SkillScope};
 use zanto_core::models::{
@@ -64,6 +65,7 @@ pub struct Retry {
 }
 
 struct Running {
+    turn_id: String,
     stop: Stop,
     state: ChatState,
 }
@@ -92,6 +94,37 @@ fn info(mut chat: ChatInfo) -> ChatInfo {
         chat.state = running.state;
     }
     chat
+}
+
+/// Only the entry of this turn: the next one of the chat may be there already.
+fn forget(chat_id: &str, turn_id: &str) {
+    let mut running = RUNNING.lock().unwrap();
+    if running.get(chat_id).is_some_and(|r| r.turn_id == turn_id) {
+        running.remove(chat_id);
+    }
+}
+
+/// Says it outside the window too, if that isn't in front and the switch is on. Only these
+/// fixed texts: never anything from the chat.
+fn notify<R: Runtime>(app: &AppHandle<R>, text: &str) {
+    let on = app
+        .try_state::<Base>()
+        .is_some_and(|b| b.settings.get().notifications);
+    let front = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_focused().unwrap_or(true));
+    if !on || front || app.try_state::<Notification<R>>().is_none() {
+        return;
+    }
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title("zanto")
+        .body(text)
+        .show()
+    {
+        eprintln!("no notification: {e}");
+    }
 }
 
 /// Sends the events to the window. Text is joined for 30 ms, so that a fast model doesn't
@@ -125,6 +158,15 @@ impl<R: Runtime> TurnEvents for Window<R> {
             return;
         }
         flush(&self.app, &mut held);
+        if let TurnEvent::Ended { state, .. } = &event {
+            // The window sends a waiting message as soon as it hears this.
+            forget(&turn.chat_id, &turn.turn_id);
+            match state {
+                MsgState::Done => notify(&self.app, "Your answer is ready"),
+                MsgState::Failed => notify(&self.app, "The answer failed"),
+                MsgState::Stopped => {}
+            }
+        }
         let (name, data) = event.message(turn);
         if let Err(e) = self.app.emit(&name, data) {
             eprintln!("the window was not told: {e}");
@@ -133,15 +175,18 @@ impl<R: Runtime> TurnEvents for Window<R> {
 }
 
 /// The queue of questions, and the mark "needs you" meanwhile.
-struct Asking(Arc<Questions>);
+struct Asking<R: Runtime>(Arc<Questions>, AppHandle<R>);
 
 #[async_trait]
-impl Interactor for Asking {
+impl<R: Runtime> Interactor for Asking<R> {
     async fn ask(&self, from: Option<&Turn>, ask: Ask) -> Answer {
         let chat = from.map(|t| t.chat_id.as_str()).unwrap_or_default();
         set_state(chat, ChatState::NeedsYou);
+        changed(&self.1, Area::Chats);
+        notify(&self.1, "zanto has a question");
         let answer = self.0.ask(from, ask).await;
         set_state(chat, ChatState::Running);
+        changed(&self.1, Area::Chats);
         answer
     }
 }
@@ -215,7 +260,8 @@ fn start<R: Runtime>(
         app: app.clone(),
         held: Arc::default(),
     });
-    let asking = Arc::new(Asking(app.state::<Arc<Questions>>().inner().clone()));
+    let questions = app.state::<Arc<Questions>>().inner().clone();
+    let asking = Arc::new(Asking(questions, app.clone()));
     let turn = Turn::new(chat_id.clone(), cancel.clone(), flags, asking, events);
     let turn_id = turn.turn_id.clone();
     {
@@ -224,15 +270,17 @@ fn start<R: Runtime>(
             return Err("The assistant is still answering in this chat.".into());
         }
         let now = Running {
+            turn_id: turn_id.clone(),
             stop,
             state: ChatState::Running,
         };
         running.insert(chat_id.clone(), now);
     }
     changed(&app, Area::Chats);
+    let ended = turn_id.clone();
     tauri::async_runtime::spawn(async move {
         answer(&app, turn, model, settings, chat.skill, input, again).await;
-        RUNNING.lock().unwrap().remove(&chat_id);
+        forget(&chat_id, &ended);
         changed(&app, Area::Chats);
     });
     Ok(turn_id)
@@ -251,6 +299,7 @@ async fn answer<R: Runtime>(
         Ok(slot) => Some(slot),
         Err(_) => {
             set_state(&turn.chat_id, ChatState::Waiting);
+            changed(app, Area::Chats);
             turn.send(TurnEvent::Notice(zanto_core::chat::Notice {
                 kind: zanto_core::chat::NoticeKind::WaitingForAnotherChat,
                 text: None,
@@ -260,6 +309,7 @@ async fn answer<R: Runtime>(
                 slot = SLOTS.acquire() => slot.ok(),
             };
             set_state(&turn.chat_id, ChatState::Running);
+            changed(app, Area::Chats);
             slot
         }
     };
@@ -312,6 +362,7 @@ async fn answer<R: Runtime>(
 
 /// Without a chat: a new one. Answers at once.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // the names of the command
 pub async fn send_message<R: Runtime>(
     app: AppHandle<R>,
     base: State<'_, Base>,
@@ -320,6 +371,8 @@ pub async fn send_message<R: Runtime>(
     text: String,
     attachments: Vec<Attachment>,
     looking_at: Option<Value>,
+    // Only for a new chat. None: the one used last; empty: none.
+    skill: Option<String>,
 ) -> Result<Sent, String> {
     let store = base.chats()?;
     let paths: Vec<PathBuf> = attachments
@@ -332,7 +385,13 @@ pub async fn send_message<R: Runtime>(
     }
     let chat_id = match chat_id {
         Some(id) => id,
-        None => new_chat(store, &base.settings.get())?,
+        None => {
+            if let Some(skill) = skill {
+                remember_skill(&base, &skill)?;
+                changed(&app, Area::Settings);
+            }
+            new_chat(store, &base.settings.get())?
+        }
     };
     for path in paths {
         guard(&base).grant(&chat_id, path);
@@ -345,6 +404,12 @@ pub async fn send_message<R: Runtime>(
     };
     let turn_id = start(app, chat_id.clone(), input, false)?;
     Ok(Sent { chat_id, turn_id })
+}
+
+fn remember_skill(base: &Base, skill: &str) -> Result<(), String> {
+    let skill = (!skill.is_empty()).then(|| skill.to_string());
+    base.settings.update(|s| s.last_skill = skill)?;
+    Ok(())
 }
 
 /// A new chat takes the model and skill used last.
@@ -534,6 +599,8 @@ pub async fn update_chat<R: Runtime>(
     }
     if let Some(skill) = skill {
         store.set_skill(&chat_id, &skill).map_err(text)?;
+        remember_skill(&base, &skill)?;
+        changed(&app, Area::Settings);
     }
     changed(&app, Area::Chats);
     Ok(info(store.chat_info(&chat_id).map_err(text)?))

@@ -25,6 +25,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let folder = zanto_core::settings::data_dir().ok_or("no home folder")?;
             let database = zanto_core::store::db_path().ok_or("no home folder")?;

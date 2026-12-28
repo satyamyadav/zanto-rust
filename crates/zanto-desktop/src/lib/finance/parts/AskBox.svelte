@@ -19,10 +19,10 @@
     return { page: page.kind, filter: { ...filter, ...(text && !/\d/.test(text) && { text }) } };
   }
 
-  async function send(text: string, attachments: Attachment[]) {
+  async function send(text: string, attachments: Attachment[], skill?: string) {
     const from = $state.snapshot(page) as FinancePage;
     try {
-      const chat = await startChat(text, attachments, lookingAt(from));
+      const chat = await startChat(text, attachments, lookingAt(from), skill);
       // Only if the user is still where the question was asked.
       if (nav.page.kind === from.kind) {
         nav.openSide(chat.id, from);

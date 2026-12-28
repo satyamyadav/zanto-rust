@@ -16,6 +16,7 @@
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Answer from "./Answer.svelte";
+  import Attachments from "./Attachments.svelte";
   import AskBox from "./AskBox.svelte";
   import ModelPick from "./ModelPick.svelte";
   import Question from "./Question.svelte";
@@ -124,11 +125,11 @@
 
   // ── Sending ──
   let askBox = $state<ReturnType<typeof AskBox>>();
-  async function send(text: string, attachments: Attachment[] = []) {
+  async function send(text: string, attachments: Attachment[] = [], skill?: string) {
     atEnd = true;
     if (chat) return chat.send(text, attachments);
     try {
-      const made = await startChat(text, attachments);
+      const made = await startChat(text, attachments, null, skill);
       if (nav.page.kind === "chat" && nav.page.chatId === null) nav.replace({ kind: "chat", chatId: made.id });
       void chats.reload();
       return true;
@@ -231,7 +232,7 @@
       {#each turns as turn (turn.user?.id ?? turn.parts![0].id)}
         {#if turn.user}
           <div class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1">
-            {#each turn.user.attachments as a}<p class="rounded-md border px-2 py-1 text-xs">{a.name}</p>{/each}
+            {#if turn.user.attachments.length}<Attachments sent={turn.user.attachments} />{/if}
             <p class="rounded-xl bg-secondary px-4 py-2 break-words whitespace-pre-wrap">{turn.user.text}</p>
           </div>
         {:else}
@@ -269,7 +270,7 @@
           {#key boxed.id}<Question ask={boxed} />{/key}
         </div>
       {:else}
-        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} {chat} onsend={send} />{/key}
+        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} {chat} onsend={send} onmodel={() => (models = true)} />{/key}
       {/if}
     </div>
   </PageBar>

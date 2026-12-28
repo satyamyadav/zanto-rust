@@ -34,6 +34,9 @@ export class Chat {
   /** The whole running answer was seen, so what is saved of it isn't shown twice. */
   #whole = $state(false);
 
+  /** How many answers have ended. */
+  ends = 0;
+
   constructor(readonly id: string) {}
 
   get shown() {
@@ -147,6 +150,7 @@ export class Chat {
     else if (event.type === "turn_next_steps") part.nextSteps = event.steps;
   }
   async #end(state: Msg["state"]) {
+    this.ends++;
     if (!(nav.page.kind === "chat" && nav.page.chatId === this.id)) chats.unseen.add(this.id);
     await this.load();
     this.live = [];
@@ -167,14 +171,17 @@ export function chatOf(id: string): Chat {
 export const openChat = (id: string) => open.get(id);
 
 /** The first message makes the chat. */
-export async function startChat(text: string, attachments: Attachment[] = [], lookingAt: object | null = null): Promise<Chat> {
+export async function startChat(text: string, attachments: Attachment[] = [], lookingAt: object | null = null, skill?: string): Promise<Chat> {
   await ready;
-  const { chatId } = await ipc.sendMessage(null, text, attachments, lookingAt);
+  const { chatId } = await ipc.sendMessage(null, text, attachments, lookingAt, skill);
   const chat = chatOf(chatId);
-  chat.sent(text, attachments);
-  // Events may have come already; the message stands before them.
-  chat.running = true;
-  chat.loaded = true;
+  // A fast failure can end before this answers: then the chat has been read already.
+  if (!chat.ends) {
+    chat.sent(text, attachments);
+    // Events may have come already; the message stands before them.
+    chat.running = true;
+    chat.loaded = true;
+  }
   void ipc.updateChat(chatId, {}).then((info) => (chat.info = info));
   return chat;
 }

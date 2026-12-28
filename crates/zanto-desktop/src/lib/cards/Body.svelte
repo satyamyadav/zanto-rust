@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { BlockData } from "$lib/ipc";
+  import { assistant } from "$lib/stores/assistant.svelte";
   import { amount, day, month } from "$lib/format";
   import { cleanPage } from "./page";
   import { appTable, chartTable, empty, type Shown } from "./shape";
@@ -15,6 +17,9 @@
     markdown?: Snippet<[string]>;
   } = $props();
   const data = $derived(card.data);
+  /** For "Hide amounts": the cards of zanto hold real ones. */
+  const hidden = (t: BlockData["table"]) =>
+    assistant.hideAmounts ? { ...t, rows: t.rows.map((r) => ({ ...r, amount: "•••", before: "•••" })) } : t;
 </script>
 
 {#if empty(card)}
@@ -44,10 +49,10 @@
 {:else if card.kind === "list"}
   <ul class="list-disc space-y-1 pl-5">{#each data.items as item, i (i)}<li class="break-words">{item}</li>{/each}</ul>
 {:else if card.kind === "month_summary"}
-  <p class="mb-2 text-muted-foreground">{month(data.month)}: left over {amount(data.net, data.currency, { code: true })}</p>
-  <Table data={appTable(card)} label={title} />
+  <p class="mb-2 text-muted-foreground">{month(data.month)}: left over {assistant.hideAmounts ? "•••" : amount(data.net, data.currency, { code: true })}</p>
+  <Table data={hidden(appTable(card))} label={title} />
 {:else if card.kind === "transactions"}
-  <Table data={appTable({ kind: card.kind, data: { ...data, rows: data.rows.map((t: { date: string }) => ({ ...t, date: day(t.date) })) } })} label={title} />
+  <Table data={hidden(appTable({ kind: card.kind, data: { ...data, rows: data.rows.map((t: { date: string }) => ({ ...t, date: day(t.date) })) } }))} label={title} />
   {#if data.total > data.rows.length}<p class="mt-2 text-xs text-muted-foreground">The first {data.rows.length} of {data.total}</p>{/if}
 {:else if card.kind === "change"}
   <p>{data.text}</p>

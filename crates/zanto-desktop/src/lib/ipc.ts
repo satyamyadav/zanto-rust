@@ -780,8 +780,9 @@ export const ipc = {
     invoke<ImportAnswer>("import_statement", { path, accountId, choices, password, balances }),
 
   /** Answers at once; the answer comes with `onTurn`. chatId null: a new chat. */
-  sendMessage: (chatId: string | null, text: string, attachments: Attachment[] = [], lookingAt: object | null = null) =>
-    invoke<{ chatId: string; turnId: string }>("send_message", { chatId, text, attachments, lookingAt }),
+  /** `skill`: only for a new chat. Left out: the one used last; "": none. */
+  sendMessage: (chatId: string | null, text: string, attachments: Attachment[] = [], lookingAt: object | null = null, skill?: string) =>
+    invoke<{ chatId: string; turnId: string }>("send_message", { chatId, text, attachments, lookingAt, skill }),
   /** turnId null: nothing started, because the answer had changed something. Then ask, and call
    * again with "undo" or "keep". */
   retryTurn: (chatId: string, changes: "undo" | "keep" | null = null) =>

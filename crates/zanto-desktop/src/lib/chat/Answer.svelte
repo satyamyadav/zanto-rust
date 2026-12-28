@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import { day } from "$lib/format";
-  import { ipc, type Field, type Msg, type Notice, type ToolUse } from "$lib/ipc";
+  import Card from "$lib/cards/Card.svelte";
+  import { ipc, type Block, type Msg, type Notice, type ToolUse } from "$lib/ipc";
   import { copy } from "$lib/links.svelte";
   import { assistant } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
+  import { nav, type FinancePage } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
-  import Card from "./Card.svelte";
   import ErrorCard from "./ErrorCard.svelte";
   import Markdown from "./Markdown.svelte";
   import WorkSteps from "./WorkSteps.svelte";
@@ -28,21 +29,19 @@
     waiting_for_another_chat: "Waiting for another chat to finish…",
     remark: "",
   };
-  /** The line that stays after a form. */
+  /** The line that stays after a form. The words are those of `ask` in `assistant.rs`. */
   function answered(t: ToolUse): string | null {
     if (t.name !== "ask" || t.ok === undefined) return null;
-    if (!t.ok) return "You answered: no";
-    const fields = (t.args.fields ?? []) as Field[];
-    try {
-      const values = Object.entries(JSON.parse(t.text) as Record<string, unknown>).filter(([, v]) => v !== null && v !== "");
-      const shown = values.map(([key, v]) => {
-        const f = fields.find((f) => f.name === key);
-        return `${f?.label ?? key}: ${f?.kind === "date" ? day(String(v)) : v}`;
-      });
-      return `You answered: ${shown.join(" · ")}`;
-    } catch {
-      return `You answered: ${t.text}`;
-    }
+    const said = t.text.match(/^The user answered: (.*)$/s)?.[1];
+    if (said !== undefined) return `You answered: ${said.replace(/\b\d{4}-\d\d-\d\d\b/g, (d) => day(d))}`;
+    return /^The user skipped|stopped/.test(t.text) ? "You answered: no" : null;
+  }
+
+  /** The finance page with everything a card of zanto shows. */
+  function pageOf(block: Block): FinancePage | null {
+    if (block.kind === "transactions") return { kind: "transactions", filter: block.data.filter };
+    if (block.kind === "month_summary") return { kind: "overview", month: block.data.month };
+    return null;
   }
 
   async function save() {
@@ -56,12 +55,17 @@
   }
 </script>
 
+{#snippet markdown(text: string)}<Markdown {text} {from} />{/snippet}
+
 <div class="group max-w-[760px] space-y-3">
   {#each parts as part (part.id)}
     {#if part.broken}<p class="text-muted-foreground">This part can't be read any more.</p>{/if}
     {#if part.text}<Markdown text={part.text} {from} live={running} />{/if}
     {#if part.tools.length || part.thinking}<WorkSteps {part} />{/if}
-    {#each part.blocks as block}<Card {block} chatId={chat.id} />{/each}
+    {#each part.blocks as block}
+      {@const page = pageOf(block)}
+      <Card {block} chatId={chat.id} {markdown} onopen={page ? () => nav.openSide(chat.id, page) : undefined} />
+    {/each}
     {#each part.tools as t (t.id)}
       {@const line = answered(t)}
       {#if line}<p class="text-muted-foreground">{line}</p>{/if}
