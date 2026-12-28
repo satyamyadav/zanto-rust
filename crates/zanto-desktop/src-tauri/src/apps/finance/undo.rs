@@ -85,7 +85,7 @@ pub(super) fn recorded<T>(
     let id = sql(data, |c| {
         c.execute(
             "INSERT INTO fin_operations (workspace, label, made_by, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![ws, label, by, unix_now_pub() as i64],
+            params![ws, label, by, unix_now() as i64],
         )?;
         let id = c.last_insert_rowid();
         c.execute("DELETE FROM fin_undo_now", [])?;

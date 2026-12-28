@@ -16,9 +16,9 @@ use tauri_plugin_dialog::DialogExt;
 use zanto_core::config::{clear_api_key, Provider, SUPPORTED};
 use zanto_core::context::validate_skill_name;
 use zanto_core::rusqlite::{self, params, Connection};
-use zanto_core::session::{format_ts_display, unix_now_pub};
 use zanto_core::settings::{FileState, Settings};
 use zanto_core::store::{file_time, free_path, open_checked, take_turn, OpenError};
+use zanto_core::time::{format_ts_display, unix_now};
 
 /// Names of the copies zanto makes next to the database.
 const COPIES: [&str; 5] = [
@@ -182,7 +182,7 @@ fn write_copy(
                 params![name, content],
             )
         };
-        add("date", format_ts_display(unix_now_pub()).as_bytes())?;
+        add("date", format_ts_display(unix_now()).as_bytes())?;
         if let Some(settings) = settings {
             let text = serde_json::to_vec(&settings.for_backup()).map_err(std::io::Error::from)?;
             add("settings.json", &text)?;
@@ -264,7 +264,7 @@ fn back_up(base: &Base, target: &Path) -> Result<(), String> {
         ));
     }
     let settings = settings_now(base).map(|mut s| {
-        s.backup.last = Some(format_ts_display(unix_now_pub()));
+        s.backup.last = Some(format_ts_display(unix_now()));
         s
     });
     // Here first: SQLite doesn't work well on every disk a backup may go to.
@@ -294,7 +294,7 @@ fn back_up(base: &Base, target: &Path) -> Result<(), String> {
     // The backup is made, also if this fails.
     if let Err(e) = base
         .settings
-        .update(|s| s.backup.last = Some(format_ts_display(unix_now_pub())))
+        .update(|s| s.backup.last = Some(format_ts_display(unix_now())))
     {
         eprintln!("the day of the backup was not saved: {e}");
     }

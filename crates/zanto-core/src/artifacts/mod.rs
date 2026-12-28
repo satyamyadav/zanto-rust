@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
-use rmcp::schemars::JsonSchema;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::session::unix_now_pub;
+use crate::time::unix_now;
 
 // ---- Errors ----
 
@@ -110,7 +110,7 @@ impl ArtifactStore {
     pub fn new(project_dir: Option<&Path>) -> Self {
         let global_root = match std::env::var("ZANTO_ARTIFACTS") {
             Ok(v) => PathBuf::from(v),
-            Err(_) => crate::config::data_dir()
+            Err(_) => crate::settings::data_dir()
                 .map(|d| d.join("artifacts"))
                 // Fall back to a relative path; `save` surfaces a real IO error if
                 // this location is unusable, rather than panicking at construction.
@@ -163,7 +163,7 @@ impl ArtifactStore {
             title: title.to_string(),
             rel_path,
             scope,
-            created_at: unix_now_pub(),
+            created_at: unix_now(),
         };
 
         match existing {

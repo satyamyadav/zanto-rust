@@ -1,8 +1,9 @@
-use rmcp::handler::server::router::tool::{AsyncTool, ToolBase};
-use rmcp::{ErrorData, schemars::JsonSchema};
-use serde::{Deserialize, Serialize};
+//! Web pages.
+
+use super::shapes::FetchUrl;
+use super::{ToolError, ToolResult};
+use crate::chat::Turn;
 use serde_json::json;
-use std::borrow::Cow;
 use std::time::Duration;
 
 /// Request timeout for a single fetch.
@@ -10,87 +11,37 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 /// Cap on bytes read from the response body (2 MiB).
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Deserialize, Serialize, JsonSchema, Debug, Default)]
-pub struct Args {
-    #[schemars(description = "Absolute http(s) URL to fetch")]
-    pub url: String,
-    #[schemars(
-        description = "Output mode: \"text\" (default) extracts readable text; \"raw\" returns the body verbatim"
-    )]
-    #[serde(default)]
-    pub mode: Option<Mode>,
+fn client() -> reqwest::Result<reqwest::Client> {
+    // Validate every redirect hop's target before following it, so a redirect
+    // chain cannot smuggle a request to a blocked (loopback/link-local) host.
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > 10 {
+            return attempt.error("too many redirects");
+        }
+        match validate_url(attempt.url().as_str()) {
+            Ok(()) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    });
+    reqwest::Client::builder()
+        .user_agent(concat!("zanto/", env!("CARGO_PKG_VERSION")))
+        .redirect(policy)
+        .timeout(FETCH_TIMEOUT)
+        .build()
 }
 
-#[derive(Deserialize, Serialize, JsonSchema, Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    #[default]
-    Text,
-    Raw,
-}
-
-pub struct FetchUrl;
-
-impl ToolBase for FetchUrl {
-    type Parameter = Args;
-    type Output = String;
-    type Error = ErrorData;
-
-    fn name() -> Cow<'static, str> {
-        "fetch_url".into()
-    }
-
-    fn description() -> Option<Cow<'static, str>> {
-        Some(
-            "Fetch a web page over http(s) and return its content as JSON `{ url, title?, text }`. \
-             In text mode (default) scripts/styles/tags are stripped to readable text; raw mode \
-             returns the body verbatim. Read-only; non-http(s) and localhost/loopback URLs are refused."
-                .into(),
-        )
-    }
-
-    fn output_schema() -> Option<std::sync::Arc<rmcp::model::JsonObject>> {
-        None
-    }
-}
-
-impl AsyncTool<super::WebTools> for FetchUrl {
-    async fn invoke(svc: &super::WebTools, args: Args) -> Result<String, ErrorData> {
-        validate_url(&args.url).map_err(|e| ErrorData::invalid_params(e, None))?;
-
-        let resp = svc
-            .client
-            .get(&args.url)
-            .timeout(FETCH_TIMEOUT)
-            .send()
-            .await
-            .map_err(|e| ErrorData::internal_error(format!("fetch failed: {e}"), None))?;
-
-        let final_url = resp.url().to_string();
-
-        let resp = resp
-            .error_for_status()
-            .map_err(|e| ErrorData::internal_error(format!("http error: {e}"), None))?;
-
-        let bytes = read_capped(resp, MAX_BYTES)
-            .await
-            .map_err(|e| ErrorData::internal_error(format!("read failed: {e}"), None))?;
-        let body = String::from_utf8_lossy(&bytes);
-
-        let out = match args.mode.unwrap_or_default() {
-            Mode::Raw => json!({ "url": final_url, "text": frame_untrusted(&final_url, &body) }),
-            Mode::Text => {
-                let extracted = extract_text(&body);
-                let framed = frame_untrusted(&final_url, &extracted.text);
-                match extracted.title {
-                    Some(title) => json!({ "url": final_url, "title": title, "text": framed }),
-                    None => json!({ "url": final_url, "text": framed }),
-                }
-            }
-        };
-
-        serde_json::to_string(&out).map_err(|e| ErrorData::internal_error(e.to_string(), None))
-    }
+pub(super) async fn fetch_url(turn: &Turn, a: FetchUrl) -> ToolResult {
+    validate_url(&a.url).map_err(ToolError::new)?;
+    let failed = |e: reqwest::Error| ToolError::new(format!("the page could not be opened: {e}"));
+    let request = client().map_err(failed)?.get(&a.url);
+    let page = request.send().await.map_err(failed)?;
+    let page = page.error_for_status().map_err(failed)?;
+    let url = page.url().to_string();
+    let bytes = read_capped(page, MAX_BYTES).await.map_err(failed)?;
+    let page = extract_text(&String::from_utf8_lossy(&bytes));
+    turn.flags.set_outside();
+    let text = frame_untrusted(&url, &page.text);
+    Ok(json!({ "url": url, "title": page.title, "text": text }).to_string())
 }
 
 /// Read a response body, refusing to buffer more than `cap` bytes.

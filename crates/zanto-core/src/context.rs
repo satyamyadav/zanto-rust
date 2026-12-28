@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::config::ContextSource;
+use crate::settings::ContextFolder;
 
 /// Max bytes read from any single context file. Larger files are truncated.
 pub const PER_FILE_CAP: usize = 16 * 1024;
@@ -34,14 +34,14 @@ pub struct Skill {
 /// - Each file is capped at [`PER_FILE_CAP`]; the whole block is capped at
 ///   [`TOTAL_CAP`]. Truncation appends a `… [truncated]` note.
 /// - Missing/unreadable paths are skipped (warn-logged), never an error.
-/// - **Disabled** sources (`enabled == false`) are skipped entirely.
+/// - **Disabled** sources (`on == false`) are skipped entirely.
 ///
 /// Each contributing file is wrapped with a `--- context: <path> ---` header.
-pub fn load_context(sources: &[ContextSource]) -> String {
+pub fn load_context(sources: &[ContextFolder]) -> String {
     let mut out = String::new();
 
-    for source in sources.iter().filter(|s| s.enabled) {
-        let path = Path::new(&source.path);
+    for source in sources.iter().filter(|s| s.on) {
+        let path = source.path.as_path();
         if path.is_dir() {
             for file in dir_text_files(path) {
                 if !append_file(&mut out, &file) {
@@ -55,7 +55,7 @@ pub fn load_context(sources: &[ContextSource]) -> String {
         } else {
             eprintln!(
                 "[zanto] warn: context source not found, skipping: {}",
-                source.path
+                path.display()
             );
         }
     }
@@ -157,7 +157,7 @@ fn skill_dirs(project_dir: Option<&Path>) -> Vec<PathBuf> {
 
 /// Global skills directory: `<user data dir>/zanto/skills`.
 fn global_skills_dir() -> Option<PathBuf> {
-    crate::config::data_dir().map(|d| d.join("skills"))
+    crate::settings::data_dir().map(|d| d.join("skills"))
 }
 
 /// Which on-disk skills directory a CRUD operation targets. `list_skills`/
@@ -387,11 +387,11 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    /// Build an enabled `ContextSource` from a path-like value.
-    fn enabled(path: impl ToString) -> ContextSource {
-        ContextSource {
-            path: path.to_string(),
-            enabled: true,
+    /// Build an enabled `ContextFolder` from a path-like value.
+    fn enabled(path: impl ToString) -> ContextFolder {
+        ContextFolder {
+            path: path.to_string().into(),
+            on: true,
         }
     }
 
@@ -448,13 +448,13 @@ mod tests {
         fs::write(&off, "disabled body").unwrap();
 
         let sources = vec![
-            ContextSource {
-                path: on.display().to_string(),
-                enabled: true,
+            ContextFolder {
+                path: on.clone(),
+                on: true,
             },
-            ContextSource {
-                path: off.display().to_string(),
-                enabled: false,
+            ContextFolder {
+                path: off.clone(),
+                on: false,
             },
         ];
         let out = load_context(&sources);

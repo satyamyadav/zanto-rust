@@ -1,7 +1,7 @@
-/// End-to-end CLI tests. Require a live Ollama instance at the default endpoint.
-/// Marked `#[ignore]` — skipped by plain `cargo test`.
+/// End-to-end CLI tests. All but the first need Ollama on this computer, with the model
+/// named in `ZANTO_TEST_MODEL`, and are skipped by plain `cargo test`.
 ///
-/// Run with: `cargo test -p zanto-cli -- --include-ignored`
+/// Run with: `ZANTO_TEST_MODEL=… cargo test -p zanto-cli -- --include-ignored`
 use assert_cmd::Command;
 use std::fs;
 use tempfile::TempDir;
@@ -16,19 +16,16 @@ impl Harness {
         let workspace = TempDir::new().unwrap();
         let db_dir = TempDir::new().unwrap();
 
-        let zanto_dir = workspace.path().join(".zanto");
-        fs::create_dir_all(&zanto_dir).unwrap();
-
         let settings = serde_json::json!({
-            "allowed_paths": [workspace.path().to_str().unwrap()],
-            "allow_read_outside": false,
-            "allow_write_outside": false
+            "version": 1,
+            "assistant": {"on": true, "provider": "ollama",
+                          "model": std::env::var("ZANTO_TEST_MODEL").unwrap_or_default()},
+            "commands_enabled": true,
+            "folders": [workspace.path()],
+            "project_folder": {"path": workspace.path(), "trusted": null}
         });
-        fs::write(
-            zanto_dir.join("settings.json"),
-            serde_json::to_string_pretty(&settings).unwrap(),
-        )
-        .unwrap();
+        let file = workspace.path().join("settings.json");
+        fs::write(file, settings.to_string()).unwrap();
 
         Self { workspace, db_dir }
     }
@@ -46,7 +43,9 @@ impl Harness {
         let mut cmd = Command::cargo_bin("zanto").unwrap();
         cmd.current_dir(self.workspace.path())
             .env("ZANTO_DB", self.db_path())
-            .env("ZANTO_HOME", self.workspace.path());
+            .env("ZANTO_HOME", self.workspace.path())
+            // Yes to the one question that a change or a command asks.
+            .write_stdin("y\n");
         cmd
     }
 
@@ -60,6 +59,25 @@ impl Harness {
         );
         String::from_utf8_lossy(&out.stdout).to_string()
     }
+}
+
+#[test]
+fn without_a_model_it_says_so_and_saves_nothing() {
+    let h = Harness::new();
+    fs::remove_file(h.workspace.path().join("settings.json")).unwrap();
+    let refused = |args: &[&str], text: &str| {
+        let out = h.cmd().args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(said.contains(text), "{said}");
+    };
+    refused(&["hello"], "No model is set up.");
+    refused(
+        &["--provider", "groq", "--model", "x", "hello"],
+        "ollama, anthropic",
+    );
+    refused(&["--model", "x", "hello"], "--provider");
+    assert_eq!(fs::read_dir(h.workspace.path()).unwrap().count(), 0);
 }
 
 #[test]

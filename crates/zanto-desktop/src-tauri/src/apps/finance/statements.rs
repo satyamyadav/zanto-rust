@@ -78,7 +78,7 @@ pub(super) fn mark_checked(c: &Connection, ws: &str, args: &Value) -> Res<Value>
     stored(c, ws, id)?;
     c.execute(
         "UPDATE fin_statements SET checked_at = ?2 WHERE id = ?1 AND checked_at IS NULL",
-        params![id, unix_now_pub() as i64],
+        params![id, unix_now() as i64],
     )?;
     Ok(json!({}))
 }

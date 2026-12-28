@@ -2,11 +2,15 @@ use async_trait::async_trait;
 use clap::{Parser, Subcommand};
 use std::io::Write;
 use std::sync::Arc;
-use zanto_core::chat::{ChatConfig, chat};
-use zanto_core::config::Settings;
-use zanto_core::permissions::{ApprovalResponse, Approver, PermissionGuard};
-use zanto_core::session::{ContextPolicy, Session, auto_title, format_ts_display};
-use zanto_core::store::Store;
+use zanto_core::ask::{Answer, Ask, Interactor};
+use zanto_core::chat::history::auto_title;
+use zanto_core::chat::{Cancel, Model, Silent, Turn, TurnEnd, UserInput, run_turn};
+use zanto_core::models::{ModelClient, ModelInfo, ModelRef, Provider, client_for, usual_window};
+use zanto_core::permissions::{Access, PermissionGuard};
+use zanto_core::settings::{Settings, SettingsFile, data_dir};
+use zanto_core::store::{Session, Store};
+use zanto_core::time::{format_ts_display, unix_now};
+use zanto_core::tools::ToolSet;
 
 // ---- CLI definition ----
 
@@ -16,13 +20,13 @@ struct Cli {
     /// Question to ask; omit to start an interactive session
     question: Option<String>,
 
-    /// LLM model (overrides settings file)
-    #[arg(short, long)]
+    /// Model, together with --provider. Without both: the one set up in the zanto app
+    #[arg(short, long, requires = "provider")]
     model: Option<String>,
 
-    /// Ollama endpoint URL (overrides settings file)
-    #[arg(short, long)]
-    endpoint: Option<String>,
+    /// ollama, anthropic, openai or gemini
+    #[arg(short, long, requires = "model", value_parser = provider)]
+    provider: Option<Provider>,
 
     /// Resume a specific session by ID or prefix
     #[arg(short, long)]
@@ -69,38 +73,95 @@ enum SessionAction {
     },
 }
 
-// ---- StdinApprover ----
+fn provider(id: &str) -> Result<Provider, String> {
+    let ids = Provider::ALL.map(Provider::id).join(", ");
+    Provider::from_id(id).ok_or(format!("use one of {ids}"))
+}
 
-struct StdinApprover;
+// ---- Questions ----
+
+struct Terminal;
 
 #[async_trait]
-impl Approver for StdinApprover {
-    async fn confirm(&self, path: &str, op: &str, resolved: &str) -> ApprovalResponse {
-        use tokio::io::AsyncBufReadExt;
-
-        eprintln!("\n[zanto] permission required: {op} \"{path}\"");
-        eprintln!("  resolved: {resolved}");
-        eprintln!("  (a) allow once  (s) allow session  (f) allow forever  (d) deny");
-
-        let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
-        loop {
-            eprint!("> ");
-            std::io::stderr().flush().ok();
-
-            let mut line = String::new();
-            match reader.read_line(&mut line).await {
-                Ok(0) | Err(_) => return ApprovalResponse::Deny, // EOF / read error
-                Ok(_) => {}
+impl Interactor for Terminal {
+    async fn ask(&self, _: Option<&Turn>, ask: Ask) -> Answer {
+        use Answer::*;
+        let (text, answers): (String, &[(char, &str, Answer)]) = match &ask {
+            Ask::File {
+                access,
+                path,
+                folder,
+                can_always,
+                preview,
+                ..
+            } => {
+                let old = preview.as_ref().and_then(|p| p.old.as_ref());
+                let old = old.map(|t| format!("\n--- old\n{t}")).unwrap_or_default();
+                let new = preview.as_ref().map(|p| format!("\n--- new\n{}", p.new));
+                let text = match access {
+                    Access::Read => format!("read {path}?"),
+                    Access::Change => format!("change {path}?{old}{}", new.unwrap_or_default()),
+                };
+                let answers: &[_] = match (access, can_always) {
+                    (Access::Change, _) => &[('y', "change", Once), ('n', "no", No)],
+                    (_, true) => &[
+                        ('o', "only this time", Once),
+                        ('c', "in this chat", Chat),
+                        ('a', "always for the folder", Always),
+                        ('n', "no", No),
+                    ],
+                    (_, false) => &[
+                        ('o', "only this time", Once),
+                        ('c', "in this chat", Chat),
+                        ('n', "no", No),
+                    ],
+                };
+                let folder = if *can_always { folder } else { "" };
+                (format!("{text}\n  folder: {folder}"), answers)
             }
+            Ask::Site { url, host } => (
+                format!("open {host}? {url}"),
+                &[
+                    ('c', "in this chat", Chat),
+                    ('a', "always", Always),
+                    ('n', "no", No),
+                ],
+            ),
+            Ask::Command { command, folder } => (
+                format!("run this in {folder}?\n{command}"),
+                &[('y', "run once", Run), ('n', "don't run", No)],
+            ),
+            Ask::Confirm { text, yes, no } => (
+                text.clone(),
+                &[('y', yes.as_str(), Yes), ('n', no.as_str(), No)],
+            ),
+            // Only finance tools ask with a form, and they aren't here.
+            Ask::Form { .. } => return No,
+        };
+        eprintln!("\n[zanto] {text}");
+        choose(answers).await
+    }
+}
 
-            // Normalize: trim, lowercase, take the first char so "Allow"/"a "/"A" work.
-            match line.trim().to_lowercase().chars().next() {
-                Some('a') => return ApprovalResponse::AllowOnce,
-                Some('s') => return ApprovalResponse::AllowSession,
-                Some('f') => return ApprovalResponse::AllowForever,
-                Some('d') => return ApprovalResponse::Deny,
-                _ => eprintln!("  please enter a, s, f, or d"), // unrecognized → re-prompt
-            }
+async fn choose(answers: &[(char, &str, Answer)]) -> Answer {
+    use tokio::io::AsyncBufReadExt;
+    let list = answers
+        .iter()
+        .map(|(key, text, _)| format!("({key}) {text}"));
+    eprintln!("  {}", list.collect::<Vec<_>>().join("  "));
+    let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
+    loop {
+        eprint!("> ");
+        std::io::stderr().flush().ok();
+        let mut line = String::new();
+        // No one there is a no.
+        if !matches!(reader.read_line(&mut line).await, Ok(n) if n > 0) {
+            return Answer::No;
+        }
+        let key = line.trim().to_lowercase().chars().next();
+        match answers.iter().find(|(k, ..)| Some(*k) == key) {
+            Some((.., answer)) => return answer.clone(),
+            None => eprintln!("  please enter one of the letters"),
         }
     }
 }
@@ -110,7 +171,6 @@ impl Approver for StdinApprover {
 #[tokio::main]
 async fn main() {
     let args = Cli::parse();
-    let settings = Settings::load();
 
     let workspace = std::fs::canonicalize(".")
         .unwrap_or_else(|_| std::path::PathBuf::from("."))
@@ -123,72 +183,45 @@ async fn main() {
         return;
     }
 
-    let model = args
-        .model
-        .or_else(|| settings.model.clone())
-        .unwrap_or_else(|| "qwen2.5:14b".to_string());
-
-    let endpoint: String = args
-        .endpoint
-        .or_else(|| settings.endpoint.clone())
-        .unwrap_or_else(|| "http://192.168.1.66:11434/".to_string());
-
-    let policy = match settings.max_context_turns {
-        Some(n) => ContextPolicy::LastNTurns { max_turns: n },
-        None => ContextPolicy::default(),
+    let Some(folder) = data_dir() else {
+        stop("no home folder", 1)
     };
-
-    let permissions = Arc::new(PermissionGuard::new(&settings, StdinApprover));
-    // Auto-allow the saved project directory so a returning session doesn't
-    // re-prompt for reads inside it (mirrors desktop startup behaviour).
-    if let Some(p) = settings.project_dir_path() {
-        permissions.add_allowed(&p.to_string_lossy());
-    }
-    let store = match Store::open() {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Error opening session DB: {e}");
-            return;
-        }
+    let file = Arc::new(SettingsFile::open(folder.join("settings.json")));
+    let settings = file.get();
+    let given = args.provider.zip(args.model);
+    let given = given.map(|(provider, model)| ModelRef { provider, model });
+    let Some(model) = given.or_else(|| settings.model()) else {
+        stop(
+            "No model is set up. Use the zanto app, or --provider with --model.",
+            2,
+        )
     };
-
-    let generation = settings.effective_generation();
-    let project_dir = settings.project_dir_path();
-    match args.question {
-        Some(q) => {
-            let mut session =
-                resolve_session(&store, &workspace, args.session, args.new, args.title);
-            run_once(
-                &store,
-                &mut session,
-                model,
-                endpoint,
-                &permissions,
-                &policy,
-                generation,
-                project_dir,
-                &q,
-            )
-            .await;
-            finalize_session(&store, &mut session);
-        }
+    let client = client_for(&settings, model.provider).unwrap_or_else(|e| stop(&e.to_string(), 1));
+    let store = Store::open().unwrap_or_else(|e| stop(&e.to_string(), 1));
+    let session = resolve_session(&store, &workspace, args.session, args.new, args.title);
+    let mut chat = Chat {
+        store,
+        session,
+        client,
+        model,
+        settings,
+        guard: Arc::new(PermissionGuard::new(file)),
+    };
+    let good = match args.question {
+        Some(q) => chat.answer(&q).await,
         None => {
-            let mut session =
-                resolve_session(&store, &workspace, args.session, args.new, args.title);
-            run_interactive(
-                &store,
-                &mut session,
-                model,
-                endpoint,
-                &permissions,
-                &policy,
-                generation,
-                project_dir,
-            )
-            .await;
-            finalize_session(&store, &mut session);
+            chat.interactive().await;
+            true
         }
+    };
+    if !good {
+        std::process::exit(1);
     }
+}
+
+fn stop(message: &str, code: i32) -> ! {
+    eprintln!("{message}");
+    std::process::exit(code)
 }
 
 // ---- Session helpers ----
@@ -226,85 +259,97 @@ fn resolve_session(
     Session::new(title.unwrap_or_default(), workspace)
 }
 
-fn finalize_session(store: &Store, session: &mut Session) {
-    if session.title.is_empty() {
-        session.title = auto_title(&session.messages);
-    }
-    session.updated_at = zanto_core::session::unix_now_pub();
-    if let Err(e) = store.save_session(session) {
-        eprintln!("[zanto] warning: failed to save session: {e}");
-    }
+// ---- Chat ----
+
+struct Chat {
+    store: Store,
+    session: Session,
+    client: Box<dyn ModelClient>,
+    model: ModelRef,
+    settings: Settings,
+    guard: Arc<PermissionGuard>,
 }
 
-// ---- Chat runners ----
-
-#[allow(clippy::too_many_arguments)] // reason: all args are distinct CLI-level params; extracting a struct is out of scope for this lint-clean pass
-async fn run_once(
-    store: &Store,
-    session: &mut Session,
-    model: String,
-    endpoint: String,
-    permissions: &Arc<PermissionGuard>,
-    policy: &ContextPolicy,
-    generation: zanto_core::config::GenerationParams,
-    project_dir: Option<std::path::PathBuf>,
-    question: &str,
-) {
-    let mut config = ChatConfig::new(model, endpoint, Arc::clone(permissions));
-    config.generation = generation;
-    config.project_dir = project_dir;
-    match chat(config, store, session, question, policy).await {
-        Ok(turn) => println!("{}", turn.text()),
-        Err(e) => eprintln!("Error: {e}"),
-    }
-}
-
-#[allow(clippy::too_many_arguments)] // reason: all args are distinct CLI-level params; extracting a struct is out of scope for this lint-clean pass
-async fn run_interactive(
-    store: &Store,
-    session: &mut Session,
-    model: String,
-    endpoint: String,
-    permissions: &Arc<PermissionGuard>,
-    policy: &ContextPolicy,
-    generation: zanto_core::config::GenerationParams,
-    project_dir: Option<std::path::PathBuf>,
-) {
-    use tokio::io::AsyncBufReadExt;
-
-    println!("zanto interactive — Ctrl+D or 'exit' to quit");
-
-    let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
-
-    loop {
-        print!("\n> ");
-        std::io::stdout().flush().ok();
-
-        let mut line = String::new();
-        match reader.read_line(&mut line).await {
-            Ok(0) => break,
-            Err(e) => {
-                eprintln!("Error reading input: {e}");
-                break;
+impl Chat {
+    /// Print the answer. Whether it worked.
+    async fn answer(&mut self, question: &str) -> bool {
+        match self.ask(question).await {
+            Ok((end, text)) => {
+                println!("{text}");
+                match end {
+                    TurnEnd::Failed(e) => eprintln!("Error: {e}"),
+                    _ => return true,
+                }
             }
-            Ok(_) => {}
-        }
-
-        let q = line.trim();
-        if q.is_empty() {
-            continue;
-        }
-        if q == "exit" || q == "quit" {
-            break;
-        }
-
-        let mut config = ChatConfig::new(model.clone(), endpoint.clone(), Arc::clone(permissions));
-        config.generation = generation.clone();
-        config.project_dir = project_dir.clone();
-
-        match chat(config, store, session, q, policy).await {
-            Ok(turn) => println!("\n{}", turn.text()),
             Err(e) => eprintln!("Error: {e}"),
+        }
+        false
+    }
+
+    async fn ask(
+        &mut self,
+        question: &str,
+    ) -> Result<(TurnEnd, String), Box<dyn std::error::Error>> {
+        if self.session.title.is_empty() {
+            self.session.title = auto_title(&[zanto_core::models::ChatMessage::user(question)]);
+        }
+        self.session.updated_at = unix_now();
+        self.store.save_session(&self.session)?;
+        let turn = Turn::new(
+            self.session.id.clone(),
+            Cancel::new().1,
+            Arc::new(self.store.flags(&self.session.id)?),
+            Arc::new(Terminal),
+            Arc::new(Silent),
+        );
+        // No finance tools here.
+        let tools = ToolSet::for_chat(
+            self.guard.clone(),
+            &ModelInfo::default(),
+            Vec::new(),
+            |_| false,
+        );
+        let provider = self.model.provider;
+        let window = self.settings.options(provider).window;
+        let model = Model {
+            client: self.client.as_ref(),
+            name: self.model.model.clone(),
+            window: window.unwrap_or(usual_window(provider)),
+            tuning: self.settings.tuning.clone(),
+        };
+        let input = UserInput {
+            text: question.into(),
+            ..Default::default()
+        };
+        let result = run_turn(&turn, &model, &self.store, &tools, input).await;
+        Ok((result.end, result.text))
+    }
+
+    async fn interactive(&mut self) {
+        use tokio::io::AsyncBufReadExt;
+
+        println!("zanto interactive — Ctrl+D or 'exit' to quit");
+        let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
+        loop {
+            print!("\n> ");
+            std::io::stdout().flush().ok();
+
+            let mut line = String::new();
+            match reader.read_line(&mut line).await {
+                Ok(0) => break,
+                Err(e) => {
+                    eprintln!("Error reading input: {e}");
+                    break;
+                }
+                Ok(_) => {}
+            }
+            match line.trim() {
+                "" => {}
+                "exit" | "quit" => break,
+                q => {
+                    self.answer(q).await;
+                }
+            }
         }
     }
 }

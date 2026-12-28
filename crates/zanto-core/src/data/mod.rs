@@ -4,8 +4,8 @@
 //! shared with sessions); each store is a table, mapped friendly-name → table in a
 //! `data_stores` meta-table.
 
-use crate::session::unix_now_pub;
 use crate::store::{OpenError, db_path, open_database};
+use crate::time::unix_now;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -159,7 +159,7 @@ impl DataStore {
         conn.execute(
             "INSERT OR IGNORE INTO data_stores (workspace, name, table_name, created_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![self.workspace, name, table, unix_now_pub() as i64],
+            params![self.workspace, name, table, unix_now() as i64],
         )?;
         Ok(())
     }
@@ -201,7 +201,7 @@ impl DataStore {
         let json = serde_json::to_string(record)?;
         conn.execute(
             &format!("INSERT INTO {table} (data, created_at) VALUES (?1, ?2)"),
-            params![json, unix_now_pub() as i64],
+            params![json, unix_now() as i64],
         )?;
         Ok(conn.last_insert_rowid())
     }
@@ -212,7 +212,7 @@ impl DataStore {
     pub fn insert_batch(&self, store: &str, records: &[Value]) -> Result<Vec<i64>, DataError> {
         let mut conn = self.conn.lock().unwrap();
         let table = resolve_table(&conn, &self.workspace, store)?;
-        let now = unix_now_pub() as i64;
+        let now = unix_now() as i64;
         let tx = conn.transaction()?;
         let mut ids = Vec::with_capacity(records.len());
         {
