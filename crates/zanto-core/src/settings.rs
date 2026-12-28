@@ -293,6 +293,11 @@ impl SettingsFile {
         self.now.lock().unwrap().0.clone()
     }
 
+    /// The data folder: the settings are next to the database.
+    pub fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(&self.path)
+    }
+
     pub fn state(&self) -> FileState {
         self.now.lock().unwrap().1
     }

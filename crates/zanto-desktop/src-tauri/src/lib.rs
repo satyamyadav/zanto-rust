@@ -8,7 +8,6 @@ pub use apps::finance::{compare as compare_statement, describe as describe_state
 
 use apps::finance::FinanceApp;
 use assistant::AppTools;
-use interaction::Questions;
 use ipc::{base::Base, files::Picked};
 use std::sync::Arc;
 use tauri::{Builder, DragDropEvent, Manager, RunEvent, Runtime, Window, WindowEvent};
@@ -49,7 +48,7 @@ fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
         .manage(FinanceApp::default())
         .manage(Picked::default())
-        .manage(Arc::new(Questions))
+        .plugin(interaction::init())
         .manage(Arc::new(AppTools))
         .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
@@ -183,6 +182,9 @@ mod tests {
         assert_eq!(look["providers"]["openai"]["online"], json!(true));
         let not_yet = call("stop_turn", json!({"chatId": "1"}));
         assert_eq!(not_yet, Err(json!("This isn't ready yet.")));
+        let closed = call("answer", json!({"id": "1", "value": "yes"}));
+        assert_eq!(closed, Err(json!("This question is closed.")));
+        assert_eq!(call("list_changed_files", json!({})), Ok(json!([])));
         assert_eq!(told(), r#"{"areas":["settings"]}"#);
 
         std::fs::remove_dir(&database).unwrap();

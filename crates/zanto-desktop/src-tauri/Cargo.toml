@@ -24,6 +24,9 @@ serde_json = "1"
 # The tools of the assistant: their trait, and the arguments as the model sees them.
 async-trait = "0.1"
 schemars = "1"
+# Questions to the user: waiting for an answer or Stop, and their ids.
+tokio = { version = "1", features = ["macros", "sync"] }
+uuid = { version = "1", features = ["v4"] }
 # Recognises a statement file that was already imported.
 sha2 = "0.10"
 # For "Check for updates": the same client as in zanto-core, and versions with pre-releases.
@@ -34,5 +37,5 @@ zanto-core = { path = "../../zanto-core" }
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 

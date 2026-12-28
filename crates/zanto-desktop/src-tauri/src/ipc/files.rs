@@ -1,13 +1,16 @@
 //! Files the user picked in the system dialog or dropped on the window. zanto opens
 //! no other file, whatever path the window sends.
 
+use super::base::Base;
 use super::not_ready;
+use crate::apps::finance::assistant::is_statement;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Runtime, State, Url, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use zanto_core::tools::changed::{self, ChangedFile};
 
 const MOST_FILES: usize = 20;
 
@@ -15,6 +18,9 @@ const MOST_FILES: usize = 20;
 #[derive(Default)]
 pub struct Picked {
     files: Mutex<HashSet<PathBuf>>,
+    /// Those of them that were chosen for the assistant. It may read one only after
+    /// `send_message` has allowed it for its chat.
+    attached: Mutex<HashSet<PathBuf>>,
     /// Reported by the window's own drop event, not yet asked for.
     dropped: Mutex<HashSet<PathBuf>>,
 }
@@ -24,25 +30,37 @@ impl Picked {
         self.dropped.lock().unwrap().extend(paths.iter().cloned());
     }
 
-    fn accept(&self, paths: Vec<PathBuf>) -> Result<Vec<PickedFile>, String> {
-        let dropped = self.dropped.lock().unwrap();
-        if !paths.iter().all(|p| dropped.contains(p)) {
+    fn accept(&self, paths: Vec<PathBuf>, purpose: Purpose) -> Result<Vec<PickedFile>, String> {
+        let is_dropped = {
+            let dropped = self.dropped.lock().unwrap();
+            paths.iter().all(|p| dropped.contains(p))
+        };
+        if !is_dropped {
             return Err(NOT_PICKED.into());
         }
-        self.add(paths)
+        self.add(paths, purpose)
     }
 
     /// All of them or none.
-    pub fn add(&self, paths: Vec<PathBuf>) -> Result<Vec<PickedFile>, String> {
+    pub fn add(&self, paths: Vec<PathBuf>, purpose: Purpose) -> Result<Vec<PickedFile>, String> {
         if paths.len() > MOST_FILES {
             return Err(format!("Choose at most {MOST_FILES} files at once."));
         }
         let files = paths
             .iter()
-            .map(|p| describe(p))
+            .map(|p| describe(p, purpose))
             .collect::<Result<_, _>>()?;
+        if purpose == Purpose::Attach {
+            self.attached.lock().unwrap().extend(paths.iter().cloned());
+        }
         self.files.lock().unwrap().extend(paths);
         Ok(files)
+    }
+
+    /// For `send_message`: only such a file may be allowed for a chat.
+    #[allow(dead_code)] // for `ipc/chats.rs`: 2c
+    pub fn is_attached(&self, path: &Path) -> bool {
+        self.attached.lock().unwrap().contains(path)
     }
 
     pub fn check(&self, path: &Path) -> Result<(), String> {
@@ -56,11 +74,11 @@ impl Picked {
 const NOT_PICKED: &str = "choose this file again: zanto only opens files you picked";
 
 /// What the files are for.
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Purpose {
     Statement,
-    /// For the assistant: 2b (spec 01, section 3.3).
+    /// For the assistant.
     Attach,
 }
 
@@ -75,12 +93,16 @@ pub struct PickedFile {
     statement: bool,
 }
 
-fn describe(path: &Path) -> Result<PickedFile, String> {
+fn describe(path: &Path, purpose: Purpose) -> Result<PickedFile, String> {
     let about =
         std::fs::metadata(path).map_err(|e| format!("the file could not be opened: {e}"))?;
     if !about.is_file() {
         return Err("Drop files, not folders".into());
     }
+    let kind = path.extension().unwrap_or_default().to_ascii_lowercase();
+    let is_image = ["png", "jpg", "jpeg", "webp", "gif"]
+        .iter()
+        .any(|k| kind == *k);
     Ok(PickedFile {
         path: path.into(),
         name: path
@@ -89,8 +111,8 @@ fn describe(path: &Path) -> Result<PickedFile, String> {
             .to_string_lossy()
             .into(),
         size: about.len(),
-        is_image: false,
-        statement: false,
+        is_image,
+        statement: purpose == Purpose::Attach && !is_image && is_statement(path),
     })
 }
 
@@ -101,9 +123,6 @@ pub async fn pick_files<R: Runtime>(
     picked: State<'_, Picked>,
     purpose: Purpose,
 ) -> Result<Vec<PickedFile>, String> {
-    if purpose == Purpose::Attach {
-        return not_ready(());
-    }
     let paths = window
         .dialog()
         .file()
@@ -113,7 +132,7 @@ pub async fn pick_files<R: Runtime>(
         .into_iter()
         .filter_map(|p| p.into_path().ok())
         .collect();
-    picked.add(paths)
+    picked.add(paths, purpose)
 }
 
 #[tauri::command(async)]
@@ -122,10 +141,7 @@ pub fn accept_dropped(
     paths: Vec<PathBuf>,
     purpose: Purpose,
 ) -> Result<Vec<PickedFile>, String> {
-    if purpose == Purpose::Attach {
-        return not_ready(());
-    }
-    picked.accept(paths)
+    picked.accept(paths, purpose)
 }
 
 fn web_address(url: &str) -> Result<Url, String> {
@@ -149,7 +165,7 @@ pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
         .map_err(|e| format!("The file could not be shown: {e}"))
 }
 
-// ── For the chat: 2b (spec 01, sections 3.1, 6.3) ────────────────────────────
+// ── For the chat: 3a and 3c (spec 01, section 6.3) ───────────────────────────
 
 /// Open a document in its program; other kinds of files are shown in Finder.
 #[tauri::command]
@@ -173,10 +189,10 @@ pub async fn load_remote_image(
     not_ready((url, chat_id, library_id))
 }
 
-/// `Copy[]`: old versions of files that the assistant changed.
-#[tauri::command]
-pub async fn list_changed_files() -> Result<serde_json::Value, String> {
-    not_ready(())
+/// `FileCopy[]`, newest first: old versions of files that the assistant changed.
+#[tauri::command(async)]
+pub fn list_changed_files(base: State<'_, Base>) -> Vec<ChangedFile> {
+    changed::list(base.settings.folder())
 }
 
 #[cfg(test)]
@@ -188,21 +204,40 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let [mine, other] = ["mine.csv", "other.csv"].map(|n| dir.path().join(n));
         std::fs::write(&mine, "1234").unwrap();
-        std::fs::write(&other, "1234").unwrap();
+        std::fs::write(&other, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
         let picked = Picked::default();
-        assert!(picked.accept(vec![mine.clone()]).is_err());
+        assert!(picked
+            .accept(vec![mine.clone()], Purpose::Statement)
+            .is_err());
         picked.drop_event(&[mine.clone(), dir.path().into()]);
         assert!(picked.check(&mine).is_err(), "a drop alone opens nothing");
-        assert!(picked.accept(vec![mine.clone(), other.clone()]).is_err());
-        let folder = picked.accept(vec![mine.clone(), dir.path().into()]);
+        assert!(picked
+            .accept(vec![mine.clone(), other.clone()], Purpose::Statement)
+            .is_err());
+        let folder = picked.accept(vec![mine.clone(), dir.path().into()], Purpose::Statement);
         assert_eq!(folder, Err("Drop files, not folders".into()));
         assert!(picked.check(&mine).is_err(), "all or none");
 
-        let files = picked.accept(vec![mine.clone()]).unwrap();
+        let files = picked
+            .accept(vec![mine.clone()], Purpose::Statement)
+            .unwrap();
         assert_eq!((files[0].name.as_str(), files[0].size), ("mine.csv", 4));
         assert!(picked.check(&mine).is_ok());
         assert!(picked.check(&other).is_err());
-        assert!(picked.add(vec![mine; MOST_FILES + 1]).is_err());
+        assert!(!picked.is_attached(&mine), "not for the assistant");
+
+        let picture = dir.path().join("a.PNG");
+        std::fs::write(&picture, "1").unwrap();
+        let files = picked.add(vec![other.clone(), picture], Purpose::Attach);
+        let found = files
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.is_image, f.statement));
+        assert_eq!(found.collect::<Vec<_>>(), [(false, true), (true, false)]);
+        assert!(picked.is_attached(&other) && !picked.is_attached(&mine));
+        assert!(picked
+            .add(vec![mine; MOST_FILES + 1], Purpose::Attach)
+            .is_err());
     }
 
     #[test]

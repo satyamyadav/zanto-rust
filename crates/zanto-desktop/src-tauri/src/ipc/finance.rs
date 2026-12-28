@@ -144,6 +144,7 @@ pub async fn finance_export<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::files::Purpose;
     use super::*;
 
     #[tokio::test]
@@ -152,7 +153,7 @@ mod tests {
         let path = dir.path().join("big.csv");
         let file = std::fs::File::create(&path).unwrap();
         let picked = Picked::default();
-        picked.add(vec![path.clone()]).unwrap();
+        picked.add(vec![path.clone()], Purpose::Statement).unwrap();
         file.set_len(MAX_BYTES).unwrap();
         assert!(read_file(&picked, path.clone(), None, Known::default())
             .await
@@ -182,7 +183,7 @@ mod tests {
         assert!(read_file(&picked, mine.clone(), None, Known::default())
             .await
             .is_err());
-        picked.add(vec![mine.clone()]).unwrap();
+        picked.add(vec![mine.clone()], Purpose::Statement).unwrap();
         assert!(read_file(&picked, mine.clone(), None, Known::default())
             .await
             .is_ok());
