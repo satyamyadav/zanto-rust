@@ -1,33 +1,16 @@
 <script lang="ts">
-  import { tick, untrack, type Component } from "svelte";
+  import { untrack } from "svelte";
   import { ipc } from "$lib/ipc";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { nav } from "$lib/stores/nav.svelte";
   import { undoLast } from "$lib/stores/toast.svelte";
   import LeftMenu, { MENU } from "./LeftMenu.svelte";
   import ErrorState from "./ErrorState.svelte";
   import Loading from "./Loading.svelte";
-  import Overview from "$lib/finance/Overview.svelte";
-  import Transactions from "$lib/finance/Transactions.svelte";
-  import Accounts from "$lib/finance/Accounts.svelte";
-  import Budgets from "$lib/finance/Budgets.svelte";
-  import Import from "$lib/finance/Import.svelte";
-  import Categories from "$lib/finance/Categories.svelte";
-  import FirstStart from "$lib/finance/FirstStart.svelte";
+  import PageArea from "./PageArea.svelte";
+  import SidePanel, { BOTH } from "./SidePanel.svelte";
   import Notice from "$lib/pages/settings/Notice.svelte";
-  import Settings from "$lib/pages/settings/Settings.svelte";
   import Trouble from "$lib/pages/settings/Trouble.svelte";
-
-  const PAGES: Record<Page["kind"], Component<any>> = {
-    overview: Overview,
-    transactions: Transactions,
-    accounts: Accounts,
-    budgets: Budgets,
-    import: Import,
-    categories: Categories,
-    first_start: FirstStart,
-    settings: Settings,
-  };
 
   // ── Start ──
   const start = live(ipc.startState, "settings");
@@ -52,49 +35,9 @@
     localStorage.setItem(FOLDED, folded ? "1" : "0");
   }
 
-  // ── A new page: focus on its title, scrolled to where it was ──
-  let main = $state<HTMLElement>();
-  /** Where it still has to scroll to. */
-  let target: number | null = null;
-  /** What scrolls: the page, or on a page with `data-fill` that part of it, which takes the free height. */
-  const scroller = () => main?.querySelector<HTMLElement>("[data-fill]") ?? main;
-  nav.scrollFrom(() => target ?? scroller()?.scrollTop ?? 0);
-  $effect(() => {
-    nav.visit;
-    if (!main) return;
-    const [area, top] = [main, untrack(() => nav.scroll)];
-    let stop = () => {};
-    target = top;
-    const there = () => {
-      const box = scroller()!;
-      box.scrollTop = top;
-      return box.scrollTop >= top - 1;
-    };
-    tick().then(() => {
-      area.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-      if (there()) return void (target = null);
-      // The content isn't loaded yet: try again as it grows, unless the user scrolls.
-      const grown = new MutationObserver(() => there() && stop());
-      grown.observe(area, { childList: true, subtree: true });
-      const events = ["wheel", "keydown", "pointerdown"];
-      stop = () => {
-        target = null;
-        grown.disconnect();
-        events.forEach((e) => removeEventListener(e, stop));
-      };
-      events.forEach((e) => addEventListener(e, stop));
-    });
-    return () => stop();
-  });
-
-  // Other filters, another tab: from the top.
-  $effect(() => {
-    nav.page;
-    if (!main) return;
-    scroller()!.scrollTop = 0;
-    // Another page of a list: only the list begins again.
-    if (!("part" in nav.page)) main.scrollTop = 0;
-  });
+  // ── Beside a chat ──
+  let room = $state(0);
+  const covers = $derived(room < BOTH);
 
   // ── Keys ──
   const mac = /Mac/.test(navigator.platform);
@@ -105,7 +48,9 @@
     // A dialog has to be answered first.
     if (document.querySelector("[role=dialog]")) return;
     const typing = (e.target as Element).closest?.("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]");
-    const search = main?.querySelector<HTMLInputElement>("input[type=search]");
+    // On the page the user is in, else on the first that has one.
+    const inside = document.activeElement?.closest("aside") ?? document;
+    const search = inside.querySelector<HTMLInputElement>("[data-area] input[type=search]");
     const page = MENU[Number(e.key) - 1];
     if (page) nav.go({ kind: page.kind });
     else if (e.key === ",") nav.go({ kind: "settings" });
@@ -114,7 +59,7 @@
     else if (e.key === "]") nav.forward();
     else if (e.key === "f" && search) {
       // In a low window it is scrolled away.
-      if (main) main.scrollTop = 0;
+      search.closest("[data-area]")!.scrollTop = 0;
       search.select();
     }
     else if (e.key === "z" && !typing) undoLast();
@@ -128,23 +73,13 @@
 <div class="flex h-screen bg-background text-sm text-foreground">
   {#if ready && start.data}
     <LeftMenu {folded} attention={start.data.settings !== "ok"} onfold={fold} />
-    <div class="flex min-w-0 flex-1 flex-col">
-      <main bind:this={main} aria-labelledby="page-title" class="min-h-0 flex-1 scroll-pt-(--page-header) overflow-y-auto">
-        <div class="@container mx-auto max-w-[1120px] px-6 pb-6 has-[[data-fill]]:flex has-[[data-fill]]:h-full has-[[data-fill]]:flex-col">
-          <div class="*:first:mt-6"><Notice start={start.data} /></div>
-          {#key nav.page.kind}
-            {@const View = PAGES[nav.page.kind]}
-            <svelte:boundary onerror={(e) => console.error(e)}>
-              <View page={nav.page} />
-              {#snippet failed(_, reset)}
-                <div class="pt-6"><ErrorState text="This page has stopped working." onretry={reset} /></div>
-              {/snippet}
-            </svelte:boundary>
-          {/key}
-        </div>
-      </main>
-      <!-- For `PageBar`. -->
-      <div id="page-bar"></div>
+    <div class="relative flex min-w-0 flex-1" bind:clientWidth={room}>
+      <div class="flex min-w-0 flex-1" inert={!!nav.side && covers}>
+        <PageArea place={nav}>
+          {#snippet above()}<div class="*:first:mt-6"><Notice start={start.data!} /></div>{/snippet}
+        </PageArea>
+      </div>
+      {#if nav.side}<SidePanel side={nav.side} {room} {covers} />{/if}
     </div>
   {:else}
     <main class="m-auto w-full max-w-lg p-6">

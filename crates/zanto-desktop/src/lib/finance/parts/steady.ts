@@ -5,7 +5,7 @@ const PAUSE = 500;
  * for a moment the mouse does nothing: the second half of a double click would answer it unseen. The
  * focus goes to the row that is now in this place, or to the heading if none is left. */
 export function steady(list: HTMLElement) {
-  const area = list.closest("main, [role=dialog]")!;
+  const area = list.closest("[data-area], [role=dialog]")!;
   const title = area.querySelector<HTMLElement>("h1, h2, [data-dialog-title]");
   const heading = list.closest("section")?.querySelector<HTMLElement>("h2, h3") ?? title;
   // The row the user was in last. Its menu and its question are elsewhere in the page.

@@ -8,7 +8,7 @@
   import { ipc, type StatementInfo } from "$lib/ipc";
   import { confirm } from "$lib/stores/confirm.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import { tryAct } from "./parts/act";
   import Attention from "./parts/Attention.svelte";
@@ -24,6 +24,7 @@
   import { gapTodos } from "./parts/todos";
   import { some, statementState, unchecked } from "./parts/words";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "import" }> } = $props();
 
   const data = live(async () => {
@@ -128,7 +129,7 @@
         <NeedsYou group={page.group} {held} {asked} {matches} open={compare} {code} done={overview} />
       {:else if tab === "imported"}
         <div class="space-y-4">
-          <Attention label="Missing statements" text={(n) => `${n} statements may be missing.`} todos={gapTodos(gaps)} />
+          <Attention label="Missing statements" text={(n) => `${n} statements may be missing.`} todos={gapTodos(nav, gaps)} />
           {#if done.length}
             <ul use:steady aria-label="Imported statements" class="divide-y rounded-xl border bg-card px-4">
               {#each done.slice(0, shown) as s (s.id)}

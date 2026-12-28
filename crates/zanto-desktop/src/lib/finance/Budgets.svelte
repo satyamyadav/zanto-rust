@@ -8,7 +8,7 @@
   import { ipc, type Budget, type Goal } from "$lib/ipc";
   import { draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import Target from "@lucide/svelte/icons/target";
   import { tryAct } from "./parts/act";
@@ -27,6 +27,7 @@
   import { steady } from "./parts/steady";
   import { budgetState } from "./parts/words";
 
+  const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "budgets" }> } = $props();
 
   const thisMonth = today().slice(0, 7);

@@ -2,12 +2,13 @@
   import { Button } from "$lib/components/ui/button";
   import { amount } from "$lib/format";
   import type { Category, Shop } from "$lib/ipc";
-  import { nav } from "$lib/stores/nav.svelte";
+  import { usePlace } from "$lib/stores/nav.svelte";
   import { makeRule } from "./act";
   import CategorySelect from "./CategorySelect.svelte";
   import { steady } from "./steady";
   import { some } from "./words";
 
+  const nav = usePlace();
   /** One choice per shop: it sorts the payments and is remembered as a rule. */
   let { shops, categories, code }: { shops: Shop[]; categories: Category[]; code: boolean } = $props();
 

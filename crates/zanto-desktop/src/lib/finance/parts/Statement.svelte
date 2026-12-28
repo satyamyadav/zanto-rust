@@ -9,7 +9,7 @@
   import { confirm } from "$lib/stores/confirm.svelte";
   import { clearDraft, Draft, draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { nav, type Page } from "$lib/stores/nav.svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import { act, tryAct } from "./act";
   import Field from "./Field.svelte";
   import { files } from "./files.svelte";
@@ -21,6 +21,7 @@
   import { steady } from "./steady";
   import { some, statementState, unchecked } from "./words";
 
+  const nav = usePlace();
   /** One statement line by line. One that doesn't add up can be corrected here. `group`: where the user came from. */
   let { id, group, onremove }: { id: number; group?: Extract<Page, { kind: "import" }>["group"]; onremove: (s: StatementInfo) => void } = $props();
 

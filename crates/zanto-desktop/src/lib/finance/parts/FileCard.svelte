@@ -3,7 +3,7 @@
   import { Input } from "$lib/components/ui/input";
   import { amount, day } from "$lib/format";
   import type { Account, StatementInfo } from "$lib/ipc";
-  import { nav } from "$lib/stores/nav.svelte";
+  import { usePlace } from "$lib/stores/nav.svelte";
   import FileText from "@lucide/svelte/icons/file-text";
   import X from "@lucide/svelte/icons/x";
   import { tryAct } from "./act";
@@ -15,6 +15,7 @@
   import Select from "./Select.svelte";
   import { sentence, some, statementState } from "./words";
 
+  const nav = usePlace();
   let { item = $bindable(), accounts, statement, onaccount }: {
     item: Item;
     /** Open ones. */
