@@ -7,8 +7,8 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { accountPage, problemText } from "./assistant";
 
-  /** Tests the model at once. `key`: typed, not saved yet. */
-  let { provider, model, key = null, result = $bindable() }: { provider: Provider; model: string; key?: string | null; result?: ModelTest } = $props();
+  /** Tests the model at once. `key`, `address`: typed, not saved yet. */
+  let { provider, model, key = null, address = null, result = $bindable() }: { provider: Provider; model: string; key?: string | null; address?: string | null; result?: ModelTest } = $props();
 
   let error = $state<string | null>(null);
   let running = $state(false);
@@ -17,7 +17,7 @@
     error = null;
     result = undefined;
     try {
-      result = await ipc.testModel(provider, model, key);
+      result = await ipc.testModel(provider, model, key, address);
       announce(result.ok ? "The test passed" : "The test failed");
     } catch (e) {
       error = String(e);

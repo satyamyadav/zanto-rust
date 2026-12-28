@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
+use zanto_core::address;
 use zanto_core::context::{list_skills_in, SkillScope};
 use zanto_core::keys;
 use zanto_core::models::Provider;
@@ -92,37 +93,42 @@ fn check_tuning(t: &Tuning) -> Result<(), String> {
 
 /// Empty: the usual address.
 fn address(typed: &str) -> Result<Option<String>, String> {
-    let typed = typed.trim().trim_end_matches('/');
-    if typed.is_empty() {
-        return Ok(None);
+    match typed.trim() {
+        "" => Ok(None),
+        typed => address::check(typed).map(Some),
     }
-    let http = typed.starts_with("http://") || typed.starts_with("https://");
-    let host = typed.split_once("://").map_or("", |(_, rest)| rest);
-    if !http || host.is_empty() || host.contains(char::is_whitespace) {
-        return Err("An address begins with http:// or https://".into());
-    }
-    Ok(Some(typed.into()))
 }
 
+/// Whether the own server's key is to be deleted: it belongs to the address that it was
+/// saved with.
 fn provider_options(
     s: &mut Settings,
     provider: Provider,
     new_address: Option<Option<String>>,
     window: Option<usize>,
     finance_consent: Option<bool>,
-) {
+    no_tools: Option<Vec<String>>,
+) -> bool {
     let o = s.providers.entry(provider).or_default();
-    let mut moved = false;
+    let (mut moved, mut forget) = (false, false);
     if let Some(new) = new_address {
         moved = o.address != new;
         o.address = new;
+    }
+    if moved && provider == Provider::Server {
+        forget = std::mem::take(&mut o.key_saved);
+        o.no_tools.clear();
+    }
+    if let Some(no_tools) = no_tools {
+        o.no_tools = no_tools;
     }
     if let Some(window) = window {
         // 0: the usual one.
         o.window = (window > 0).then(|| window.clamp(4096, 131_072));
     }
-    // Another computer: ask again before it sees finance data (02 section 6).
-    if moved && s.is_online(provider) {
+    // Ask again before finance data goes there (02 section 6). Also on this Mac: a model
+    // there may run on Ollama's servers.
+    if moved {
         s.finance_consent.retain(|p| *p != provider);
     }
     if let Some(allowed) = finance_consent {
@@ -131,10 +137,13 @@ fn provider_options(
             s.finance_consent.push(provider);
         }
     }
+    forget
 }
 
 /// Change only what is given. `finance_consent`: whether finance data may be sent there.
+/// `no_tools`: models of the own server that can't use tools.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // the names of the command
 pub async fn set_provider_options<R: Runtime>(
     app: AppHandle<R>,
     base: State<'_, Base>,
@@ -142,11 +151,17 @@ pub async fn set_provider_options<R: Runtime>(
     address: Option<String>,
     window: Option<usize>,
     finance_consent: Option<bool>,
+    no_tools: Option<Vec<String>>,
 ) -> Result<Value, String> {
     let new = address.as_deref().map(self::address).transpose()?;
-    save(&app, &base.settings, |s| {
-        provider_options(s, provider, new, window, finance_consent)
-    })
+    let mut forget = false;
+    let now = save(&app, &base.settings, |s| {
+        forget = provider_options(s, provider, new, window, finance_consent, no_tools)
+    })?;
+    if forget {
+        keys::clear(provider)?;
+    }
+    Ok(now)
 }
 
 /// Into the keychain first: only then the settings say "Saved".
@@ -163,7 +178,13 @@ fn store_key(
     if key.is_empty() || key.contains(char::is_whitespace) {
         return Err("Paste the whole key, without spaces.".into());
     }
-    keychain(provider, key)?;
+    if provider == Provider::Server {
+        let address = file.get().options(provider).address;
+        let address = address.ok_or("Set up the address of your server first.")?;
+        keychain(provider, &keys::bound(&address, key))?;
+    } else {
+        keychain(provider, key)?;
+    }
     file.update(|s| s.providers.entry(provider).or_default().key_saved = true)
 }
 
@@ -375,18 +396,81 @@ mod tests {
         let mut s = Settings::default();
         s.finance_consent = vec![Provider::Ollama, Provider::OpenAI];
         let set = |s: &mut Settings, a: &str| {
-            provider_options(s, Provider::Ollama, Some(address(a).unwrap()), None, None)
+            provider_options(
+                s,
+                Provider::Ollama,
+                Some(address(a).unwrap()),
+                None,
+                None,
+                None,
+            )
         };
-        set(&mut s, "http://127.0.0.1:1/");
-        assert_eq!(s.finance_consent.len(), 2);
         set(&mut s, "http://192.168.1.5:11434");
         assert_eq!(s.finance_consent, vec![Provider::OpenAI]);
-        provider_options(&mut s, Provider::Ollama, None, Some(10), Some(true));
+        provider_options(&mut s, Provider::Ollama, None, Some(10), Some(true), None);
         assert_eq!(s.options(Provider::Ollama).window, Some(4096));
         assert_eq!(s.finance_consent.len(), 2);
         set(&mut s, "");
         assert_eq!(s.options(Provider::Ollama).address, None);
         assert!(address("ollama.local").is_err() && address("http://").is_err());
+    }
+
+    #[test]
+    fn another_server_address_loses_the_yes_and_the_key() {
+        let server = Provider::Server;
+        let mut s = Settings::default();
+        let set = |s: &mut Settings, a: &str, yes| {
+            let new = Some(address(a).unwrap());
+            provider_options(s, server, new, None, yes, None)
+        };
+        assert!(!set(&mut s, "https://a.example/v1", Some(true)));
+        s.providers.entry(server).or_default().key_saved = true;
+        s.providers.entry(server).or_default().no_tools = vec!["m".into()];
+        // The same one, written with a "/" at the end.
+        assert!(!set(&mut s, "https://a.example/v1/", None));
+        assert_eq!(s.finance_consent, [server]);
+        assert!(set(&mut s, "https://b.example/v1", None));
+        assert!(s.finance_consent.is_empty());
+        let now = s.options(server);
+        assert!(!now.key_saved && now.no_tools.is_empty());
+        assert!(address("http://b.example").is_err());
+    }
+
+    /// A yes for one address must not come back for an online model behind another one.
+    #[test]
+    fn a_yes_doesnt_survive_a_move_to_this_mac() {
+        for provider in [Provider::Server, Provider::Ollama] {
+            let mut s = Settings::default();
+            let set = |s: &mut Settings, a: &str, yes| {
+                provider_options(s, provider, Some(address(a).unwrap()), None, yes, None);
+            };
+            set(&mut s, "https://a.example", Some(true));
+            set(&mut s, "http://localhost:11434", None);
+            assert!(s.finance_consent.is_empty(), "{provider:?}");
+        }
+    }
+
+    #[test]
+    fn a_server_key_goes_to_the_keychain_and_nowhere_else() {
+        let (file, dir) = file();
+        let mut kept = None;
+        let never = |_: Provider, _: &str| -> Result<(), String> { panic!("not reached") };
+        assert!(store_key(&file, Provider::Server, "k", never).is_err());
+        let at = |s: &mut Settings| {
+            s.providers.entry(Provider::Server).or_default().address =
+                Some("https://a.example".into());
+        };
+        file.update(at).unwrap();
+        let now = store_key(&file, Provider::Server, "server-key-1", |p, k| {
+            kept = Some((p, k.to_string()));
+            Ok(())
+        })
+        .unwrap();
+        let bound = keys::bound("https://a.example", "server-key-1");
+        assert_eq!(kept, Some((Provider::Server, bound)));
+        let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(!written.contains("server-key-1"));
+        assert!(!for_window(&now).to_string().contains("server-key-1"));
     }
 
     #[test]

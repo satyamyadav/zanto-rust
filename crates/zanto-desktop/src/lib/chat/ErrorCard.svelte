@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import { ipc, type ChatError } from "$lib/ipc";
-  import { assistant, providerName } from "$lib/stores/assistant.svelte";
+  import { assistant, providerName, receiver } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
@@ -13,7 +13,7 @@
   const who = $derived(providerName(error.provider));
   const model = $derived(chat.info?.model ?? assistant.model ?? "");
   const TEXT = $derived({
-    not_running: "Ollama isn't running on this Mac.",
+    not_running: error.provider === "server" ? `zanto can't reach ${who}.` : "Ollama isn't running on this Mac.",
     no_model: `The model ${model} isn't installed any more.`,
     bad_key: `${who} didn't accept your key.`,
     no_credit: `Your ${who} account has no credit left.`,
@@ -21,9 +21,9 @@
     offline: "No internet connection.",
     too_long: "This chat is too long for the model.",
     refused: "The model refused to answer.",
-    timeout: `No answer for ${error.provider === "ollama" ? 5 : 2} minutes.`,
+    timeout: `No answer for ${error.provider === "ollama" || error.provider === "server" ? 5 : 2} minutes.`,
     empty: "The model gave no answer.",
-    needs_consent: `This chat holds finance data. To go on, it would be sent to ${who}.`,
+    needs_consent: `This chat holds finance data. To go on, it would be sent to ${receiver(error.provider)}.`,
     other: "Something went wrong with the model.",
   });
   const ACCOUNT = {
@@ -31,6 +31,8 @@
     anthropic: "https://console.anthropic.com/settings/billing",
     gemini: "https://aistudio.google.com/usage",
     ollama: "https://ollama.com",
+    // A server of the user's own has no account page.
+    server: null,
   };
   const open = (url: string) => ipc.openUrl(url).catch((e) => say(String(e)));
   const AGAIN = ["not_running", "busy", "offline", "too_long", "timeout", "empty", "other"];
@@ -58,13 +60,13 @@
 <div role="alert" class="rounded-lg bg-destructive-soft px-4 py-3 text-destructive-soft-foreground">
   <p class="flex items-start gap-2"><TriangleAlert class="mt-0.5 size-4 shrink-0" />{TEXT[error.code]}</p>
   <div class="mt-2 flex flex-wrap gap-2 text-foreground empty:hidden">
-    {#if error.code === "not_running"}<Button variant="outline" size="sm" onclick={() => open("https://ollama.com")}>Open Ollama</Button>{/if}
+    {#if error.code === "not_running" && error.provider !== "server"}<Button variant="outline" size="sm" onclick={() => open("https://ollama.com")}>Open Ollama</Button>{/if}
     {#if error.code === "bad_key"}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "settings", section: "assistant" })}>Change key</Button>{/if}
-    {#if error.code === "no_credit" && error.provider}<Button variant="outline" size="sm" onclick={() => open(ACCOUNT[error.provider!])}>Open account page</Button>{/if}
+    {#if error.code === "no_credit" && error.provider && ACCOUNT[error.provider]}<Button variant="outline" size="sm" onclick={() => open(ACCOUNT[error.provider!]!)}>Open account page</Button>{/if}
     {#if error.code === "too_long"}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "chat", chatId: null })}>New chat</Button>{/if}
     {#if last && assistant.on && !chat.running}
       {#if error.code === "needs_consent"}
-        <Button size="sm" onclick={allow}>Allow for {who}</Button>
+        <Button size="sm" onclick={allow}>Allow for {receiver(error.provider)}</Button>
         <Button variant="outline" size="sm" onclick={local}>Use the model on this Mac</Button>
         <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "chat", chatId: null })}>New chat</Button>
       {/if}

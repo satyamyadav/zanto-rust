@@ -13,12 +13,16 @@ use zanto_core::models::{
     ModelInfo, ModelRequest, OllamaClient, Provider, OLLAMA_ADDRESS,
 };
 use zanto_core::settings::{Settings, Tuning};
+use zanto_core::{address, keys};
 
 /// `problem` instead of an error, so that the setup can tell "not running" from the rest.
 #[derive(Serialize)]
 pub struct ModelList {
     pub models: Vec<ModelInfo>,
     pub problem: Option<ChatError>,
+    /// Of the address that was asked: what is sent there leaves this Mac.
+    pub online: bool,
+    pub host: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -45,9 +49,39 @@ fn client(
 ) -> Result<Box<dyn ModelClient>, ChatError> {
     match (provider, key.filter(|k| !k.is_empty())) {
         (Provider::Ollama, _) => Ok(Box::new(ollama(settings, address))),
+        (Provider::Server, typed) => {
+            let asked = asked(settings, provider, address);
+            let saved = settings.options(provider);
+            // A saved key goes only to the address it was saved with.
+            let same = asked.is_some() && asked == saved.address;
+            let address = asked.ok_or_else(|| {
+                ChatError::new(ErrorCode::Other, Some(provider), "no server is set up")
+            })?;
+            let key = typed.or_else(|| {
+                let kept = saved.key_saved && same;
+                kept.then(|| keys::read_for(&address)).flatten()
+            });
+            Ok(Box::new(CloudClient::server(&address, key)))
+        }
         (_, Some(key)) => Ok(Box::new(CloudClient::new(provider, key))),
         (_, None) => client_for(settings, provider),
     }
+}
+
+/// The typed address, or the saved one.
+fn asked(settings: &Settings, provider: Provider, typed: Option<&str>) -> Option<String> {
+    let typed = typed.map(|t| t.trim().trim_end_matches('/').to_string());
+    typed.or_else(|| settings.options(provider).address)
+}
+
+/// Nothing is asked at an address that may not be used.
+fn usable(settings: &Settings, provider: Provider, typed: Option<&str>) -> Result<(), String> {
+    if matches!(provider, Provider::Ollama | Provider::Server) {
+        if let Some(address) = asked(settings, provider, typed) {
+            address::check(&address)?;
+        }
+    }
+    Ok(())
 }
 
 async fn listed(client: &dyn ModelClient, provider: Provider) -> Result<Vec<ModelInfo>, ChatError> {
@@ -65,6 +99,13 @@ pub async fn list_models(
     address: Option<String>,
 ) -> Result<ModelList, String> {
     let settings = base.settings.get();
+    usable(&settings, provider, address.as_deref())?;
+    let at = asked(&settings, provider, address.as_deref());
+    let online = match (provider, &at) {
+        (Provider::Ollama | Provider::Server, Some(a)) => !address::is_here(a),
+        _ => settings.is_online(provider),
+    };
+    let host = at.as_deref().and_then(address::host);
     let found = match client(&settings, provider, key, address.as_deref()) {
         Ok(client) => listed(client.as_ref(), provider).await,
         Err(e) => Err(e),
@@ -73,10 +114,14 @@ pub async fn list_models(
         Ok(models) => ModelList {
             models,
             problem: None,
+            online,
+            host,
         },
         Err(problem) => ModelList {
             models: Vec::new(),
             problem: Some(problem),
+            online,
+            host,
         },
     })
 }
@@ -99,7 +144,7 @@ async fn answers(
         }
         Ok((said, called))
     };
-    let wait = Duration::from_secs(if provider == Provider::Ollama {
+    let wait = Duration::from_secs(if matches!(provider, Provider::Ollama | Provider::Server) {
         300
     } else {
         120
@@ -152,6 +197,7 @@ pub async fn test_model(
     address: Option<String>,
 ) -> Result<ModelTest, String> {
     let settings = base.settings.get();
+    usable(&settings, provider, address.as_deref())?;
     let start = Instant::now();
     let mut info = ModelInfo {
         window: Some(usual_window(provider)),
@@ -207,4 +253,24 @@ pub async fn cancel_pull() -> Result<(), String> {
         stop.stop();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_address_is_checked_and_the_saved_one_stands_in() {
+        let mut s = Settings::default();
+        let server = Provider::Server;
+        s.providers.entry(server).or_default().address = Some("http://localhost:1".into());
+        assert_eq!(asked(&s, server, None).unwrap(), "http://localhost:1");
+        assert_eq!(
+            asked(&s, server, Some(" https://a.example/ ")).unwrap(),
+            "https://a.example"
+        );
+        assert!(usable(&s, server, Some("http://a.example")).is_err());
+        assert!(usable(&s, server, Some("https://a.example")).is_ok());
+        assert!(usable(&s, Provider::OpenAI, Some("junk")).is_ok());
+    }
 }

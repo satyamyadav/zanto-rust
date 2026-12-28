@@ -2,7 +2,7 @@
   // "Sort by shop" with the assistant: it fills the table, "Apply" does it, one Undo takes it back.
   import { Button } from "$lib/components/ui/button";
   import { ipc, type Category, type Shop } from "$lib/ipc";
-  import { assistant, providerName } from "$lib/stores/assistant.svelte";
+  import { assistant, receiver } from "$lib/stores/assistant.svelte";
   import { confirm } from "$lib/stores/confirm.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import { undo } from "./act";
@@ -19,7 +19,7 @@
     const { provider } = assistant;
     const settings = await ipc.getSettings();
     if (!provider || !settings.providers[provider].online || settings.financeConsent.includes(provider)) return true;
-    const name = providerName(provider);
+    const name = receiver(provider);
     const yes = await confirm({
       title: `Send finance data to ${name}?`,
       body: "For suggestions it gets the shop names and your category list: no amounts, dates or accounts. Allowing also lets the assistant send finance data when a question needs it. You can change this in Settings > Assistant.",

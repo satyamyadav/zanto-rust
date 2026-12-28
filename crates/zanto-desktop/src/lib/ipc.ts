@@ -480,7 +480,7 @@ export type ActionAnswer<K extends keyof FinanceActions> = { change: number | nu
 // ── The assistant ────────────────────────────────────────────────────────────
 // The same types as in `zanto-core`: `chat/types.rs`, `ask.rs`, `models/mod.rs`.
 
-export type Provider = "ollama" | "anthropic" | "openai" | "gemini";
+export type Provider = "ollama" | "anthropic" | "openai" | "gemini" | "server";
 export type ModelInfo = {
   name: string;
   /** In tokens. null: the provider doesn't say, here and below. */
@@ -726,7 +726,7 @@ export type Settings = Look & {
   /** On without a model: not set up yet. */
   assistant: { on: boolean; provider: Provider | null; model: string | null };
   /** `online`: what is sent there leaves this computer. */
-  providers: Record<Provider, { address: string | null; window: number | null; keySaved: boolean; online: boolean }>;
+  providers: Record<Provider, { address: string | null; window: number | null; keySaved: boolean; online: boolean; host: string | null }>;
   /** Keys that come from the environment: they can't be changed here. */
   envKeys: Provider[];
   /** Online services that may see finance data. */
@@ -835,7 +835,7 @@ export const ipc = {
 
   // `key` and `address`: typed, not saved yet.
   listModels: (provider: Provider, key: string | null = null, address: string | null = null) =>
-    invoke<{ models: ModelInfo[]; problem: ChatError | null }>("list_models", { provider, key, address }),
+    invoke<{ models: ModelInfo[]; problem: ChatError | null; online: boolean; host: string | null }>("list_models", { provider, key, address }),
   testModel: (provider: Provider, model: string, key: string | null = null, address: string | null = null) =>
     invoke<ModelTest>("test_model", { provider, model, key, address }),
   /** Answers when the download has ended. */
@@ -848,7 +848,7 @@ export const ipc = {
   setAssistant: (on: boolean, provider: Provider | null, model: string | null) =>
     invoke<Settings>("set_assistant", { on, provider, model }),
   setTuning: (tuning: Tuning) => invoke<Settings>("set_tuning", { tuning }),
-  setProviderOptions: (provider: Provider, set: { address?: string; window?: number; financeConsent?: boolean }) =>
+  setProviderOptions: (provider: Provider, set: { address?: string; window?: number; financeConsent?: boolean; noTools?: string[] }) =>
     invoke<Settings>("set_provider_options", { provider, ...set }),
   setKey: (provider: Provider, key: string) => invoke<Settings>("set_key", { provider, key }),
   clearKey: (provider: Provider) => invoke<Settings>("clear_key", { provider }),

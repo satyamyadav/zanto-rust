@@ -12,7 +12,7 @@ use crate::ask::{Answer, Ask};
 use crate::models::{
     GenaiTool, GenaiUsage, ModelClient, ModelEvent, ModelRequest, Provider, ToolCall,
 };
-use crate::settings::{SettingsFile, Tuning};
+use crate::settings::{Settings, SettingsFile, Tuning};
 use crate::store::{Store, StoreError};
 use crate::tools::{ToolSet, library};
 use genai::chat::{ChatMessage, ChatRole, ContentPart, MessageContent, ToolResponse};
@@ -31,8 +31,11 @@ pub struct Model<'a> {
     pub tuning: Tuning,
     /// For the consent to send finance data.
     pub settings: &'a SettingsFile,
-    /// Ollama runs it on its own servers.
+    /// The server passes it on: Ollama runs it on its own servers.
     pub remote: bool,
+    /// Where the client sends. If the saved address is another one by now, nothing that
+    /// needs a yes is sent: the yes would be for that other one.
+    pub address: Option<String>,
     pub limits: Limits,
 }
 
@@ -51,14 +54,15 @@ pub struct Limits {
 
 impl Limits {
     pub fn of(provider: Provider) -> Limits {
-        let local = provider == Provider::Ollama;
+        // A model on a computer of the user's own may be slow.
+        let local = matches!(provider, Provider::Ollama | Provider::Server);
         let wait = Duration::from_secs(if local { 300 } else { 120 });
         Limits {
             first_word: wait,
             silence: wait,
             loading: Duration::from_secs(if local { 15 } else { 3600 }),
             retries: [Duration::from_secs(2), Duration::from_secs(6)],
-            rounds: if local { 10 } else { 25 },
+            rounds: if provider == Provider::Ollama { 10 } else { 25 },
         }
     }
 }
@@ -79,6 +83,7 @@ impl<'a> Model<'a> {
             tuning: settings.get().tuning,
             settings,
             remote: false,
+            address: settings.get().options(provider).address,
             limits: Limits::of(provider),
         }
     }
@@ -86,10 +91,16 @@ impl<'a> Model<'a> {
     fn online(&self) -> bool {
         self.remote || self.settings.get().is_online(self.provider)
     }
+
+    fn moved(&self) -> bool {
+        self.settings.get().options(self.provider).address != self.address
+    }
 }
 
 /// Characters of one attached document.
 const MOST_ATTACHED: usize = 30_000;
+/// Bytes of one answer. A server could send without end.
+const LONGEST_ANSWER: usize = 1_000_000;
 /// So many of the latest questions are sent with their pictures.
 const PICTURE_QUESTIONS: usize = 4;
 const SUMMARY_FAILED: &str =
@@ -98,9 +109,13 @@ const NOT_ALLOWED: &str = "the user didn't allow it";
 const ENOUGH: &str = " (Three searches found nothing. Answer now with what you have.)";
 const CONTINUE: &str = "The assistant has been working for a while. Continue?";
 
-/// The question before finance data goes online.
-pub fn consent_question(provider: Provider) -> Ask {
-    let name = provider.label();
+/// The question before finance data goes online. It names who gets it, or the host.
+pub fn consent_question(settings: &Settings, provider: Provider) -> Ask {
+    let name = match provider {
+        // A server on this Mac is asked for only if it passes the data on, which is Ollama.
+        Provider::Server if !settings.is_online(provider) => "Ollama's online service".into(),
+        _ => settings.name_of(provider),
+    };
     Ask::Confirm {
         text: format!(
             "Send finance data to {name}? To answer, the assistant sends the transactions, \
@@ -373,7 +388,11 @@ impl<'a> Run<'a> {
                 return self.stopped(notices);
             }
             if !self.consented().await && self.old_finance {
-                let error = self.error(ErrorCode::NeedsConsent, "");
+                // Not a matter of a yes: that would be for the new address.
+                let error = match self.model.moved() {
+                    true => self.error(ErrorCode::Other, "The address was changed. Try again."),
+                    false => self.error(ErrorCode::NeedsConsent, ""),
+                };
                 return self.failed(error, String::new(), String::new(), notices);
             }
             if self.turn.cancel.stopped() {
@@ -568,8 +587,13 @@ impl<'a> Run<'a> {
     /// Whether what this chat has seen may be sent to the model. Asked before every request.
     async fn consented(&mut self) -> bool {
         let provider = self.model.provider;
-        if !self.turn.flags.saw_finance.load(SeqCst)
-            || !self.model.online()
+        if !self.turn.flags.saw_finance.load(SeqCst) {
+            return true;
+        }
+        if self.model.moved() {
+            return false;
+        }
+        if !self.model.online()
             || self
                 .model
                 .settings
@@ -582,15 +606,18 @@ impl<'a> Run<'a> {
         if self.declined {
             return false;
         }
-        let ask = consent_question(provider);
-        if self.question(ask).await == Some(Answer::Yes) {
-            // If it can't be saved, it counts for this time only.
+        let ask = consent_question(&self.model.settings.get(), provider);
+        // The address may change while the question is open.
+        if self.question(ask).await == Some(Answer::Yes) && !self.model.moved() {
+            // If it can't be saved, it counts for this time only. The file may have another
+            // address by now: another program can have saved it.
             let _ = self.model.settings.update(|s| {
-                if !s.finance_consent.contains(&provider) {
+                let same = s.options(provider).address == self.model.address;
+                if same && !s.finance_consent.contains(&provider) {
                     s.finance_consent.push(provider);
                 }
             });
-            return true;
+            return !self.model.moved();
         }
         self.declined = true;
         false
@@ -798,6 +825,12 @@ impl<'a> Run<'a> {
                 }
                 ModelEvent::ToolCalls(calls) => said.calls.extend(calls),
                 ModelEvent::Done { usage: u } => usage = u,
+            }
+            if said.text.len() + said.thinking.len() > LONGEST_ANSWER {
+                said.broken = Some(Some(
+                    self.error(ErrorCode::Other, "the answer was too long"),
+                ));
+                break;
             }
         }
         (said, usage)

@@ -124,3 +124,39 @@ test("skills: new, write, rename, delete and undo", async ({ page }) => {
   await button(page, "Undo").click();
   await expect(list).toContainText("Tax list");
 });
+
+test("another server on this Mac: address, key, list, test, done", async ({ page }) => {
+  await setup(page);
+  await button(page, /^On this Mac/).click();
+  await button(page, "Another server").click();
+  const address = page.getByLabel("Address");
+  await address.fill("http://models.example.com");
+  await button(page, "Continue").click();
+  await expect(main(page).getByRole("alert")).toContainText("Use https://");
+  await address.fill("http://localhost:1234");
+  await page.getByLabel("Key, if the server wants one").fill("test-key");
+  await button(page, "Continue").click();
+  await expect(main(page)).not.toContainText("counts as online");
+  await button(page, "Use mock-blind").click();
+  await expect(main(page)).toContainText("This model can chat, but can't use your finance data.");
+  await button(page, "Back").click();
+  await expect(main(page)).toContainText("can't see your finances");
+  await button(page, "Use mock-local").click();
+  await expect(main(page)).toContainText("Can use tools: yes");
+  expect((await settings(page)).providers.server.address, "nothing is saved before Done").toBeNull();
+  await button(page, "Done").click();
+  await expect(button(menu(page), "New chat")).toBeVisible();
+  const now = await settings(page);
+  expect(now.assistant).toEqual({ on: true, provider: "server", model: "mock-local" });
+  expect(now.providers.server).toMatchObject({ address: "http://localhost:1234", keySaved: true, online: false });
+  expect(await page.content()).not.toContain("test-key");
+});
+
+test("another server elsewhere is called online, by its host", async ({ page }) => {
+  await setup(page);
+  await button(page, /^On this Mac/).click();
+  await button(page, "Another server").click();
+  await page.getByLabel("Address").fill("https://localhost.evil.com/v1");
+  await button(page, "Continue").click();
+  await expect(main(page)).toContainText("localhost.evil.com is not this Mac, so it counts as online.");
+});

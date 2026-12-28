@@ -20,19 +20,26 @@ fn entry(p: Provider) -> Result<keyring::Entry, String> {
     keyring::Entry::new(service(), p.id()).map_err(|e| e.to_string())
 }
 
-/// None: this provider needs no key.
+/// None: no variable holds its key. The user's own server has its key in the keychain only,
+/// so that it never goes to another address than the one it was saved with.
 fn variable(p: Provider) -> Option<&'static str> {
     match p {
-        Provider::Ollama => None,
+        Provider::Ollama | Provider::Server => None,
         Provider::Anthropic => Some("ANTHROPIC_API_KEY"),
         Provider::OpenAI => Some("OPENAI_API_KEY"),
         Provider::Gemini => Some("GEMINI_API_KEY"),
     }
 }
 
-/// The keychain first.
+/// The keychain first. For the user's own server: `read_for`.
 pub fn read(p: Provider) -> Option<String> {
-    variable(p)?;
+    match p {
+        Provider::Ollama | Provider::Server => None,
+        p => saved(p),
+    }
+}
+
+fn saved(p: Provider) -> Option<String> {
     if let Some(key) = KNOWN.lock().unwrap().get(&p) {
         return Some(key.clone());
     }
@@ -43,6 +50,23 @@ pub fn read(p: Provider) -> Option<String> {
         .or_else(|| from_environment(p))?;
     KNOWN.lock().unwrap().insert(p, key.clone());
     Some(key)
+}
+
+/// The key of the user's own server is saved together with its address, and is read only for
+/// that one: an answer that waited for its turn may still have the address before.
+pub fn bound(address: &str, key: &str) -> String {
+    format!("{address}\n{key}")
+}
+
+pub fn read_for(address: &str) -> Option<String> {
+    let saved = saved(Provider::Server)?;
+    let key = saved.strip_prefix(address)?.strip_prefix('\n')?;
+    Some(key.into())
+}
+
+#[cfg(test)]
+pub(crate) fn known_for_tests(p: Provider, saved: &str) {
+    KNOWN.lock().unwrap().insert(p, saved.into());
 }
 
 /// It can't be deleted in the app.

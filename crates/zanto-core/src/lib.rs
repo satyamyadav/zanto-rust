@@ -3,6 +3,7 @@
 // (the version must match this crate's).
 pub use rusqlite;
 
+pub mod address;
 pub mod ask;
 pub mod chat;
 pub mod context;

@@ -14,8 +14,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use zanto_core::ask::{Answer, Ask, Field, FieldKind, FormPlace};
 use zanto_core::chat::{NextStep, Turn};
 use zanto_core::models::{
-    client_for, usual_window, ChatMessage, GenaiTool, ModelClient, ModelEvent, ModelRequest,
-    OllamaClient, Provider, OLLAMA_ADDRESS,
+    client_for, look, usual_window, ChatMessage, GenaiTool, ModelClient, ModelEvent, ModelRef,
+    ModelRequest, Provider,
 };
 use zanto_core::settings::Settings;
 use zanto_core::tools::{parse, tool, Group, ToolDef, ToolError, ToolResult, ToolSource};
@@ -612,6 +612,9 @@ async fn suggest(
             if let ModelEvent::Text(part) = event.map_err(failed)? {
                 text += &part;
             }
+            if text.len() > 1_000_000 {
+                return Err("The model's answer couldn't be read.".into());
+            }
         }
         let object = text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b);
         let answer: Value = object
@@ -667,16 +670,20 @@ pub async fn suggest_categories(
 }
 
 /// An online service sees shop names only with the user's yes. So does a model that Ollama
-/// runs on its own servers.
+/// runs on its own servers, also when it is asked as a server of the user's own.
 async fn may_see_shops(settings: &Settings, provider: Provider, model: &str) -> Result<(), String> {
     if settings.finance_consent.contains(&provider) {
         return Ok(());
     }
-    let away = settings.is_online(provider) || {
-        let address = settings.options(provider).address;
-        let ollama = OllamaClient::new(address.as_deref().unwrap_or(OLLAMA_ADDRESS));
-        ollama.look(model).await.map_err(|e| e.to_string())?.remote
+    let model = ModelRef {
+        provider,
+        model: model.into(),
     };
+    let away = settings.is_online(provider)
+        || look(settings, &model)
+            .await
+            .map_err(|e| e.to_string())?
+            .remote;
     match away {
         true => Err("Allow this service to see finance data in Settings first.".into()),
         false => Ok(()),
@@ -730,6 +737,24 @@ mod tests {
             .await
             .is_err());
         assert!(shown("not known").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn shops_go_to_an_own_server_only_if_it_is_on_this_mac_and_keeps_them() {
+        let ask = |address: String| async move {
+            let mut settings = Settings::default();
+            let options = settings.providers.entry(Provider::Server).or_default();
+            options.address = Some(address);
+            may_see_shops(&settings, Provider::Server, "m").await
+        };
+        for away in ["http://192.168.1.5:1", "https://localhost.evil.com"] {
+            assert!(ask(away.into()).await.is_err(), "{away}");
+        }
+        let (here, _) = crate::ipc::chats::testing::ollama(r#"{"data":[{"id":"m"}]}"#);
+        assert_eq!(ask(here).await, Ok(()));
+        // Ollama behind the OpenAI API, with a model on its own servers.
+        let (ollama, _) = crate::ipc::chats::testing::ollama(r#"{"remote_host":"x"}"#);
+        assert!(ask(ollama).await.is_err());
     }
 
     #[tokio::test]

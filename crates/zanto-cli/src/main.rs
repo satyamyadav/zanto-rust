@@ -11,7 +11,7 @@ use zanto_core::chat::{
 use zanto_core::context::load_context;
 use zanto_core::models::{
     MEMORY_LIMIT, ModelClient, ModelInfo, ModelRef, OLLAMA_ADDRESS, OllamaClient, Provider,
-    client_for, usual_window,
+    client_for, look, usual_window,
 };
 use zanto_core::permissions::{Access, PermissionGuard};
 use zanto_core::settings::{Settings, SettingsFile, data_dir};
@@ -31,7 +31,7 @@ struct Cli {
     #[arg(short, long, requires = "provider")]
     model: Option<String>,
 
-    /// ollama, anthropic, openai or gemini
+    /// ollama, anthropic, openai, gemini or server (set up in the app)
     #[arg(short, long, requires = "model", value_parser = provider)]
     provider: Option<Provider>,
 
@@ -297,10 +297,10 @@ async fn main() {
     });
     let mut info = ModelInfo::default();
     let mut window = usual_window(model.provider);
-    if let Some(local) = &local {
-        let shown = local.look(&model.model).await;
+    if matches!(model.provider, Provider::Ollama | Provider::Server) {
+        let shown = look(&settings, &model).await;
         info = shown.unwrap_or_else(|e| stop(&e.to_string(), 1));
-        let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
+        let wanted = settings.options(model.provider).window.unwrap_or(window);
         window = wanted
             .clamp(4096, 131_072)
             .min(info.window.unwrap_or(usize::MAX));
@@ -430,6 +430,7 @@ impl Chat {
         );
         model.tuning = self.settings.with_project().tuning;
         model.remote = self.info.remote;
+        model.address = self.settings.options(provider).address;
         let (context, finance) = load_context(&self.settings.context_folders, is_statement);
         if finance {
             turn.flags.set_finance();
