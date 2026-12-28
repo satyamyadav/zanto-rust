@@ -17,6 +17,8 @@ pub(super) enum Outcome {
     Later,
     /// By the answer of the user, or because the balances show that nothing happened.
     LeftOut,
+    /// Name, amount and day of a payment on another page, like in a list of the largest ones.
+    Repeats,
     /// Its numbers are something else, by a rule of `is_no_payment`.
     Other,
     /// Nothing that could be money.
@@ -54,7 +56,12 @@ pub(super) fn numbers(r: &Reader, text: &str) -> Vec<Option<i64>> {
     }
     let mut rest = text.to_string();
     for date in dates_in(text) {
-        rest = rest.replacen(&date, " ", 1);
+        // "3 3.00-" and "1,10" are no dates.
+        let last = date.split_whitespace().last().unwrap_or_default();
+        let last = last.trim_matches(|c: char| !c.is_ascii_digit());
+        if decimals == 0 || fraction_len(last, r.separator) != decimals {
+            rest = rest.replacen(&date, " ", 1);
+        }
     }
     let words: Vec<&str> = rest.split_whitespace().collect();
     let read = |(i, word): (usize, &&str)| {
@@ -433,7 +440,6 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         .collect();
     let together = add_up(&values, &known);
 
-    // For each payment its name, amount and day, for a list of the largest ones.
     let same_as_paid = |i: usize, value: i64| {
         let text = text_of(&table.lines[i]).to_lowercase();
         rows.iter().any(|row| {
@@ -516,7 +522,7 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             let names_sum = is_sum_only(label) || balances::is_plain(label);
             let fits = known.balances.contains(&value) || known.sums.contains(&value);
             if is_named {
-                return names_sum && fits || same_as_paid(i, value);
+                return names_sum && fits;
             }
             fits || so_far[i].contains(&value)
                 || titled.contains(&(label.trim().to_string(), value))
@@ -553,6 +559,12 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             _ if rest.is_empty() && grid.is_header[i] => Outcome::Header,
             _ if rest.is_empty() && own.is_empty() => Outcome::Words,
             _ if rest.is_empty() => Outcome::Fits,
+            _ if rest
+                .iter()
+                .all(|(_, v)| v.is_some_and(|v| same_as_paid(i, v))) =>
+            {
+                Outcome::Repeats
+            }
             _ if !(dated && is_named) && rest.iter().all(|a| is_excused(a)) => Outcome::Other,
             _ => Outcome::Unread {
                 why: quoted(),

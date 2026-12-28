@@ -571,6 +571,18 @@ pub(super) fn read(
         }
     }
     out.is_doubtful |= !unread.is_empty();
+    let again = lines.iter().filter(|l| **l == Outcome::Repeats).count();
+    if again > 0 {
+        let (repeat, are) = if again == 1 {
+            ("repeats", "was")
+        } else {
+            ("repeat", "were")
+        };
+        out.notes.push(format!(
+            "{} {repeat} a payment on another page and {are} left out.",
+            count(again, "line")
+        ));
+    }
     // It may be a payment, and nothing shows that none is missing.
     if !choices.trying && !ends_proven && unread.iter().any(|u| u.2) {
         let lines = unread.iter().filter(|u| u.2);

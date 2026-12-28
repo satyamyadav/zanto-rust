@@ -808,14 +808,13 @@ fn judge(file: &File) -> (Option<String>, String) {
     )
 }
 
+fn number(name: &str, or: u64) -> u64 {
+    let given = std::env::var(name).ok().and_then(|v| v.parse().ok());
+    given.unwrap_or(or)
+}
+
 #[test]
 fn random_layouts_are_never_read_wrong_and_checked() {
-    let number = |name: &str, or: u64| {
-        std::env::var(name)
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(or)
-    };
     let (files, seed) = (number("ZANTO_FILES", 1500), number("ZANTO_SEED", 1));
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong = Vec::new();
@@ -840,5 +839,179 @@ fn random_layouts_are_never_read_wrong_and_checked() {
         "{} of {files}\n{}",
         wrong.len(),
         wrong[..wrong.len().min(number("ZANTO_SHOW", 5) as usize)].join("\n")
+    );
+}
+
+/// What can happen to the line of a payment, or stand beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hurt {
+    /// All of it in one cell.
+    Glued,
+    /// A mark behind each amount: "12.50*".
+    Starred,
+    NoDate,
+    /// It stands below everything else, glued or starred.
+    MovedGlued,
+    MovedStarred,
+    /// The same once more, below or above everything else, or on a page of its own.
+    MoreBelow,
+    MoreBelowStarred,
+    MoreAbove,
+    MoreAboveStarred,
+    MoreOnNextPage,
+}
+use Hurt::*;
+
+const HURTS: [Hurt; 10] = [
+    Glued,
+    Starred,
+    NoDate,
+    MovedGlued,
+    MovedStarred,
+    MoreBelow,
+    MoreBelowStarred,
+    MoreAbove,
+    MoreAboveStarred,
+    MoreOnNextPage,
+];
+
+fn hurt(table: &Table, at: usize, how: Hurt) -> Table {
+    let mut t = table.clone();
+    let mut line = t.lines[at].clone();
+    let (x0, x1) = (line.cells[0].x0, line.cells.last().unwrap().x1);
+    match how {
+        Glued | MovedGlued | MoreBelow | MoreAbove | MoreOnNextPage => {
+            let text = line.cells.iter().map(|c| c.text.as_str());
+            let text = text.filter(|c| !c.is_empty()).collect::<Vec<_>>();
+            let text = text.join(" ");
+            line.cells = vec![Cell { text, x0, x1 }];
+        }
+        NoDate => {
+            let dates = line.cells.iter_mut().filter(|c| is_date(&c.text));
+            dates.for_each(|c| c.text.clear());
+        }
+        _ => {
+            let is = |c: &&mut Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
+            let amounts = line.cells.iter_mut().filter(is);
+            amounts.for_each(|c| c.text.push('*'));
+        }
+    }
+    let (first, last) = (t.lines[0].clone(), t.lines[t.lines.len() - 1].clone());
+    match how {
+        Glued | Starred | NoDate => t.lines[at] = line,
+        MoreAbove | MoreAboveStarred => {
+            for l in t.lines.iter_mut().filter(|l| l.page == first.page) {
+                l.y += 24.0;
+                l.number += 1;
+            }
+            (line.page, line.number, line.y) = (first.page, 1, first.y);
+            t.lines.insert(0, line);
+        }
+        _ => {
+            if [MovedGlued, MovedStarred].contains(&how) {
+                t.lines.remove(at);
+            }
+            let below = last.y + 24.0 * last.size.max(1.0);
+            (line.page, line.number, line.y) = match how {
+                MoreOnNextPage => (last.page + 1, 1, 60.0),
+                _ => (last.page, last.number + 1, below),
+            };
+            t.lines.push(line);
+        }
+    }
+    if t.is_pdf {
+        let lines = t.lines.iter_mut();
+        lines.for_each(|l| l.cells.retain(|c| !c.text.is_empty()));
+    }
+    t.lines.retain(|l| !l.cells.is_empty());
+    t
+}
+
+/// The balances of these files fit. One line of a payment is hurt, or stands there once more: then
+/// the file isn't "checked", or a note says so.
+#[test]
+fn a_hurt_line_is_never_passed_over_in_silence() {
+    let (files, seed) = (number("ZANTO_FILES", 1500) / 2, number("ZANTO_SEED", 1));
+    let mut said: BTreeMap<String, usize> = BTreeMap::new();
+    let mut wrong = Vec::new();
+    for n in 0..files {
+        let mut dice = Dice(((seed << 32) | (n + 1)).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let file = make(&mut dice);
+        let choices = Choices {
+            day_first: Some(file.day_first),
+            decimal: Some(if file.comma { ',' } else { '.' }),
+            year: Some(file.year),
+            ..Choices::default()
+        };
+        let checked = |table: &Table| {
+            let s = read(table, &choices, file.is_card, "USD").ok()?;
+            (s.asks.is_empty() && s.check().status == "verified").then_some(s)
+        };
+        if file.harm != Harm::None || !file.has_balances {
+            continue;
+        }
+        let Some(whole) = checked(&file.table) else {
+            continue;
+        };
+        let rows = |s: &Statement| {
+            let row = |r: &Row| (r.date.clone(), r.amount, r.direction);
+            let mut rows: Vec<_> = s.rows.iter().map(row).collect();
+            rows.sort();
+            rows
+        };
+        let row = &whole.rows[dice.below(whole.rows.len())];
+        let is_it = |l: &Line| (l.page, l.number) == (row.page, row.line);
+        let Some(at) = file.table.lines.iter().position(is_it) else {
+            continue;
+        };
+        if !dates_begin(&file.table.lines[at].cells[0].text) {
+            continue;
+        }
+        for how in HURTS {
+            let table = hurt(&file.table, at, how);
+            // A file that prints no day twice may leave the second one out.
+            let is_twin = |w: &[Row]| {
+                let dates = |r: &Row| {
+                    let is_day = |c: &&String| c.len() > 5 && is_date(c);
+                    r.cells.iter().filter(is_day).count()
+                };
+                let is_other = |r: &Row| r.position != row.position && dates(r) == dates(row);
+                w[0].date == w[1].date && w[0].page == w[1].page && w.iter().all(is_other)
+            };
+            if how == NoDate && !whole.rows.windows(2).any(is_twin) {
+                continue;
+            }
+            let found = checked(&table);
+            let is_silent = |s: &Statement| {
+                let is_more = [
+                    MoreBelow,
+                    MoreBelowStarred,
+                    MoreAbove,
+                    MoreAboveStarred,
+                    MoreOnNextPage,
+                ];
+                (is_more.contains(&how) || rows(s) != rows(&whole))
+                    && !s.notes.iter().any(|n| n != INCOMPLETE_NAMES)
+            };
+            let found = found.filter(is_silent);
+            let what = if found.is_some() { "silent" } else { "said" };
+            *said.entry(format!("{how:?}: {what}")).or_default() += 1;
+            if let Some(s) = found {
+                let lines = table
+                    .lines
+                    .iter()
+                    .map(|l| format!("p{} {}", l.page, text_of(l)));
+                let lines = lines.collect::<Vec<_>>().join("\n");
+                wrong.push(format!("==== file {n} {how:?}\n{lines}\n{:?}", rows(&s)));
+            }
+        }
+    }
+    println!("{said:#?}");
+    let shown = wrong.len().min(number("ZANTO_SHOW", 5) as usize);
+    assert!(
+        wrong.is_empty(),
+        "{} silent\n{}",
+        wrong.len(),
+        wrong[..shown].join("\n")
     );
 }

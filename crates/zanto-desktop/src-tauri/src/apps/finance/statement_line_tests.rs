@@ -617,6 +617,39 @@ Date          Description               Debit    Credit    Balance
 }
 
 #[test]
+fn a_last_payment_without_a_date_is_asked_about_if_the_others_have_one_each() {
+    let text = "Opening balance,,100.00\nDate,Description,Amount\n2026-12-01,Alpha,-10.00\n\
+                2026-12-01,Bravo,-10.00\n,Charlie,-5.00\nClosing balance,,75.00\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.starts_with("ask totalRows"), "{found}");
+    let once_a_day = text.replace("2026-12-01,Bravo", ",Bravo");
+    let found = told("csv", "bank USD", &once_a_day, "{}");
+    assert!(found.starts_with("verified"), "{found}");
+}
+
+#[test]
+fn a_line_that_repeats_a_payment_on_another_page_is_named() {
+    let text = "Opening balance,,100.00\nDate,Description,Amount\n2026-12-01,Alpha,-10.00\n\
+                2026-12-02,Bravo Cafe,-3.00\nClosing balance,,87.00\n2026-12-02 Bravo Cafe 3 3.00-\n";
+    let mut table = csv(text);
+    table.lines[5].page = 2;
+    let notes = |table: &Table| {
+        let s = read(table, &Choices::default(), false, "USD").ok().unwrap();
+        (s.check().status, s.notes.join(" "))
+    };
+    let (status, found) = notes(&table);
+    assert_eq!(status, "verified");
+    assert!(
+        found.contains("1 line repeats a payment on another page"),
+        "{found}"
+    );
+    table.lines[5].page = 1;
+    let (status, found) = notes(&table);
+    assert_eq!(status, "unverified");
+    assert!(found.contains("didn't read 1 line"), "{found}");
+}
+
+#[test]
 fn a_balance_before_its_name_is_understood() {
     let text = "\
 1000.00   Opening balance

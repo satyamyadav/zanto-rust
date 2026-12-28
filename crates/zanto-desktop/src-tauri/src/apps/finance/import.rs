@@ -6,6 +6,7 @@
 use super::statement::{self, check, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use zanto_core::tools::docs::parse_table::{read_table, Table};
 
 /// What the account, its remembered layouts and the user say about a file. Taken from the
@@ -384,7 +385,8 @@ fn account_with_these(
         return Ok(None);
     };
     type Payment = (String, i64, String);
-    let mut there: HashMap<String, HashMap<Payment, usize>> = HashMap::new();
+    // In order: with two such accounts it names the same one each time.
+    let mut there: BTreeMap<String, HashMap<Payment, usize>> = BTreeMap::new();
     let mut found = c.prepare(
         "SELECT a.name, t.transaction_date, t.amount_minor, t.direction
          FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id

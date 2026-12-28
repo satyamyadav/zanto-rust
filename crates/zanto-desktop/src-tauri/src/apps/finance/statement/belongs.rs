@@ -167,7 +167,8 @@ pub(super) fn belonging<'a>(
         *sum += if r.is_total { 0 } else { r.value };
         true
     });
-    if kept.iter().any(|r| r.is_total) && !proof.needs(&kept, &|r| r.is_total) {
+    let is_day_unsure = kept.iter().any(|r| r.is_day_unsure);
+    if kept.iter().any(|r| r.is_total) && (is_day_unsure || !proof.needs(&kept, &|r| r.is_total)) {
         // Between payments it can be one, and the amount beside it wrong.
         let last = kept.iter().rposition(|r| !r.is_total);
         let is_between = |i: usize| last.is_some_and(|last| i < last);

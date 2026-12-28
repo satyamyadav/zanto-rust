@@ -53,6 +53,8 @@ pub(super) struct Raw {
     pub(super) is_total: bool,
     /// Nothing but its missing date says so.
     pub(super) is_undated: bool,
+    /// The other lines have one each, so that of the line above may be wrong for this one.
+    pub(super) is_day_unsure: bool,
     pub(super) is_cancelled: bool,
     /// It stands below the header of another table.
     pub(super) elsewhere: bool,
@@ -511,6 +513,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                                     || is_doubtful
                                     || List("pending").starts(description_cell),
                                 is_undated: false,
+                                is_day_unsure: false,
                                 elsewhere: is_doubtful,
                                 taken_back: TAKEN_BACK.starts(get(Status)),
                                 unclear_type: column == Amount
@@ -608,10 +611,14 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
     // the date of a line without one.
     let printed: Vec<&Raw> = raws.iter().filter(|r| r.dated).collect();
     let is_same = |w: &&[&Raw]| {
-        w[0].at + 1 == w[1].at && w[0].row.page == w[1].row.page && w[0].date == w[1].date
+        let between = &kinds[w[0].at + 1..w[1].at];
+        between.iter().all(|k| matches!(k, Kind::Text))
+            && w[0].row.page == w[1].row.page
+            && w[0].date == w[1].date
     };
     let repeats = printed.windows(2).filter(is_same).count();
-    let blank = raws.iter().filter(|r| !r.dated && !r.is_total).count();
+    let is_blank = |r: &Raw| !r.dated && (!r.is_total || r.is_undated);
+    let blank = raws.iter().filter(|r| is_blank(r)).count();
     if blank > 0 && blank <= repeats {
         let mut next: Vec<Option<String>> = vec![None; raws.len()];
         let mut below = None;
@@ -624,9 +631,11 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
             };
         }
         let mut next = next.into_iter();
-        raws.retain(|raw| {
+        raws.retain_mut(|raw| {
             let is_open = next.next().is_none_or(|n| n.as_ref() != Some(&raw.date));
-            let is_lost = is_open && !raw.dated && !raw.is_total && !raw.not_booked;
+            raw.is_day_unsure = is_open && is_blank(raw) && !raw.not_booked;
+            // One that may be a sum is asked about.
+            let is_lost = raw.is_day_unsure && !raw.is_total;
             if is_lost {
                 kinds[raw.at] = Kind::Unreadable("no date".to_string());
             }
