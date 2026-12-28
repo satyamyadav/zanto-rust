@@ -107,7 +107,7 @@ pub(super) fn belonging<'a>(
         let mut same = kept.iter().filter(|o| is_it(o));
         is_next(r) && r.row.balance.is_some() && same.any(|o| o.row.balance == r.row.balance)
     };
-    let is_repeated = kept.iter().any(|r| is_again(r));
+    let is_repeated = kept.iter().any(is_again);
     if !table.is_pdf
         && kept.iter().any(|r| is_next(r))
         && (is_repeated || proof.adds_up(&kept).is_none())
