@@ -459,6 +459,7 @@ fn changes(rows: &[Row]) -> (bool, usize) {
 pub async fn retry_turn<R: Runtime>(
     app: AppHandle<R>,
     base: State<'_, Base>,
+    picked: State<'_, Picked>,
     chat_id: String,
     changes: Option<String>,
 ) -> Result<Retry, String> {
@@ -506,15 +507,24 @@ pub async fn retry_turn<R: Runtime>(
         attachments: question.attachments,
         ..Default::default()
     };
-    for path in input.attachments.iter().filter_map(|a| a.path.as_ref()) {
-        guard(&base).grant(&chat_id, path.into());
-    }
+    grant_again(&guard(&base), &picked, &chat_id, &input.attachments);
     let turn_id = start(app, chat_id, input, true)?;
     Ok(Retry {
         turn_id: Some(turn_id),
         changes: 0,
         can_undo: true,
     })
+}
+
+/// Only what the user picked since zanto was opened: a restored backup could name any file.
+/// For others the assistant has to ask.
+fn grant_again(guard: &PermissionGuard, picked: &Picked, chat_id: &str, files: &[Attachment]) {
+    let paths = files.iter().filter_map(|a| a.path.as_ref());
+    for path in paths.map(PathBuf::from) {
+        if picked.check_attached(&path).is_ok() {
+            guard.grant(chat_id, path);
+        }
+    }
 }
 
 fn question_position(store: &Store, chat_id: &str, id: i64) -> Result<usize, String> {
@@ -669,6 +679,36 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn try_again_allows_only_files_the_user_picked() {
+        use super::super::files::Purpose;
+        use zanto_core::permissions::Access;
+        use zanto_core::tools::testing::{turn, Script};
+        let dir = tempfile::tempdir().unwrap();
+        let [mine, other] = ["mine.txt", "other.txt"].map(|n| dir.path().join(n));
+        for file in [&mine, &other] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let picked = Picked::default();
+        picked.add(vec![mine.clone()], Purpose::Attach).unwrap();
+        let file = SettingsFile::open(dir.path().join("data/settings.json"));
+        let guard = PermissionGuard::new(Arc::new(file));
+        let saved: Vec<Attachment> = [&mine, &other]
+            .map(|p| serde_json::json!({"path": p, "name": "a", "size": 1, "isImage": false}))
+            .map(|a| serde_json::from_value(a).unwrap())
+            .into();
+        let asked = Script::new([Answer::No]);
+        let turn = turn("1", asked.clone());
+        grant_again(&guard, &picked, &turn.chat_id, &saved);
+        let mut may = Vec::new();
+        for path in [&mine, &other] {
+            let path = path.to_str().unwrap();
+            let read = guard.check(&turn, "read_file", path, Access::Read, None);
+            may.push(read.await.is_ok());
+        }
+        assert_eq!((may, asked.count()), (vec![true, false], 1));
+    }
 
     /// One question with a bank file in a context folder. The paths Ollama was asked for,
     /// and whether the chat has seen finance data.

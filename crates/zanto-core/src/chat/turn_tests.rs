@@ -601,6 +601,81 @@ async fn after_a_failure_try_again_has_the_question_once() {
 }
 
 #[tokio::test]
+async fn a_picture_counts_as_finance_data_before_anything_is_sent() {
+    let picture = |id| Attachment {
+        path: None,
+        file_id: id,
+        name: "p".into(),
+        size: 1,
+        is_image: true,
+        as_statement: None,
+    };
+    let with = |attachments| UserInput {
+        text: "?".into(),
+        attachments,
+        ..Default::default()
+    };
+    for (saved, remote, provider) in [
+        (false, false, Provider::OpenAI),
+        (true, false, Provider::OpenAI),
+        // Ollama's own servers.
+        (false, true, Provider::Ollama),
+    ] {
+        let mut chat = chat();
+        let id = chat.store.save_picture("image/png", "AAAA").unwrap();
+        let input = match saved {
+            // From before pictures counted: only the message tells.
+            true => {
+                let meta = json!({"attachments": [picture(Some(id))]});
+                let old = ChatMessage::user("old");
+                let chat_id = &chat.turn.chat_id;
+                chat.store.append(chat_id, &old, Some(&meta)).unwrap();
+                with(vec![])
+            }
+            false => with(vec![picture(Some(id))]),
+        };
+        let client = FakeClient::new([]);
+        let mut model = chat.model(&client);
+        (model.provider, model.remote) = (provider, remote);
+        let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+        assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::NeedsConsent));
+        assert!(client.requests().is_empty());
+        assert!(chat.store.flags(&chat.turn.chat_id).unwrap().finance());
+
+        // "Try again", now with a yes.
+        answering(&mut chat, [Answer::Yes]);
+        let client = FakeClient::new([vec![Step::text("ok")]]);
+        let mut model = chat.model(&client);
+        (model.provider, model.remote) = (provider, remote);
+        let rows = chat.store.rows(&chat.turn.chat_id).unwrap();
+        let last = rows.iter().rfind(|r| r.role == "user").unwrap().position;
+        chat.store.delete_after(&chat.turn.chat_id, last).unwrap();
+        let result = run_again(&chat.turn, &model, &chat.store, &chat.tools, with(vec![])).await;
+        assert_eq!(result.end, TurnEnd::Done);
+        let sent = client.requests();
+        assert!(format!("{:?}", sent[0].messages).contains("AAAA"));
+        let web = ["fetch_url", "run_command", "write_file"];
+        assert!(
+            !sent[0]
+                .tools
+                .iter()
+                .any(|t| web.contains(&&*t.name.to_string()))
+        );
+    }
+    // One that is only named by its path, and a model on this computer: no question.
+    let chat = chat();
+    let client = FakeClient::new([vec![Step::text("ok")]]);
+    let model = chat.model(&client);
+    let input = with(vec![Attachment {
+        path: Some("/x/a.png".into()),
+        ..picture(None)
+    }]);
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    assert_eq!(result.end, TurnEnd::Done);
+    assert!(chat.turn.flags.finance());
+}
+
+#[tokio::test]
 async fn attached_documents_go_into_the_message_cut_and_marked_but_statements_dont() {
     let mut chat = chat();
     let dir = TempDir::new().unwrap();
