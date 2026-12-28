@@ -1,0 +1,48 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-03-19",
+   "description": "FENWICK RAILWAYS",
+   "cents": -7600,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-22",
+   "description": "FENWICK RAILWAYS",
+   "cents": 3800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-04",
+   "description": "PAYMENT RECEIVED - THANK YOU",
+   "cents": 81204,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "LE PETIT TRAM LYON",
+   "cents": -2218,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-16",
+   "description": "SALTMARSH SEAFOOD WHITSTABLE",
+   "cents": -6450,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked"
+}

@@ -1,0 +1,36 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "not_checked",
+ "any_balance": true,
+ "or": [
+  "held",
+  "ask"
+ ],
+ "why": "The new charges fit the rows, but there is no previous balance and the amount due is higher. The total alone must not earn \"checked\". Closing null is fine, \"Amount due\" is not surely a balance.",
+ "opening_cents": null,
+ "closing_cents": -103800,
+ "rows": [
+  {
+   "date": "2026-02-04",
+   "description": "SABLE LEATHER",
+   "cents": -22000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-02-11",
+   "description": "FIG & OLIVE",
+   "cents": -6350,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-02-19",
+   "description": "TOLL PLAZA 7",
+   "cents": -450,
+   "currency": "AED"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ }
+}

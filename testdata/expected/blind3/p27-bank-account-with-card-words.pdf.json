@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "A bank account, although an advertisement speaks of credit limit, minimum payment and new balance. \"Credit card payment\" is money out.",
+ "opening_cents": 210030,
+ "closing_cents": 172200,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "CREDIT CARD PAYMENT LARKHILL",
+   "cents": -55000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-10",
+   "description": "CREDIT FROM P EXAMPLE",
+   "cents": 20000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-14",
+   "description": "CARD 7781 SAGE & THYME",
+   "cents": -3140,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-30",
+   "description": "DEBIT INTEREST REFUND",
+   "cents": 310,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "statementIs": "bank"
+ }
+}

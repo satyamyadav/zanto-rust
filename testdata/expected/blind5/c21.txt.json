@@ -1,0 +1,50 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 16417310,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "UPI-CHANDRIKA STORES-CHANDRIKA@OKBANK-HDFC0000123-627412345678-UPI",
+   "cents": -45000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-03",
+   "description": "NEFT CR-ICIC0000104-KAVERI SOFTWORKS PVT LTD-ROHAN DESAI-ICICN12026100312",
+   "cents": 8250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "EMI 448812233 CHQ S4488122330211 1026448812",
+   "cents": -1874500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-16",
+   "description": "ATW-512345XXXXXX9921-S1ANPU44-PUNE",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-16",
+   "description": "ATW-512345XXXXXX9921-S1ANPU44-PUNE",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "INTEREST PAID TILL 31-OCT-2026",
+   "cents": 41200,
+   "currency": "INR"
+  }
+ ]
+}

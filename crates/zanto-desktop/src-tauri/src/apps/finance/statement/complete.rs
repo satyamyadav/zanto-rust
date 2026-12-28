@@ -1,7 +1,8 @@
 //! Notices a CSV or Excel file that stops in the middle: a payment at its edge says less than
 //! all the others do.
 
-use super::{cell, is_date, printed, Field, Kind, Line, Raw, MONEY};
+use super::words::BELOW;
+use super::{cell, is_amount, is_date, Field, Kind, Line, Raw, MONEY};
 use std::collections::BTreeMap;
 
 /// Digits or letters at the end: 4 for "02/09/2026", 2 for "2026-09-02" and "1,250.00".
@@ -29,24 +30,6 @@ fn shape(text: &str) -> String {
     text.chars().map(sign).collect()
 }
 
-/// How short lines below a table begin.
-const BELOW: [&str; 14] = [
-    "",
-    "end",
-    "page",
-    "total",
-    "totals",
-    "note",
-    "notes",
-    "generated",
-    "printed",
-    "created",
-    "statement",
-    "copyright",
-    "disclaimer",
-    "thank",
-];
-
 /// The line on which the file is cut off, if it is. `width`: cells of the header.
 pub(super) fn cut_line(
     lines: &[(&Line, Vec<String>)],
@@ -58,8 +41,6 @@ pub(super) fn cut_line(
 ) -> Option<usize> {
     let end = lines.len().checked_sub(1)?;
     let cells = |i: usize| &lines[i].1;
-    let get = |i: usize, field| printed(cell(cells(i), fields.get(&field)));
-    let booked = |i: &usize| raws.iter().any(|r| r.at == *i && !r.not_booked);
     let paid: Vec<usize> = raws.iter().map(|r| r.at).collect();
     let others = |i: usize| paid.iter().copied().filter(move |o| *o != i);
     let first = *paid.first()?;
@@ -78,7 +59,7 @@ pub(super) fn cut_line(
             && cells(i).len() == 1
             && matches!(kinds[i], Kind::Text)
             && (1..5).contains(&words.len())
-            && !BELOW.contains(&words[0].trim_matches(|c: char| !c.is_alphanumeric()))
+            && !BELOW.has(words[0].trim_matches(|c: char| !c.is_alphanumeric()))
             && !begins(i).ends_with(['.', ':', '*'])
     };
     // "Corner shop,114" where the others have "Name,1037,…". An amount can also be a sum.
@@ -104,7 +85,8 @@ pub(super) fn cut_line(
             || others(i).any(is_word_cut)
             || others(i).any(|o| has_alike(i, o))
             || is_name(i)
-            || cells(i).iter().any(|c| is_date(c))
+            // "6.11" is an amount.
+            || cells(i).iter().any(|c| is_date(c) && !is_amount(c))
             // The rest of a name, or half a payment: all the other lines are whole.
             || begins(i).is_empty() && (first..i).all(|j| cells(j).len() >= width)
     };
@@ -117,19 +99,6 @@ pub(super) fn cut_line(
     };
     if is_short(end) && is_payment(end) && (paid.contains(&end) || follows(end)) {
         return Some(end);
-    }
-
-    // No balance, where every other payment has one.
-    let has_balance = |i: usize| !get(i, Field::Balance).is_empty();
-    let is_alone = |i: usize| {
-        let rest: Vec<usize> = others(i).filter(booked).collect();
-        booked(&i) && !has_balance(i) && rest.len() > 1 && rest.into_iter().all(has_balance)
-    };
-    if let Some(i) = [end, first]
-        .into_iter()
-        .find(|i| paid.contains(i) && is_alone(*i))
-    {
-        return Some(i);
     }
 
     // "21" or "02/09/20" in the last cell, where all the others go on. A cut balance is noticed
@@ -147,7 +116,9 @@ pub(super) fn cut_line(
         .filter(|c| !c.is_empty())
         .collect();
     let is_day = rest.iter().all(|c| is_date(c) && c.len() >= 8);
-    let goes_on = |c: &&str| tail(c) > tail(own) || parts(c) > parts(own);
+    // 45 is whole where another line says 120.
+    let goes_on =
+        |c: &&str| (is_day || parts(c) > 0) && (tail(c) > tail(own) || parts(c) > parts(own));
     // One bank writes 100 for 100.00: a few others say nothing.
     let enough = if is_day { 1 } else { 3 };
     let is_cut = rest.len() >= enough && rest.iter().all(goes_on);

@@ -1,0 +1,70 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": -120673,
+ "closing_cents": -49576,
+ "rows": [
+  {
+   "date": "2026-06-02",
+   "description": "Payment Thank You - Web",
+   "cents": 120673,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-11",
+   "description": "THISTLEDOWN LINENS 800-555-0133 VT",
+   "cents": 5000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-20",
+   "description": "THISTLEDOWN LINENS 800-555-0133 VT",
+   "cents": -15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-31",
+   "description": "ORCHARD PASS TOLLS 06/01-06/30",
+   "cents": -2400,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-07",
+   "description": "MERCADO SAN TELMO BUENOS AIRES",
+   "cents": -5455,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-15",
+   "description": "GULLWING TIRES #410 SAVANNAH GA",
+   "cents": -20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-09",
+   "description": "ATM CASH ADVANCE 12 BAY ST",
+   "cents": -10000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-09",
+   "description": "CASH ADVANCE FEE",
+   "cents": -1000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-18",
+   "description": "PURCHASE INTEREST CHARGE",
+   "cents": -502,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-18",
+   "description": "CASH ADVANCE INTEREST CHARGE",
+   "cents": -219,
+   "currency": "USD"
+  }
+ ]
+}

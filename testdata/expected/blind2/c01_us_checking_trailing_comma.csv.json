@@ -1,0 +1,107 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "newest first, 7 header names but 8 fields a row; two real identical coffees the same day",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-02-05",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -11200,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-06",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -253,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-07",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -2591,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-11",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -8208,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-14",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -485,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-14",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -485,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-15",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -22484,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-17",
+   "description": "7 PINES DINER",
+   "cents": -1175,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-18",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 260505,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-18",
+   "description": "CHECK 1042",
+   "cents": -59965,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-21",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -5211,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -19195,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-27",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -7815,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-27",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 25784,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-28",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -409,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-02",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -5822,
+   "currency": "USD"
+  }
+ ]
+}

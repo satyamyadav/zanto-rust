@@ -1,0 +1,45 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held",
+  "refused"
+ ],
+ "why": "A UK file opened on a US computer: days up to 12 became real dates with day and month swapped (2 April is stored as 4 February), the others stayed text. The right dates, a question or holding it are good; February, July and November dates without a word are wrong.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "Fennel Deli",
+   "cents": -1500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "Rent Mews House",
+   "cents": -70000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-11",
+   "description": "Transfer from L Example",
+   "cents": 25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-16",
+   "description": "Fennel Deli",
+   "cents": -2150,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-28",
+   "description": "Wages Heron Ltd",
+   "cents": 160000,
+   "currency": "GBP"
+  }
+ ]
+}

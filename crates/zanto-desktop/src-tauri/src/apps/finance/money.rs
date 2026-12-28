@@ -94,6 +94,14 @@ pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<Option
 /// Parse one signed amount. Money out is negative: `-5`, `5-`, `(5)`, `$-5`, `5 Dr`.
 pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64, String> {
     let bad = || format!("\"{}\" is not a readable amount", s.trim());
+    // "1,234.00(Dr)"
+    let plain = s.trim_end().strip_suffix(')').and_then(|t| {
+        let (number, mark) = t.rsplit_once('(')?;
+        ["CR", "DR"]
+            .contains(&mark.trim().to_uppercase().as_str())
+            .then(|| format!("{number} {mark}"))
+    });
+    let s = plain.as_deref().unwrap_or(s);
     let first = s.find(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let last = s.rfind(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let (mut before, body, after) = (&s[..first], &s[first..=last], &s[last + 1..]);
@@ -106,6 +114,9 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
             bare_fraction = true;
         }
     }
+
+    // "$20.11 ⧫" can be paid over time. Other signs can say that it isn't paid at all.
+    let after = after.trim_end_matches('⧫');
 
     // Around the digits only signs, brackets, a currency and CR/DR may appear.
     let (mut minus, mut open, mut close, mut plus) = (0, 0, 0, 0);
@@ -154,7 +165,7 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
     };
     if fraction.len() > decimals as usize {
         return Err(format!(
-            "\"{}\" has more decimals than the currency allows",
+            "\"{}\" has too many digits after the decimal sign",
             s.trim()
         ));
     }
@@ -195,25 +206,40 @@ pub(super) fn valid_date(s: &str) -> Result<String, String> {
     }
 }
 
+/// 12 for "dec" and "december".
+pub(super) fn month_named(word: &str) -> Option<u32> {
+    let at = "janfebmaraprmayjunjulaugsepoctnovdec".find(word.get(..3)?)?;
+    (at % 3 == 0).then_some(at as u32 / 3 + 1)
+}
+
 /// Parse a statement date into `YYYY-MM-DD`. A time after the date is ignored.
 /// Dates without a year are not read.
 pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
-    const MONTHS: &str = "janfebmaraprmayjunjulaugsepoctnovdec";
     let s = match s.find(':') {
         Some(i) => s[..i]
             .trim_end_matches(|c: char| c.is_ascii_digit())
             .trim_end_matches(['T', ' ']),
         None => s,
     };
+    // "11/02/26*" is the day it was booked.
+    let s = s.trim_end().trim_end_matches('*');
     let mut parts: Vec<String> = Vec::new();
     let mut previous = ' ';
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
             let joins =
                 previous.is_ascii_alphanumeric() && previous.is_ascii_digit() == c.is_ascii_digit();
+            // "2nd Oct"
+            let is_ordinal = |p: &String| ["st", "nd", "rd", "th"].contains(&p.as_str());
+            if !joins && parts.len() > 1 && parts.last().is_some_and(is_ordinal) {
+                parts.pop();
+            }
             match parts.last_mut() {
                 Some(p) if joins => p.push(c.to_ascii_lowercase()),
                 _ => parts.push(c.to_ascii_lowercase().to_string()),
+            }
+            if parts.len() > 3 {
+                return None;
             }
         } else if !matches!(c, '-' | '/' | '.' | ',' | ' ') {
             return None;
@@ -236,8 +262,7 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
         (c, b, a)
     };
     let month: u32 = if named(m) {
-        let at = MONTHS.find(m.get(..3)?).filter(|i| i % 3 == 0)?;
-        at as u32 / 3 + 1
+        month_named(m)?
     } else {
         m.parse().ok()?
     };
@@ -343,6 +368,7 @@ mod tests {
             ("12.50 CR", 1250),
             ("12.50 Dr", -1250),
             ("12.50DR", -1250),
+            ("$12.50 ⧫", 1250),
             ("AED 12.5", 1250),
             ("Rs.50", 5000),
             ("₹ .50", 50),
@@ -371,6 +397,7 @@ mod tests {
             "(12.50",
             "(-5)",
             "-5 CR",
+            "12.50*",
             "--5",
             "Page 3 of 9",
             "2026-12-01",
@@ -423,6 +450,9 @@ mod tests {
             "2026/12/01",
             "2026-12-01T00:00:00",
             "2026-12-01 10:30",
+            "1st Dec 2026",
+            "December 1st, 2026",
+            "01/12/26*",
         ] {
             assert_eq!(
                 parse_date(text, true).as_deref(),

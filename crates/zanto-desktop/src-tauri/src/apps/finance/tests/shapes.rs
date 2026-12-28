@@ -121,7 +121,8 @@ fn full() -> Finance {
     );
     let goal = json!({ "name": "Trip", "kind": "savings", "accountId": bank, "target": 100_000, "targetDate": "2099-01-01" });
     act(&f, "save_goal", goal);
-    import(&f.1, bank, BROKEN, json!({}));
+    let unread = format!("{BROKEN}Rounding,0.40\n");
+    import(&f.1, bank, &unread, json!({}));
     f
 }
 
@@ -204,8 +205,8 @@ fn a_read_file_has_the_shape_the_window_expects() {
     };
     assert_eq!(
         keys(&answer),
-        "account amountColumns asks choices columns currency file imported layoutId otherCurrencies problem \
-         result sameDay sample suggestedAccountId takenBackRows totalRows unclearAmount unsignedRow unusedColumns"
+        "account amountColumns asks choices columns currency dateOrders feeRow file imported kinds layoutId looksLike otherCurrencies problem \
+         result sameDay sameIn sample suggestedAccountId takenBackRows totalRows unclearAmount unsignedRow unusedColumns"
     );
     assert_eq!(
         keys(&answer["result"]),

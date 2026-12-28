@@ -1,0 +1,7 @@
+Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split,Money Out,Money In
+tx_0000A0f,02/10/2025,09:10:22,Card payment,Corner Cup Cafe,☕,Eating out,-3.40,GBP,-3.40,GBP,,"1 Made Up Lane, Town",,CORNER CUP CAFE,,-3.40,
+tx_0000A1f,05/10/2025,09:11:22,Card payment,Taverna Inventada,☕,Eating out,-21.54,GBP,-24.90,EUR,,"1 Made Up Lane, Town",,TAVERNA INVENTADA,,-21.54,
+tx_0000A2f,05/10/2025,09:12:22,Card payment,Pot transfer,☕,Eating out,-100.00,GBP,-100.00,GBP,,"1 Made Up Lane, Town",,POT TRANSFER,,-100.00,
+tx_0000A3f,09/10/2025,09:13:22,Card payment,A Pellworth,☕,Eating out,42.50,GBP,42.50,GBP,,"1 Made Up Lane, Town",,A PELLWORTH,,,42.50
+tx_0000A4f,12/10/2025,09:14:22,Card payment,Kaffehaus Muster,☕,Eating out,-8.71,GBP,-10.00,EUR,,"1 Made Up Lane, Town",,KAFFEHAUS MUSTER,,-8.71,
+tx_0000A5f,27/10/2025,09:15:22,Card payment,Wren & Sons,☕,Eating out,1880.00,GBP,1880.00,GBP,,"1 Made Up Lane, Town",,WREN & SONS,,,1880.00

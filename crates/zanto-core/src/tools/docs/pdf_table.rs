@@ -171,7 +171,17 @@ fn read(bytes: &[u8], password: Option<&str>) -> Result<Vec<Line>, ReadError> {
             "This PDF has no text. Ask your bank's website for the CSV or Excel file.".to_string(),
         ));
     }
-    Ok(lines(glyphs.all))
+    Ok(lines(readable(glyphs.all)))
+}
+
+/// Some banks print hidden words for screen readers, like "blank." in an empty column. Nobody
+/// can read text that is much smaller than the rest.
+fn readable(mut glyphs: Vec<Glyph>) -> Vec<Glyph> {
+    let mut sizes: Vec<f64> = glyphs.iter().map(|g| g.size).collect();
+    sizes.sort_by(f64::total_cmp);
+    let usual = sizes.get(sizes.len() / 2).copied().unwrap_or(0.0);
+    glyphs.retain(|g| 3.0 * g.size >= usual);
+    glyphs
 }
 
 /// Fonts list letter widths as `first [w w w]` or `first last w`. pdf-extract 0.12
@@ -313,9 +323,18 @@ fn is_right_to_left(c: char) -> bool {
 /// One glyph can stand for several letters. From left to right they are the wrong way round,
 /// like the glyphs around them.
 fn as_printed(glyph: &str) -> String {
-    match glyph.contains(is_right_to_left) {
-        true => glyph.chars().rev().collect(),
-        false => glyph.to_string(),
+    // Two or three letters that a font draws as one.
+    const JOINED: [&str; 7] = ["ff", "fi", "fl", "ffi", "ffl", "st", "st"];
+    let letters: String = glyph
+        .chars()
+        .map(|c| match c {
+            '\u{FB00}'..='\u{FB06}' => JOINED[c as usize - 0xFB00].to_string(),
+            c => c.to_string(),
+        })
+        .collect();
+    match letters.contains(is_right_to_left) {
+        true => letters.chars().rev().collect(),
+        false => letters,
     }
 }
 
@@ -441,6 +460,15 @@ mod tests {
             .chain(word("Total 11", 0.3, 10.0))
             .collect();
         assert_eq!(texts(glyphs), [vec!["Total 11"]]);
+    }
+
+    #[test]
+    fn letters_drawn_as_one_are_read_as_letters() {
+        let printed = "O\u{FB03}ce \u{FB01}ve \u{FB02}at \u{FB00} \u{FB04} \u{FB06}op";
+        assert_eq!(
+            texts(word(printed, 0.0, 10.0)),
+            [["Office five flat ff ffl stop"]]
+        );
     }
 
     #[test]

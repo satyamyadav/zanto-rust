@@ -1,0 +1,43 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 241420,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "Bakker Zonneveld",
+   "cents": -1235,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "Stichting Waterrand",
+   "cents": 210000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "Kosten BetaalPakket",
+   "cents": -355,
+   "currency": "EUR"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "mark": 5,
+   "amount": 6,
+   "balance": 9
+  },
+  "decimal": ","
+ },
+ "then": "checked"
+}

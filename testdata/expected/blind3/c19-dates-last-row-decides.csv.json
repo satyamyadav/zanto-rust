@@ -1,0 +1,43 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Only 25/10/26 shows that the day comes first. No currency in the file: it must be asked or chosen by the user.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-03",
+   "description": "Cafe Lumen",
+   "cents": -1250,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-05-04",
+   "description": "Transfer in",
+   "cents": 20000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-06-07",
+   "description": "Bookshop Arc",
+   "cents": -3420,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "Cafe Lumen",
+   "cents": -1100,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-25",
+   "description": "Phone bill",
+   "cents": -2500,
+   "currency": "EUR"
+  }
+ ]
+}

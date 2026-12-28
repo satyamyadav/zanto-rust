@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "why": "must be told: two dates per row; either accepted",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-03-15",
+   "description": "SKYBRIDGE AIR 5262178834512",
+   "cents": -28940,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-20",
+   "description": "VELLUM BOOKS",
+   "cents": 1599,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-27",
+   "description": "PINE & RYE DINER",
+   "cents": -4890,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-29",
+   "description": "Payment Thank You-Mobile",
+   "cents": 41022,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-02",
+   "description": "VELLUM BOOKS",
+   "cents": -3210,
+   "currency": "USD"
+  }
+ ]
+}

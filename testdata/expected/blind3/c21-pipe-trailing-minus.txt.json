@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "why": "Minus after the number, account starts overdrawn, separator |.",
+ "opening_cents": -45000,
+ "closing_cents": 121150,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "Klinik Rosental",
+   "cents": -23050,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "Lohn Maerz",
+   "cents": 198000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-03-11",
+   "description": "Strom",
+   "cents": -8800,
+   "currency": "EUR"
+  }
+ ]
+}

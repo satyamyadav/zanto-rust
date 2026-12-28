@@ -171,10 +171,10 @@ fn rows(ds: &DataStore, query: &str) -> String {
 }
 
 #[test]
-fn version_1_becomes_version_2_with_the_same_balances() {
+fn version_1_becomes_the_newest_one_with_the_same_balances() {
     let (_, ds, dir) = version_1();
     open(&ds).unwrap();
-    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "2");
+    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "3");
 
     // What today's code of version 1 showed for this data.
     let balances = ds.with_conn(|c| balances(c, "/ws", "2026-12-27")).unwrap();
@@ -268,10 +268,65 @@ fn the_updated_tables_are_those_of_a_new_database() {
                   WHERE m.name LIKE '%fin_%' ORDER BY m.name, p.cid";
     let (_, new, _dir) = app_and_store();
     open(&new).unwrap();
-    for old in [version_1(), old_database(OLD_DATA), old_database("")] {
+    for old in [
+        version_2(),
+        version_1(),
+        old_database(OLD_DATA),
+        old_database(""),
+    ] {
         open(&old.1).unwrap();
         assert_eq!(rows(&old.1, tables), rows(&new, tables));
     }
+}
+
+/// A database of version 2: the newest one without what version 3 added.
+fn version_2() -> (FinanceApp, DataStore, TempDir) {
+    let (_, ds, dir) = version_1();
+    open(&ds).unwrap();
+    drop(ds);
+    let file = dir.path().join("test.db");
+    // Without the triggers of the app, which know the new columns.
+    Connection::open(&file)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE fin_statements DROP COLUMN notes_json;
+             ALTER TABLE fin_statements DROP COLUMN is_doubtful;
+             UPDATE fin_schema SET version = 2;
+             INSERT INTO fin_operations (id, workspace, label, made_by, created_at) VALUES (1, '/ws', 'Imported savings-november.csv', 'user', 0);
+             INSERT INTO fin_changes (operation_id, table_name, row_id, after_json)
+                SELECT 1, 'fin_statements', id, json_object('id', id, 'workspace', workspace, 'account_id', account_id,
+                    'file_name', file_name, 'file_sha256', file_sha256, 'period_start', period_start, 'period_end', period_end,
+                    'opening_minor', opening_minor, 'closing_minor', closing_minor, 'status', status, 'created_at', created_at, 'checked_at', checked_at)
+                FROM fin_statements WHERE id = 4;",
+        )
+        .unwrap();
+    for name in copies(&dir) {
+        std::fs::remove_file(dir.path().join(name)).unwrap();
+    }
+    let ds = DataStore::open_at(&file, "/ws").unwrap();
+    (FinanceApp::default(), ds, dir)
+}
+
+#[test]
+fn a_held_statement_of_version_2_is_in_doubt_and_its_import_can_be_undone() {
+    let f = version_2();
+    let payments = "SELECT * FROM fin_transactions ORDER BY id";
+    let before = rows(&f.1, payments);
+    let statement = ask(&f, "statement", json!({ "id": 4 }));
+    assert!(statement["notes"][0]
+        .as_str()
+        .unwrap()
+        .contains("older zanto"));
+    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "3");
+    assert_eq!(rows(&f.1, payments), before);
+    assert_eq!(copies(&f.2).len(), 1);
+    let doubtful = "SELECT id, is_doubtful, status FROM fin_statements ORDER BY id";
+    assert_eq!(
+        rows(&f.1, doubtful),
+        "1|0|verified\n2|0|verified\n3|0|unverified\n4|1|held"
+    );
+    act(&f, "undo", json!({ "ids": [1] }));
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_statements"), "3");
 }
 
 #[test]
@@ -297,7 +352,7 @@ fn data_of_a_newer_zanto_is_refused_unchanged() {
     let (app, ds, dir) = version_1();
     open(&ds).unwrap();
     ds.with_conn(|c| {
-        c.execute_batch("UPDATE fin_schema SET version = 3; PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute_batch("UPDATE fin_schema SET version = 4; PRAGMA wal_checkpoint(TRUNCATE)")
     })
     .unwrap();
     drop(ds);

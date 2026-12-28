@@ -1,0 +1,71 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 6712040,
+ "closing_cents": 16337200,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "UPI-GOKUL DAIRY-GOKULDAIRY@OKSBI-SBIN0000456-627412340001-MILK SEPT",
+   "cents": -184000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-01",
+   "description": "UPI-ANVI KELKAR-ANVIK@OKAXIS-UTIB0000011-627455511122-UPI",
+   "cents": -50000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-01",
+   "description": "UPI-ANVI KELKAR-ANVIK@OKAXIS-UTIB0000011-627455511123-UPI",
+   "cents": -50000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "ACH D- TRISHUL MUTUAL FUND-0000X9911",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-07",
+   "description": "NEFT CR-CITI0100000-ORCHID ANALYTICS INDIA PVT LTD-BALADITYA KOLHE-CITIN2660012",
+   "cents": 13250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-11",
+   "description": "POS 416021XXXXXX8812 MEGA MART 11-10-26",
+   "cents": -321950,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-18",
+   "description": "NWD-416021XXXXXX8812-B1234500-NASHIK",
+   "cents": -800000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-22",
+   "description": "IMPS-629511223344-SUHAS VAIDYA-ICIC-XXXXXXXX1122-RENT 12,500.00",
+   "cents": -1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-26",
+   "description": ".IMPS P2P 629511223344#22/10/2026 261026-MIR2629911223",
+   "cents": -590,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "INTEREST PAID TILL 31-OCT-2026",
+   "cents": 31700,
+   "currency": "INR"
+  }
+ ]
+}

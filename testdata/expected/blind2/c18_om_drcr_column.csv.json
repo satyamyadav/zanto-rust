@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "OMR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "D/C in its own column, 2025/07/01 dates",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-07-01",
+   "description": "MOBILE TOPUP SAWTNET",
+   "cents": -5000,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-07-06",
+   "description": "CHQ DEP 000981",
+   "cents": 350250,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-07-13",
+   "description": "POS SHAMAL PHARMACY",
+   "cents": -7825,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-07-22",
+   "description": "TRF TO SAMPLEKHAN",
+   "cents": -120000,
+   "currency": "OMR"
+  }
+ ]
+}

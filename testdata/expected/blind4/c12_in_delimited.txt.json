@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 18048255,
+ "rows": [
+  {
+   "date": "2026-04-01",
+   "description": "UPI-MEHUL TEA STALL-MEHULTEA@OKBANK-UTIB0000000-609112345678-CHAI 20",
+   "cents": -2000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-03",
+   "description": "NEFT CR-SBIN0000001-VINDHYA TEXTILES PVT LTD-ISHAAN KOTWAL-SBINN52026040312345678",
+   "cents": 8425000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-05",
+   "description": "EMI 45671234 CHQ S45671234123 0426",
+   "cents": -1845000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "ATW-000000XXXXXX1111-S1ANPU12-PUNE",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-18",
+   "description": "POS 000000XXXXXX1111 KESAR SWEETS",
+   "cents": -125000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-30",
+   "description": "CREDIT INTEREST CAPITALISED",
+   "cents": 61200,
+   "currency": "INR"
+  }
+ ]
+}

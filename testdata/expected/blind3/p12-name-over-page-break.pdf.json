@@ -1,0 +1,179 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "short_name_needs_note": true,
+ "why": "The third line of a name is alone on top of page 2 and holds an amount. It belongs to the payment on page 1. A short name with a note is tolerable.",
+ "opening_cents": 99000,
+ "closing_cents": 78285,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "Tram ticket zone 1",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "Tram ticket zone 2",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-04",
+   "description": "Tram ticket zone 3",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "Tram ticket zone 4",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "Tram ticket zone 1",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-07",
+   "description": "Tram ticket zone 2",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "Tram ticket zone 3",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "Tram ticket zone 4",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-10",
+   "description": "Tram ticket zone 1",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-11",
+   "description": "Tram ticket zone 2",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "Tram ticket zone 3",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "Tram ticket zone 4",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-14",
+   "description": "Tram ticket zone 1",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-15",
+   "description": "Tram ticket zone 2",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-16",
+   "description": "Tram ticket zone 3",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-17",
+   "description": "Tram ticket zone 4",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-18",
+   "description": "Tram ticket zone 1",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "Tram ticket zone 2",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "Tram ticket zone 3",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-21",
+   "description": "Tram ticket zone 4",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-22",
+   "description": "Tram ticket zone 1",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-23",
+   "description": "Tram ticket zone 2",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "Tram ticket zone 3",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-25",
+   "description": "Tram ticket zone 4",
+   "cents": -270,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-26",
+   "description": "Tram ticket zone 1",
+   "cents": -250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-27",
+   "description": "Tram ticket zone 2",
+   "cents": -260,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-28",
+   "description": "Transfer to Hollyhock Housing Association November ground rent 1,140.00 agreed",
+   "cents": -14000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-29",
+   "description": "Interest",
+   "cents": 35,
+   "currency": "GBP"
+  }
+ ]
+}

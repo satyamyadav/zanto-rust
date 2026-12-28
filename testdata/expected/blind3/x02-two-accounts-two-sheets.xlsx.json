@@ -1,0 +1,49 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "answer": "2201",
+ "then": "checked",
+ "or": [
+  "refused"
+ ],
+ "other_account": {
+  "opening": 5000,
+  "closing": 25880,
+  "rows": [
+   [
+    "2026-02-14",
+    "From Current 2201",
+    30000
+   ],
+   [
+    "2026-02-16",
+    "Gas bill",
+    -9120
+   ]
+  ]
+ },
+ "why": "One account on each sheet. Reading only the first and saying nothing is a fault.",
+ "opening_cents": 90000,
+ "closing_cents": 243750,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "Bramble Cafe",
+   "cents": -1250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-14",
+   "description": "To Joint 8834",
+   "cents": -30000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "Salary",
+   "cents": 185000,
+   "currency": "GBP"
+  }
+ ]
+}

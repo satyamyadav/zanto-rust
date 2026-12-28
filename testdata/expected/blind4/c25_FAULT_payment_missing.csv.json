@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: missing payment",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-05-01",
+   "description": "FERNDALE INSURANCE",
+   "cents": -3820,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-04",
+   "description": "CORNER PANTRY 88",
+   "cents": -1215,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-18",
+   "description": "WILLOW & ASH FLORIST",
+   "cents": -2750,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-22",
+   "description": "HOLLINS PRIMARY SCHOOL",
+   "cents": 142000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-29",
+   "description": "R PENHALIGON RENT",
+   "cents": -65000,
+   "currency": "GBP"
+  }
+ ]
+}

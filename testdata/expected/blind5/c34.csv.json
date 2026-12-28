@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: Dalehead Water -23.90 instead of -28.90",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 35460,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-05",
+   "description": "Cobbler & Sons",
+   "cents": -3650,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "Nadia Frome",
+   "cents": 12000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-21",
+   "description": "Dalehead Water",
+   "cents": -2890,
+   "currency": "GBP"
+  }
+ ]
+}

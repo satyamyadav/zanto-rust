@@ -1,0 +1,120 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: page 2 of 3 missing; rows 12-17 are gone",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 188042,
+ "closing_cents": 231444,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2025-12-18",
+   "description": "Blue Finch Cafe 12/17 Denver CO Card 5512",
+   "cents": -1245,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-19",
+   "description": "Zelle Payment From Rupert Oxley 27411200981",
+   "cents": 4000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "Card Purchase 12/20 Alpine Gear 800-555-0190 CO Card 5512",
+   "cents": -15999,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "Card Purchase With Pin 12/21 Tamarack Foods Denver CO Card 5512",
+   "cents": -9120,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-24",
+   "description": "Orig CO Name:Brindle Software Orig ID:1911000112 Desc Date:Dec 24 CO Entry Descr:Payroll Sec:PPD Trace#:091000012345678 Eed:251224 Ind ID:EMP00412 Ind Name:Tarrant Wilhelmina",
+   "cents": 231588,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-26",
+   "description": "12/26 Online Transfer To Sav ...8841 Transaction#: 19882200113",
+   "cents": -50000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-29",
+   "description": "Card Purchase 12/27 Streamhollow 866-555-0144 CA Card 5512",
+   "cents": -1549,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-29",
+   "description": "ATM Withdrawal 12/28 500 16th St Denver CO Card 5512",
+   "cents": -8000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "Card Purchase Return 12/30 Alpine Gear 800-555-0190 CO Card 5512",
+   "cents": 15999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Check # 318",
+   "cents": -90000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Front Range Energy Web Pay 7788120 Web ID: 1840000112",
+   "cents": -11874,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "Card Purchase 01/03 Paper Lantern Denver CO Card 5512",
+   "cents": -3311,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "Card Purchase 01/03 Paper Lantern Denver CO Card 5512",
+   "cents": -3311,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "Zelle Payment To Imogen Farrow Jpm99b0Xq71",
+   "cents": -2500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-12",
+   "description": "Remote Online Deposit 1",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-14",
+   "description": "Payment To Chase Card Ending IN 0911 01/14",
+   "cents": -41277,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-16",
+   "description": "Interest Payment",
+   "cents": 1,
+   "currency": "USD"
+  }
+ ]
+}

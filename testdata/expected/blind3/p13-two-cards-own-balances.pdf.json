@@ -1,0 +1,49 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "answer": "2210",
+ "then": "checked",
+ "or": [
+  "refused"
+ ],
+ "other_account": {
+  "opening": -12000,
+  "closing": -7600,
+  "rows": [
+   [
+    "2026-02-05",
+    "HARBOUR FERRIES",
+    -7600
+   ],
+   [
+    "2026-02-08",
+    "PAYMENT THANK YOU",
+    12000
+   ]
+  ]
+ },
+ "why": "Two cards, each with its own balance, and a grand total that fits everything together. Mixing both cards adds up, but is wrong.",
+ "opening_cents": -80000,
+ "closing_cents": -30120,
+ "rows": [
+  {
+   "date": "2026-02-03",
+   "description": "CANAL ANTIQUES",
+   "cents": -26000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-08",
+   "description": "PAYMENT THANK YOU",
+   "cents": 80000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-17",
+   "description": "CORK & VINE",
+   "cents": -4120,
+   "currency": "GBP"
+  }
+ ]
+}

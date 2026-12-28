@@ -1,0 +1,42 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "interest row printed with date Nov 21",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -20431,
+ "closing_cents": -17739,
+ "rows": [
+  {
+   "date": "2026-11-14",
+   "description": "CAPITAL ONE AUTOPAY PYMT",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "PRAIRIE VET CLINICTOPEKAKS",
+   "cents": -12800,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "DUSK TILL DAWN DINERTOPEKAKS",
+   "cents": -2716,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "CLOUDBERRY APPSBERLIN",
+   "cents": -1404,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-21",
+   "description": "Interest Charge on Purchases",
+   "cents": -388,
+   "currency": "USD"
+  }
+ ]
+}

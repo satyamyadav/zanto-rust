@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -30000,
+ "closing_cents": -9764,
+ "rows": [
+  {
+   "date": "2026-10-19",
+   "description": "PAYMENT RECEIVED - THANK YOU",
+   "cents": 30000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-08",
+   "description": "THE GILDED PEAR              LONDON",
+   "cents": -4250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-17",
+   "description": "SUMMIT OUTDOOR          LONDON",
+   "cents": 2500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "FERRY TICKETS     CALAIS",
+   "cents": -5514,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "MEMBERSHIP FEE",
+   "cents": -2500,
+   "currency": "GBP"
+  }
+ ]
+}

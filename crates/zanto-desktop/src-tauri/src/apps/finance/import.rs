@@ -3,9 +3,10 @@
 //!
 //! The file is read by the caller (`ipc/finance.rs`), after the permission check.
 
-use super::statement::{check, net, read, Check, Choices, Problem, Row, Statement};
+use super::statement::{self, check, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use zanto_core::tools::docs::parse_table::{read_table, Table};
 
 /// What the account, its remembered layouts and the user say about a file. Taken from the
@@ -44,13 +45,14 @@ fn user_choices(args: &Value) -> Result<Choices, String> {
 pub(crate) struct StatementFile {
     name: String,
     sha256: String,
-    /// With the id of the remembered layout that was used.
-    found: Result<(Statement, Option<i64>), Problem>,
+    /// With the remembered layout that was used.
+    found: Result<(Statement, Option<(i64, Choices)>), Problem>,
 }
 
 impl StatementFile {
     /// Slow for a large PDF: run it off the async threads.
     pub(crate) fn read(name: &str, bytes: &[u8], password: Option<&str>, known: &Known) -> Self {
+        let sha256 = format!("{:x}", Sha256::digest(bytes));
         let found = read_table(name, bytes, password)
             .map_err(|e| Problem {
                 code: e.code(),
@@ -62,15 +64,18 @@ impl StatementFile {
                 // A remembered layout answers what the user didn't.
                 match known.layouts.get(&first.fingerprint) {
                     Some((id, layout)) => {
-                        let choices = user.clone().or(layout.clone());
-                        Ok((read_for(target, &table, &choices)?, Some(*id)))
+                        let choices = user.clone().or(layout.clone(), &sha256);
+                        Ok((
+                            read_for(target, &table, &choices)?,
+                            Some((*id, layout.clone())),
+                        ))
                     }
                     None => Ok((first, None)),
                 }
             });
         Self {
             name: name.to_string(),
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256,
             found,
         }
     }
@@ -154,7 +159,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     if let Some(text) = sql(data, |c| already_imported(c, &ws, &file.sha256))? {
         return Ok(problem("already_imported", text));
     }
-    let (mut s, layout_id) = match &file.found {
+    let (mut s, layout) = match &file.found {
         Ok(found) => found.clone(),
         Err(p) => return Ok(problem(p.code, &p.text)),
     };
@@ -197,6 +202,15 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             }
         }
     }
+    let same_in = match account_id {
+        Some(id) if s.asks.is_empty() && user.also_here.is_none() => {
+            sql(data, |c| account_with_these(c, &ws, id, &s.rows))?
+        }
+        _ => None,
+    };
+    if same_in.is_some() {
+        s.asks.push("sameElsewhere");
+    }
     let suggested = match account_id {
         Some(_) => None,
         None => sql(data, |c| suggested_account(c, &ws, &s.fingerprint))?,
@@ -206,10 +220,13 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "problem": null, "file": file.name, "account": account.map(|a| &a.name),
         "currency": account.map(|a| &a.currency), "suggestedAccountId": suggested,
         "columns": s.columns, "unusedColumns": s.unused_columns, "sample": s.sample,
-        "choices": s.used, "layoutId": layout_id, "asks": s.asks,
+        "choices": s.used, "layoutId": layout.as_ref().map(|l| l.0), "asks": s.asks,
         "amountColumns": s.amount_columns, "otherCurrencies": s.other_currencies,
         "totalRows": s.total_rows.iter().map(printed).collect::<Vec<_>>(), "sameDay": same_day, "result": null,
         "takenBackRows": s.taken_back.iter().map(printed).collect::<Vec<_>>(),
+        "kinds": s.kinds.iter().map(|(kind, r)| json!({ "kind": kind, "row": printed(r) })).collect::<Vec<_>>(),
+        "feeRow": s.fee_row.as_ref().map(|(r, fee)| json!({ "row": printed(r), "fee": to_major(*fee, dec) })),
+        "dateOrders": s.date_orders, "looksLike": s.looks_like, "sameIn": same_in,
         "unsignedRow": s.unsigned_row.as_ref().map(printed), "unclearAmount": s.unclear_amount,
     });
     if store {
@@ -252,30 +269,32 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     }
 
     out["imported"] = in_one_go(data, |c, ws| {
-        if s.currencies_skipped {
+        if !s.left_out.is_empty() {
             // The window has no other place that stays: the list of changes says it.
             c.execute(
                 "UPDATE fin_operations SET label = label || ', left out: ' || ?1 WHERE id = (SELECT operation_id FROM fin_undo_now)",
-                [s.other_currencies.join(", ")],
+                [s.left_out.join(", ")],
             )?;
         }
         c.execute(
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
-                                         opening_minor, closing_minor, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64],
+                                         opening_minor, closing_minor, status, created_at, notes_json, is_doubtful)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64,
+                    json!(s.notes).to_string(), s.is_doubtful],
         )?;
         let id = c.last_insert_rowid();
         for (position, r) in s.rows.iter().enumerate() {
             insert_row(c, id, position as i64, r)?;
         }
         // A remembered layout learns what this file shows, like a day after the 12th.
-        let is_known = layout_id.is_some() && result.status != "held";
+        let is_known = layout.is_some() && result.status != "held";
+        let learned = s.learned(layout.map(|l| l.1), &user, &file.sha256);
         if result.status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
-                params![account_id, s.fingerprint, json!(s.used).to_string()],
+                params![account_id, s.fingerprint, json!(learned).to_string()],
             )?;
         }
         let after = s.rows.iter().map(|r| after.contains(&r.position)).collect();
@@ -347,6 +366,45 @@ fn suggested_account(c: &Connection, ws: &str, fingerprint: &str) -> rusqlite::R
         .query_map(params![ws, fingerprint], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(found.pop().filter(|_| found.is_empty()))
+}
+
+/// Another account that has nearly all of these payments already: the same amounts on the same
+/// days. A PDF and a CSV of one bank can name them differently.
+fn account_with_these(
+    c: &Connection,
+    ws: &str,
+    account_id: i64,
+    rows: &[Row],
+) -> rusqlite::Result<Option<String>> {
+    let days = || rows.iter().map(|r| r.date.as_str());
+    let (Some(first), Some(last)) = (days().min(), days().max()) else {
+        return Ok(None);
+    };
+    type Payment = (String, i64, String);
+    // In order: with two such accounts it names the same one each time.
+    let mut there: BTreeMap<String, HashMap<Payment, usize>> = BTreeMap::new();
+    let mut found = c.prepare(
+        "SELECT a.name, t.transaction_date, t.amount_minor, t.direction
+         FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+         WHERE t.workspace = ?1 AND t.transaction_date BETWEEN ?2 AND ?3 AND t.account_id != ?4",
+    )?;
+    let mut found = found.query(params![ws, first, last, account_id])?;
+    while let Some(r) = found.next()? {
+        let key: Payment = (r.get(1)?, r.get(2)?, r.get(3)?);
+        *there.entry(r.get(0)?).or_default().entry(key).or_default() += 1;
+    }
+    for (name, mut payments) in there {
+        let same = rows.iter().filter(|r| {
+            let direction = r.direction.unwrap_or_default().to_string();
+            let key = (r.date.clone(), r.amount, direction);
+            let left = payments.get_mut(&key).filter(|n| **n > 0);
+            left.map(|n| *n -= 1).is_some()
+        });
+        if same.count() * 10 >= rows.len().max(3) * 9 {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
 }
 
 /// The closing balance of this account's statement that ended the day before `start`.
@@ -448,13 +506,18 @@ struct Head {
     closing: Option<i64>,
     checked: bool,
     row_count: i64,
+    /// What the reading said, for the user.
+    notes: String,
+    /// It didn't understand all of the file.
+    is_doubtful: bool,
 }
 
 fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<(i64, Head)>> {
     c.prepare(
         "SELECT s.id, s.account_id, a.name, a.currency, s.file_name, s.status, s.period_start, s.period_end,
                 s.opening_minor, s.closing_minor, s.checked_at IS NOT NULL,
-                (SELECT COUNT(*) FROM fin_statement_rows r WHERE r.statement_id = s.id AND NOT r.ignored)
+                (SELECT COUNT(*) FROM fin_statement_rows r WHERE r.statement_id = s.id AND NOT r.ignored),
+                s.notes_json, s.is_doubtful
          FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
          WHERE s.workspace = ?1 AND (?2 IS NULL OR s.id = ?2)
          ORDER BY s.status = 'held' DESC, s.period_end DESC, s.id DESC",
@@ -474,6 +537,8 @@ fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec
                 closing: r.get(9)?,
                 checked: r.get(10)?,
                 row_count: r.get(11)?,
+                notes: r.get(12)?,
+                is_doubtful: r.get(13)?,
             },
         ))
     })?
@@ -502,7 +567,9 @@ fn check_stored(h: &Head, rows: &[Stored]) -> Check {
         .filter(|r| !r.ignored)
         .map(|r| (net(r.amount, r.direction.as_deref()), r.balance))
         .collect();
-    check(h.opening, h.closing, &nets)
+    let mut found = check(h.opening, h.closing, &nets);
+    found.doubt(h.is_doubtful);
+    found
 }
 
 /// All statements, held ones first.
@@ -554,6 +621,7 @@ pub(super) fn get_statement(c: &Connection, ws: &str, args: &Value) -> Res<Value
     out["opening"] = json!(h.opening.map(|v| to_major(v, dec)));
     out["closing"] = json!(h.closing.map(|v| to_major(v, dec)));
     out["break"] = break_json(&result, dec, &active);
+    out["notes"] = serde_json::from_str(&h.notes).unwrap_or(json!([]));
     out["rows"] = json!(list);
     out["removal"] = match h.status.as_str() {
         "held" => Value::Null,
@@ -854,16 +922,45 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
     {
         out.push(format!("outcome: found {outcome}"));
     }
-    // The words of a name, however its lines are joined.
-    let same = |field: &str, a: &Value, b: &Value| match (field, a.as_str(), b.as_str()) {
-        ("description", Some(a), Some(b)) if expected["spaces_count"] == false => {
-            let letters = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-            letters(a) == letters(b)
+    let says = |key: &str| expected[key] == true;
+    let note = found["notes"].as_array().is_some_and(|n| !n.is_empty());
+    let incomplete = found["notes"]
+        .as_array()
+        .is_some_and(|n| n.iter().any(|n| n == statement::INCOMPLETE_NAMES));
+    // Rows that are only right if the user is told what is missing.
+    let with_note = expected
+        .get("if_checked")
+        .filter(|_| outcome == "checked" && after.is_none());
+    if (with_note.is_some_and(|w| w["note"] == true) || says("note")) && !note {
+        out.push("note: missing".to_string());
+    }
+    let wanted_rows = with_note
+        .and_then(|w| w.get("rows"))
+        .unwrap_or(&expected["rows"]);
+    let same = |i: usize, field: &str, a: &Value, b: &Value| match (field, a.as_str(), b.as_str()) {
+        ("description", Some(a), Some(b)) => {
+            // The words of a name, however its lines are joined.
+            let letters = |t: &str| match expected["spaces_count"] == false {
+                true => t
+                    .chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .collect::<String>(),
+                false => t.to_string(),
+            };
+            let (a, b) = (letters(a), letters(b));
+            // The same in another script, or a part of the name if the user is told.
+            a == b
+                || says("more_name_is_fine") && a.starts_with(&b)
+                || says("short_name_needs_note")
+                    && incomplete
+                    && !a.is_empty()
+                    && format!(" {b} ").contains(&format!(" {a} "))
         }
+        ("date", ..) => a == b || !a.is_null() && *a == expected["or_dates"][i],
         _ => a == b,
     };
     // Rows in another currency don't belong in the account.
-    let wanted: Vec<&Value> = expected["rows"]
+    let wanted: Vec<&Value> = wanted_rows
         .as_array()
         .into_iter()
         .flatten()
@@ -871,7 +968,11 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
         .collect();
     if let Some(rows) = found["rows"].as_array() {
         for key in ["opening_cents", "closing_cents"] {
-            if found[key] != expected[key] {
+            // Without a line for it, the last balance beside a payment is the end.
+            let is_end = key == "closing_cents"
+                && found[key].is_null()
+                && found["end_cents"] == expected[key];
+            if found[key] != expected[key] && !is_end && !says("any_balance") {
                 out.push(key.replace("_cents", " balance"));
             }
         }
@@ -879,7 +980,7 @@ pub fn compare(name: &str, bytes: &[u8], expected: &Value, choices: &Value) -> S
             let fields = match (rows.get(i), wanted.get(i)) {
                 (Some(row), Some(wanted)) => ["date", "description", "cents", "currency"]
                     .into_iter()
-                    .filter(|f| !same(f, &row[f], &wanted[f]))
+                    .filter(|f| !same(i, f, &row[f], &wanted[f]))
                     .collect::<Vec<_>>()
                     .join(", "),
                 (None, _) => "missing".to_string(),
@@ -955,7 +1056,7 @@ fn examine(
             .iter()
             .map(|ask| match *ask {
                 "dayFirst" => "date_order",
-                "unsignedIs" => "direction",
+                "unsignedIs" | "kinds" => "direction",
                 "amountColumn" => "amount_column",
                 "otherCurrency" => "currency",
                 "totalRows" => "total_row",
@@ -998,6 +1099,7 @@ fn examine(
         })
         .collect();
     let found = json!({ "outcome": outcome, "rows": rows,
-                        "opening_cents": s.opening, "closing_cents": s.closing });
+                        "opening_cents": s.opening, "closing_cents": s.closing, "end_cents": s.check().end,
+                        "notes": s.notes });
     (text, found)
 }

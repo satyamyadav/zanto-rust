@@ -1,0 +1,38 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 1118985,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "CARD NO.471100XXXXXX0091 DESERT ROSE CAFETERIA DUBAI:AE 412233 03-10-2026 32.50,AED",
+   "cents": -3250,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "TRANSFER SALARY AL NAKHEEL PRINTING LLC",
+   "cents": 950000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "CHARGE COLLECTION VAT 5% ON BANK CHARGES",
+   "cents": -105,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-26",
+   "description": "AANI INSTANT PAYMENT TO OMAR S",
+   "cents": -40000,
+   "currency": "AED"
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "OD after the balance means below zero; the overdraft limit at the end is not a balance.",
+ "opening_cents": 8000,
+ "closing_cents": 79000,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "DD Broadband Tern",
+   "cents": -3500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-03",
+   "description": "Rent",
+   "cents": -60000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-04",
+   "description": "Unpaid item fee",
+   "cents": -500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-10",
+   "description": "Credit from K Example",
+   "cents": 40000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-26",
+   "description": "Wages",
+   "cents": 95000,
+   "currency": "GBP"
+  }
+ ]
+}

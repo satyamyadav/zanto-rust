@@ -1,0 +1,8 @@
+
+  Date     ,Narration                                                                                                                ,Value Dat,Debit Amount       ,Credit Amount      ,Chq/Ref Number   ,Closing Balance
+ 01/10/26 ,UPI-CHANDRIKA STORES-CHANDRIKA@OKBANK-HDFC0000123-627412345678-UPI                                                      ,01/10/26 ,            450.00 ,              0.00 ,0000627412345678,         120006.10 
+ 03/10/26 ,NEFT CR-ICIC0000104-KAVERI SOFTWORKS PVT LTD-ROHAN DESAI-ICICN12026100312                                               ,03/10/26 ,              0.00 ,          82500.00 ,ICICN12026100312,         202506.10 
+ 05/10/26 ,EMI 448812233 CHQ S4488122330211 1026448812                                                                             ,05/10/26 ,          18745.00 ,              0.00 ,000000000000000 ,         183761.10 
+ 16/10/26 ,ATW-512345XXXXXX9921-S1ANPU44-PUNE                                                                                      ,16/10/26 ,          10000.00 ,              0.00 ,000000001123    ,         173761.10 
+ 16/10/26 ,ATW-512345XXXXXX9921-S1ANPU44-PUNE                                                                                      ,16/10/26 ,          10000.00 ,              0.00 ,000000001124    ,         163761.10 
+ 31/10/26 ,INTEREST PAID TILL 31-OCT-2026                                                                                          ,31/10/26 ,              0.00 ,            412.00 ,000000000000000 ,         164173.10 

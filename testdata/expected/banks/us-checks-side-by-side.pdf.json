@@ -1,7 +1,7 @@
 {
  "account_type": "checking",
  "account_currency": "USD",
- "outcome": "refused:unreadable_rows",
+ "outcome": "refused:side_by_side",
  "opening_cents": null,
  "closing_cents": null,
  "rows": [

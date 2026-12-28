@@ -1,0 +1,53 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 469455,
+ "rows": [
+  {
+   "date": "2026-04-01",
+   "description": "給料振込　カ）アオバセイサク",
+   "cents": 250000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-04-03",
+   "description": "家賃　ヒイラギフドウサン",
+   "cents": -82000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-04-10",
+   "description": "ATM",
+   "cents": -10000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-04-10",
+   "description": "手数料",
+   "cents": -110,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-04-27",
+   "description": "電気料　ミナトデンリョク",
+   "cents": -6842,
+   "currency": "JPY"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "debit": 1,
+   "credit": 2,
+   "description": 3,
+   "balance": 4
+  }
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "numbers in the debit column already have a minus",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-02-06",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 24738,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-07",
+   "description": "7 PINES DINER",
+   "cents": -1446,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-10",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -33629,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-14",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1183,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-14",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -328,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-16",
+   "description": "CHECK 1042",
+   "cents": -67912,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-16",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -2639,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-21",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 188113,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -4612,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-26",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -9051,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-26",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -7184,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-27",
+   "description": "INTEREST PAYMENT",
+   "cents": 15,
+   "currency": "USD"
+  }
+ ]
+}

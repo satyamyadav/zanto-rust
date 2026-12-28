@@ -1,0 +1,51 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "DIRECT DEPOSIT LARKSPUR MEDIA PAYROLL 261002 338812 DANA FENWICK",
+   "cents": 153200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "PURCHASE AUTHORIZED ON 10/03 THE COPPER KETTLE BOISE ID S466276500912233 CARD 5521",
+   "cents": -4480,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "ONLINE TRANSFER TO FENWICK D WAY2SAVE SAVINGS XXXXXX8812 REF #IB0KX12 ON 10/09/26",
+   "cents": -20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-19",
+   "description": "CHECK # 2207",
+   "cents": -35000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "OVERDRAFT FEE FOR A TRANSACTION POSTED ON 10/29 $61.20 GAS N GO",
+   "cents": -3500,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "amount": 1,
+   "description": 4
+  }
+ },
+ "then": "not_checked"
+}

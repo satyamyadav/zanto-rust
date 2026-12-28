@@ -1,0 +1,38 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "totalRows": "import"
+ },
+ "then": "not_checked",
+ "why": "one line without a date, in a file that has a date on each payment",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "PICKLE DINER",
+   "cents": -1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "TOTAL ENERGY ZORB 4521",
+   "cents": -6140,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

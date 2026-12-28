@@ -1,0 +1,50 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "Amount, local amount, money out and money in all present",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-10-02",
+   "description": "Corner Cup Cafe",
+   "cents": -340,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-10-05",
+   "description": "Taverna Inventada",
+   "cents": -2154,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-10-05",
+   "description": "Pot transfer",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-10-09",
+   "description": "A Pellworth",
+   "cents": 4250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-10-12",
+   "description": "Kaffehaus Muster",
+   "cents": -871,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-10-27",
+   "description": "Wren & Sons",
+   "cents": 188000,
+   "currency": "GBP"
+  }
+ ]
+}

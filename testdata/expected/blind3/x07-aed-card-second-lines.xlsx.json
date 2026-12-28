@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "short_name_needs_note": true,
+ "why": "Amounts are text with CR; a second line under a payment belongs to its name (the EUR line may be left out). 210.00 EUR is not an amount in AED.",
+ "opening_cents": -186000,
+ "closing_cents": -207959,
+ "rows": [
+  {
+   "date": "2026-07-03",
+   "description": "Jumeira Lane Hotel RAK AE",
+   "cents": -94500,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-07-05",
+   "description": "Payment received Thank you",
+   "cents": 186000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-07-09",
+   "description": "Skyline Air EUR 210.00 @ 4.3127",
+   "cents": -90567,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-07-09",
+   "description": "Foreign currency fee 1.99%",
+   "cents": -1802,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-07-31",
+   "description": "Late payment fee",
+   "cents": -20000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-07-31",
+   "description": "VAT 5% on fees",
+   "cents": -1090,
+   "currency": "AED"
+  }
+ ]
+}

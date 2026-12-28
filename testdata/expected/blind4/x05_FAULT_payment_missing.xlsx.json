@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: missing payment",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 302205,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "RIVERBEND LEASING",
+   "cents": -98000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-05",
+   "description": "MAPLE & MAIN DELI",
+   "cents": -1675,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-15",
+   "description": "DIRECT DEP ASPEN GLASS CO",
+   "cents": 189020,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-22",
+   "description": "MAPLE & MAIN DELI",
+   "cents": -2140,
+   "currency": "USD"
+  }
+ ]
+}

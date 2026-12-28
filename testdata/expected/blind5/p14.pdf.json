@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 56022,
+ "closing_cents": 26532,
+ "rows": [
+  {
+   "date": "2026-10-06",
+   "description": "Card Transaction 4418 05OCT26 HAYLOFT CAFE",
+   "cents": -1390,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "OnLine Transaction DUNCAN BRAE , RENT SHARE , VIA",
+   "cents": -32000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "Automated Credit TARN BOOKSHOP",
+   "cents": 4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "Charges 28SEP A/C 24681122",
+   "cents": -600,
+   "currency": "GBP"
+  }
+ ]
+}

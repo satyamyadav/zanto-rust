@@ -1,0 +1,95 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "fixed-width padding, 0.00 in the unused column, two-digit year",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-01-06",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -78423,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -88493,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -181543,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -123617,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 105435,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-17",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -275965,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-18",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -2019237,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 13209457,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -294995,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1842789,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-28",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2071,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-28",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 76706,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-28",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 4577070,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-01-30",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 98028,
+   "currency": "INR"
+  }
+ ]
+}

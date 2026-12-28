@@ -1,0 +1,11 @@
+Description,,Summary Amt.
+Beginning balance as of 11/01/2026,,"555.00"
+Total credits,,"1,200.00"
+Total debits,,"-110.15"
+Ending balance as of 11/30/2026,,"1,644.85"
+
+Date,Description,Amount,Running Bal.
+11/01/2026,Beginning balance as of 11/01/2026,,"555.00"
+11/03/2026,"FERN & FIG DINER DENTON TX","-38.15","516.85"
+11/12/2026,"QUARRY HILL LLC DES:PAYROLL","1,200.00","1,716.85"
+11/18/2026,"ALDER INSURANCE DES:PREMIUM","-12.00","1,644.85"

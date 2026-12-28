@@ -1,0 +1,48 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "held",
+  "refused"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "why": "two accounts in one file; joining them silently is wrong",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-02-13",
+   "description": "PAYROLL QUILLON",
+   "cents": 150000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-20",
+   "description": "7 PINES DINER",
+   "cents": -2210,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "TO SAVINGS",
+   "cents": -30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "FROM CHECKING",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-02-28",
+   "description": "INTEREST",
+   "cents": 41,
+   "currency": "USD"
+  }
+ ]
+}

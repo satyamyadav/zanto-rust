@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 100518,
+ "rows": [
+  {
+   "date": "2026-08-03",
+   "description": "DIRECT DEBIT PAYMENT TO TV LICENCE REF 0001",
+   "cents": -1454,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-11",
+   "description": "NON-STERLING TRANSACTION FEE",
+   "cents": -72,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-11",
+   "description": "CARD PAYMENT TO OSTERIA SOLE,28.00 EUR, RATE 1.1524/GBP ON 09-08-2026",
+   "cents": -2430,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-19",
+   "description": "CARD PAYMENT TO BUMBLEBEE NURSERY,51.00 GBP, RATE 1.00/GBP ON 17-08-2026",
+   "cents": -5100,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-28",
+   "description": "FASTER PAYMENTS RECEIPT REF.INVOICE 77 FROM LINNET CERAMICS",
+   "cents": 48000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-31",
+   "description": "INTEREST PAID AFTER TAX 0.00 DEDUCTED",
+   "cents": 341,
+   "currency": "GBP"
+  }
+ ]
+}

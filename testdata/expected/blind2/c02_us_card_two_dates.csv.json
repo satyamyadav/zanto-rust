@@ -1,0 +1,55 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "why": "card export without balance; purchases already negative",
+ "opening_cents": null,
+ "closing_cents": null,
+ "or_dates": [
+  "2025-03-03",
+  "2025-03-05",
+  "2025-03-10",
+  "2025-03-12",
+  "2025-03-16",
+  "2025-03-29"
+ ],
+ "rows": [
+  {
+   "date": "2025-03-02",
+   "description": "GLIMMER GAS 0091",
+   "cents": -4120,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-04",
+   "description": "MAPLE & FERN GROCERY",
+   "cents": -8831,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-09",
+   "description": "Payment Thank You - Web",
+   "cents": 60000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -2999,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-15",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": 2999,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-03-28",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -610,
+   "currency": "USD"
+  }
+ ]
+}

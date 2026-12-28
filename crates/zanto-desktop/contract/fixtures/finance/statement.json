@@ -17,6 +17,7 @@
     "opening": 2000,
     "closing": 1850,
     "break": {"row": 1, "rowId": 902, "line": 3, "expected": 1935.9, "printed": 1930.9},
+    "notes": ["zanto didn't read 1 line: \"Rounding 0.40\"."],
     "rows": [
       {"id": 901, "page": 1, "line": 2, "added": false, "ignored": false, "changed": false, "date": "2026-08-04", "description": "GREEN BASKET 0408", "amount": 11, "direction": "out", "balance": 1989, "printed": {"date": "2026-08-04", "description": "GREEN BASKET 0408", "amount": 11, "direction": "out"}},
       {"id": 902, "page": 1, "line": 3, "added": false, "ignored": false, "changed": false, "date": "2026-08-11", "description": "CITY POWER", "amount": 53.1, "direction": "out", "balance": 1930.9, "printed": {"date": "2026-08-11", "description": "CITY POWER", "amount": 53.1, "direction": "out"}},

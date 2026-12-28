@@ -1,0 +1,26 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "dayFirst": true
+ },
+ "then": "not_checked",
+ "why": "the dates of an advert say nothing about the payments",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-05",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "refused"
+ ],
+ "why": "real SBI download",
+ "spaces_count": false,
+ "opening_cents": 101050025,
+ "closing_cents": 119947125,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "TO TRANSFER-UPI/DR/631100223344/BHASKAR T/YESB/q9912/Pay--",
+   "cents": -125000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "BY TRANSFER-NEFT*UTIB0000001*AXMB263099*LOTUS HANDLOOMS--",
+   "cents": 15000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "ATM WDL-ATM CASH 9921 MG ROAD MYSORE--",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-25",
+   "description": "CEMTEX DEP-00000031 251126 PENSION--",
+   "cents": 4522100,
+   "currency": "INR"
+  }
+ ]
+}

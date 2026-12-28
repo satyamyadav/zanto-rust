@@ -1,0 +1,28 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "The bank owes the customer before and after: both balances are positive. No payment was made, only a refund.",
+ "opening_cents": 5000,
+ "closing_cents": 3200,
+ "rows": [
+  {
+   "date": "2026-09-04",
+   "description": "BRIAR FLORIST",
+   "cents": -2450,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-11",
+   "description": "LANTERN PICTURES",
+   "cents": -1800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-16",
+   "description": "BRIAR FLORIST REFUND",
+   "cents": 2450,
+   "currency": "GBP"
+  }
+ ]
+}

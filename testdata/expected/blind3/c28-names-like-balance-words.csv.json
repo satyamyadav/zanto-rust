@@ -1,0 +1,52 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Shops called Opening, Total, Closing balance, Balance brought forward. All seven are payments.",
+ "opening_cents": 88000,
+ "closing_cents": 138551,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "OPENING NIGHT THEATRE",
+   "cents": -7200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "TOTAL CARPETS 2000",
+   "cents": -45000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-03",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -1800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-04",
+   "description": "CLOSING BALANCE BAR & GRILL",
+   "cents": -3350,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "STATEMENT JEWELLERS TOTAL",
+   "cents": -9900,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "CREDIT TRANSFER DEBIT REPAIRS LTD",
+   "cents": 120000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "BALANCE BROUGHT FORWARD RECORDS",
+   "cents": -2199,
+   "currency": "GBP"
+  }
+ ]
+}

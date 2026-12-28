@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "why": "Three decimals: 12.345 is twelve dinars, not twelve thousand. With a byte order mark.",
+ "opening_cents": 1250750,
+ "closing_cents": 1882655,
+ "rows": [
+  {
+   "date": "2026-01-04",
+   "description": "Al Noor Cooperative",
+   "cents": -12345,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "Mobile recharge",
+   "cents": -5000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "Transfer in - F. Example",
+   "cents": 200000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-11",
+   "description": "Parking",
+   "cents": -250,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-25",
+   "description": "Salary",
+   "cents": 1100000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-26",
+   "description": "Rent January",
+   "cents": -650500,
+   "currency": "KWD"
+  }
+ ]
+}

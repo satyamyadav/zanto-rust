@@ -1,0 +1,6 @@
+Buchungstag;Wertstellung;Verwendungszweck;Betrag;Währung;Saldo
+01.07.2026;01.07.2026;Miete Juli Müller Hausverwaltung;-890,00;EUR;1.450,12
+03.07.2026;03.07.2026;Bäckerei Größl;-12,45;EUR;1.437,67
+15.07.2026;15.07.2026;Gehalt Lindenhof GmbH;3.120,55;EUR;4.558,22
+20.07.2026;20.07.2026;"Überweisung an Jörg Beispiel; Konzertkarten";-76,50;EUR;4.481,72
+31.07.2026;31.07.2026;Abschluss Entgelt;-4,90;EUR;4.476,82

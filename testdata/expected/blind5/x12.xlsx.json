@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": -3500000,
+ "closing_cents": 34232000,
+ "rows": [
+  {
+   "date": "2025-12-29",
+   "description": "RTGS/UTIBR52025/MARIGOLD TRADERS",
+   "cents": 45000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "CHRG/QTRLY/AVG BAL",
+   "cents": -118000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-01",
+   "description": "NEFT/OUT/SUNDAR PACKAGING",
+   "cents": -12050000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-06",
+   "description": "CASH DEP CDM 0044",
+   "cents": 4900000,
+   "currency": "INR"
+  }
+ ]
+}

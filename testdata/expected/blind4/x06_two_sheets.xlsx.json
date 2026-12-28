@@ -1,0 +1,32 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "refused"
+ ],
+ "why": "also good: checked for the current sheet if the savings sheet is named as left out; refused; must be told: second sheet: savings, 2 payments",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 126410,
+ "rows": [
+  {
+   "date": "2026-02-13",
+   "description": "PRIMROSE DAIRY",
+   "cents": -790,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-16",
+   "description": "TO SAVINGS 9912",
+   "cents": -15000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-20",
+   "description": "WAGES HEDGEROW CIC",
+   "cents": 112200,
+   "currency": "GBP"
+  }
+ ]
+}

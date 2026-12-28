@@ -1,0 +1,101 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "(Dr) and (Cr) glued to the amounts, B/F as opening",
+ "opening_cents": 880000,
+ "closing_cents": 4605079,
+ "rows": [
+  {
+   "date": "2025-08-01",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 7692283,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-01",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -178768,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-04",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -1204378,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-06",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -126136,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-10",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 40609,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-10",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -136037,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-10",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -10845,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-11",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -119410,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-12",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -297667,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-20",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -1019115,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-21",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 58511,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-23",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2175,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-23",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -159485,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-25",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -847022,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-08-29",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 34714,
+   "currency": "INR"
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "pending line must be told or asked",
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-04",
+   "description": "AUTOPAY 000000000022317RAUTOPAY AUTO-PMT",
+   "cents": 44100,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "GULLWING BAKERY 7712 AUSTIN TX",
+   "cents": -1180,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-16",
+   "description": "PALISADE FUEL 0092 AUSTIN TX",
+   "cents": -5233,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "BRIGHTWATER UTILITIES 800-555-0142 TX",
+   "cents": -9015,
+   "currency": "USD"
+  }
+ ]
+}

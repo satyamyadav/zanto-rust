@@ -1,0 +1,86 @@
+{
+ "account_type": "checking",
+ "account_currency": "BHD",
+ "outcome": "refused",
+ "or": [
+  "held"
+ ],
+ "spaces_count": false,
+ "why": "download stopped after 60% of the file",
+ "opening_cents": 640500,
+ "closing_cents": 2575549,
+ "rows": [
+  {
+   "date": "2025-04-02",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -16962,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-06",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -42724,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-08",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -795,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-08",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -4272,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-15",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -25642,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-16",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -22963,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-16",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 713418,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-19",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1152633,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-19",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -719480,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-20",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -544839,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-21",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -138210,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-04-29",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1584885,
+   "currency": "BHD"
+  }
+ ]
+}

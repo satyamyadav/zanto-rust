@@ -1,0 +1,39 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": null,
+ "closing_cents": 41202,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "Oatly Corner LONDON GBR",
+   "cents": -385,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-04",
+   "description": "Gelateria Fiore ROMA ITA",
+   "cents": -650,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "Zadie Holm (Faster Payments) Reference: tix",
+   "cents": 2200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "Interest for October",
+   "cents": 37,
+   "currency": "GBP"
+  }
+ ]
+}

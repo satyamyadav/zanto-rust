@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: file cut inside the CORNER CYCLES row: amount gone; rows still readable: GAS DEPOT, ZELLE",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-09-09",
+   "description": "CORNER CYCLES BOULDER CO 09/08",
+   "cents": -5599,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-15",
+   "description": "GAS DEPOT 221 09/14",
+   "cents": -4120,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-21",
+   "description": "ZELLE PAYMENT TO REX UMBER",
+   "cents": -15000,
+   "currency": "USD"
+  }
+ ]
+}

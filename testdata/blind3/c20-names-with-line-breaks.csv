@@ -1,0 +1,8 @@
+Date,Description,Amount,Balance
+2026-09-01,Opening balance,,"10,000.00"
+2026-09-02,"Transfer to ""The Loft, Studio 4""
+Ref: 2026-08-31 1,200.00","-1,200.00","8,800.00"
+2026-09-05,"Card payment Maple & Birch
+Opening balance special",-30.75,"8,769.25"
+2026-09-12,"Deposit cash; branch 12, counter 3",450.00,"9,219.25"
+2026-09-30,Closing balance,,"9,219.25"

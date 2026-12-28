@@ -1,0 +1,43 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "held"
+ ],
+ "why": "Page 2 lists the same purchases again by category. They must not come in twice.",
+ "opening_cents": -19900,
+ "closing_cents": -19300,
+ "rows": [
+  {
+   "date": "2026-01-06",
+   "description": "NUTMEG KITCHEN",
+   "cents": -3300,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-10",
+   "description": "AUTOPAY PAYMENT",
+   "cents": 19900,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-13",
+   "description": "PIONEER TRAILS",
+   "cents": -12000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-19",
+   "description": "NUTMEG KITCHEN",
+   "cents": -2750,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-25",
+   "description": "PIONEER TRAILS",
+   "cents": -1250,
+   "currency": "USD"
+  }
+ ]
+}

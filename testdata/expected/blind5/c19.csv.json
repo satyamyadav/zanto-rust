@@ -1,0 +1,48 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "why": "fee may be a row of its own or inside the withdrawal (-202.00)",
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "opening_cents": null,
+ "closing_cents": 32225,
+ "rows": [
+  {
+   "date": "2026-11-01",
+   "description": "Payment from Leander Voss",
+   "cents": 50000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "Kiosk Zentral",
+   "cents": -1290,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "Cash withdrawal at Bankomat",
+   "cents": -20000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "fee",
+   "cents": -200,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-15",
+   "description": "To Mira Solheim",
+   "cents": -7525,
+   "currency": "EUR"
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held"
+ ],
+ "why": "The available balance comes first, holds an overdraft of 500.00 and a hold; the ledger balance fits. Only the last date shows that the month comes first. No currency in the file.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-05-05",
+   "description": "Pine Court Rent",
+   "cents": -45000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-07",
+   "description": "Mobile deposit",
+   "cents": 25000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-18",
+   "description": "Quarry Tools",
+   "cents": -3999,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2,
+   "balance": 4
+  }
+ }
+}

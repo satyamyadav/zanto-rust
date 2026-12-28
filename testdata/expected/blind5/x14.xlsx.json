@@ -1,0 +1,41 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: cheque SABARMATI SCHOOL 45,000 row deleted; summary and balances still include it",
+ "spaces_count": false,
+ "opening_cents": 8800020,
+ "closing_cents": 6186820,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "UPI-FALGUNI FABRICS-FALGUNI@OKICICI-ICIC0000011-627611223344-PAID",
+   "cents": -125000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-08",
+   "description": "CHQ PAID-MICR CTS-AH-SABARMATI SCHOOL",
+   "cents": -4500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "CASH DEPOSIT BY - SELF - NAVRANGPURA",
+   "cents": 2000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "INTEREST PAID TILL 31-OCT-2026",
+   "cents": 11800,
+   "currency": "INR"
+  }
+ ]
+}

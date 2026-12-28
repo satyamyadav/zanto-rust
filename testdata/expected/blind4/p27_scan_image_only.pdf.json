@@ -1,0 +1,13 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "refused",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask for another file",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

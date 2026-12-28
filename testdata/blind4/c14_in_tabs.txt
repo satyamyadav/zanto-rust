@@ -1,0 +1,17 @@
+Account Name	:	Mr. HEMANT BALIGA
+Account Number	:	_00000030001234567
+Drawing Power	:	0.00
+Interest Rate(% p.a.)	:	2.7
+Balance as on 1 May 2026	:	18,234.15
+Start Date	:	_1 May 2026
+End Date	:	_31 May 2026
+
+Txn Date	Value Date	Description	Ref No./Cheque No.	        Debit	Credit	Balance
+2 May 2026	2 May 2026	   TO TRANSFER-UPI/DR/612212345678/SAGAR KI/YESB/q0001/UPI--	TRANSFER TO 4897	185.00	 	18,049.15
+4 May 2026	4 May 2026	   BY TRANSFER-NEFT*HDFC0000001*N12426*COROMANDEL PAPER--	TRANSFER FROM 99	 	46,780.00	64,829.15
+11 May 2026	11 May 2026	   CHEQUE WDL-CHEQUE TRANSFER TO 000032--	000032 / 	12,000.00	 	52,829.15
+19 May 2026	18 May 2026	   ATM WDL-ATM CASH 6138 MG ROAD MYSURU--		3,500.00	 	49,329.15
+25 May 2026	25 May 2026	   DEBIT-ATM ANNUAL FEE 2026-27--		147.50	 	49,181.65
+
+
+**This is a computer generated statement and does not require a signature

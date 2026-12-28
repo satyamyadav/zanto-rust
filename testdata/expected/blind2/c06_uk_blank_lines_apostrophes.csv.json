@@ -1,0 +1,89 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "blank lines, names begin with an apostrophe",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-07-01",
+   "description": "OPENING ACT TICKETS",
+   "cents": -2643,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-02",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -2238,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-03",
+   "description": "CORNER CUP CAFE",
+   "cents": -563,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-05",
+   "description": "TOTALLY TOYS",
+   "cents": -981,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-09",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -12866,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -7035,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-16",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -2838,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-19",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -14003,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-19",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -3723,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-22",
+   "description": "WREN & SONS SALARY",
+   "cents": 169583,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-25",
+   "description": "HARBERTON STORES 3321",
+   "cents": -3440,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-26",
+   "description": "BALANCED DIET BOX",
+   "cents": -3692,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-07-27",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 3696,
+   "currency": "GBP"
+  }
+ ]
+}

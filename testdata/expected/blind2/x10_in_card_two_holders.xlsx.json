@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "why": "two card holders, each with their own heading, column names and subtotal",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-03-14",
+   "description": "KIRANAWALA STORES",
+   "cents": -129900,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-19",
+   "description": "PAYMENT RECEIVED",
+   "cents": 900000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-30",
+   "description": "JYOTIKA POWER",
+   "cents": -210000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-16",
+   "description": "CHAMELI SWEETS",
+   "cents": -34000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-03-29",
+   "description": "MEERABAI TEXTILES",
+   "cents": -455000,
+   "currency": "INR"
+  }
+ ]
+}

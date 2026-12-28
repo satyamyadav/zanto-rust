@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 1240332,
+ "closing_cents": 1403732,
+ "rows": [
+  {
+   "date": "2026-09-04",
+   "description": "DEBIT CARD KITSUNE UDON 1,280",
+   "cents": -1280,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-10",
+   "description": "ATM WITHDRAWAL",
+   "cents": -50000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-10",
+   "description": "ATM FEE",
+   "cents": -220,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-25",
+   "description": "PAYROLL MIZUHASHI KK",
+   "cents": 312900,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-28",
+   "description": "TRANSFER RENT 10/2026",
+   "cents": -98000,
+   "currency": "JPY"
+  }
+ ]
+}

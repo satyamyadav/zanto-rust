@@ -1,0 +1,34 @@
+{
+ "account_type": "credit",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "why": "No decimals. Points, dollars and a rate are part of the names.",
+ "opening_cents": -48200,
+ "closing_cents": -43932,
+ "rows": [
+  {
+   "date": "2026-08-02",
+   "description": "HOSHI RAMEN",
+   "cents": -1280,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "PAYMENT RECEIVED",
+   "cents": 48200,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-08-15",
+   "description": "KAZE DENKI 2,000 POINTS USED",
+   "cents": -29800,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-08-22",
+   "description": "KUMO AIR (USD 85.00 x 151.20)",
+   "cents": -12852,
+   "currency": "JPY"
+  }
+ ]
+}

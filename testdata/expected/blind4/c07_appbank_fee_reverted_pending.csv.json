@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "why": "must be told: reverted Hotel Aurelia and pending Bistro Vert left out; fees 1.00 and 2.50 may be own payments",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 18545,
+ "rows": [
+  {
+   "date": "2026-02-01",
+   "description": "Top-Up by *4417",
+   "cents": 30000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-04",
+   "description": "Fjordline Rail",
+   "cents": -5840,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-07",
+   "description": "Exchanged to NOK",
+   "cents": -10100,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-11",
+   "description": "Cash at Stortorvet",
+   "cents": -5250,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-14",
+   "description": "Transfer from Jonas Brekke",
+   "cents": 7525,
+   "currency": "EUR"
+  }
+ ]
+}

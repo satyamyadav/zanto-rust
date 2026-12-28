@@ -57,7 +57,7 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Except for `public/` and `blind/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/`, `blind5/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
 `scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
@@ -67,6 +67,15 @@ Except for `public/` and `blind/`, `scripts/make-testdata.py` writes everything:
 - `public/`: invented statements by other people, see `public/SOURCES.md`. Expected files made by hand.
 - `blind/`: files by a tester who had never seen the reader. The expected results are as the tester wrote them
   before the first run; where zanto differs, the test names it and says why. Never fit them to the reader.
+- `blind2/`: the same by a second tester. A few invented names were replaced before they were added here.
+- `blind3/`: the same by a third tester. Only the form of the answers was changed: `ask` and `refused` without
+  their reason, and the answer to a question as zanto takes it.
+- `blind4/`: the same by a fourth tester. Only the form was changed: `or` holds what the tester allows as well, a balance
+  that no line prints is null, a line of 0.00 is left out where the tester allows both, and payments that a file prints
+  in sections are in that order. A file with a mistake (`FAULT`) may have any outcome but `checked`.
+- `blind5/`: the same by a fifth tester. Only the form was changed, as in `blind4/`. A PDF's name may go on, since the tester
+  took its first line, and the columns are given where a file doesn't name them in English.
+- `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
 Amounts are whole cents (in yen: whole yen). Negative means money out, and on a card money owed.
@@ -79,8 +88,13 @@ no English line for them, even if it has a balance in each row. `outcome` is one
 - `ask:<what>`: zanto must ask. `answer` is the right answer and `then` the outcome after it.
   The rows are those after the answer. Rows in another currency don't belong in the account.
 
-In `blind/` a file can have more than one good outcome (`or`), `ask` and `refused` stand for any reason,
-and `"spaces_count": false` means that only the letters of a name are compared.
+Outside of `sam/`, `edge/` and `banks/` a file can have more than one good outcome (`or`), `ask` and `refused` stand for any reason,
+and `"spaces_count": false` means that only the letters of a name are compared. More fields, each only where it is needed:
+
+- `if_checked`: other `rows`, or a `note` that must be shown, if zanto finds that the balances add up.
+- `note`: the user must be told that something wasn't understood.
+- `or_dates`: a second date for each row that is as good. `more_name_is_fine`: a name may go on in another script.
+- `short_name_needs_note`: a name may be a part of the right one, if the user is told. `any_balance`: the balances aren't compared.
 
 Compare with zanto: `cargo run -p zanto-desktop --example statement_check -- --expect <json> <file>`.
 For `ask:` files add `--choices <json>` to give the answer; without it the rows aren't compared and
@@ -431,8 +445,9 @@ def edge_files():
     edge("status-column.csv", make_csv([head + ("Status",)] + sorted([r + ("Completed",) for r in plain] + left_out)),
          rows, "not_checked")
 
+    # The sum of all payments above it, so nobody has to be asked.
     edge("dated-total-row.csv", make_csv([head] + plain + [("2026-11-30", "Total", money(sum(r[2] for r in rows)))]),
-         rows, "ask:total_row", answer={"totalRows": "skip"}, then="not_checked")
+         rows, "not_checked")
 
     accents = [("2026-11-03", "CAFÉ MÜSLI – TESTVILLE", -4250)] + rows[1:]
     text = make_csv([full[0], ("2026-11-03", accents[0][1]) + full[1][2:]] + full[2:])
@@ -561,10 +576,10 @@ BANKS = {
         ("2026-11-02", "ONLINE PAYMENT THANK YOU", 61240), ("2026-10-22", "ZORBLAT MARKET", -8450),
         ("2026-11-05", "FIZZWOCK CAFE", -875), ("2026-11-16", "BUMBLEPAGE BOOKS", -5000), ("2026-11-19", "LATE FEE", -3500)]),
     # Several checks in one line of the page: only refused.
-    "us-checks-side-by-side.pdf": ("checking", "USD", "refused:unreadable_rows", None, None, []),
+    "us-checks-side-by-side.pdf": ("checking", "USD", "refused:side_by_side", None, None, []),
     "us-additions-subtractions.pdf": ("checking", "USD", "checked", 120411, 247081, [
         ("2026-11-05", "ZIBBLE WORKS PAYROLL", 150000), ("2026-11-20", "TRANSFER FROM SAVINGS", 15000),
-        ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "1042", -12500),
+        ("2026-11-03", "ZORBLAT MARKET", -20000), ("2026-11-17", "GLUGALOT FUEL", -4630), ("2026-11-09", "CHECK 1042", -12500),
         ("2026-11-30", "MONTHLY MAINTENANCE FEE", -1200)]),
     "us-savings.xlsx": ("savings", "USD", "checked", None, None, [
         ("2026-11-01", "INTEREST PAID", 125), ("2026-11-05", "TRANSFER FROM CHECKING", 150000),
@@ -592,7 +607,7 @@ BANKS = {
     "in-two-line-headings.pdf": ("checking", "INR", "checked", 10000000, None, [
         ("2026-11-03", "TO TRANSFER-UPI/DR/ 633000000001/ZORBLAT/ EXBK/0000-", -425050),
         ("2026-11-05", "BY TRANSFER-NEFT*ZIBBLE WORKS*SALARY", 8500000), ("2026-11-17", "ATM WDL-ATM CASH 9999 TESTVILLE", -1000000)]),
-    "in-card-points.pdf": ("credit", "INR", "not_checked", -600000, None, [
+    "in-card-points.pdf": ("credit", "INR", "checked", -600000, -641250, [
         ("2026-10-25", "ZORBLAT MARKET TESTVILLE", -425000), ("2026-11-02", "ONLINE PAYMENT RECEIVED", 600000),
         ("2026-11-09", "FIZZWOCK CAFE", -87500), ("2026-11-12", "PLONKVID USD 15.49", -128750)]),
     "gulf-credit-first.xlsx": ("checking", "AED", "checked", 1000000, 2233100, [

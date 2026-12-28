@@ -1,0 +1,12 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "refused",
+ "or": [
+  "ask"
+ ],
+ "why": "two cards in one file",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

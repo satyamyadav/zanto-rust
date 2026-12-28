@@ -1,0 +1,44 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked"
+ ],
+ "answer": {
+  "kinds": {
+   "refund": "in",
+   "fee": "out"
+  }
+ },
+ "then": "not_checked",
+ "why": "an answer about one kind of payment says nothing about the others",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "ZORBLAT MARKET",
+   "cents": 2000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "LATE CHARGE",
+   "cents": -500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-06",
+   "description": "FIZZ CAFE",
+   "cents": -700,
+   "currency": "USD"
+  }
+ ]
+}

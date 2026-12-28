@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 10234567,
+ "closing_cents": 4101697,
+ "rows": [
+  {
+   "date": "2025-12-05",
+   "description": "BY TRANSFER NEFT*UTIB0000002*AX2512051 JANHAVI MOGHE",
+   "cents": 1800000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "TO CLEARING SHREE GANESH HARDWARE",
+   "cents": -6000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "CREDIT INTEREST",
+   "cents": 68900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-14",
+   "description": "ATM WDL ATM CASH 1127 SATARA",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-14",
+   "description": "ATM WDL ATM CASH 1127 SATARA",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-02-18",
+   "description": "SMS CHARGES 12/25-02/26",
+   "cents": -1770,
+   "currency": "INR"
+  }
+ ]
+}

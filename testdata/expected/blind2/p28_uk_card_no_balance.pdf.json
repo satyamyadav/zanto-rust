@@ -1,0 +1,42 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "no balance anywhere",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-08-02",
+   "description": "CORNER CUP CAFE",
+   "cents": -340,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-05",
+   "description": "HARBERTON STORES 3321",
+   "cents": -4412,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-09",
+   "description": "PAYMENT RECEIVED",
+   "cents": 10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-21",
+   "description": "NORTHWAY RAIL",
+   "cents": -2810,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "in"
+ },
+ "then": "not_checked"
+}

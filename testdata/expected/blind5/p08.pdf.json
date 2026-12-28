@@ -1,0 +1,36 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "expected = post date; the transaction date (up to 3 days earlier) is fine too",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -10000,
+ "closing_cents": -4640,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "PAYMENT THANK YOU",
+   "cents": 10000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-01",
+   "description": "MERIDIAN SHOES SALEM OR  MERCHANDISE/SERVICE RETURN",
+   "cents": 6400,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-21",
+   "description": "OAT & RYE BREWING SALEM OR",
+   "cents": -2140,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "MERIDIAN SHOES SALEM OR",
+   "cents": -8900,
+   "currency": "USD"
+  }
+ ]
+}

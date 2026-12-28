@@ -1,0 +1,48 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: printed current balance is 533.26, right is 583.26",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -200000,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-22",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": 200000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-10",
+   "description": "CORAL REEF DIVING FUJAIRAH ARE",
+   "cents": -52500,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "NIMBUS APPS DUBLIN IRL",
+   "cents": -5688,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "FOREIGN TRANSACTION FEE",
+   "cents": -131,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-01",
+   "description": "VAT ON FEES",
+   "cents": -7,
+   "currency": "AED"
+  }
+ ]
+}

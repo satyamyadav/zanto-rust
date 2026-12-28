@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 99999,
+ "closing_cents": 615289,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "POS-PURCHASE CARD NO.4111XX OLIVE PRESS DUBAI ARE 45.00 AED",
+   "cents": -4500,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "SWITCH FEE",
+   "cents": -210,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-26",
+   "description": "WPS SALARY FALCON GLASS LLC",
+   "cents": 820000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-27",
+   "description": "TRANSFER TO SAVINGS 1015-22",
+   "cents": -300000,
+   "currency": "AED"
+  }
+ ]
+}

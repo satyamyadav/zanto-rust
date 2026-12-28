@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "UTF-16 with tabs",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-09-01",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -22582,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-01",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -13456,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-02",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1655329,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-02",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -8686,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-06",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -740271,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-07",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -35943,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-08",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -6674,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-17",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -2413,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-24",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 642122,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-26",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -198725,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-29",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -610642,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-09-30",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -38830,
+   "currency": "AED"
+  }
+ ]
+}

@@ -74,7 +74,7 @@ These are the behaviour contract. Tests are written against them.
 - A file over 5,000 rows, or with malformed rows, is refused. It is never imported in part.
 
 ### R4. Direction (money in or out)
-Use the first that applies: separate debit/credit columns; a sign or CR/DR mark; the change in running balance; a choice by the user, remembered in the layout.
+Use the first that applies: separate debit/credit columns; a sign or CR/DR mark; the change in running balance; a choice by the user. That choice counts for its own file only: the next file is asked about again unless it shows the direction itself.
 On cards, an unmarked amount is a purchase, and the balance is money owed.
 
 ### R5. Balance check

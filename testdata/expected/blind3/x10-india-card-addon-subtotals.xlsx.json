@@ -1,0 +1,44 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held"
+ ],
+ "why": "Primary and add-on card on one account, one balance. Sub totals are not payments; only Cr is marked, a blank means Dr. Asking which card is tolerable.",
+ "opening_cents": -1845000,
+ "closing_cents": -1434050,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "Marigold Sarees",
+   "cents": -1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "PAYMENT RECEIVED - NEFT",
+   "cents": 1845000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "Monsoon Cafe",
+   "cents": -84050,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-03",
+   "description": "Banyan Books",
+   "cents": -129900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "Banyan Books",
+   "cents": 29900,
+   "currency": "INR"
+  }
+ ]
+}

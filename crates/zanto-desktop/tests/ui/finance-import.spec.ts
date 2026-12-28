@@ -3,6 +3,8 @@ import { closed } from "./app";
 import { answer, bar, button, choose, drop, file, go, group, row, start, tab, title, toast } from "./finance";
 
 const importButton = (page: Page) => bar(page).getByRole("button", { name: /^Import( \d+ files)?$/ });
+const pickAccountOnly = (page: Page, name: string) =>
+  file(page, name).getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
 const pickAccount = async (page: Page, name: string, account = "Everyday (USD)") => {
   await file(page, name).getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: account });
   await button(file(page, name), "Continue").click();
@@ -72,6 +74,23 @@ test.describe("with accounts", () => {
     await expect(locked).toContainText("A question for you");
   });
 
+  test("a short date can begin with the year", async ({ page }) => {
+    await choose(page, "unclear-years.csv");
+    const years = file(page, "unclear-years.csv");
+    await years.getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
+    await years.getByLabel("The year: 26-12-18 is from 2026").check();
+    await button(years, "Continue").click();
+    await expect(years).toContainText("How zanto read this: Year first");
+  });
+
+  test("an impossible order of day and month isn't offered", async ({ page }) => {
+    await choose(page, "unclear-years-only.csv");
+    const short = file(page, "unclear-years-only.csv");
+    await expect(short.getByLabel("The day: 1 December")).toBeVisible();
+    await expect(short.getByLabel(/^The year: 26-12-18/)).toBeVisible();
+    await expect(short.getByLabel("The month: 12 January")).toHaveCount(0);
+  });
+
   test("what is unclear is asked, not guessed", async ({ page }) => {
     await choose(page, "unclear.csv");
     const unclear = file(page, "unclear.csv");
@@ -91,6 +110,7 @@ test.describe("with accounts", () => {
     await choose(page, "unsigned.csv", "thousands.csv", "refunded.csv");
     await file(page, "unsigned.csv").getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
     const unsigned = file(page, "unsigned.csv").getByRole("group", { name: "GREEN BASKET 1812 31.20: did you spend this or receive it?" });
+    await expect(file(page, "unsigned.csv")).toContainText("Your answer counts for every amount in this file without a plus or minus.");
     await unsigned.getByLabel("I spent it").check();
     await button(file(page, "unsigned.csv"), "Continue").click();
     await expect(file(page, "unsigned.csv")).toContainText("no sign = money out");
@@ -108,6 +128,48 @@ test.describe("with accounts", () => {
     await expect(refunded).toContainText("See all 3 payments");
   });
 
+  test("kinds of payments and fees are asked about with a line of the file", async ({ page }) => {
+    await choose(page, "kinds-fees.csv");
+    const kinds = file(page, "kinds-fees.csv");
+    await pickAccountOnly(page, "kinds-fees.csv");
+    await expect(kinds).toContainText("Each answer counts for every payment of that kind in this file.");
+    await kinds.getByRole("group", { name: /^Fee, for example / }).getByLabel("I spent it").check();
+    await expect(button(kinds, "Continue")).toBeDisabled();
+    await kinds.getByRole("group", { name: /^Interest, for example / }).getByLabel("I received it").check();
+    await kinds.getByRole("group", { name: /with a fee of 1\.50: is the fee part of/ }).getByLabel("No, it was charged on top").check();
+    await button(kinds, "Continue").click();
+    await expect(kinds).toContainText("See all 3 payments");
+  });
+
+  test("a file that seems to be of another account is asked about, and can get another one", async ({ page }) => {
+    await choose(page, "cardlike.pdf");
+    const card = file(page, "cardlike.pdf");
+    await pickAccount(page, "cardlike.pdf");
+    await expect(card).toContainText("This looks like a credit card statement, but Everyday is a bank account.");
+    await card.getByLabel("No, from another account").check();
+    await expect(button(card, "Continue")).toBeDisabled();
+    await pickAccount(page, "cardlike.pdf", "Blue card (USD)");
+    await expect(card).toContainText("See all 3 payments");
+    await expect(card).toContainText("Blue card");
+
+    await choose(page, "elsewhere.csv");
+    const same = file(page, "elsewhere.csv");
+    await pickAccount(page, "elsewhere.csv", "Rainy day (USD)");
+    await expect(same).toContainText("These payments are already in Everyday.");
+    await same.getByLabel("Yes", { exact: true }).check();
+    await button(same, "Continue").click();
+    await expect(same).toContainText("See all 3 payments");
+  });
+
+  test("a statement in another currency gets another account", async ({ page }) => {
+    await choose(page, "dirhams.pdf");
+    const wrong = file(page, "dirhams.pdf");
+    await pickAccount(page, "dirhams.pdf");
+    await expect(wrong.getByRole("alert")).toContainText("This statement is in AED, but this account is in USD.");
+    await expect(wrong.getByRole("combobox", { name: "Which account is this from?" })).toBeVisible();
+    await expect(button(wrong, "Add an account")).toBeVisible();
+  });
+
   test("what zanto noticed in a file is said", async ({ page }) => {
     await choose(page, "twin-zero-nobalance.csv");
     const twin = file(page, "twin-zero-nobalance.csv");
@@ -116,6 +178,31 @@ test.describe("with accounts", () => {
     await expect(twin).toContainText("zanto didn't find both the start and the end balance.");
     await importButton(page).click();
     await expect(twin).toContainText("the same payments as in june.pdf");
+    // Still there to read.
+    await expect(twin).toContainText("1 line without an amount left out: line 5.");
+  });
+
+  test("a line that may be no payment is asked about, and stays named after the import", async ({ page }) => {
+    await choose(page, "totals.csv");
+    const totals = file(page, "totals.csv");
+    await pickAccountOnly(page, "totals.csv");
+    await expect(totals).toContainText("A line like this can be a sum, belong to another table, or repeat a payment.");
+    await totals.getByRole("group", { name: "Is this line one of your payments?" }).getByLabel("No, leave it out").check();
+    await button(totals, "Continue").click();
+    await expect(totals).toContainText("You left out 1 line: 2026-12-19 Total -96.20.");
+    await importButton(page).click();
+    await expect(totals).toContainText("3 added");
+    await expect(totals).toContainText("You left out 1 line: 2026-12-19 Total -96.20.");
+  });
+
+  test("a line that zanto can't read is shown, and no balance is asked for", async ({ page }) => {
+    await choose(page, "unread.pdf");
+    const unread = file(page, "unread.pdf");
+    await pickAccount(page, "unread.pdf");
+    await expect(unread).toContainText("Not checked");
+    await expect(unread).toContainText("zanto didn't read 1 line");
+    await expect(unread).toContainText("Compare them with your statement before you import them.");
+    await expect(unread.getByLabel("Start balance")).toHaveCount(0);
   });
 
   test("typed balances check a file that has none", async ({ page }) => {

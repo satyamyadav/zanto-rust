@@ -1,0 +1,71 @@
+{
+ "account_type": "checking",
+ "account_currency": "QAR",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "the last 2 payments are missing; the closing balance on top shows it",
+ "opening_cents": 505000,
+ "closing_cents": 1167248,
+ "rows": [
+  {
+   "date": "2025-06-05",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 1283103,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-08",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -609026,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-10",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -29434,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 444246,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-13",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -15095,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-15",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -313249,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-15",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -25235,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -3977,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-16",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -526,
+   "currency": "QAR"
+  },
+  {
+   "date": "2025-06-18",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -22512,
+   "currency": "QAR"
+  }
+ ]
+}

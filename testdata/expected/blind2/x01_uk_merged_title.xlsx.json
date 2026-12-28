@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "merged title and name cells, an empty column in the middle, real dates",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-01-07",
+   "description": "WREN & SONS SALARY",
+   "cents": 176409,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-09",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -6905,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-10",
+   "description": "INTEREST PAID",
+   "cents": 303,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 1581,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "OPENING ACT TICKETS",
+   "cents": -8287,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "BALANCED DIET BOX",
+   "cents": -3654,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-14",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -1383,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2197,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-20",
+   "description": "TOTALLY TOYS",
+   "cents": -3574,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -15801,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-30",
+   "description": "HARBERTON STORES 3321",
+   "cents": -7995,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-30",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -5096,
+   "currency": "GBP"
+  }
+ ]
+}

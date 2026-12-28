@@ -1,0 +1,251 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "date only once a day, balance only at the end of a day, brought and carried forward on each page",
+ "opening_cents": 88045,
+ "closing_cents": 713623,
+ "rows": [
+  {
+   "date": "2025-01-03",
+   "description": "CORNER CUP CAFE",
+   "cents": -610,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-04",
+   "description": "TFR MISS A PELLWORTH WENDINGTON",
+   "cents": 19048,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-05",
+   "description": "HARBERTON STORES 3321",
+   "cents": -808,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-05",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -4535,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -37513,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "TOTALLY TOYS WENDINGTON",
+   "cents": -3932,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-06",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -4749,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-07",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3401,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-08",
+   "description": "WREN & SONS SALARY",
+   "cents": 276780,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-08",
+   "description": "INTEREST PAID WENDINGTON",
+   "cents": 176,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-09",
+   "description": "BALANCED DIET BOX",
+   "cents": -3529,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-09",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -10121,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-10",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2846,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-10",
+   "description": "PAGE ONE BOOKS LTD WENDINGTON",
+   "cents": -2139,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "OPENING ACT TICKETS",
+   "cents": -5856,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-11",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -14110,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-12",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -3456,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-13",
+   "description": "OPENING ACT TICKETS WENDINGTON",
+   "cents": -7514,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "BALANCED DIET BOX",
+   "cents": -4012,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-15",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 19128,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-17",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -4670,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "PAGE ONE BOOKS LTD WENDINGTON",
+   "cents": -1484,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-19",
+   "description": "TOTALLY TOYS",
+   "cents": -4350,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-20",
+   "description": "INTEREST PAID",
+   "cents": 210,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-20",
+   "description": "HARBERTON STORES 3321",
+   "cents": -7373,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-21",
+   "description": "O'DRISKELL & CO SOLICITORS WENDINGTON",
+   "cents": -39118,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-21",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -2279,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-23",
+   "description": "CORNER CUP CAFE",
+   "cents": -637,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-23",
+   "description": "WREN & SONS SALARY",
+   "cents": 261911,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-24",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR WENDINGTON",
+   "cents": -14461,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "OPENING ACT TICKETS",
+   "cents": -8228,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-25",
+   "description": "HARBERTON STORES 3321",
+   "cents": -1549,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -1691,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "CORNER CUP CAFE WENDINGTON",
+   "cents": -354,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-26",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 5459,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-29",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -1025,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -5900,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "SEVERNMOOR WATER 88120931 WENDINGTON",
+   "cents": -1901,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "WREN & SONS SALARY",
+   "cents": 249520,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-01-31",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -2503,
+   "currency": "GBP"
+  }
+ ]
+}

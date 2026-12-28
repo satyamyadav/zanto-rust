@@ -1,0 +1,7 @@
+Opening balance,,,,"5,000.00"
+Date,Description,Amount (AED),Fee (AED),Balance (AED)
+2026-04-02,Transfer to Maria E.,"-1,000.00",-5.00,"3,995.00"
+2026-04-03,Card payment Sandgate Cafe,-18.50,0.00,"3,976.50"
+2026-04-09,Incoming transfer,"2,500.00",-2.50,"6,474.00"
+2026-04-15,Cash withdrawal,-500.00,-10.00,"5,964.00"
+Closing balance,,,,"5,964.00"

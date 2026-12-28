@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "refused",
+  "not_checked"
+ ],
+ "why": "also good: ask, refused, not checked",
+ "spaces_count": false,
+ "opening_cents": 120455,
+ "closing_cents": 258083,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "Dauerauftrag Hausverwaltung Sperling Miete Juli 2026 Whg 12",
+   "cents": -95000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-03",
+   "description": "Basislastschrift Fernwerk Telekommunikation Kd 88123",
+   "cents": -4999,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-15",
+   "description": "Gutschrift Emil Tannert Anteil Fahrrad 2 x 40,00",
+   "cents": 8000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-28",
+   "description": "Lohn/Gehalt Druckhaus Moorfeld",
+   "cents": 230117,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-31",
+   "description": "Abschluss Kontofuehrung 07/2026",
+   "cents": -490,
+   "currency": "EUR"
+  }
+ ]
+}

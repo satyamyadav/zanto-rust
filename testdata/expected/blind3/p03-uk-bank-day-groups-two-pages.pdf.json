@@ -1,0 +1,58 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "The date stands only at the first payment of a day, the balance only at the last. Type is not a part of the name. Two equal payments. A name ends in \"Balance of deposit 500.00\". Carried forward in the middle is no closing.",
+ "opening_cents": 50412,
+ "closing_cents": 208303,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "Ashgrove Lettings Deposit return",
+   "cents": 30000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-02",
+   "description": "Tern Mobile Ref 0021984",
+   "cents": -1800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-05",
+   "description": "Pip & Sons Grocers Harrogate",
+   "cents": -2342,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-05",
+   "description": "Pip & Sons Grocers Harrogate",
+   "cents": -2342,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-05",
+   "description": "Cash Station Rd 05FEB 14:10",
+   "cents": -5000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-13",
+   "description": "E Marlow Balance of deposit 500.00",
+   "cents": -25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "Salary Finch & Co FEB 2026",
+   "cents": 164500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "Non-sterling fee",
+   "cents": -125,
+   "currency": "GBP"
+  }
+ ]
+}

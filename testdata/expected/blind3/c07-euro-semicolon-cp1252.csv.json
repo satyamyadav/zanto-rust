@@ -1,0 +1,51 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "German headings, Windows-1252, 1.234,56, a separator inside a quoted name.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "Miete Juli Müller Hausverwaltung",
+   "cents": -89000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-03",
+   "description": "Bäckerei Größl",
+   "cents": -1245,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-15",
+   "description": "Gehalt Lindenhof GmbH",
+   "cents": 312055,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-20",
+   "description": "Überweisung an Jörg Beispiel; Konzertkarten",
+   "cents": -7650,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-31",
+   "description": "Abschluss Entgelt",
+   "cents": -490,
+   "currency": "EUR"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 2,
+   "amount": 3,
+   "balance": 5
+  }
+ }
+}

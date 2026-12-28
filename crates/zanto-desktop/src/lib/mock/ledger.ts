@@ -30,7 +30,7 @@ type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "tr
 type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
   anchor: { date: string; amount: number; typedToday: boolean } | null;
 };
-type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows">;
+type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows"> & Partial<Pick<Statement, "notes">>;
 type State = {
   nextId: number;
   rows: Row[];
@@ -125,7 +125,7 @@ export function reset(empty = false): void {
   });
   const held = statementFile.answer as Statement;
   state.statements = (statementsFile.answer.statements as StatementInfo[]).map(({ account: _a, currency: _c, rowCount: _r, ...s }) => {
-    if (s.id === held.id) return { ...s, opening: held.opening, closing: held.closing, rows: held.rows };
+    if (s.id === held.id) return { ...s, opening: held.opening, closing: held.closing, notes: held.notes, rows: held.rows };
     const rows = state.rows.flatMap((r) => r.statements.filter((x) => x.id === s.id).map((x) => {
       const printed = { date: r.date, description: r.name, amount: r.amount, direction: r.direction };
       return { ...printed, id: 2000 + r.id, page: x.page, line: x.line, added: false, ignored: false, changed: false, balance: null, printed };
@@ -380,7 +380,7 @@ function statement(id: number): Statement {
   // Statements from the fixtures have no printed balances, so what was found then still holds.
   const result = s.status === "held" ? check(s) : { check: s.status === "accepted" ? ("held" as const) : s.status, break: null };
   return {
-    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, rows: s.rows,
+    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, notes: s.notes ?? [], rows: s.rows,
     removal: s.status === "held" ? null : { removed: gone.length, edited: gone.filter((r) => r.edited).length, stay: mine.length - gone.length },
   };
 }
@@ -841,9 +841,11 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 // ── Files ────────────────────────────────────────────────────────────────────
 // The file name picks the case:
 //   scan, locked (password "secret")   refused
+//   unclear-years-only         only two of the three date orders are possible
 //   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
 //   refunded, unsigned, thousands      a question: a row that was paid back, in or out, "640.000"
 //   zero                               a line of 0.00 is left out, which a note says
+//   unread                             the balances fit, but a line was not understood
 //   twin                               ends with the same balance as another file
 //   broken                             held
 //   nodirection                        held: one row doesn't say if money came in or went out
@@ -882,6 +884,8 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     return a.password ? problem("wrong_password", "the password is not correct") : problem("password_needed", "this file needs a password");
 
   const mine = a.accountId === null ? null : account(a.accountId);
+  if (name.includes("dirhams") && mine && mine.currency !== "AED")
+    return problem("wrong_currency", `This statement is in AED, but this account is in ${mine.currency}. Choose or add an account in AED.`);
   const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
   const known = name.includes("known") && state.layouts.includes(1);
   const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
@@ -889,18 +893,23 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   const kept = all.filter((r) => !r.special || !left[r.special]);
   const rows = kept.map((r) => r.printed);
   const noBalance = name.includes("nobalance");
+  const unread = name.includes("unread");
   const day = noBalance && !a.balances ? mine?.anchor?.date : undefined;
   const sameDay = day && rows.some((r) => r.date === day)
     ? { date: day, balance: mine!.anchor!.amount, rows: kept.filter((r) => r.printed.date === day).map((r) => ({ ...r.printed, position: r.position })) }
     : null;
   const asks: ReadFile["asks"] = [
     ...(mine ? [] : ["account" as const]),
-    ...(name.includes("unclear") && a.choices.dayFirst === undefined ? ["dayFirst" as const] : []),
+    ...(name.includes("unclear") && a.choices.dayFirst === undefined && !a.choices.yearFirst ? ["dayFirst" as const] : []),
     ...(amounts && a.choices.columns?.amount === undefined ? ["amountColumn" as const] : []),
     ...(foreign && !a.choices.otherCurrency ? ["otherCurrency" as const] : []),
     ...(totals && !a.choices.totalRows ? ["totalRows" as const] : []),
     ...(name.includes("refunded") && !a.choices.takenBack ? ["takenBack" as const] : []),
     ...(name.includes("unsigned") && !a.choices.unsignedIs ? ["unsignedIs" as const] : []),
+    ...(name.includes("kinds") && !a.choices.kinds ? ["kinds" as const] : []),
+    ...(name.includes("fees") && a.choices.feeInside === undefined ? ["feeInside" as const] : []),
+    ...(name.includes("cardlike") && mine && mine.type !== "credit" && !a.choices.statementIs ? ["accountType" as const] : []),
+    ...(name.includes("elsewhere") && mine?.name === "Rainy day" && !a.choices.alsoHere ? ["sameElsewhere" as const] : []),
     ...(name.includes("thousands") && !a.choices.decimal ? ["decimal" as const] : []),
     ...(sameDay && !a.choices.afterBalance ? ["afterBalance" as const] : []),
   ];
@@ -909,12 +918,18 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     suggestedAccountId: known ? (state.accounts[0]?.id ?? null) : null,
     columns: ["Date", "Description", "Amount", amounts ? "Amount (AED)" : "Balance", foreign ? "Currency" : "Branch"],
     unusedColumns: foreign ? [] : [4],
-    sample: [["18/12/2026", "GREEN BASKET 1812", "-31.20", amounts ? "-114.60" : "968.80", foreign ? "SEK" : "12"]],
+    sample: [[name.includes("years") ? "26-12-18" : "18/12/2026", "GREEN BASKET 1812", "-31.20", amounts ? "-114.60" : "968.80", foreign ? "SEK" : "12"]],
     choices: { columns: { date: 0, description: 1, amount: 2, ...(!amounts && { balance: 3 }) }, dayFirst: true, decimal: ".", ...a.choices },
     layoutId: known ? 1 : null, asks, amountColumns: amounts ? [2, 3] : [], otherCurrencies: foreign ? ["SEK"] : [],
     totalRows: all.filter((r) => r.special === "total").map((r) => r.printed), sameDay, result: null,
     takenBackRows: all.filter((r) => r.special === "back").map((r) => r.printed),
     unsignedRow: asks.includes("unsignedIs") ? { ...rows[0], direction: null } : null,
+    kinds: asks.includes("kinds") ? ["Fee", "Interest"].map((kind, i) => ({ kind, row: { ...rows[i], direction: null } })) : [],
+    feeRow: asks.includes("feeInside") ? { row: rows[0], fee: 1.5 } : null,
+    // "years-only": the 18 of "26-12-18" can't be a month.
+    dateOrders: !asks.includes("dayFirst") ? [] : name.includes("years-only") ? ["day", "year"] : ["day", "month", "year"],
+    looksLike: asks.includes("accountType") ? "card" : null,
+    sameIn: asks.includes("sameElsewhere") ? "Everyday" : null,
     unclearAmount: asks.includes("decimal") ? "640.000" : null,
   };
   if (!mine || asks.length) return head;
@@ -936,10 +951,14 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   return {
     ...head, stored,
     result: {
-      status: result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
+      status: unread ? "unverified" : result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
       moneyIn: sum("in"), moneyOut: sum("out"), opening: stored.opening, openingConfirmed: stored.opening !== null, closing: stored.closing,
       rows, pending: all.filter((r) => r.special === "pending").length,
-      notes: name.includes("zero") ? ["1 line without an amount left out: line 5."] : [],
+      notes: [
+        ...(name.includes("zero") ? ["1 line without an amount left out: line 5."] : []),
+        ...(unread ? ['zanto didn\'t read 1 line: "18 Dec LAMP SHOP 5,00.0".'] : []),
+        ...(totals && left.total ? ["You left out 1 line: 2026-12-19 Total -96.20."] : []),
+      ],
       beforeBalance: until ? kept.filter((r) => r.printed.date <= until && !a.choices.afterBalance?.includes(r.position)).length : 0,
     },
   };

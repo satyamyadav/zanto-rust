@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "reward points and dollar columns; the points table also says \"Opening Balance\" and \"Closing Balance\"",
+ "opening_cents": -882230,
+ "closing_cents": -869270,
+ "rows": [
+  {
+   "date": "2025-09-14",
+   "description": "KIRANAWALA STORES SAMPLENAGAR",
+   "cents": -329900,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-09-17",
+   "description": "PIXELPOST SUBSCRIPTION",
+   "cents": -86512,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-09-17",
+   "description": "FOREIGN CURRENCY MARKUP FEE",
+   "cents": -3028,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-09-20",
+   "description": "NETBANKING PAYMENT 00998",
+   "cents": 900000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-10-01",
+   "description": "CHAMELI SWEETS",
+   "cents": -51000,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-10-09",
+   "description": "EMI 03/12 GADGETGARH",
+   "cents": -416600,
+   "currency": "INR"
+  }
+ ]
+}

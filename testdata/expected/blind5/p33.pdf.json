@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "SEK",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 1200050,
+ "closing_cents": 3342800,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "Autogiro Hyresbostäder Ek",
+   "cents": -745000,
+   "currency": "SEK"
+  },
+  {
+   "date": "2026-11-10",
+   "description": "Kortköp Fiskboden Lax",
+   "cents": -23950,
+   "currency": "SEK"
+  },
+  {
+   "date": "2026-11-25",
+   "description": "Lön Norrsken Media AB",
+   "cents": 2911700,
+   "currency": "SEK"
+  }
+ ]
+}

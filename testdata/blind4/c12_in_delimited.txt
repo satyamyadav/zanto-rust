@@ -1,0 +1,7 @@
+  Date     ,Narration                                                                                                                ,Value Dat,Debit Amount       ,Credit Amount      ,Chq/Ref Number   ,Closing Balance
+  01/04/26 ,UPI-MEHUL TEA STALL-MEHULTEA@OKBANK-UTIB0000000-609112345678-CHAI 20                                                     ,01/04/26 ,          20.00   ,           0.00   ,0000609112345678 ,   120320.55
+  03/04/26 ,NEFT CR-SBIN0000001-VINDHYA TEXTILES PVT LTD-ISHAAN KOTWAL-SBINN52026040312345678                                          ,03/04/26 ,           0.00   ,       84250.00   ,SBINN52026040312 ,   204570.55
+  05/04/26 ,EMI 45671234 CHQ S45671234123 0426                                                                                        ,05/04/26 ,       18450.00   ,           0.00   ,000000000000000  ,   186120.55
+  09/04/26 ,ATW-000000XXXXXX1111-S1ANPU12-PUNE                                                                                        ,09/04/26 ,        5000.00   ,           0.00   ,0000000000004410 ,   181120.55
+  18/04/26 ,POS 000000XXXXXX1111 KESAR SWEETS                                                                               ,17/04/26 ,        1250.00   ,           0.00   ,0000000000771120 ,   179870.55
+  30/04/26 ,CREDIT INTEREST CAPITALISED                                                                                              ,30/04/26 ,           0.00   ,         612.00   ,000000000000000  ,   180482.55

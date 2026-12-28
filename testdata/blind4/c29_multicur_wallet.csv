@@ -1,0 +1,5 @@
+"TransferWise ID",Date,Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees"
+CARD-900003,28-08-2026,-31.20,GBP,"Card transaction of 36.00 EUR issued by Trattoria Nonna Bice FIRENZE",,642.35,GBP,EUR,1.16,,,,"Trattoria Nonna Bice",0000,"Wilf Garrow",,,0.17
+TRANSFER-900002,20-08-2026,-250.55,GBP,"Sent money to Noor Haddix",loan,673.55,,,,,"Noor Haddix",00001111,,,,,,0.55
+TRANSFER-900001,12-08-2026,900.00,GBP,"Received money from CLOVERFIELD DESIGN with reference INV 0088",INV 0088,924.10,,,,"CLOVERFIELD DESIGN",,,,,,,,0.00
+BALANCE-900000,05-08-2026,-20.00,GBP,"Converted 20.00 GBP to 27.04 USD",,24.10,GBP,USD,1.352,,,,,,,,,0.09

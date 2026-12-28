@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "",
+ "opening_cents": null,
+ "closing_cents": 641,
+ "rows": [
+  {
+   "date": "2026-09-05",
+   "description": "ZORBLAT MARKET",
+   "cents": -6498,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-07",
+   "description": "PICKLE DINER",
+   "cents": -1858,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-09",
+   "description": "GLUG FUEL",
+   "cents": -9999,
+   "currency": "USD"
+  }
+ ]
+}

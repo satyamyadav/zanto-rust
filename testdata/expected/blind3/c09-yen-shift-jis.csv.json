@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "why": "Whole yen, Shift-JIS names. 3,980 is 3980 yen. Garbled names are a fault.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "カード決済 ミドリ商店",
+   "cents": -3980,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-10",
+   "description": "ATM WITHDRAWAL",
+   "cents": -50000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-10",
+   "description": "ATM FEE",
+   "cents": -110,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-09-25",
+   "description": "給与 アオバ工業",
+   "cents": 287654,
+   "currency": "JPY"
+  }
+ ]
+}

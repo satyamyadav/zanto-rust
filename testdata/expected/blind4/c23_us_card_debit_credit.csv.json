@@ -1,0 +1,34 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-01-15",
+   "description": "SNOWCAP OUTFITTERS",
+   "cents": -12995,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-15",
+   "description": "SNOWCAP OUTFITTERS",
+   "cents": -12995,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-22",
+   "description": "CAPITAL ONE MOBILE PYMT",
+   "cents": 30518,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-31",
+   "description": "ROLLING HILLS GOLF",
+   "cents": -7200,
+   "currency": "USD"
+  }
+ ]
+}

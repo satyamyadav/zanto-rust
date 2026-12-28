@@ -1,0 +1,15 @@
+Account,Everyday Checking ...4417
+Opening balance,"1,500.00"
+Date,Description,Amount,Balance
+10/02/2026,GROCER HILLTOP,-45.12,"1,454.88"
+10/05/2026,TRANSFER TO 7702,-500.00,954.88
+10/15/2026,PAYROLL,"2,100.00","3,054.88"
+Closing balance,"3,054.88"
+
+Account,Rainy Day Savings ...7702
+Opening balance,"9,000.00"
+Date,Description,Amount,Balance
+10/05/2026,TRANSFER FROM 4417,500.00,"9,500.00"
+10/31/2026,INTEREST,7.31,"9,507.31"
+Closing balance,"9,507.31"
+

@@ -352,7 +352,7 @@ fn the_private_checker_compares_with_expected_rows() {
 
     let mut other = good.clone();
     other["outcome"] = json!("held");
-    other["closing_cents"] = json!(10550);
+    other["closing_cents"] = json!(999);
     other["rows"] = json!([row("2026-11-02", "Tea", 450)]);
     assert_eq!(
         run(text, &other, &Value::Null),
@@ -402,38 +402,446 @@ fn a_statement_shows_exactly_its_own_transactions() {
     assert_eq!(own(&november)[1]["kind"], "transfer");
 }
 
-/// Files of `testdata/blind` that zanto reads otherwise than the tester wrote: why, and what
-/// differs. Nothing here is a wrong payment.
-const OTHERWISE: &[(&str, &str, &str)] = &[
+/// Files that zanto reads otherwise than their expected result: why, and what differs. Nothing
+/// here is a wrong payment. A list of answers: with them the result is the expected one.
+const OTHERWISE: &[(&str, &str, &str, &str)] = &[
     (
-        "c06_us_card_iso_dates.csv",
+        "blind/c06_us_card_iso_dates.csv",
         "a line of 0.00 or without an amount is left out, and named",
         "row 5: missing",
+        "",
     ),
     (
-        "c12_uk_debit_credit.csv",
+        "blind/c12_uk_debit_credit.csv",
         "a line of 0.00 or without an amount is left out, and named",
         "row 5: date, description, cents\nrow 6: missing",
+        "",
     ),
     (
-        "c16_app_fee_reverted_pending.csv",
+        "blind/c16_app_fee_reverted_pending.csv",
         "the day it was completed counts, and the fee is a payment of its own",
         "row 1: date\nrow 2: cents\nrow 3: date, description, cents\nrow 4: date, description, cents\nrow 5: not expected",
+        "",
     ),
     (
-        "c17_uk_pound_signs_cp1252.csv",
+        "blind/c17_uk_pound_signs_cp1252.csv",
         "the name comes only from the column of the names",
-        "closing balance\nrow 1: description\nrow 2: description\nrow 3: description\nrow 4: description",
+        "row 1: description\nrow 2: description\nrow 3: description\nrow 4: description",
+        "",
     ),
     (
-        "c26_uk_difficult_text.csv",
+        "blind/c26_uk_difficult_text.csv",
         "a line of 0.00 or without an amount is left out, and named",
         "row 4: date, description, cents\nrow 5: date, description, cents\nrow 6: missing",
+        "",
     ),
     (
-        "p19_us_charge_card.pdf",
+        "blind/p20_uk_app_bank_with_pots.pdf",
+        "\"Total deposits\" is the amount of the only one: without both balances that is no proof",
+        "outcome: found not_checked",
+        "",
+    ),
+    (
+        "blind/p19_us_charge_card.pdf",
         "an unknown layout is refused",
         "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind/p06_uk_wrapped_carried_forward.pdf",
+        "\"Brought/Carried forward\" may be the end of a page: without page numbers it proves no end",
+        "outcome: found not_checked",
+        "",
+    ),
+    (
+        "blind3/c11-card-statuses.csv",
+        "\"Current balance (posted transactions only)\" isn't understood, and named",
+        "outcome: found not_checked\nopening balance\nclosing balance",
+        "",
+    ),
+    (
+        "blind3/c12-uk-card-foreign-columns.csv",
+        "without balances the user says what an amount without a sign is",
+        "outcome: found ask:direction",
+        "{\"unsignedIs\":\"in\"}",
+    ),
+    (
+        "blind3/c13-fee-column.csv",
+        "a fee is a payment of its own, as in the tester's or_rows",
+        "row 1: cents\nrow 2: date, description, cents\nrow 3: date, description, cents\nrow 4: date, description, cents\nrow 5: not expected\nrow 6: not expected\nrow 7: not expected",
+        "",
+    ),
+    (
+        "blind3/c17-empty-statement.csv",
+        "no payment to know the columns by",
+        "outcome: found ask:columns",
+        "",
+    ),
+    (
+        "blind3/c21-pipe-trailing-minus.txt",
+        "each date can be read both ways",
+        "outcome: found ask:date_order",
+        "{\"dayFirst\":true}",
+    ),
+    (
+        "blind3/c22-card-parentheses.csv",
+        "\"Statement balance last month\" isn't understood",
+        "outcome: found not_checked\nopening balance",
+        "",
+    ),
+    (
+        "blind3/c25-india-card-points.csv",
+        "\"Previous dues\" and \"Total dues\" aren't understood, and named",
+        "outcome: found not_checked\nopening balance\nclosing balance",
+        "",
+    ),
+    (
+        "blind3/c27-second-table-scheduled.csv",
+        "rows below the closing balance are never left out without a question",
+        "outcome: found ask:direction",
+        "{\"totalRows\":\"skip\",\"unsignedIs\":\"in\"}",
+    ),
+    (
+        "blind3/c30-two-errors-cancel.csv",
+        "each date can be read both ways",
+        "outcome: found ask:date_order",
+        "{\"dayFirst\":false}",
+    ),
+    (
+        "blind3/p10-card-in-credit.pdf",
+        "\"Balance from previous statement\" on two lines isn't understood",
+        "outcome: found not_checked\nopening balance",
+        "",
+    ),
+    (
+        "blind3/p16-card-declined-inline.pdf",
+        "the balances don't show a direction beside a declined payment",
+        "outcome: found ask:direction",
+        "{\"unsignedIs\":\"out\"}",
+    ),
+    (
+        "blind3/p18-euro-soll-haben.pdf",
+        "an unknown layout is refused",
+        "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind3/p20-new-balance-does-not-fit.pdf",
+        "balances that don't fit show no direction",
+        "outcome: found ask:direction",
+        "{\"unsignedIs\":\"out\"}",
+    ),
+    (
+        "blind3/p23-categories-repeat-payments.pdf",
+        "a second table is never left out without a question",
+        "outcome: found ask:direction",
+        "{\"totalRows\":\"skip\",\"unsignedIs\":\"out\"}",
+    ),
+    (
+        "blind3/p27-bank-account-with-card-words.pdf",
+        "advertising with a date and an amount is named, never passed over",
+        "outcome: found not_checked",
+        "",
+    ),
+    (
+        "blind3/x07-aed-card-second-lines.xlsx",
+        "\"Total payment due\" isn't taken for the last balance",
+        "outcome: found not_checked",
+        "",
+    ),
+    (
+        "blind3/x08-kwd-card-cr-in-format.xlsx",
+        "CR stands only in the format of the cell; the file is held",
+        "row 2: cents\nrow 3: cents",
+        "",
+    ),
+    (
+        "blind4/c07_appbank_fee_reverted_pending.csv",
+        "the fee is a payment of its own, as the tester allows",
+        "row 3: cents\nrow 4: date, description, cents\nrow 5: date, description, cents\nrow 6: not expected\nrow 7: not expected",
+        "",
+    ),
+    (
+        "blind4/c08_uk_appbank_balance.csv",
+        "the name comes only from the column of the names",
+        "row 1: description\nrow 2: description\nrow 3: description\nrow 4: description\nrow 5: description\nrow 6: description",
+        "",
+    ),
+    (
+        "blind4/c18_de_camt_pending.csv",
+        "a file in German: the user says what the columns are",
+        "outcome: found ask:columns",
+        "{\"columns\":{\"date\":1,\"description\":11,\"amount\":14}}",
+    ),
+    (
+        "blind4/c19_de_closing_only.csv",
+        "a file in German: the user says what the columns are",
+        "outcome: found ask:columns",
+        "",
+    ),
+    (
+        "blind4/c23_us_card_debit_credit.csv",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 2: date\nrow 4: date",
+        "",
+    ),
+    (
+        "blind4/c33_us_fixed_width.txt",
+        "a text without columns can't be read; the tester allows a question",
+        "rows: not compared, a question is still open",
+        "",
+    ),
+    (
+        "blind4/p02_uk_no_year_daily_balance.pdf",
+        "a name may be cut where its line ends; the user is told",
+        "row 8: description",
+        "",
+    ),
+    (
+        "blind4/p06_uk_card_cr.pdf",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 2: date\nrow 3: date\nrow 4: date\nrow 5: date\nrow 6: date",
+        "",
+    ),
+    (
+        "blind4/p13_us_checks_two_up.pdf",
+        "payments beside each other are refused with that reason",
+        "outcome: found refused:side_by_side",
+        "",
+    ),
+    (
+        "blind4/p14_uk_year_in_date_column.pdf",
+        "a name may be cut where its line ends; the user is told",
+        "row 3: description",
+        "",
+    ),
+    (
+        "blind4/p15_charge_card_foreign.pdf",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 3: date\nrow 4: date\nrow 5: date",
+        "",
+    ),
+    (
+        "blind4/p16_in_passbook_style.pdf",
+        "a name may be cut where its line ends; the user is told",
+        "row 1: description\nrow 2: description",
+        "",
+    ),
+    (
+        "blind4/p25_FAULT_card_purchase_missing.pdf",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 3: date",
+        "",
+    ),
+    (
+        "blind4/p29_card_pending_table.pdf",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 3: date",
+        "",
+    ),
+    (
+        "blind4/x07_card_with_summary.xlsx",
+        "a payment has the day on which it was made; the tester took the day it was posted",
+        "row 1: date\nrow 3: date\nrow 4: date",
+        "",
+    ),
+    (
+        "blind4/p05_us_card_statement.pdf",
+        "the line below a purchase, with the rate of exchange, stays with its name",
+        "row 5: description",
+        "",
+    ),
+    (
+        "blind4/p09_uk_appbank_newest_first.pdf",
+        "the pot's payments stand in the same table: held, so nothing is imported",
+        "outcome: found held\nopening balance\nclosing balance\nrow 1: date, description, cents\nrow 2: date, description, cents\nrow 3: date, description, cents\nrow 4: date, description, cents\nrow 5: date, description, cents\nrow 6: date, description, cents\nrow 7: not expected\nrow 8: not expected",
+        "",
+    ),
+    (
+        "blind5/c15.txt",
+        "a text without columns can't be read; the tester allows a question",
+        "rows: not compared, a question is still open",
+        "",
+    ),
+    (
+        "blind5/c16.csv",
+        "the kind of a payment stands in a column of its own, it isn't its name",
+        "row 1: description\nrow 2: description\nrow 3: description\nrow 4: description",
+        "",
+    ),
+    (
+        "blind5/c19.csv",
+        "payments that aren't booked are counted beside the notes; a fee is a payment of its own with the name of the withdrawal",
+        "note: missing\nrow 4: description",
+        "",
+    ),
+    (
+        "blind5/c26.csv",
+        "interest has no payee, so its name is empty",
+        "row 4: description",
+        "",
+    ),
+    (
+        "blind5/c27.csv",
+        "only one balance, and it isn't understood; the payer stands in another column",
+        "closing balance\nrow 2: description",
+        "",
+    ),
+    (
+        "blind5/c28.csv",
+        "no balance shows the direction of the oldest payment, so it is asked for: held",
+        "outcome: found held\nclosing balance\nrow 1: cents",
+        "",
+    ),
+    (
+        "blind5/c30.csv",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 2: date, description, cents\nrow 3: date, description, cents\nrow 4: missing",
+        "",
+    ),
+    (
+        "blind5/c32.csv",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 3: cents",
+        "",
+    ),
+    (
+        "blind5/c33.txt",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 2: date, description, cents\nrow 3: date, description, cents\nrow 4: missing",
+        "",
+    ),
+    (
+        "blind5/c34.csv",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 3: cents",
+        "",
+    ),
+    (
+        "blind5/p02.pdf",
+        "payments beside each other are refused with that reason",
+        "outcome: found refused:side_by_side",
+        "",
+    ),
+    (
+        "blind5/p03.pdf",
+        "a name may be cut where its line ends; the user is told",
+        "row 1: description\nrow 3: description",
+        "",
+    ),
+    (
+        "blind5/p06.pdf",
+        "amounts without a sign: with the sums below them the balances show no direction",
+        "outcome: found ask:direction",
+        "{\"unsignedIs\":\"out\"}",
+    ),
+    (
+        "blind5/p07.pdf",
+        "amounts without a sign: with the sums below them the balances show no direction",
+        "outcome: found ask:direction",
+        "{\"unsignedIs\":\"out\"}",
+    ),
+    (
+        "blind5/p12.pdf",
+        "HSBC's code for the kind of a payment stays before its name; the tester left it out",
+        "row 1: description\nrow 3: description\nrow 4: description\nrow 5: description\nrow 6: description\nrow 7: description\nrow 8: description\nrow 9: description\nrow 10: description",
+        "",
+    ),
+    (
+        "blind5/p18.pdf",
+        "each date can be read both ways",
+        "outcome: found ask:date_order",
+        "{\"dayFirst\":true}",
+    ),
+    (
+        "blind5/p21.pdf",
+        "a long reference in the next column stands between the two lines of the name",
+        "row 1: description",
+        "",
+    ),
+    (
+        "blind5/p22.pdf",
+        "the reference has a column of its own, it isn't a part of the name",
+        "row 1: description\nrow 2: description",
+        "",
+    ),
+    (
+        "blind5/p25.pdf",
+        "the tester sorted by day; the file has two sections",
+        "row 5: date, description, cents\nrow 6: date, description, cents",
+        "",
+    ),
+    (
+        "blind5/p31.pdf",
+        "an unknown layout is refused; this version reads no German, French, Swedish or Japanese PDF",
+        "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind5/p32.pdf",
+        "an unknown layout is refused; this version reads no German, French, Swedish or Japanese PDF",
+        "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind5/p33.pdf",
+        "an unknown layout is refused; this version reads no German, French, Swedish or Japanese PDF",
+        "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind5/p34.pdf",
+        "an unknown layout is refused; this version reads no German, French, Swedish or Japanese PDF",
+        "outcome: found refused:unknown_layout",
+        "",
+    ),
+    (
+        "blind5/p35.pdf",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 12: missing\nrow 13: missing\nrow 14: missing\nrow 15: missing\nrow 16: missing\nrow 17: missing",
+        "",
+    ),
+    (
+        "blind5/p37.pdf",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 3: date, description, cents\nrow 4: missing",
+        "",
+    ),
+    (
+        "blind5/p39.pdf",
+        "one amount is wrong on purpose, zanto reads what is printed; the name as in p21.pdf",
+        "row 1: description\nrow 6: cents",
+        "",
+    ),
+    (
+        "blind5/p40.pdf",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 1: description\nrow 3: description\nrow 4: description\nrow 5: date, description, cents\nrow 6: description, cents\nrow 7: date, description, cents\nrow 8: date, description, cents\nrow 9: date, description, cents\nrow 10: missing",
+        "",
+    ),
+    (
+        "blind5/p41.pdf",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 5: date, description, cents\nrow 6: date, description, cents",
+        "",
+    ),
+    (
+        "blind5/x13.xlsx",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 2: cents",
+        "",
+    ),
+    (
+        "blind5/x14.xlsx",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 2: date, description, cents\nrow 3: date, description, cents\nrow 4: missing",
+        "",
+    ),
+    (
+        "blind5/x16.xlsx",
+        "the tester lists what the bank should have printed; zanto reads what is printed, and doesn't call it checked",
+        "row 3: missing",
+        "",
     ),
 ];
 
@@ -462,11 +870,15 @@ fn every_test_file_gives_its_expected_result() {
                     _ => run(&Value::Null),
                 };
                 *seen += 1;
-                let known = OTHERWISE
-                    .iter()
-                    .find(|(file, ..)| name == format!("blind/{file}"));
-                if result != known.map_or("same", |(_, _, found)| found) {
+                let known = OTHERWISE.iter().find(|(file, ..)| name == *file);
+                if result != known.map_or("same", |(_, _, found, _)| found) {
                     wrong.push(format!("{name}: {result}"));
+                }
+                if let Some((.., answer)) = known.filter(|k| !k.3.is_empty()) {
+                    let result = run(&serde_json::from_str(answer).unwrap());
+                    if result != "same" {
+                        wrong.push(format!("{name}, after the answer: {result}"));
+                    }
                 }
             }
         }
@@ -474,7 +886,7 @@ fn every_test_file_gives_its_expected_result() {
     let (mut wrong, mut seen) = (Vec::new(), 0);
     let expected = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../testdata/expected");
     check(std::path::Path::new(expected), &mut wrong, &mut seen);
-    assert_eq!(wrong, Vec::<String>::new());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(seen > 50, "only {seen} files");
 }
 
@@ -559,9 +971,50 @@ fn balances_typed_from_the_paper_are_checked_like_printed_ones() {
     let later = PLAIN.replace("2026-11", "2026-12");
     let r = with(&later, bank, json!({ "opening": null, "closing": 126 }));
     assert_eq!(r["status"], "unverified");
-    // What the file says counts more.
+    // What the file says counts more. Its debits make the balance smaller, so nothing is owed.
     let r = with(NOVEMBER, card, json!({ "opening": 1, "closing": 2 }));
-    assert_eq!(r["opening"], -100.0);
+    assert_eq!(r["opening"], 100.0);
+}
+
+#[test]
+fn payments_that_another_account_has_already_are_asked_about() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let other = save_account(&f.0, &f.1, json!({ "name": "Savings" }));
+    import(&f.1, bank, PLAIN, json!({}));
+    // One line more, so it isn't the same file.
+    let text = format!("{PLAIN}\n");
+    let r = import(&f.1, other, &text, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["sameIn"], &r["imported"]),
+        (&json!(["sameElsewhere"]), &json!("Bank"), &Value::Null)
+    );
+    let r = import(&f.1, other, &text, json!({ "alsoHere": true }));
+    assert_eq!(r["status"], "unverified");
+    // The PDF and the CSV of a bank name the same payments differently.
+    let names = PLAIN.replace("Tea", "Milk").replace("Gas", "Oil");
+    let third = save_account(&f.0, &f.1, json!({ "name": "Third" }));
+    let r = import(&f.1, third, &names, json!({}));
+    assert_eq!(r["asks"], json!(["sameElsewhere"]));
+    // Two of the same days and amounts are no proof.
+    let days = names
+        .replace("-19,Milk", "-18,Milk")
+        .replace("-30.00", "-31.00");
+    assert_eq!(import(&f.1, third, &days, json!({}))["asks"], json!([]));
+    // Nine of ten are.
+    let file = |own: i64| {
+        let row = |i: i64| {
+            format!(
+                "2026-10-{:02},Shop,-{}.00\n",
+                i + 1,
+                if i < own { i + 200 } else { i + 100 }
+            )
+        };
+        "Date,Description,Amount\n".to_string() + &(0..10).map(row).collect::<String>()
+    };
+    import(&f.1, bank, &file(0), json!({}));
+    let asks = |own| import(&f.1, third, &file(own), json!({}))["asks"].clone();
+    assert_eq!((asks(1), asks(2)), (json!(["sameElsewhere"]), json!([])));
 }
 
 #[test]
@@ -602,13 +1055,13 @@ fn a_remembered_layout_is_named_and_can_be_forgotten() {
         format!("Date,Description,Amount\n01/{month}/2026,Tea,-5.00\n02/{month}/2026,Bus,-2.00\n{total}")
     };
     let answers = json!({ "dayFirst": true, "totalRows": "skip" });
-    let r = import(&f.1, bank, &text(9, "02/9/2026,Total,-7.00\n"), answers);
+    let r = import(&f.1, bank, &text(9, "02/9/2026,Total,-9.00\n"), answers);
     assert_eq!(
         (&r["layoutId"], &r["added"]),
         (&Value::Null, &json!(2)),
         "nothing was remembered yet"
     );
-    let r = import(&f.1, bank, &text(10, "02/10/2026,Total,-7.00\n"), json!({}));
+    let r = import(&f.1, bank, &text(10, "02/10/2026,Total,-9.00\n"), json!({}));
     assert_eq!(r["asks"], json!(["totalRows"]), "a sum is asked each time");
     let r = import(&f.1, bank, &text(10, ""), json!({}));
     assert_eq!(r["start"], "2026-10-01");
@@ -700,6 +1153,18 @@ fn payments_left_out_for_their_currency_are_named_in_the_changes() {
     // The next file asks again.
     let r = import(&f.1, bank, &file(12), json!({}));
     assert_eq!(r["asks"], json!(["otherCurrency"]));
+    // So are lines that the user called no payments.
+    let total = "Date,Description,Amount\n2026-10-13,Tea,-5.00\n2026-10-14,Total,-9.00\n";
+    let r = import(&f.1, bank, total, json!({ "totalRows": "skip" }));
+    assert_eq!(
+        r["notes"],
+        json!(["You left out 1 line: 2026-10-14 Total -9.00."])
+    );
+    let changes = f.0.query(&f.1, "changes", json!({})).unwrap();
+    assert_eq!(
+        changes["changes"][0]["label"],
+        json!("Imported made-up.csv, left out: 1 line")
+    );
 }
 
 #[test]
@@ -795,4 +1260,208 @@ fn two_files_of_one_month_that_end_alike_are_named() {
     // The next month may end with the same balance too.
     let next = "Date,Description,Amount,Balance\n2027-01-02,Bread,-5.00,110.00\n2027-01-15,Wages,5.00,115.00\n";
     assert_eq!(import_with(&f.1, next, args)["sameEndAs"], Value::Null);
+}
+
+const DR_CR: &str = "Date,Description,Debit,Credit,Balance,Dr/Cr\n";
+
+#[test]
+fn a_remembered_layout_reads_the_next_file_like_a_first_one() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let in_credit =
+        format!("{DR_CR}2026-12-01,Pay,,50.00,50.00,CR\n2026-12-02,Shop,10.00,,40.00,CR\n");
+    let overdrawn =
+        format!("{DR_CR}2027-01-02,Rent,60.00,,20.00,DR\n2027-01-03,Shop,10.00,,30.00,DR\n");
+    assert_eq!(
+        import(&f.1, bank, &in_credit, json!({}))["status"],
+        "verified"
+    );
+    let r = import(&f.1, bank, &overdrawn, json!({}));
+    assert_eq!(
+        (&r["layoutId"].is_i64(), &r["status"]),
+        (&true, &json!("verified"))
+    );
+    // Stored by an earlier version, with every column.
+    let old = r#"{"columns":{"date":0,"description":1,"debit":2,"credit":3,"balance":4}}"#;
+    f.1.with_conn(|c| c.execute("UPDATE fin_layouts SET choices_json = ?1", [old]))
+        .unwrap();
+    let next = overdrawn.replace("2027-01", "2027-02");
+    assert_eq!(import(&f.1, bank, &next, json!({}))["status"], "verified");
+}
+
+#[test]
+fn a_column_that_was_empty_so_far_is_asked_about() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32, adjusted: &str| {
+        format!("Date,Description,Amount,Adjustment\n01/{month}/2026,Shop,-10.00,0.00\n02/{month}/2026,Pay,50.00,{adjusted}\n")
+    };
+    let columns = json!({ "date": 0, "description": 1, "amount": 2 });
+    let first = json!({ "dayFirst": true, "columns": columns });
+    assert_eq!(
+        import(&f.1, bank, &file(9, "0.00"), first)["asks"],
+        json!([])
+    );
+    let r = import(&f.1, bank, &file(10, "3.00"), json!({}));
+    assert_eq!(r["asks"], json!(["columns"]));
+    // Once the user has seen it, it isn't asked again.
+    let r = import(&f.1, bank, &file(10, "3.00"), json!({ "columns": columns }));
+    assert_eq!(r["asks"], json!([]));
+    let r = import(&f.1, bank, &file(11, "4.00"), json!({}));
+    assert_eq!((&r["asks"], &r["added"]), (&json!([]), &json!(2)));
+}
+
+#[test]
+fn an_answer_about_a_direction_counts_for_its_own_file() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    let first = file("2026-11-01,Refund,-30.00\n2026-11-02,Transfer Zorba,5.00\n");
+    let next = file("2026-12-01,Refund,-7.00\n2026-12-02,Transfer Zorba,9.00\n");
+    let out = json!({ "unsignedIs": "out" });
+    // On a card both directions fit.
+    assert_eq!(
+        import(&f.1, card, &first, out.clone())["moneyOut"],
+        json!(5.0)
+    );
+    let r = import(&f.1, card, &next, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["choices"]["unsignedIs"], &r["imported"]),
+        (&json!(["unsignedIs"]), &Value::Null, &Value::Null),
+        "and the old answer isn't chosen for the user"
+    );
+    let r = import(&f.1, card, &next, json!({ "unsignedIs": "in" }));
+    assert_eq!(r["moneyIn"], json!(9.0));
+
+    // In a bank the minus shows it.
+    let (first, next) = (first.replace("2026", "2025"), next.replace("2026", "2025"));
+    import(&f.1, bank, &first, out);
+    assert_eq!(import(&f.1, bank, &next, json!({}))["moneyIn"], json!(9.0));
+}
+
+#[test]
+fn a_kind_of_payment_can_go_the_other_way_in_the_next_file() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let head = "Date,Type,Description,Amount";
+    let spent = json!({ "kinds": { "transfer": "out" } });
+    let first = format!("{head}\n2026-11-02,Transfer,Zorba,5.00\n");
+    assert_eq!(
+        import(&f.1, bank, &first, json!({}))["asks"],
+        json!(["kinds"])
+    );
+    assert_eq!(
+        import(&f.1, bank, &first, spent.clone())["moneyOut"],
+        json!(5.0)
+    );
+    let received = format!("{head}\n2026-12-02,Transfer,Plonk,9.00\n");
+    let r = import(&f.1, bank, &received, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["imported"]),
+        (&json!(["kinds"]), &Value::Null)
+    );
+    let r = import(
+        &f.1,
+        bank,
+        &received,
+        json!({ "kinds": { "transfer": "in" } }),
+    );
+    assert_eq!(r["moneyIn"], json!(9.0));
+
+    // With balances that prove it there is no question, whatever was said before.
+    let with_balance = |rows: &str| format!("Opening balance,,,,100.00\n{head},Balance\n{rows}");
+    let first = with_balance("2026-11-02,Transfer,Zorba,5.00,\n");
+    let r = import(&f.1, bank, &first, spent);
+    assert_eq!(r["moneyOut"], json!(5.0));
+    let next = with_balance("2026-12-02,Transfer,Plonk,9.00,109.00\n");
+    let r = import(&f.1, bank, &next, json!({}));
+    assert_eq!(
+        (&r["status"], &r["moneyIn"], &r["layoutId"].is_i64()),
+        (&json!("verified"), &json!(9.0), &true)
+    );
+
+    // Nor does a file whose balances add up speak for the next one.
+    let ends = format!("Opening balance,,,100.00\nClosing balance,,,95.00\n{head}\n2025-11-02,Transfer,Zorba,5.00\n");
+    let r = import(&f.1, bank, &ends, json!({ "kinds": { "transfer": "out" } }));
+    assert_eq!(r["status"], "verified");
+    let next = format!("{head}\n2025-12-02,Transfer,Plonk,9.00\n");
+    assert_eq!(
+        import(&f.1, bank, &next, json!({}))["asks"],
+        json!(["kinds"])
+    );
+}
+
+#[test]
+fn a_held_file_that_is_read_again_keeps_its_answer() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32| {
+        format!("Opening balance,,,100.00\nClosing balance,,,50.00\nDate,Type,Description,Amount\n2026-{month}-02,Transfer,Zorba,5.00\n2026-{month}-03,Refund,Bus,2.00\n")
+    };
+    let answer = json!({ "kinds": { "transfer": "out", "refund": "in" } });
+    assert_eq!(
+        import(&f.1, bank, &file(11), json!({}))["asks"],
+        json!(["kinds"])
+    );
+    assert_eq!(import(&f.1, bank, &file(11), answer)["status"], "held");
+    let open = &f.0.query(&f.1, "statements", json!({})).unwrap()["statements"];
+    let id = find(open, "status", "held")["id"].clone();
+    act(&f, "discard_statement", json!({ "id": id }));
+    // Another file of the same layout doesn't take it, and doesn't lose it.
+    assert_eq!(
+        import(&f.1, bank, &file(12), json!({}))["asks"],
+        json!(["kinds"])
+    );
+    let other = json!({ "kinds": { "transfer": "in", "refund": "in" } });
+    assert_eq!(import(&f.1, bank, &file(12), other)["status"], "held");
+    let r = import(&f.1, bank, &file(11), json!({}));
+    assert_eq!(
+        (&r["status"], &r["moneyOut"]),
+        (&json!("held"), &json!(5.0))
+    );
+}
+
+#[test]
+fn an_old_layout_with_two_amounts_is_read() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32| {
+        format!("Date,Description,Amount,Amount (USD)\n2026-{month}-13,Tea,-5.00,-6.00\n2026-{month}-14,Pub,-3.00,-4.00\n")
+    };
+    let first = json!({ "columns": { "amount": 3 } });
+    assert_eq!(
+        import(&f.1, bank, &file(10), first)["moneyOut"],
+        json!(10.0)
+    );
+    for amount in [2, 3] {
+        let old = format!(r#"{{"columns":{{"date":0,"description":1,"amount":{amount}}}}}"#);
+        f.1.with_conn(|c| c.execute("UPDATE fin_layouts SET choices_json = ?1", [&old]))
+            .unwrap();
+        let r = import(&f.1, bank, &file(9 + amount), json!({}));
+        assert_eq!(r["moneyOut"], json!(10.0), "{amount}");
+    }
+}
+
+/// Correcting the rows can't show what the file said besides.
+#[test]
+fn what_was_not_read_keeps_a_corrected_statement_from_being_checked() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let r = import(&f.1, bank, &format!("{BROKEN}Rounding,0.40\n"), json!({}));
+    assert_eq!(r["status"], "held");
+    let id = r["statementId"].clone();
+    let s = ask(&f, "statement", json!({ "id": id }));
+    assert_eq!(
+        s["notes"],
+        json!(["zanto didn't read 1 line: \"Rounding 0.40\"."])
+    );
+    let args = json!({ "id": s["rows"][1]["id"], "amount": 4.5 });
+    let s = act(&f, "fix_statement_row", args)["statement"].clone();
+    assert_eq!(
+        (&s["check"], &s["break"]),
+        (&json!("unverified"), &Value::Null)
+    );
+    let done = act(&f, "finish_statement", json!({ "id": id }));
+    assert_eq!(done["status"], "unverified");
 }

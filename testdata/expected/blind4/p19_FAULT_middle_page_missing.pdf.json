@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: page 2 of 3 missing",
+ "spaces_count": false,
+ "opening_cents": 92000,
+ "closing_cents": 183742,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "MEADOW NURSERY FEES",
+   "cents": -31000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "TRAM TICKETS SHEFFIELD",
+   "cents": -460,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "MEADOW NURSERY FEES",
+   "cents": -31000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "LUMEN ENERGY",
+   "cents": -8812,
+   "currency": "GBP"
+  }
+ ]
+}

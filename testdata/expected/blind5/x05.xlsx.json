@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-04",
+   "description": "PEWTER & PINE         LONDON",
+   "cents": -6120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-11",
+   "description": "PAYMENT RECEIVED - THANK YOU",
+   "cents": 18000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-17",
+   "description": "RAILHOP.EXAMPLE            YORK",
+   "cents": -2380,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "PEWTER & PINE         LONDON",
+   "cents": 1520,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked"
+}

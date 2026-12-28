@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "why": "Pages 1 and 3 of 3. Carried forward on page 1 and brought forward on page 3 differ by 417.15.",
+ "opening_cents": 300000,
+ "closing_cents": 346145,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Rowan Rent",
+   "cents": -95000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-03",
+   "description": "Sparrow Bakery",
+   "cents": -640,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "Child benefit",
+   "cents": 10220,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-20",
+   "description": "Sparrow Bakery",
+   "cents": -720,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "Wages",
+   "cents": 174000,
+   "currency": "GBP"
+  }
+ ]
+}

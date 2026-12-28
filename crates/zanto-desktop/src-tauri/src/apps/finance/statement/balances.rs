@@ -1,8 +1,9 @@
 //! The balances printed around the payments. Every line that looks like a start or an end
 //! balance is found here. One that isn't understood keeps the file from being "checked".
 
+use super::words::*;
+use super::Printed;
 use super::{amount_after, dates_in, is_amount, is_date, only_mark, parse_amount, printed};
-use super::{Printed, CURRENCIES};
 use zanto_core::tools::docs::parse_table::{Cell, Line};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,121 +38,6 @@ pub(super) struct Claim {
     pub(super) text: String,
 }
 
-const BALANCE: &[&str] = &[
-    "balance",
-    "bal",
-    "saldo",
-    "solde",
-    "kontostand",
-    "الرصيد",
-    "رصيد",
-];
-const START: &[&str] = &[
-    "opening",
-    "previous",
-    "starting",
-    "beginning",
-    "start",
-    "prior",
-    "old",
-    "last",
-    "initial",
-    "anterior",
-    "inicial",
-    "ancien",
-    "الافتتاحي",
-    "السابق",
-];
-const END: &[&str] = &[
-    "closing",
-    "new",
-    "ending",
-    "end",
-    "final",
-    "nouveau",
-    "الختامي",
-];
-/// Words that change nothing about which balance it is.
-const PLAIN: &[&str] = &[
-    "the",
-    "on",
-    "as",
-    "at",
-    "of",
-    "in",
-    "to",
-    "for",
-    "your",
-    "is",
-    "a",
-    "and",
-    "from",
-    "this",
-    "account",
-    "statement",
-    "total",
-    "ledger",
-    "book",
-    "page",
-    "period",
-    "day",
-    "date",
-    "amount",
-    "savings",
-    "checking",
-    "personal",
-    "card",
-    "cr",
-    "dr",
-    "rs",
-    "was",
-    "by",
-];
-const NOW: &[&str] = &[
-    "current",
-    "cleared",
-    "due",
-    "outstanding",
-    "owed",
-    "owing",
-    "payable",
-    "today",
-    "now",
-];
-/// Balances of another kind.
-const OTHER: &[&str] = &[
-    "minimum",
-    "min",
-    "average",
-    "avg",
-    "available",
-    "daily",
-    "monthly",
-    "reward",
-    "rewards",
-    "point",
-    "points",
-    "pending",
-    "overdraft",
-    "limit",
-    "required",
-    "interest",
-    "apr",
-    "rate",
-    "subject",
-    "lowest",
-    "highest",
-    "low",
-    "high",
-    "pot",
-    "pots",
-    "transfer",
-    "transfers",
-    "credits",
-    "uncollected",
-    "fee",
-];
-
 fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric() && c != '/')
@@ -169,38 +55,61 @@ fn date_in(label: &str) -> Option<String> {
     })
 }
 
+/// Nothing but the words of a balance, and maybe a date.
+pub(super) fn is_plain(label: &str) -> bool {
+    if role(label).is_none() {
+        return false;
+    }
+    let mut rest = label.to_string();
+    if let Some(date) = date_in(label) {
+        rest = rest.replace(&date, " ");
+    }
+    role(&rest).is_some() && words(&rest).iter().all(|w| is_known(w) || is_month(w))
+}
+
+/// "Available balance at end of statement": whatever kind of balance it is, it is the last one.
+pub(super) fn names_end(label: &str) -> bool {
+    let words = words(label);
+    let any = |list: List| words.iter().any(|w| list.has(w));
+    any(BALANCE) && any(END)
+}
+
+fn is_month(word: &str) -> bool {
+    is_date(&format!("1 {word} 2024")) || is_date(&format!("1 {word}"))
+}
+
+fn is_known(word: &str) -> bool {
+    [BALANCE, START, END, PLAIN, NOW, CARRIED]
+        .iter()
+        .any(|l| l.has(word))
+        || CURRENCIES.has(&word.to_uppercase())
+}
+
 /// What the label says. `None`: it isn't about the balance of the account.
 pub(super) fn role(label: &str) -> Option<Role> {
-    let is_month = |w: &str| is_date(&format!("1 {w} 2024")) || is_date(&format!("1 {w}"));
-    let words: Vec<String> = words(label)
-        .into_iter()
-        .filter(|w| !w.contains(|c: char| c.is_ascii_digit()) && !is_month(w))
-        .collect();
-    let any = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
-    let forward = any(&["forward", "fwd"]);
-    let brought = any(&["b/f", "b/d", "bf"]) || (forward && any(&["brought"]));
-    let carried = any(&["c/f", "cf"]) || (forward && any(&["carried"]));
-    let is_due = any(&["due"]) && any(&["amount", "total"]);
-    if !(any(BALANCE) || brought || carried || is_due) || any(OTHER) {
+    let mut words = words(label);
+    words.retain(|w| !w.contains(|c: char| c.is_ascii_digit()));
+    let any = |list: List| words.iter().any(|w| list.has(w));
+    let forward = any(List("forward|fwd"));
+    let brought = any(List("b/f|b/d|bf")) || (forward && any(List("brought")));
+    let carried = any(List("c/f|c/d|cf")) || (forward && any(List("carried")));
+    let is_due = any(List("due|dues|outstanding")) && any(List("amount|total"));
+    if !(any(BALANCE) || brought || carried || is_due) {
+        return None;
+    }
+    // Only now, as it is slow. "Apr" can be a rate.
+    words.retain(|w| !is_month(w));
+    let any = |list: List| words.iter().any(|w| list.has(w));
+    if any(OTHER_BALANCE) {
         return None;
     }
     let start = any(START) || (forward && !carried && !brought);
     let end = any(END);
-    let is_known = |w: &String| {
-        [BALANCE, START, END, PLAIN, NOW]
-            .iter()
-            .any(|l| l.contains(&w.as_str()))
-            || [
-                "b/f", "b/d", "bf", "c/f", "cf", "brought", "carried", "forward", "fwd",
-            ]
-            .contains(&w.as_str())
-            || CURRENCIES.contains(&w.to_uppercase().as_str())
-    };
-    let all_known = words.iter().all(is_known);
+    let all_known = words.iter().all(|w| is_known(w));
     // "Opening balance of savings pot 2" starts like one. In a long sentence it says nothing.
-    let starts_with = |list: &[&str]| {
+    let starts_with = |list: List| {
         let first = words.iter().take(2).map(String::as_str);
-        first.clone().any(|w| list.contains(&w)) && first.clone().any(|w| BALANCE.contains(&w))
+        first.clone().any(|w| list.has(w)) && first.clone().any(|w| BALANCE.has(w))
     };
     match (brought || start, carried || end) {
         (true, true) => Some(Role::Unclear),
@@ -211,9 +120,8 @@ pub(super) fn role(label: &str) -> Option<Role> {
         (false, false) if !all_known => None,
         (false, false) if any(NOW) => Some(Role::Now),
         (false, false) if date_in(label).is_some() => Some(Role::Dated),
-        (false, false) if any(&["this"]) => Some(Role::End),
+        (false, false) if any(List("this")) => Some(Role::End),
         (false, false) => Some(Role::Bare),
-        _ if words.len() <= 8 => Some(Role::Unclear),
         _ => None,
     }
 }
@@ -240,9 +148,9 @@ fn value(
         START,
         END,
         NOW,
-        &["forward", "b/f", "c/f", "b/d", "statement", "total"],
+        List("forward|b/f|c/f|b/d|c/d|statement|total"),
     ];
-    let end = ends.iter().flat_map(|l| l.iter());
+    let end = ends.iter().flat_map(|l| l.all());
     let end = end.filter_map(|w| Some(lower.rfind(w)? + w.len())).max();
     let rest = end.and_then(|end| label.text.get(end..)).unwrap_or("");
     let is_number = |text: &str| {
@@ -281,18 +189,43 @@ fn value(
     if let Some(before) = cells[..at].last().filter(|c| is_amount(&c.text)) {
         return Some((i, read(&before.text)));
     }
+    // Above another number, "New Balance Store" is a name.
     let near = lines[i + 1..]
         .iter()
-        .take(2)
+        .take(if is_plain(&label.text) { 2 } else { 0 })
         .filter(|l| l.page == lines[i].page);
     let below = |c: &&Cell| c.x0 <= label.x1 && c.x1 >= label.x0 && is_amount(&c.text);
     let found = near
         .enumerate()
         .find_map(|(n, l)| Some((n, l.cells.iter().find(below)?)));
-    let is_other_line = |l: &Line| l.cells.iter().any(|c| is_date(&c.text));
+    // Unless it is a box with "Statement date" and a balance in one row.
+    let is_other_line =
+        |l: &Line| l.cells.len() != cells.len() && l.cells.iter().any(|c| is_date(&c.text));
     found
         .filter(|(n, _)| !is_other_line(&lines[i + 1 + n]))
         .map(|(n, c)| (i + 1 + n, read(&c.text)))
+}
+
+/// "Opening" above "Balance", in a box with its values below: both lines as one.
+fn two_lines(lines: &[Line], i: usize) -> Option<[Line; 2]> {
+    let [above, below, values] = lines.get(i..i + 3)? else {
+        return None;
+    };
+    let is_near = below.page == above.page && below.y - above.y <= 1.8 * below.size;
+    let mut cells = above.cells.iter().chain(&below.cells);
+    let has_digit = cells.any(|c| c.text.contains(|c: char| c.is_ascii_digit()));
+    let amounts = values.cells.iter().filter(|c| is_amount(&c.text)).count();
+    if !is_near || has_digit || values.page != above.page || amounts < 3 {
+        return None;
+    }
+    let mut out = above.clone();
+    for cell in &below.cells {
+        let over = |c: &&mut Cell| c.x0 < cell.x1 && cell.x0 < c.x1;
+        let label = out.cells.iter_mut().find(over)?;
+        label.text = format!("{} {}", label.text, cell.text);
+        (label.x0, label.x1) = (label.x0.min(cell.x0), label.x1.max(cell.x1));
+    }
+    Some([out, values.clone()])
 }
 
 /// Every balance that line `i` names. `own`: what stands in its balance column.
@@ -310,6 +243,35 @@ pub(super) fn claims(
         .collect::<Vec<_>>()
         .join(" ");
     let mut out: Vec<Claim> = Vec::new();
+    if let Some(lines) = two_lines(lines, i) {
+        let mut found = claims(&lines, 0, "", decimals, separator);
+        found.retain(|c| c.value_line == 1);
+        if found.iter().any(|c| c.role == Role::Start) {
+            for claim in &mut found {
+                (claim.line, claim.value_line) = (i, i + 2);
+            }
+            return found;
+        }
+    }
+    // "Reward points summary", and below it "Opening balance".
+    let is_points = |l: &Line| {
+        // "Points Shop" is a name.
+        let own = List(
+            "reward|rewards|loyalty|bonus|points|your|card|earned|balance|summary|total|details|\
+             cashback|miles|membership",
+        );
+        let text = l.cells[0].text.to_lowercase();
+        // "Rewards Card" is the name of an account.
+        let is_about = text.contains("points")
+            || ["reward", "cashback", "miles"]
+                .iter()
+                .any(|w| text.contains(w))
+                && !text.contains("card");
+        l.cells.len() == 1 && is_about && text.split_whitespace().all(|w| own.has(w))
+    };
+    if lines[i.saturating_sub(2)..i].iter().any(is_points) {
+        return out;
+    }
     // With its own place in the balance column, the whole line is one label.
     if let Ok(balance) = parse_amount(printed(own), decimals, separator) {
         let words = cells
@@ -365,7 +327,15 @@ pub(super) fn settle(
     day: &dyn Fn(&str) -> Option<String>,
 ) -> (Option<usize>, Option<usize>) {
     let (first, last) = around.lines;
-    let with = |role: Role| (0..claims.len()).filter(move |i| claims[*i].role == role);
+    // At the end of one page, and once more at the top of the next: that is neither.
+    let is_pair = |i: usize| {
+        claims.get(i..i + 2).is_some_and(|c| {
+            (c[0].role, c[1].role) == (Role::Carried, Role::Brought) && c[0].value == c[1].value
+        })
+    };
+    let is_repeated = |i: usize| is_pair(i) || i > 0 && is_pair(i - 1);
+    let with =
+        |role: Role| (0..claims.len()).filter(move |i| claims[*i].role == role && !is_repeated(*i));
     let readable = |i: &usize| claims[*i].value.is_some();
     let (oldest, newest) = (
         around.days.0.min(around.days.1),
@@ -374,9 +344,7 @@ pub(super) fn settle(
     // Pages carry balances over as well, so only the outermost ones count.
     let above = |i: &usize| claims[*i].line < first;
     let below = |i: &usize| claims[*i].line > last;
-    let turned = around.days.0 > around.days.1
-        || (around.days.0 == around.days.1
-            && (with(Role::Brought).any(|i| below(&i)) || with(Role::Carried).any(|i| above(&i))));
+    let turned = around.days.0 > around.days.1;
     let dated = |is_start: bool| {
         // Between the payments, it is the balance of that day.
         let is_outside = |i: &usize| above(i) || below(i);
@@ -411,9 +379,19 @@ pub(super) fn settle(
         false => with(Role::Carried).rfind(below),
     }
     .or_else(|| only(Role::Carried));
+    // "01/09 Balance carried forward" above all payments is from the statement before.
+    let is_before = |i: &usize| {
+        let day = claims[*i].date.as_deref().and_then(day);
+        (turned && below(i) || !turned && above(i)) && day.is_some_and(|d| d.as_str() <= oldest)
+    };
+    let (before, carried) = match carried {
+        Some(i) if is_before(&i) => (Some(i), None),
+        found => (None, found),
+    };
     let start = with(Role::Start)
         .find(readable)
         .or(brought)
+        .or(before)
         .or_else(|| dated(true));
     let end = with(Role::End)
         .rfind(readable)

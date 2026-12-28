@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 312000,
+ "closing_cents": 269775,
+ "rows": [
+  {
+   "date": "2025-12-30",
+   "description": "TRANSFER FROM 5521 XMAS MONEY",
+   "cents": 15000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "INTEREST (GROSS)",
+   "cents": 275,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "WITHDRAWAL BRANCH 0412",
+   "cents": -50000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "TRANSFER TO J FENWICKE",
+   "cents": -7500,
+   "currency": "GBP"
+  }
+ ]
+}

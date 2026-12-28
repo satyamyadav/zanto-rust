@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "Narrations over two lines with dates and amounts in them, long reference numbers, lakh commas, the summary as a table across. \"Closing Balance\" is the heading of the balance column.",
+ "opening_cents": 4521075,
+ "closing_cents": 10311675,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "UPI-SHREE GANESH STORES- 614500128891-PAYMENT ON 01/04/26",
+   "cents": -134900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "IMPS-609712340021-RAVI EXAMPLE -RENT 25,000.00 PART 1",
+   "cents": -1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-10",
+   "description": "NEFT-SALARY MAR 2026- KAVERI SOFTWORKS",
+   "cents": 9500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-18",
+   "description": "ACH D- SURYA INSURANCE PREMIUM DUE 15-04-2026",
+   "cents": -2345600,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-04-30",
+   "description": "CREDIT INTEREST CAPITALISED",
+   "cents": 21100,
+   "currency": "INR"
+  }
+ ]
+}

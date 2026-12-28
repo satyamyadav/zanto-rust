@@ -1,0 +1,32 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "why": "no amount has a sign: the question is about all of them",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "SALARY ACME",
+   "cents": -300000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "RENT",
+   "cents": -90000,
+   "currency": "USD"
+  }
+ ]
+}

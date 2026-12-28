@@ -1,0 +1,71 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "one withdrawal stands under deposits; only opening and closing balance",
+ "opening_cents": 600000,
+ "closing_cents": 1354778,
+ "rows": [
+  {
+   "date": "2025-12-14",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 217668,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-12-20",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -856609,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -10582,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-12-23",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 2072426,
+   "currency": "AED"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -4654,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": 802,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -570910,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-01-03",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": -22326,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -28046,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -41387,
+   "currency": "AED"
+  }
+ ]
+}

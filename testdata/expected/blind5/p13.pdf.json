@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 30411,
+ "closing_cents": 191619,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "CLOVERFIELD MARKET",
+   "cents": -3320,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "P NIGHTINGALE",
+   "cents": -1800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "HMRC CHILD BENEFIT",
+   "cents": 10445,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "SEAFORTH LEISURE",
+   "cents": -2950,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "DUNMORE COLLEGE",
+   "cents": 158833,
+   "currency": "GBP"
+  }
+ ]
+}

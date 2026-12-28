@@ -1,0 +1,39 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-03",
+   "description": "MILLSTREAM DELI BRISTOL VIS",
+   "cents": -1899,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-10",
+   "description": "401122 10099887 INTERNET TRANSFER TFR",
+   "cents": -125000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-25",
+   "description": "OAKHAM COLLEGE CR",
+   "cents": 143210,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2
+  }
+ },
+ "then": "not_checked"
+}

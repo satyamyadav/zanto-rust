@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-05-04",
+   "description": "BUDA THERMAL SPA",
+   "cents": -2194,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-05-06",
+   "description": "Lena Vogt",
+   "cents": 4500,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-05-11",
+   "description": "BUDA THERMAL SPA",
+   "cents": 1097,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-05-29",
+   "description": "Alte Mühle GmbH",
+   "cents": -8990,
+   "currency": "EUR"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 2,
+   "amount": 7
+  }
+ }
+}

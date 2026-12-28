@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "BHD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 210775,
+ "closing_cents": 917200,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "BENEFIT PAY MANAMA KARAK",
+   "cents": -650,
+   "currency": "BHD"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "EWA BILL 1234567",
+   "cents": -18425,
+   "currency": "BHD"
+  },
+  {
+   "date": "2026-04-27",
+   "description": "SALARY PEARLFIN SERVICES",
+   "cents": 845500,
+   "currency": "BHD"
+  },
+  {
+   "date": "2026-04-28",
+   "description": "FAWRI+ TRANSFER YUSUF ALMAR",
+   "cents": -120000,
+   "currency": "BHD"
+  }
+ ]
+}

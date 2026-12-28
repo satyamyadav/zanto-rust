@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "first sheet is a summary, payments on the second. The balances stand on the first sheet; the tester left them open",
+ "opening_cents": 320000,
+ "closing_cents": 330155,
+ "rows": [
+  {
+   "date": "2025-08-01",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -2707,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-01",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -6521,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-03",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -31747,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-03",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -268,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-04",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -17476,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-09",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812",
+   "cents": 152496,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-09",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 3054,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-10",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -6843,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-11",
+   "description": "7 PINES DINER",
+   "cents": -3726,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-14",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -5026,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-16",
+   "description": "CHECK 1042",
+   "cents": -56732,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-16",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -14349,
+   "currency": "USD"
+  }
+ ]
+}

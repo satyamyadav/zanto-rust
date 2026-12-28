@@ -1,0 +1,95 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "tiny white words \"blank.\" in empty cells, money in before money out, type codes",
+ "opening_cents": 15502,
+ "closing_cents": 196133,
+ "rows": [
+  {
+   "date": "2025-03-04",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -3073,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-05",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3580,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-06",
+   "description": "HARBERTON STORES 3321",
+   "cents": -353,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-10",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -34098,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-10",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -7644,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-11",
+   "description": "BALANCED DIET BOX",
+   "cents": -3062,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-12",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 6395,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-17",
+   "description": "TOTALLY TOYS",
+   "cents": -2259,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-17",
+   "description": "OPENING ACT TICKETS",
+   "cents": -8500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-18",
+   "description": "CORNER CUP CAFE",
+   "cents": -367,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-19",
+   "description": "WREN & SONS SALARY",
+   "cents": 256073,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-19",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -3454,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-20",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2528,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-21",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -12919,
+   "currency": "GBP"
+  }
+ ]
+}

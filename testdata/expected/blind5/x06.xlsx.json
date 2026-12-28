@@ -1,0 +1,38 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 1075306,
+ "rows": [
+  {
+   "date": "2026-10-07",
+   "description": "STRIPE PAYOUT 88112",
+   "cents": 123456,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "HMRC VAT 412233001",
+   "cents": -40110,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "OAKBANK COURIERS INV 4410",
+   "cents": -7035,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "COMMISSION CHARGES",
+   "cents": -1015,
+   "currency": "GBP"
+  }
+ ]
+}

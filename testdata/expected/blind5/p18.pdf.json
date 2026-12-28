@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 1577,
+ "closing_cents": 26342,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "Noodle Barn",
+   "cents": -1420,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "Cosmo Trewin (rent)",
+   "cents": 35000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "Peak Rail",
+   "cents": -8815,
+   "currency": "GBP"
+  }
+ ]
+}

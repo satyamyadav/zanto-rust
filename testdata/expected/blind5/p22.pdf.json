@@ -1,0 +1,35 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 12544500,
+ "closing_cents": 14064700,
+ "rows": [
+  {
+   "date": "2026-11-01",
+   "description": "TO TRANSFER- UPI/DR/630512345678/NILGIRI T/HDFC/nilgirit@o/Payment-- TRANSFER TO 4897693162091 /",
+   "cents": -68000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "BY TRANSFER- NEFT*HDFC0000240*N3072611 *BANYAN CRAFTS-- TRANSFER FROM 99509044300 /",
+   "cents": 2500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-14",
+   "description": "CASH CHEQUE- CASH WITHDRAWAL BY SELF-- 331122",
+   "cents": -1000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "CREDIT INTEREST--",
+   "cents": 88200,
+   "currency": "INR"
+  }
+ ]
+}

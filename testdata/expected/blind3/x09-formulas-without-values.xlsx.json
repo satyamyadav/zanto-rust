@@ -1,0 +1,33 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "refused",
+  "held",
+  "ask"
+ ],
+ "why": "The balances are formulas that were never calculated. An own calculation proves nothing, so \"checked\" is not earned.",
+ "opening_cents": 250000,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "Fuel Haven",
+   "cents": -4000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-08",
+   "description": "Client invoice 88",
+   "cents": 99000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-15",
+   "description": "Office lease",
+   "cents": -120000,
+   "currency": "USD"
+  }
+ ]
+}

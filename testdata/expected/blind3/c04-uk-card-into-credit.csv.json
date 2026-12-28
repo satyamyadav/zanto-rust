@@ -1,0 +1,40 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Balance without a sign is owed, CR is in favour of the customer; it changes side more than once.",
+ "opening_cents": -8750,
+ "closing_cents": 521,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "PAYMENT RECEIVED",
+   "cents": 10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-03",
+   "description": "LOWGATE BOOKS",
+   "cents": -999,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-06",
+   "description": "LOWGATE BOOKS REFUND",
+   "cents": 4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-12",
+   "description": "MILLRACE RAIL",
+   "cents": -6230,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-19",
+   "description": "PAYMENT RECEIVED",
+   "cents": 2000,
+   "currency": "GBP"
+  }
+ ]
+}

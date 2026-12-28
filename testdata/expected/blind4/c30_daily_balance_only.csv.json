@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 200015,
+ "closing_cents": 293852,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "LAKEVIEW APARTMENTS RENT",
+   "cents": -109500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-01",
+   "description": "BLUEBIRD CLEANERS",
+   "cents": -2250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-01",
+   "description": "INTERNET TRANSFER FROM SAVINGS 3301",
+   "cents": 40000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-04",
+   "description": "QUICKSTOP FUEL 7",
+   "cents": -3861,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-15",
+   "description": "HAWTHORN LABS PAYROLL",
+   "cents": 173309,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-15",
+   "description": "QUICKSTOP FUEL 7",
+   "cents": -3861,
+   "currency": "USD"
+  }
+ ]
+}

@@ -9,7 +9,7 @@
   {"date": "2026-11-20", "description": "TRANSFER FROM SAVINGS", "cents": 15000, "currency": "USD"},
   {"date": "2026-11-03", "description": "ZORBLAT MARKET", "cents": -20000, "currency": "USD"},
   {"date": "2026-11-17", "description": "GLUGALOT FUEL", "cents": -4630, "currency": "USD"},
-  {"date": "2026-11-09", "description": "1042", "cents": -12500, "currency": "USD"},
+  {"date": "2026-11-09", "description": "CHECK 1042", "cents": -12500, "currency": "USD"},
   {"date": "2026-11-30", "description": "MONTHLY MAINTENANCE FEE", "cents": -1200, "currency": "USD"}
  ]
 }

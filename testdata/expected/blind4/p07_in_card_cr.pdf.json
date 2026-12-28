@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "why": "must be told: 0.00 row may be listed or left out",
+ "spaces_count": false,
+ "opening_cents": -1290400,
+ "closing_cents": -2839145,
+ "rows": [
+  {
+   "date": "2026-06-18",
+   "description": "JHAROKHA BOUTIQUE JAIPUR",
+   "cents": -849900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-27",
+   "description": "AUTOPAY RECEIVED BPPI - (Ref# 00000000178)",
+   "cents": 1290400,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-30",
+   "description": "JHAROKHA BOUTIQUE JAIPUR",
+   "cents": 119900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-08",
+   "description": "PETROL PUMP NH48 KOLHAPUR",
+   "cents": -200000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-15",
+   "description": "LATE FEE 400.00 + GST 18%",
+   "cents": -47000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-02",
+   "description": "CLOUDLOFT HOSTING DUBLIN USD 219.00",
+   "cents": -1862145,
+   "currency": "INR"
+  }
+ ]
+}

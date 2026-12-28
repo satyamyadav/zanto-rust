@@ -1,0 +1,48 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "sign must be turned or asked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-04",
+   "description": "WILLOWBROOK BOOKS PORTLAND OR",
+   "cents": -2895,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "MOBILE PAYMENT - THANK YOU",
+   "cents": 61240,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "CAFE LUMEN 00-08 PARIS FR",
+   "cents": -1931,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-22",
+   "description": "AplPay TRANSIT KIOSK SEATTLE WA",
+   "cents": -275,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "WILLOWBROOK BOOKS PORTLAND OR",
+   "cents": 2895,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked"
+}

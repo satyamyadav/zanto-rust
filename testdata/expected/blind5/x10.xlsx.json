@@ -1,0 +1,42 @@
+{
+ "account_type": "checking",
+ "account_currency": "SEK",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Hyra Eklunda",
+   "cents": -812300,
+   "currency": "SEK"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "LÖN",
+   "cents": 3010000,
+   "currency": "SEK"
+  },
+  {
+   "date": "2026-10-26",
+   "description": "Swish Alva",
+   "cents": -20000,
+   "currency": "SEK"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 2,
+   "credit": 4,
+   "debit": 5,
+   "balance": 6
+  }
+ },
+ "then": "checked"
+}

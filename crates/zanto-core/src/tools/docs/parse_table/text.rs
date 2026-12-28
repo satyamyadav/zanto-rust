@@ -24,7 +24,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Rows, ReadError> {
     ))
 }
 
-/// UTF-8, UTF-16 or Windows-1252. `None`: not text.
+/// UTF-8, UTF-16, Shift-JIS or Windows-1252. `None`: not text.
 fn decode(bytes: &[u8]) -> Option<String> {
     let zeros = |odd: usize| {
         let part = &bytes[..bytes.len().min(1000)];
@@ -48,13 +48,30 @@ fn decode(bytes: &[u8]) -> Option<String> {
         _ if zeros(0) => utf16(bytes, u16::from_be_bytes)?,
         _ => match std::str::from_utf8(bytes) {
             Ok(text) => text.to_string(),
-            Err(_) => bytes.iter().map(|b| windows_1252(*b)).collect(),
+            Err(_) => {
+                japanese(bytes).unwrap_or_else(|| bytes.iter().map(|b| windows_1252(*b)).collect())
+            }
         },
     };
     let is_text = |c: char| !c.is_control() || matches!(c, '\n' | '\r' | '\t' | '\x0C');
     // Some banks end a file with a control character.
     let odd = text.chars().filter(|c| !is_text(*c)).count();
     (odd <= 1 && !text.contains('\0')).then_some(text)
+}
+
+/// Shift-JIS, if that is what it surely is. "Müller" and "Café" can be read like that as well, but
+/// not every letter of a file, and not as whole words of Japanese signs.
+fn japanese(bytes: &[u8]) -> Option<String> {
+    let text = encoding_rs::SHIFT_JIS.decode_without_bom_handling_and_without_replacement(bytes)?;
+    let is_wide = |c: &char| matches!(c, '\u{3040}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}');
+    let (mut wide, mut pairs, mut before) = (0, 0, false);
+    for c in text.chars() {
+        let is = is_wide(&c);
+        wide += usize::from(is);
+        pairs += usize::from(is && before);
+        before = is;
+    }
+    (wide >= 4 && 2 * pairs >= wide).then(|| text.into_owned())
 }
 
 fn windows_1252(byte: u8) -> char {
@@ -91,7 +108,7 @@ fn read_delimited(text: &str) -> Result<Rows, ReadError> {
     let ((_, usual), delimiter) = scores.max_by_key(|s| s.0).ok_or_else(unreadable)?;
     if let Some(line) = open_quote(text.as_bytes(), delimiter, usual) {
         return Err(ReadError::Damaged(format!(
-            "A quotation mark on line {line} is not closed, so the lines below it can't be told apart. Download the file again."
+            "A quotation mark on line {line} is not closed, so the lines below it can't be told apart. If the file isn't complete, download it again."
         )));
     }
 

@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "or": [
+  "refused"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "why": "download stopped in the middle of the last name (open quote)",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-03-16",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -14693,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-16",
+   "description": "NORTHWAY RAIL 14 JAN",
+   "cents": -6543,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-20",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -15454,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-22",
+   "description": "HARBERTON STORES 3321",
+   "cents": -7410,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-22",
+   "description": "BALANCED DIET BOX",
+   "cents": -3932,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-23",
+   "description": "INTEREST PAID",
+   "cents": 9,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-24",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3729,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-29",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -3131,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-03-31",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -3859,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-03",
+   "description": "TOTALLY TOYS",
+   "cents": -1636,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-04-05",
+   "description": "BRAMBLEGATE COUNCIL CTAX",
+   "cents": -12153,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -268,6 +268,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_japanese_and_western_files_without_unicode() {
+        let first = |bytes: &[u8]| {
+            let table = read_table("s.csv", bytes, None).unwrap();
+            table.lines[0].cells[0].text.clone()
+        };
+        // Shift-JIS, then Windows-1252.
+        assert_eq!(
+            first(b"\x93\xfa\x95t,\x93\xe0\x97e,\x8b\xe0\x8az\n1,2,3\n"),
+            "日付"
+        );
+        assert_eq!(
+            first(b"M\xfcller Caf\xe9 Gr\xf6\xdfl,1.00\n1,2\n"),
+            "Müller Café Größl"
+        );
+        assert_eq!(
+            first(b"\xc4\xd6\xdc\xe4\xf6\xfc\xdf \xa3\xa3,1\n1,2\n"),
+            "ÄÖÜäöüß ££"
+        );
+    }
+
+    #[test]
     fn keeps_every_line_and_its_number() {
         let text = "My Bank\n\nDate,Description,Amount\n2026-06-01,\"Cafe, Dubai\",-12.50\n";
         assert_eq!(

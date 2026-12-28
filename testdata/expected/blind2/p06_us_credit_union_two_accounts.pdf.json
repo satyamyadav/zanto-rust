@@ -1,0 +1,48 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "held",
+  "refused"
+ ],
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "why": "savings and checking on one statement; joining them silently is wrong",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-08-25",
+   "description": "Transfer From Share 10",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-31",
+   "description": "Dividend 0.10%",
+   "cents": 41,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-01",
+   "description": "Payroll QUILLON",
+   "cents": 150000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-09",
+   "description": "7 PINES DINER",
+   "cents": -2210,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-08-25",
+   "description": "Transfer To Share 01",
+   "cents": -30000,
+   "currency": "USD"
+  }
+ ]
+}

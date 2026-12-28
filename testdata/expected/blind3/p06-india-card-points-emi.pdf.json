@@ -1,0 +1,46 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "why": "Points stand beside the amount. The EMI table has a date and amounts but is no payment. The finance charge of 0.00 is a summary figure.",
+ "opening_cents": -2300000,
+ "closing_cents": -5572225,
+ "rows": [
+  {
+   "date": "2026-05-03",
+   "description": "Tulsi Electronics EMI 02/12",
+   "cents": -499900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-03",
+   "description": "Interest amount amortization 02/12",
+   "cents": -61250,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-03",
+   "description": "IGST-CI@18%",
+   "cents": -11025,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-06",
+   "description": "NETBANKING TRANSFER",
+   "cents": 2300000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-14",
+   "description": "Hill View Resort",
+   "cents": -6200050,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-16",
+   "description": "Hill View Resort",
+   "cents": 1200000,
+   "currency": "INR"
+  }
+ ]
+}

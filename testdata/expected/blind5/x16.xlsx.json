@@ -1,0 +1,35 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: last payment LAKSHYA INSURANCE 6,500 missing, printed closing balance includes it",
+ "spaces_count": false,
+ "opening_cents": 900000,
+ "closing_cents": 5210000,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "UPI/KESHAV/627511223344",
+   "cents": -40000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-17",
+   "description": "Recd:NEFT/ORIOLE LABS",
+   "cents": 5000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-29",
+   "description": "ACH-DR-LAKSHYA INSURANCE",
+   "cents": -650000,
+   "currency": "INR"
+  }
+ ]
+}

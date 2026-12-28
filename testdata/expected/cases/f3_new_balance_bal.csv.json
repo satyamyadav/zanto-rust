@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-01",
+   "description": "FIZZ CAFE",
+   "cents": -700,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "PICKLE DINER",
+   "cents": -1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "NEW BALANCE YOGA 1042",
+   "cents": -8999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-20",
+   "description": "GLUG FUEL",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

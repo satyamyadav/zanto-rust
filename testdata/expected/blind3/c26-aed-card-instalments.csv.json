@@ -1,0 +1,43 @@
+{
+ "account_type": "credit",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "Only the monthly part is charged. The table of plans begins with dates too; its rows are not payments. The payment is negative in the file.",
+ "opening_cents": -240000,
+ "closing_cents": -123424,
+ "rows": [
+  {
+   "date": "2026-08-03",
+   "description": "Instalment 3 of 12 - Falcon Furniture (total 6,000.00)",
+   "cents": -50000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-08-05",
+   "description": "Payment received - thank you",
+   "cents": 240000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-08-12",
+   "description": "Marina Grill",
+   "cents": -18525,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-08-15",
+   "description": "Instalment 1 of 6 - Oryx Tech (total 2,999.94)",
+   "cents": -49999,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-08-15",
+   "description": "Instalment processing fee",
+   "cents": -4900,
+   "currency": "AED"
+  }
+ ]
+}

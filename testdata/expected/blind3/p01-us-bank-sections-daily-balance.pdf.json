@@ -1,0 +1,58 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "No amount has a sign; only the section gives the direction. \"Card Purchase Return Fee Diner\" is a purchase. The table of daily balances is not a list of payments. Dates without a year.",
+ "opening_cents": 248319,
+ "closing_cents": 387385,
+ "rows": [
+  {
+   "date": "2026-01-05",
+   "description": "Mobile Deposit Ref 88120",
+   "cents": 45000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-15",
+   "description": "Quillfeather Inc Payroll",
+   "cents": 213077,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "Check 2051",
+   "cents": -80000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-22",
+   "description": "Check 2053",
+   "cents": -12500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-06",
+   "description": "Card Purchase 01/04 Tidewater Fish",
+   "cents": -3891,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-20",
+   "description": "ATM Withdrawal 5th & Alder",
+   "cents": -20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-28",
+   "description": "Card Purchase Return Fee Diner",
+   "cents": -1420,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-30",
+   "description": "Monthly Service Fee",
+   "cents": -1200,
+   "currency": "USD"
+  }
+ ]
+}

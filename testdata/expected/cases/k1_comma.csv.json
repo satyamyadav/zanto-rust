@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused"
+ ],
+ "why": "a comma in a name without quotes moves the amount into the next column",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": []
+}

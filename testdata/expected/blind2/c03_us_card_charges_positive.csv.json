@@ -1,0 +1,54 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked"
+ ],
+ "spaces_count": false,
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked",
+ "why": "purchases positive, payments negative, line breaks in cells",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-04-01",
+   "description": "QUILLFEATHER STATIONERS MILLBROOK OR",
+   "cents": -3345,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-03",
+   "description": "ONLINE PAYMENT - THANK YOU",
+   "cents": 41250,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-08",
+   "description": "SKYLARK AIR TICKET 0077123",
+   "cents": -38990,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-19",
+   "description": "7 PINES DINER",
+   "cents": -2710,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-22",
+   "description": "QUILLFEATHER STATIONERS MILLBROOK OR",
+   "cents": 1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-04-25",
+   "description": "DOGWOOD PHARMACY",
+   "cents": -1899,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -21050,
+ "closing_cents": -19588,
+ "rows": [
+  {
+   "date": "2026-10-20",
+   "description": "Payment By Direct Debit",
+   "cents": 12000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-11",
+   "description": "Moss & Fern Interiors, Exeter",
+   "cents": -6499,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "Quayside Fish Bar, Exeter",
+   "cents": -1830,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-25",
+   "description": "Moss & Fern Interiors, Exeter",
+   "cents": 6499,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "Hotel Azul, Porto",
+   "cents": -8496,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "Interest on your standard purchases",
+   "cents": -212,
+   "currency": "GBP"
+  }
+ ]
+}

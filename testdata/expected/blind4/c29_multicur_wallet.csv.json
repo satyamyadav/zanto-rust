@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "must be told: total fees are inside the amounts",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 64235,
+ "rows": [
+  {
+   "date": "2026-08-05",
+   "description": "Converted 20.00 GBP to 27.04 USD",
+   "cents": -2000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-12",
+   "description": "Received money from CLOVERFIELD DESIGN with reference INV 0088",
+   "cents": 90000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-20",
+   "description": "Sent money to Noor Haddix",
+   "cents": -25055,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-28",
+   "description": "Card transaction of 36.00 EUR issued by Trattoria Nonna Bice FIRENZE",
+   "cents": -3120,
+   "currency": "GBP"
+  }
+ ]
+}

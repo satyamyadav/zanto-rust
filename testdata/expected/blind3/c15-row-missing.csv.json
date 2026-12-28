@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "held",
+ "why": "One payment of 289.50 between 9 and 18 June is missing; only the balance column shows it. Must not say checked.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-06-02",
+   "description": "Dale Farm Shop",
+   "cents": -2315,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-05",
+   "description": "Council tax",
+   "cents": -14200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-09",
+   "description": "Transfer from savings",
+   "cents": 50000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-18",
+   "description": "Pay Copperfield Ltd",
+   "cents": 178020,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-22",
+   "description": "Dale Farm Shop",
+   "cents": -1899,
+   "currency": "GBP"
+  }
+ ]
+}

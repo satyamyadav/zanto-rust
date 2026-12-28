@@ -1,0 +1,48 @@
+{
+ "account_type": "credit",
+ "account_currency": "SAR",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "why": "transaction amount in dollars and billing amount in riyal, number format with SAR",
+ "opening_cents": null,
+ "closing_cents": null,
+ "or_dates": [
+  "2025-07-16",
+  "2025-07-20",
+  "2025-07-22",
+  "2025-07-28"
+ ],
+ "rows": [
+  {
+   "date": "2025-07-14",
+   "description": "SKYLARK AIR",
+   "cents": -187655,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-07-18",
+   "description": "NAKHLAT CAFE",
+   "cents": -2300,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-07-20",
+   "description": "PAYMENT - THANK YOU",
+   "cents": 250000,
+   "currency": "SAR"
+  },
+  {
+   "date": "2025-07-26",
+   "description": "PIXELPOST SUBSCRIPTION",
+   "cents": -3749,
+   "currency": "SAR"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "in"
+ },
+ "then": "not_checked"
+}

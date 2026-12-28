@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask",
+  "refused"
+ ],
+ "why": "also good: ask, refused",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-13",
+   "description": "COUNCIL TAX DD",
+   "cents": -16400,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-15",
+   "description": "THORNBURY COLLEGE BP",
+   "cents": 190275,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-16",
+   "description": "INT'L 0098812 MAPLE STORE TORONTO CAD 40.00 @ 1.7391",
+   "cents": -2300,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-04-17",
+   "description": "WREN & SONS BAKERS LONDON",
+   "cents": -840,
+   "currency": "GBP"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "amount": 2
+  }
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: OUD & AMBER 381.50 instead of 318.50; balances right",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 746150,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-05",
+   "description": "MUSTARD SEED CATERING",
+   "cents": -22000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-11",
+   "description": "OUD & AMBER PERFUMES",
+   "cents": -31850,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-25",
+   "description": "SALARY",
+   "cents": 700000,
+   "currency": "AED"
+  }
+ ]
+}

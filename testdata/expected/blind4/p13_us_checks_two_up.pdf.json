@@ -1,0 +1,58 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 502017,
+ "closing_cents": 550887,
+ "rows": [
+  {
+   "date": "2026-03-25",
+   "description": "CHECKCARD 0324 ZEPHYR RUNNING CO PORTLAND ME 24000000000000000000001",
+   "cents": -10460,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-27",
+   "description": "Check 311",
+   "cents": -7500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-01",
+   "description": "EVERGREEN MGMT DES:WEB PMTS ID:APR26 INDN:JUDE WINSLOW CO ID:XXXXX55555 WEB",
+   "cents": -120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-02",
+   "description": "Check 312",
+   "cents": -4275,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-03",
+   "description": "HILLCREST PEDIATRICS DES:PAYROLL ID:0001 INDN:WINSLOW,JUDE CO ID:XXXXX44444 PPD",
+   "cents": 289000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-08",
+   "description": "Check 314",
+   "cents": -90000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-17",
+   "description": "MERCHANT REFUND 0416 ZEPHYR RUNNING CO PORTLAND ME",
+   "cents": 2105,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-20",
+   "description": "Check 315",
+   "cents": -10000,
+   "currency": "USD"
+  }
+ ]
+}

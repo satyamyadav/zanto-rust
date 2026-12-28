@@ -1,0 +1,6 @@
+Opening balance|||450.00- EUR
+Booking date|Text|Amount|Balance
+02.03.2026|Klinik Rosental|230.50-|680.50-
+09.03.2026|Lohn Maerz|1,980.00|1,299.50
+11.03.2026|Strom|88.00-|1,211.50
+Closing balance|||1,211.50 EUR

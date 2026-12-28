@@ -1,0 +1,25 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "not_checked"
+ ],
+ "why": "\"Reference balance\" can be something else than the balance: not checked is right as well",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-03",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  }
+ ]
+}

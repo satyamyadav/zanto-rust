@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "DKK",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 443005,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "Netto Fjordgade",
+   "cents": -21995,
+   "currency": "DKK"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "MobilePay Asta",
+   "cents": 15000,
+   "currency": "DKK"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "Husleje",
+   "cents": -650000,
+   "currency": "DKK"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 3,
+   "amount": 4,
+   "balance": 5
+  }
+ },
+ "then": "checked"
+}

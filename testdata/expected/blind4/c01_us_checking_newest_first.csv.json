@@ -1,0 +1,64 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 282213,
+ "rows": [
+  {
+   "date": "2026-03-03",
+   "description": "NON-CHASE ATM FEE-WITH",
+   "cents": -300,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "Zelle payment to Marla Pinchbeck 17233345521",
+   "cents": -9000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-13",
+   "description": "QUILLON TOOLWORKS PAYROLL PPD ID: 1234509876",
+   "cents": 218433,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-16",
+   "description": "NORTHWIND COFFEE #22 DAYTON OH 03/14",
+   "cents": -575,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-16",
+   "description": "NORTHWIND COFFEE #22 DAYTON OH 03/14",
+   "cents": -575,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-18",
+   "description": "ORIG CO NAME:TALLGRASS ENERGY ORIG ID:9000123456 DESC DATE:260317 CO ENTRY DESCR:BILLPAY",
+   "cents": -13142,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-24",
+   "description": "CHECK 1187",
+   "cents": -72500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-28",
+   "description": "REMOTE ONLINE DEPOSIT # 1",
+   "cents": 25000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-03-31",
+   "description": "HARBOR LANE MARKET 0412 SPRINGFIELD OH 03/30",
+   "cents": -6418,
+   "currency": "USD"
+  }
+ ]
+}

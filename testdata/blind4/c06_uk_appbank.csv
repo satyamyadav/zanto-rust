@@ -1,0 +1,6 @@
+Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split,Money Out,Money In
+tx_0000Aa1,01/03/2026,08:14:22,Card payment,Tiny Bakehouse,🥐,Eating out,-4.20,GBP,-4.20,GBP,,12 Mill Row,,TINY BAKEHOUSE  LEEDS GBR,,-4.20,
+tx_0000Aa2,02/03/2026,10:00:01,Faster payment,Orla Quince,,Transfers,35.00,GBP,35.00,GBP,dinner 17.50 each,,,DINNER,,,35.00
+tx_0000Aa3,02/03/2026,21:40:13,Card payment,Café Lumière,☕,Eating out,-11.87,GBP,-13.60,EUR,,Rue Basse,,CAFE LUMIERE PARIS FRA,,-11.87,
+tx_0000Aa4,03/03/2026,07:01:55,Card payment,Metro Tapway,🚇,Transport,0.00,GBP,0.00,GBP,Active card check,,,METRO TAPWAY,,0.00,
+tx_0000Aa5,15/03/2026,03:12:09,Pot transfer,Holiday Pot,,Savings,-100.00,GBP,-100.00,GBP,,,,pot_0000,,-100.00,

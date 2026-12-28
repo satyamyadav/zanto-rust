@@ -1,0 +1,83 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "Windows-1252 pound signs; account and available balance above",
+ "opening_cents": null,
+ "closing_cents": 376257,
+ "rows": [
+  {
+   "date": "2025-08-02",
+   "description": "FENWICKE GYM MEMBERSHIP",
+   "cents": -3939,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-02",
+   "description": "OPENING ACT TICKETS",
+   "cents": -4857,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-03",
+   "description": "TFR MISS A PELLWORTH",
+   "cents": 19603,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-04",
+   "description": "INTEREST PAID",
+   "cents": 34,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-05",
+   "description": "WREN & SONS SALARY",
+   "cents": 296284,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-11",
+   "description": "O'DRISKELL & CO SOLICITORS",
+   "cents": -37996,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-12",
+   "description": "SEVERNMOOR WATER 88120931",
+   "cents": -2103,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-13",
+   "description": "TOTALLY TOYS",
+   "cents": -1505,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-18",
+   "description": "CASH BROOKSTEAD HIGH ST 12MAR",
+   "cents": -2526,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-19",
+   "description": "CORNER CUP CAFE",
+   "cents": -790,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-21",
+   "description": "PAGE ONE BOOKS LTD",
+   "cents": -1044,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-08-27",
+   "description": "HARBERTON STORES 3321",
+   "cents": -4954,
+   "currency": "GBP"
+  }
+ ]
+}

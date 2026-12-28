@@ -1,0 +1,34 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "held",
+ "why": "The rows and the purchases total give 433.10, the new balance says 443.10.",
+ "opening_cents": -81240,
+ "closing_cents": -44310,
+ "rows": [
+  {
+   "date": "2026-09-02",
+   "description": "PAYMENT THANK YOU",
+   "cents": 81240,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-05",
+   "description": "GRANITE GYM",
+   "cents": -4500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-09",
+   "description": "PLUM TREE MARKET",
+   "cents": -31260,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-24",
+   "description": "PLUM TREE MARKET",
+   "cents": -7550,
+   "currency": "USD"
+  }
+ ]
+}

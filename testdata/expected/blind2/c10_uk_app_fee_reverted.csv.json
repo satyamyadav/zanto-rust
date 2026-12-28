@@ -1,0 +1,63 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "held"
+ ],
+ "spaces_count": false,
+ "why": "fee in its own column (balance moves by amount minus fee), one reverted payment that never happened. zanto keeps a fee as a payment of its own, so three rows became two each",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-11-03",
+   "description": "Harberton Stores",
+   "cents": -1250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-04",
+   "description": "To A Pellworth",
+   "cents": -20000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-04",
+   "description": "To A Pellworth",
+   "cents": -120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-08",
+   "description": "Top-up by *1188",
+   "cents": 50000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-15",
+   "description": "Exchanged to EUR",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-15",
+   "description": "Exchanged to EUR",
+   "cents": -50,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "Cash at Marjan Mall",
+   "cents": -6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-11-22",
+   "description": "Cash at Marjan Mall",
+   "cents": -100,
+   "currency": "GBP"
+  }
+ ]
+}

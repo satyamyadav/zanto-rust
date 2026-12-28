@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "why": "Money out is only red on screen (the format shows no minus); the cell is negative.",
+ "opening_cents": 312050,
+ "closing_cents": 478470,
+ "rows": [
+  {
+   "date": "2026-01-05",
+   "description": "Hedgerow Stores",
+   "cents": -4520,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-07",
+   "description": "Pay Larkspur Ltd",
+   "cents": 210000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "Car insurance 2026/27",
+   "cents": -38999,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-30",
+   "description": "Hedgerow Stores",
+   "cents": -61,
+   "currency": "GBP"
+  }
+ ]
+}

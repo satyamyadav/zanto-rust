@@ -1,0 +1,12 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "refused"
+ ],
+ "why": "No payments. Zero rows; saying that there are none is as good. The fee change with a date is not a payment.",
+ "opening_cents": 120455,
+ "closing_cents": 120455,
+ "rows": []
+}

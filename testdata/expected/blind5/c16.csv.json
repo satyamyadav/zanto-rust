@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 52081,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "Direct debit THAMESIDE COUNCIL",
+   "cents": -14300,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "Visa purchase LITTLE OWL TOYS",
+   "cents": -3499,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "Bank credit HOLLOWAY R",
+   "cents": 50000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-28",
+   "description": "Contactless Payment BUSY BEE BUS",
+   "cents": -275,
+   "currency": "GBP"
+  }
+ ]
+}

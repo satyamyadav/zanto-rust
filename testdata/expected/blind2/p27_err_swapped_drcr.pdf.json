@@ -1,0 +1,89 @@
+{
+ "account_type": "checking",
+ "account_currency": "OMR",
+ "outcome": "held",
+ "spaces_count": false,
+ "why": "left aligned amounts, DR/CR in its own column; line 7 has the wrong one",
+ "opening_cents": 455000,
+ "closing_cents": -265164,
+ "rows": [
+  {
+   "date": "2025-05-01",
+   "description": "INWARD REMITTANCE REF 0099881 / M. SAMPLEKHAN",
+   "cents": 171033,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-01",
+   "description": "SERVICE CHARGE INCL VAT 5%",
+   "cents": -2596,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-02",
+   "description": "SALARY TRANSFER QASR NAMOONA TRADING LLC",
+   "cents": 955453,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-04",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -567911,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-07",
+   "description": "BALANCE FITNESS CLUB",
+   "cents": -23070,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-08",
+   "description": "NAKHLAT CAFE LLC",
+   "cents": -3858,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-09",
+   "description": "ATM CASH WITHDRAWAL MARJAN MALL BR 114",
+   "cents": 204139,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-14",
+   "description": "POS-PURCHASE CARD NO.4421XXXXXX1188 AL ZUHOOR SAMPLE MART",
+   "cents": -35858,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-19",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -16958,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-19",
+   "description": "SCHOOL FEES DAR AL MITHAL",
+   "cents": -423446,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-20",
+   "description": "WAHA FUEL STATION 24 HRS",
+   "cents": -15765,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-27",
+   "description": "TELECOM BILL SAWTNET 0509912345",
+   "cents": -38785,
+   "currency": "OMR"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "CHEQUE 000123 RENT TOWER 7 UNIT 1204",
+   "cents": -514264,
+   "currency": "OMR"
+  }
+ ]
+}

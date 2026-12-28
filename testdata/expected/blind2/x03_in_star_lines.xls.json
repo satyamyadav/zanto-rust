@@ -1,0 +1,89 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "real old Excel file, rows of stars, summary table below",
+ "opening_cents": 4412050,
+ "closing_cents": 9750808,
+ "rows": [
+  {
+   "date": "2025-02-02",
+   "description": "ACH D- LOTUSLEAF INSURANCE-00098123",
+   "cents": -776227,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-04",
+   "description": "UPI-REFUND-MEERABAI TEXTILES-503399",
+   "cents": 152722,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-05",
+   "description": "NEFT CR-ZEDB0000123-QUILTECH SOFT PVT LTD-SALARY JAN",
+   "cents": 9062329,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-10",
+   "description": "IMPS-503012345678-RAVINDRA SAMPLEKAR-ZEDB-XXXXXXX4410-RENT",
+   "cents": -1962690,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-12",
+   "description": "BIL/ONL/000412233/JYOTIKA POWER/12345",
+   "cents": -242617,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-15",
+   "description": "ATW-512345XXXXXX9911-S1ANMR45-SAMPLENAGAR",
+   "cents": -116617,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-15",
+   "description": "POS 512345XXXXXX9911 CHAMELI SWEETS",
+   "cents": -27824,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-20",
+   "description": "UPI/501200099812/BALANCE FOODS/bf@ybz/UPI",
+   "cents": -85825,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-22",
+   "description": "INT.PD 01-10-2024 TO 31-12-2024",
+   "cents": 19223,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "UPI/509112233445/KIRANAWALA STORES/kirana@okzed/Payment",
+   "cents": -50921,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-23",
+   "description": "CHQ PAID-MICR CTS-MU-TOTAL TRADERS",
+   "cents": -628783,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-25",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -1939,
+   "currency": "INR"
+  },
+  {
+   "date": "2025-02-26",
+   "description": "SMS CHARGES FOR QTR 31-DEC-24 GST",
+   "cents": -2073,
+   "currency": "INR"
+  }
+ ]
+}

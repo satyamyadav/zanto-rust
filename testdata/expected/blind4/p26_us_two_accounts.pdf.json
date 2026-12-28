@@ -1,0 +1,39 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused",
+  "not_checked"
+ ],
+ "why": "also good: checked for one account if the other is named as left out; refused; not checked; must be told: share savings: 2 payments",
+ "spaces_count": false,
+ "opening_cents": 14010,
+ "closing_cents": 130422,
+ "rows": [
+  {
+   "date": "2026-05-04",
+   "description": "LOON LAKE MARINA",
+   "cents": -8825,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-12",
+   "description": "Transfer From Savings S1",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-15",
+   "description": "PAYROLL TIMBERLINE MILLS",
+   "cents": 114062,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-28",
+   "description": "LOON LAKE MARINA",
+   "cents": -8825,
+   "currency": "USD"
+  }
+ ]
+}

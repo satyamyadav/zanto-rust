@@ -1,0 +1,26 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "held",
+ "or": [
+  "not_checked"
+ ],
+ "any_balance": true,
+ "why": "the closing balance does not fit",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-09-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -4510,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-09-14",
+   "description": "PICKLE DINER",
+   "cents": -1290,
+   "currency": "USD"
+  }
+ ]
+}

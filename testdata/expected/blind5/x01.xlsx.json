@@ -1,0 +1,38 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 8351243,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "UPI/630711223344/UPI/zubin.p@okhdfcbank/HDFC BANK LTD",
+   "cents": -250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "NEFT-SBIN326313001-TEAL KITE STUDIOS",
+   "cents": 9250050,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "INF/INFT/038811223344/Rent Nov/MEHER",
+   "cents": -2800000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "DCARDFEE8812NOV26-OCT27",
+   "cents": -58882,
+   "currency": "INR"
+  }
+ ]
+}

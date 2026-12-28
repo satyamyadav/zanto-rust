@@ -1,0 +1,28 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 3300300,
+ "closing_cents": 8155300,
+ "rows": [
+  {
+   "date": "2026-11-04",
+   "description": "UPI/DR/630811112222/TARINI/PUNB/tarini7@p/Payment",
+   "cents": -45000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "INB NEFT UTR NO: SBIN0263131 COPPERLEAF AGRO",
+   "cents": -1200000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-28",
+   "description": "SALARY NOV KAZIRANGA TEA",
+   "cents": 6100000,
+   "currency": "INR"
+  }
+ ]
+}

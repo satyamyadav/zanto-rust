@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "ask",
+ "answer": {
+  "otherCurrency": "skip"
+ },
+ "then": "checked",
+ "or": [
+  "refused"
+ ],
+ "why": "Two purses mixed row by row, each with its own balance. For the EUR account only the EUR rows count.",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "Top-up",
+   "cents": 50000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-06-02",
+   "description": "Exchanged to USD",
+   "cents": -20000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-06-07",
+   "description": "Bakkerij Zon",
+   "cents": -890,
+   "currency": "EUR"
+  }
+ ]
+}

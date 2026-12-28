@@ -1,0 +1,44 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "held",
+  "ask"
+ ],
+ "why": "Someone left a filter on: two rows are hidden. They are payments all the same.",
+ "opening_cents": -20000,
+ "closing_cents": -18025,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "Atlas Gym",
+   "cents": -4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-04",
+   "description": "Nettle Tea House",
+   "cents": -1290,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-10",
+   "description": "Payment - thank you",
+   "cents": 20000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-18",
+   "description": "Atlas Gym",
+   "cents": -4500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-22",
+   "description": "Copper Pot",
+   "cents": -7735,
+   "currency": "GBP"
+  }
+ ]
+}

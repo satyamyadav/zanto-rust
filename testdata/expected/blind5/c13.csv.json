@@ -1,0 +1,38 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 76198,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "4418 01NOV26 , PEBBLEDASH CAFE , LEEDS GB",
+   "cents": -980,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "CALLOWAY TRUST , FP 05/11/26 1022 , 77120001993344",
+   "cents": 15000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-17",
+   "description": "NORTHERN WATERWORKS",
+   "cents": -3844,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "31OCT GRS 24881120",
+   "cents": 12,
+   "currency": "GBP"
+  }
+ ]
+}

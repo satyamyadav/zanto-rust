@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "BHD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "currency code in front and Dr/Cr behind each amount",
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-06-01",
+   "description": "BENEFITPLUS TRANSFER M SAMPLEKHAN",
+   "cents": 75000,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-06-04",
+   "description": "NAMOOSH OUT RENT",
+   "cents": -280000,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "POS NAKHLAT CAFE",
+   "cents": -2150,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-06-11",
+   "description": "POS NAKHLAT CAFE",
+   "cents": -2150,
+   "currency": "BHD"
+  },
+  {
+   "date": "2025-06-25",
+   "description": "SALARY",
+   "cents": 1140500,
+   "currency": "BHD"
+  }
+ ]
+}

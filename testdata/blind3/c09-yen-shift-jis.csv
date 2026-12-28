@@ -1,0 +1,6 @@
+Currency: JPY
+Date,Description,Withdrawal,Deposit,Balance
+2026/09/01,カード決済 ミドリ商店,"3,980",,"478,330"
+2026/09/10,ATM WITHDRAWAL,"50,000",,"428,330"
+2026/09/10,ATM FEE,110,,"428,220"
+2026/09/25,給与 アオバ工業,,"287,654","715,874"

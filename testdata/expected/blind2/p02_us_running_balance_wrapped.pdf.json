@@ -1,0 +1,287 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "\"- 12.30\" with a gap after the minus on some lines, second name lines that hold numbers, repeated header",
+ "opening_cents": 301122,
+ "closing_cents": 560386,
+ "rows": [
+  {
+   "date": "2025-05-05",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812 Web ID: 912000 Trace 0504 11.20",
+   "cents": 199313,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-06",
+   "description": "INTEREST PAYMENT",
+   "cents": 32,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-07",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1230,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-07",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -3980,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-08",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -13619,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-08",
+   "description": "ZINDO PAYMENT FROM J MARBLETON Web ID: 912005 Trace 0504 11.20",
+   "cents": 11735,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-11",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -5913,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-11",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -23473,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-11",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -9301,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-12",
+   "description": "CHECK 1042",
+   "cents": -12935,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-12",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501 Web ID: 9120010 Trace 0504 11.20",
+   "cents": -4305,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-13",
+   "description": "7 PINES DINER",
+   "cents": -2636,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-13",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -350,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-14",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -8297,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-14",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -35300,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-14",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR Web ID: 9120015 Trace 0504 11.20",
+   "cents": -10266,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-15",
+   "description": "INTEREST PAYMENT",
+   "cents": 27,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-16",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -5031,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-16",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -14062,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-17",
+   "description": "CHECK 1042",
+   "cents": -39733,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-17",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812 Web ID: 9120020 Trace 0504 11.20",
+   "cents": 178951,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-18",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -2260,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-18",
+   "description": "NON-NETWORK ATM FEE",
+   "cents": -271,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-20",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -30536,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-21",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192",
+   "cents": -16971,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-21",
+   "description": "ZORBLE COFFEE 0088 Web ID: 9120025 Trace 0504 11.20",
+   "cents": -1310,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-23",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -3070,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-24",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -1449,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-25",
+   "description": "7 PINES DINER",
+   "cents": -3186,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-26",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 11054,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-27",
+   "description": "PAYROLL DIRECT DEP QUILLON WIDGETS PPD ID 0098812 Web ID: 9120030 Trace 0504 11.20",
+   "cents": 198277,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-27",
+   "description": "ZINDO PAYMENT FROM J MARBLETON",
+   "cents": 9173,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-27",
+   "description": "MAPLE & FERN GROCERY 0412 MILLBROOK OR",
+   "cents": -3927,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-28",
+   "description": "ZORBLE COFFEE 0088",
+   "cents": -1224,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-29",
+   "description": "PURCHASE AUTHORIZED ON 01/03 GLIMMER GAS 24.50 GAL S38501",
+   "cents": -5275,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "NON-NETWORK ATM FEE Web ID: 9120035 Trace 0504 11.20",
+   "cents": -280,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "BALANCE YOGA STUDIO",
+   "cents": -5388,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "7 PINES DINER",
+   "cents": -2400,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-30",
+   "description": "INTEREST PAYMENT",
+   "cents": 10,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-31",
+   "description": "ONLINE TRANSFER TO SAV ...7731",
+   "cents": -46817,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-31",
+   "description": "LUMENARY ELECTRIC AUTOPAY 5550192 Web ID: 9120040 Trace 0504 11.20",
+   "cents": -8006,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-31",
+   "description": "DOGWOOD MUTUAL INS PREM 03/25",
+   "cents": -11889,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-05-31",
+   "description": "TINKERTON HARDWARE #12",
+   "cents": -4887,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-06-02",
+   "description": "CHECK 1042",
+   "cents": -30592,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-06-02",
+   "description": "TOTAL PET SUPPLIES 771",
+   "cents": -3744,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-06-03",
+   "description": "ZINDO PAYMENT FROM J MARBLETON Web ID: 9120045 Trace 0504 11.20",
+   "cents": 24605,
+   "currency": "USD"
+  }
+ ]
+}

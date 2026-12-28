@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -15000,
+ "closing_cents": -8624,
+ "rows": [
+  {
+   "date": "2026-10-29",
+   "description": "ONLINE PAYMENT, THANK YOU",
+   "cents": 15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-10",
+   "description": "OLDE MILL HARDWARE  DAYTON OH",
+   "cents": -4599,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-22",
+   "description": "OLDE MILL HARDWARE  DAYTON OH",
+   "cents": 1250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-07",
+   "description": "FALCON RIDE HELP.EXAMPLE CA",
+   "cents": -2275,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "LATE FEE - OCT PAYMENT PAST DUE",
+   "cents": -3000,
+   "currency": "USD"
+  }
+ ]
+}

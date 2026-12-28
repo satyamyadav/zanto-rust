@@ -1,0 +1,81 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "or_rows": [
+  {
+   "date": "2026-04-02",
+   "description": "Transfer to Maria E.",
+   "cents": -100000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-02",
+   "description": "Transfer to Maria E. (fee)",
+   "cents": -500,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-03",
+   "description": "Card payment Sandgate Cafe",
+   "cents": -1850,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "Incoming transfer",
+   "cents": 250000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "Incoming transfer (fee)",
+   "cents": -250,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-15",
+   "description": "Cash withdrawal",
+   "cents": -50000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-15",
+   "description": "Cash withdrawal (fee)",
+   "cents": -1000,
+   "currency": "AED"
+  }
+ ],
+ "or": [
+  "held"
+ ],
+ "why": "The balance moves by amount and fee together. One row with both, or a second row for each fee (or_rows, any name), is right. Amounts without the fee and \"checked\" is wrong.",
+ "opening_cents": 500000,
+ "closing_cents": 596400,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "Transfer to Maria E.",
+   "cents": -100500,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-03",
+   "description": "Card payment Sandgate Cafe",
+   "cents": -1850,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "Incoming transfer",
+   "cents": 249750,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-15",
+   "description": "Cash withdrawal",
+   "cents": -51000,
+   "currency": "AED"
+  }
+ ]
+}

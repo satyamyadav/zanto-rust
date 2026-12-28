@@ -1,0 +1,43 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-01",
+   "description": "CAPITAL ONE MOBILE PYMT",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "TST* LANTERN NOODLE BAR",
+   "cents": -3862,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-11",
+   "description": "GREENLEAF PHARMACY 0221",
+   "cents": -1247,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "GREENLEAF PHARMACY 0221",
+   "cents": 1247,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-25",
+   "description": "INTEREST CHARGE:PURCHASES",
+   "cents": -2210,
+   "currency": "USD"
+  }
+ ]
+}

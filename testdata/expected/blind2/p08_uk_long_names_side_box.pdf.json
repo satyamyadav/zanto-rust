@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "why": "names over 2-4 lines that hold dates, pounds and dollars; a side box next to the table",
+ "opening_cents": 43019,
+ "closing_cents": 212118,
+ "rows": [
+  {
+   "date": "2025-02-03",
+   "description": "Card Payment to Taverna Inventada On 01 Feb USD 23.45 at exchange rate 1.27 = £18.46 plus non-sterling fee £0.55",
+   "cents": -1901,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-03",
+   "description": "Direct Debit to Bramblegate Council Ref: 30112-99",
+   "cents": -14200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-10",
+   "description": "Received From Wren & Sons Ref: Salary Feb 25",
+   "cents": 210000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-10",
+   "description": "Cash Machine Withdrawal at Marjan Mall Timed at 12.45 On 09 Feb",
+   "cents": -6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-17",
+   "description": "Standing Order to A Pellworth Ref: 100.00 per week",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-02-26",
+   "description": "Bill Payment to 24 Hour Plumbing Ref: Inv 12/02/25",
+   "cents": -8800,
+   "currency": "GBP"
+  }
+ ]
+}
