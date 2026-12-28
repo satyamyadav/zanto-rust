@@ -91,6 +91,10 @@
     {/if}
   </div>
 
+  {#snippet notes()}
+    {#if result?.pending}<p>{some(result.pending, "pending payment")} left out. {result.pending === 1 ? "It comes" : "They come"} with your next file.</p>{/if}
+    {#each result?.notes ?? [] as note (note)}<p>{note}</p>{/each}
+  {/snippet}
   {#if item.error}
     <div role="alert" class="flex flex-wrap items-center gap-3">
       <p class="min-w-0 flex-1">{sentence(item.error)}</p>
@@ -117,6 +121,7 @@
       </div>
     {/if}
   {:else if imported}
+    {@render notes()}
     {#if held}
       <p>Its balance doesn't add up, so nothing is counted until you have looked at it.</p>
       <Button size="sm" onclick={() => nav.go({ kind: "import", statementId: imported.statementId })}>Check it</Button>
@@ -166,12 +171,13 @@
     {:else if result.status === "verified" && !result.openingConfirmed}
       <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
     {/if}
-    {#if result.pending}<p>{some(result.pending, "pending payment")} left out. {result.pending === 1 ? "It comes" : "They come"} with your next file.</p>{/if}
-    {#each result.notes as note (note)}<p>{note}</p>{/each}
+    {@render notes()}
     {#if result.beforeBalance}
       <p>{some(result.beforeBalance, "payment")} {result.beforeBalance === 1 ? "is" : "are"} from before your balance date, so the balance stays as it is.</p>
     {/if}
-    {#if result.status === "unverified" || item.balances}
+    {#if result.status === "unverified" && !item.balances && result.opening !== null && result.closing !== null}
+      <p>So the balances don't prove these payments. Compare them with your statement before you import them.</p>
+    {:else if result.status === "unverified" || item.balances}
       <form class="space-y-3 rounded-lg bg-muted/60 p-4" onsubmit={check}>
         <p>
           {item.balances ? (result.status === "unverified" ? "Your balances don't prove these payments." : "Checked with the balances you typed.") : "zanto didn't find both the start and the end balance. Type them from your statement, if you have them."}

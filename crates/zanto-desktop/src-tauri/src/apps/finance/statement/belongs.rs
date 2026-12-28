@@ -136,7 +136,7 @@ pub(super) fn belonging<'a>(
                 )
             }
             Some("skip") => {
-                out.currencies_skipped = true;
+                out.left_out.clone_from(&out.other_currencies);
                 kept.retain(|r| r.foreign.is_none());
             }
             _ if !is_mixed && !choices.trying => {
@@ -189,7 +189,7 @@ pub(super) fn belonging<'a>(
             match choices.total_rows.as_deref() {
                 Some("import") => {}
                 Some("skip") => {
-                    out.notes.push(left_out(proof.r, &totals));
+                    leave_out(proof.r, &totals, out);
                     kept.retain(|r| !r.is_total);
                 }
                 _ => out.asks.push("totalRows"),
@@ -212,7 +212,7 @@ pub(super) fn belonging<'a>(
             match choices.taken_back.as_deref() {
                 Some("import") => {}
                 Some("skip") => {
-                    out.notes.push(left_out(proof.r, &taken_back));
+                    leave_out(proof.r, &taken_back, out);
                     kept = rest;
                 }
                 _ => out.asks.push("takenBack"),
@@ -225,8 +225,8 @@ pub(super) fn belonging<'a>(
     Ok(kept)
 }
 
-/// What the user left out, to be seen again after the import.
-fn left_out(r: &Reader, rows: &[&Raw]) -> String {
+/// What the user left out is said, also after the import.
+fn leave_out(r: &Reader, rows: &[&Raw], out: &mut Statement) {
     let names = rows.iter().take(3).map(|raw| {
         let (row, sign) = (&raw.row, if raw.value < 0 { "-" } else { "" });
         let amount = plain_amount(row.amount, r.decimals);
@@ -234,5 +234,8 @@ fn left_out(r: &Reader, rows: &[&Raw]) -> String {
     });
     let more = if rows.len() > 3 { ", …" } else { "" };
     let names = names.collect::<Vec<_>>().join(", ");
-    format!("You left out {}: {names}{more}.", count(rows.len(), "line"))
+    let lines = count(rows.len(), "line");
+    out.notes
+        .push(format!("You left out {lines}: {names}{more}."));
+    out.left_out.push(lines);
 }

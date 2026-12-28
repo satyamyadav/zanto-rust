@@ -93,6 +93,7 @@ test.describe("with accounts", () => {
     await choose(page, "unsigned.csv", "thousands.csv", "refunded.csv");
     await file(page, "unsigned.csv").getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
     const unsigned = file(page, "unsigned.csv").getByRole("group", { name: "GREEN BASKET 1812 31.20: did you spend this or receive it?" });
+    await expect(file(page, "unsigned.csv")).toContainText("Your answer counts for every amount in this file without a plus or minus.");
     await unsigned.getByLabel("I spent it").check();
     await button(file(page, "unsigned.csv"), "Continue").click();
     await expect(file(page, "unsigned.csv")).toContainText("no sign = money out");
@@ -159,6 +160,31 @@ test.describe("with accounts", () => {
     await expect(twin).toContainText("zanto didn't find both the start and the end balance.");
     await importButton(page).click();
     await expect(twin).toContainText("the same payments as in june.pdf");
+    // Still there to read.
+    await expect(twin).toContainText("1 line without an amount left out: line 5.");
+  });
+
+  test("a line that may be no payment is asked about, and stays named after the import", async ({ page }) => {
+    await choose(page, "totals.csv");
+    const totals = file(page, "totals.csv");
+    await pickAccountOnly(page, "totals.csv");
+    await expect(totals).toContainText("A line like this can be a sum, belong to another table, or repeat a payment.");
+    await totals.getByRole("group", { name: "Is this line one of your payments?" }).getByLabel("No, leave it out").check();
+    await button(totals, "Continue").click();
+    await expect(totals).toContainText("You left out 1 line: 2026-12-19 Total -96.20.");
+    await importButton(page).click();
+    await expect(totals).toContainText("3 added");
+    await expect(totals).toContainText("You left out 1 line: 2026-12-19 Total -96.20.");
+  });
+
+  test("a line that zanto can't read is shown, and no balance is asked for", async ({ page }) => {
+    await choose(page, "unread.pdf");
+    const unread = file(page, "unread.pdf");
+    await pickAccount(page, "unread.pdf");
+    await expect(unread).toContainText("Not checked");
+    await expect(unread).toContainText("zanto didn't read 1 line");
+    await expect(unread).toContainText("Compare them with your statement before you import them.");
+    await expect(unread.getByLabel("Start balance")).toHaveCount(0);
   });
 
   test("typed balances check a file that has none", async ({ page }) => {

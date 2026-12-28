@@ -863,6 +863,18 @@ fn payments_left_out_for_their_currency_are_named_in_the_changes() {
     // The next file asks again.
     let r = import(&f.1, bank, &file(12), json!({}));
     assert_eq!(r["asks"], json!(["otherCurrency"]));
+    // So are lines that the user called no payments.
+    let total = "Date,Description,Amount\n2026-10-13,Tea,-5.00\n2026-10-14,Total,-9.00\n";
+    let r = import(&f.1, bank, total, json!({ "totalRows": "skip" }));
+    assert_eq!(
+        r["notes"],
+        json!(["You left out 1 line: 2026-10-14 Total -9.00."])
+    );
+    let changes = f.0.query(&f.1, "changes", json!({})).unwrap();
+    assert_eq!(
+        changes["changes"][0]["label"],
+        json!("Imported made-up.csv, left out: 1 line")
+    );
 }
 
 #[test]

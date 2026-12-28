@@ -844,6 +844,7 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 //   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
 //   refunded, unsigned, thousands      a question: a row that was paid back, in or out, "640.000"
 //   zero                               a line of 0.00 is left out, which a note says
+//   unread                             the balances fit, but a line was not understood
 //   twin                               ends with the same balance as another file
 //   broken                             held
 //   nodirection                        held: one row doesn't say if money came in or went out
@@ -891,6 +892,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   const kept = all.filter((r) => !r.special || !left[r.special]);
   const rows = kept.map((r) => r.printed);
   const noBalance = name.includes("nobalance");
+  const unread = name.includes("unread");
   const day = noBalance && !a.balances ? mine?.anchor?.date : undefined;
   const sameDay = day && rows.some((r) => r.date === day)
     ? { date: day, balance: mine!.anchor!.amount, rows: kept.filter((r) => r.printed.date === day).map((r) => ({ ...r.printed, position: r.position })) }
@@ -946,10 +948,14 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   return {
     ...head, stored,
     result: {
-      status: result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
+      status: unread ? "unverified" : result.check, break: result.break && { ...result.break, rowId: null }, start: stored.start, end: stored.end,
       moneyIn: sum("in"), moneyOut: sum("out"), opening: stored.opening, openingConfirmed: stored.opening !== null, closing: stored.closing,
       rows, pending: all.filter((r) => r.special === "pending").length,
-      notes: name.includes("zero") ? ["1 line without an amount left out: line 5."] : [],
+      notes: [
+        ...(name.includes("zero") ? ["1 line without an amount left out: line 5."] : []),
+        ...(unread ? ['zanto didn\'t read 1 line: "18 Dec LAMP SHOP 5,00.0".'] : []),
+        ...(totals && left.total ? ["You left out 1 line: 2026-12-19 Total -96.20."] : []),
+      ],
       beforeBalance: until ? kept.filter((r) => r.printed.date <= until && !a.choices.afterBalance?.includes(r.position)).length : 0,
     },
   };

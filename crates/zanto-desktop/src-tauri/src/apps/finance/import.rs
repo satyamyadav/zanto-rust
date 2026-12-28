@@ -267,11 +267,11 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     }
 
     out["imported"] = in_one_go(data, |c, ws| {
-        if s.currencies_skipped {
+        if !s.left_out.is_empty() {
             // The window has no other place that stays: the list of changes says it.
             c.execute(
                 "UPDATE fin_operations SET label = label || ', left out: ' || ?1 WHERE id = (SELECT operation_id FROM fin_undo_now)",
-                [s.other_currencies.join(", ")],
+                [s.left_out.join(", ")],
             )?;
         }
         c.execute(

@@ -1224,7 +1224,7 @@ fn another_currency_is_asked_about_each_time_and_counted() {
     let text = "Date,Description,Amount,Currency\n2026-11-13,Tea,-5.00,USD\n2026-11-14,Pub,-3.00,GBP\n2026-11-15,Pub,-4.00,GBP\n2026-11-16,Bahn,-3.00,EUR\n";
     let s = answered(text, r#"{"otherCurrency":"skip"}"#);
     assert_eq!(s.other_currencies, ["EUR (1 payment)", "GBP (2 payments)"]);
-    assert!(s.currencies_skipped);
+    assert_eq!(s.left_out, s.other_currencies);
     // An answer about pounds says nothing about the euros of the next file.
     let known: Choices =
         serde_json::from_str(r#"{"otherCurrency":"skip","unsignedIs":"in"}"#).unwrap();

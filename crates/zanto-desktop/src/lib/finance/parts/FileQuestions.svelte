@@ -87,7 +87,7 @@
       if (has("sameElsewhere")) next.alsoHere = true;
     }
     if (f.year) next.year = Number(f.year);
-    if (f.amountColumn !== null) next.columns = { ...read.choices.columns, ...next.columns, amount: f.amountColumn };
+    if (f.amountColumn !== null) next.columns = { ...next.columns, amount: f.amountColumn };
     if (f.otherCurrency) next.otherCurrency = f.otherCurrency as Choices["otherCurrency"];
     if (f.totalRows) next.totalRows = f.totalRows as Choices["totalRows"];
     if (f.takenBack) next.takenBack = f.takenBack as Choices["takenBack"];
@@ -182,12 +182,15 @@
     {/if}
   {/if}
   {#if has("unsignedIs")}
+    <div class="space-y-1.5">
     {#if read.unsignedRow}
       {@const r = read.unsignedRow}
       {@render choice("unsignedIs", `${r.description} ${money(r.amount)}: did you spend this or receive it?`, [["out", "I spent it"], ["in", "I received it"]])}
     {:else}
       {@render choice("unsignedIs", "An amount without a plus or minus is", [["out", "Money out"], ["in", "Money in"]])}
     {/if}
+    <p class="text-xs text-muted-foreground">Your answer counts for every amount in this file without a plus or minus.</p>
+    </div>
   {/if}
   {#if has("kinds")}
     {#each read.kinds as { kind, row: r }, i (kind)}
@@ -222,8 +225,12 @@
   {/if}
   {#if has("totalRows")}
     <div class="space-y-2">
+      <p>A line like this can be a sum, belong to another table, or repeat a payment.</p>
       <ul class="space-y-1 rounded-lg border bg-card p-3">{#each read.totalRows as r, i (i)}<li class="flex">{@render row(r)}</li>{/each}</ul>
-      {@render choice("totalRows", read.totalRows.length === 1 ? "Is this line a payment, or a total?" : "Are these lines payments, or totals?", [["skip", "A total, leave it out"], ["import", "A payment"]])}
+      {@render choice("totalRows", read.totalRows.length === 1 ? "Is this line one of your payments?" : "Are these lines all your payments?", [
+        ["skip", `No, leave ${read.totalRows.length === 1 ? "it" : "them"} out`],
+        ["import", `Yes, import ${read.totalRows.length === 1 ? "it" : "them"}`],
+      ])}
     </div>
   {/if}
   {#if has("takenBack")}

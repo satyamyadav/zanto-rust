@@ -223,8 +223,8 @@ pub(super) struct Statement {
     pub(super) amount_columns: Vec<usize>,
     /// With the number of payments: "GBP (3 payments)".
     pub(super) other_currencies: Vec<String>,
-    /// They were left out.
-    pub(super) currencies_skipped: bool,
+    /// What the user left out, for the list of changes: "GBP (3 payments)", "2 lines".
+    pub(super) left_out: Vec<String>,
     /// Rows that may be sums and not payments.
     pub(super) total_rows: Vec<Row>,
     /// Rows that the file calls reversed or refunded.
@@ -358,7 +358,7 @@ pub(super) fn read(
         unused_columns: Vec::new(),
         amount_columns: Vec::new(),
         other_currencies: Vec::new(),
-        currencies_skipped: false,
+        left_out: Vec::new(),
         total_rows: Vec::new(),
         taken_back: Vec::new(),
         kinds: Vec::new(),
