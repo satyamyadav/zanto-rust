@@ -1,0 +1,46 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: DOCKSIDE GRILL 62.60 line missing, summary still includes it",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -30000,
+ "closing_cents": -10684,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-26",
+   "description": "Payment Thank You-Mobile",
+   "cents": 30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-19",
+   "description": "WILLET & SONS BAKERY DENVER CO",
+   "cents": -1425,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "DOCKSIDE GRILL DENVER CO",
+   "cents": -6260,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-04",
+   "description": "PLUMTREE TOYS BOULDER CO",
+   "cents": -2999,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "held"
+}

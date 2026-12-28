@@ -1,0 +1,5 @@
+"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE00123456780000112233";"28.11.26";"28.11.26";"ENTGELTABSCHLUSS";"Entgeltabrechnung siehe Anlage";"";"";"";"";"";"";"";"DE00999988887777666655";"BANKDEXX";"-4,95";"EUR";"Umsatz gebucht"
+"DE00123456780000112233";"28.11.26";"28.11.26";"LOHN  GEHALT";"LOHN 11/2026";"";"";"";"";"";"";"Lindwurm GmbH";"DE00999988887777666655";"BANKDEXX";"2450,19";"EUR";"Umsatz gebucht"
+"DE00123456780000112233";"03.11.26";"03.11.26";"DAUERAUFTRAG";"Miete November 2026 Whg 4";"";"";"";"";"";"";"Hausverwaltung Seeblick";"DE00999988887777666655";"BANKDEXX";"-780,00";"EUR";"Umsatz gebucht"
+"DE00123456780000112233";"02.11.26";"02.11.26";"KARTENZAHLUNG";"2026-11-01T09:12 Debitk.1 2028-12";"";"";"";"";"";"";"Baeckerei Morgenrot";"DE00999988887777666655";"BANKDEXX";"-8,45";"EUR";"Umsatz gebucht"

@@ -57,7 +57,7 @@ README = """\
 # Test data
 
 Everything here is invented: the person "Sam Example", the shops and the amounts.
-Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
+Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/`, `blind5/` and `cases/`, `scripts/make-testdata.py` writes everything: don't edit it by hand.
 `scripts/make-testdata.py --check` tells you if it is out of date.
 
 - `sam/ledger.json`: 3 accounts and 24 months of payments, the source of the statements.
@@ -73,6 +73,8 @@ Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/` and `cases/`, `s
 - `blind4/`: the same by a fourth tester. Only the form was changed: `or` holds what the tester allows as well, a balance
   that no line prints is null, a line of 0.00 is left out where the tester allows both, and payments that a file prints
   in sections are in that order. A file with a mistake (`FAULT`) may have any outcome but `checked`.
+- `blind5/`: the same by a fifth tester. Only the form was changed, as in `blind4/`. A PDF's name may go on, since the tester
+  took its first line, and the columns are given where a file doesn't name them in English.
 - `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 

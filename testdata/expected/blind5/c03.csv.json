@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 241012,
+ "closing_cents": 489788,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "NORTHGATE DENTAL DES:PAYROLL ID:XXXXX38812 INDN:TESSA WINDROW CO ID:XXXXX71123 PPD",
+   "cents": 198450,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-03",
+   "description": "Zelle payment from OTTO BRANDVOLD for \"rent, Oct\"",
+   "cents": 70000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "CHECKCARD 1004 RIVER BEND MARKET SPOKANE WA 24692166278100447712345",
+   "cents": -6219,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "KEEP THE CHANGE TRANSFER TO ACCT 4410 FOR 10/15/26",
+   "cents": -81,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-20",
+   "description": "CITY LIGHT DES:BILL PMT ID:004471",
+   "cents": -13377,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "Interest Earned",
+   "cents": 3,
+   "currency": "USD"
+  }
+ ]
+}

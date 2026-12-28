@@ -1,0 +1,41 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "HILLCREST MARKET TULSA OK",
+   "cents": -7744,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-10",
+   "description": "INTERNET PAYMENT - THANK YOU",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-14",
+   "description": "CASHBACK BONUS REDEMPTION STATEMENT CREDIT",
+   "cents": 1500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "ROVER STREAMING 402-555-0177 CA",
+   "cents": -1599,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "not_checked"
+}

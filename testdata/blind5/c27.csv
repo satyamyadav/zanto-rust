@@ -1,0 +1,8 @@
+﻿"Girokonto";"DE00120300000011223344"
+"Zeitraum:";"01.10.2026 - 31.10.2026"
+"Kontostand vom 31.10.2026:";"1.204,18 €"
+""
+"Buchungsdatum";"Wertstellung";"Status";"Zahlungspflichtige*r";"Zahlungsempfänger*in";"Verwendungszweck";"Umsatztyp";"IBAN";"Betrag (€)";"Gläubiger-ID";"Mandatsreferenz";"Kundenreferenz"
+"30.10.26";"30.10.26";"Gebucht";"ISSUER";"REWOLTA Markt";"2026-10-29 Debitk";"Ausgang";"DE0000";"-56,12";"";"";""
+"14.10.26";"14.10.26";"Gebucht";"Jorinde Haltermann";"Wendelin Prahl";"Geschenk";"Eingang";"DE0000";"120,00";"";"";""
+"01.10.26";"01.10.26";"Gebucht";"ISSUER";"Stadtwerke Finkenau";"Abschlag 10/26";"Ausgang";"DE0000";"-94,50";"";"";""

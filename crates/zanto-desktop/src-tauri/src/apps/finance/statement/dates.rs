@@ -17,6 +17,14 @@ pub(super) enum First {
 }
 
 impl First {
+    fn name(self) -> &'static str {
+        match self {
+            First::Day => "day",
+            First::Month => "month",
+            First::Year => "year",
+        }
+    }
+
     pub(super) fn parse(self, s: &str) -> Option<String> {
         let full = (self == First::Year).then(|| year_first(s)).flatten();
         parse_date(full.as_deref().unwrap_or(s), self != First::Month)
@@ -243,6 +251,16 @@ pub(super) fn closing_date(lines: &[Line], i: usize, text: &str) -> Option<Strin
     after(&below.text)
 }
 
+/// The end of the period, or else the day of the statement, as printed.
+pub(super) fn last_day(lines: &[Line]) -> Option<String> {
+    let periods = lines.iter().map(full_text).filter(|t| is_only_period(t));
+    let period = periods.filter_map(|t| period_in(&t)).next();
+    let mut cells = lines.iter().flat_map(|l| &l.cells);
+    let period = period.or_else(|| cells.find_map(|c| period_in(&c.text)));
+    let own = || (0..lines.len()).find_map(|i| closing_date(lines, i, &full_text(&lines[i])));
+    period.map(|p| p.1).or_else(own)
+}
+
 pub(super) fn dates_begin(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().take(3).collect();
     (1..=words.len()).any(|n| is_date(&words[..n].join(" ")))
@@ -342,6 +360,36 @@ pub(super) fn read_dates(
     })
 }
 
+/// No statement has payments of the days after it, and a card's are a month older at most.
+fn doubt_period(r: &Reader, raws: &[Raw], around: &Surroundings, out: &mut Statement) {
+    let (from, to) = around.period.as_ref().map(|p| (&p.0, &p.1)).unzip();
+    // "01/08/2026" can be two days: the earlier start and the later end.
+    let read = |d: &String| [First::Day, First::Month].map(|first| first.parse(d));
+    let from = from.and_then(|d| read(d).into_iter().flatten().min());
+    let from = from.map(|d| month_before(&d));
+    let to = to.or(around.date.as_ref());
+    let to = to.and_then(|d| read(d).into_iter().flatten().max());
+    let is_outside = |raw: &&Raw| {
+        let day = &raw.row.date;
+        !raw.not_booked
+            && (from.as_ref().is_some_and(|from| day < from)
+                || to.as_ref().is_some_and(|to| day > to))
+    };
+    let outside: Vec<&Raw> = raws.iter().filter(is_outside).collect();
+    if !outside.is_empty() {
+        out.is_doubtful = true;
+        out.notes.push(format!(
+            "{} outside the time of this statement: {}.",
+            count(outside.len(), "payment"),
+            some_of(
+                outside
+                    .iter()
+                    .map(|raw| { format!("{} {}", raw.row.date, text_of(r.grid.lines[raw.at].0)) })
+            )
+        ));
+    }
+}
+
 /// Days from the first to the last one.
 fn span(dates: &[String]) -> i64 {
     let days = || dates.iter().filter_map(|d| date_ordinal(d));
@@ -401,14 +449,15 @@ pub(super) fn settle_dates(
             let mut days = reading.dates.iter().map(year);
             days.all(|day| years.iter().any(|y| y.abs_diff(day) <= 1))
         };
-        if fitting.iter().any(&is_near) {
+        // "13/12/26" and "14/12/26" are a day apart, and no year. A printed "2013" can be about
+        // anything.
+        let own = span(&fitting[at].1.dates);
+        let is_shorter = |f: &&(First, Reading)| f.0 != First::Year && span(&f.1.dates) < own;
+        let is_near = |f: &&(First, Reading)| is_near(f) || is_shorter(f);
+        if fitting.iter().any(|f| is_near(f) && !is_shorter(f)) {
             fitting.retain(is_near);
-        } else {
-            // "13/12/26" and "14/12/26" are a day apart, and no year.
-            let own = span(&fitting[at].1.dates);
-            if fitting.iter().any(|f| span(&f.1.dates) < own) {
-                fitting.remove(at);
-            }
+        } else if fitting.iter().any(|f| is_shorter(f)) {
+            fitting.remove(at);
         }
     }
     let mut different = fitting.iter().filter(|f| f.1.dates != fitting[0].1.dates);
@@ -430,6 +479,7 @@ pub(super) fn settle_dates(
             let found = fitting.iter().find(|(first, _)| Some(*first) == answer);
             found.copied().unwrap_or_else(|| {
                 out.asks.push("dayFirst");
+                out.date_orders = fitting.iter().map(|(first, _)| first.name()).collect();
                 *first
             })
         }
@@ -479,6 +529,7 @@ pub(super) fn settle_dates(
     for (raw, date) in raws.iter_mut().zip(&reading.1.dates) {
         raw.row.date = date.clone();
     }
+    doubt_period(r, raws, around, out);
 
     Ok(reading.0)
 }

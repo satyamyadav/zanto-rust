@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 420249,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "振込 ヤマカワ ショウテン",
+   "cents": 280000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "デビット アオバ スーパー 0011",
+   "cents": -3240,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-11-27",
+   "description": "口座振替 ミナト デンリョク",
+   "cents": -8811,
+   "currency": "JPY"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "amount": 1,
+   "balance": 2,
+   "description": 3
+  }
+ },
+ "then": "checked"
+}

@@ -132,6 +132,10 @@ pub(super) struct Sorted {
     pub(super) first_balance: Option<(usize, i64)>,
     /// Payments without a date in a file that prints one on each line, or can: a CSV.
     pub(super) day_from_above: Vec<usize>,
+    /// Interest and fees without a date, below a heading for them.
+    pub(super) day_from_end: Vec<usize>,
+    /// Payments right below the start balance, which has their day.
+    pub(super) day_from_start: usize,
 }
 
 pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
@@ -184,6 +188,11 @@ struct Facts<'a> {
     ended: Option<Section>,
 }
 
+/// "21.49%(v)(d)" in a cell of its own.
+fn is_rate(cell: &Cell) -> bool {
+    cell.text.starts_with(|c: char| c.is_ascii_digit()) && cell.text.contains('%')
+}
+
 struct Sorter<'a> {
     r: &'a Reader<'a>,
     headings: &'a Headings,
@@ -192,6 +201,13 @@ struct Sorter<'a> {
     /// Of debit, credit and amount: some have decimals.
     with_fraction: [bool; 3],
     previous_date: Option<String>,
+    /// That is the day of the start balance.
+    is_start_day: bool,
+    /// The headings of interest and fees, and the last day of the statement as printed.
+    charges: Vec<usize>,
+    last_day: Option<String>,
+    /// Lines of balances whose names stand above them.
+    values: Vec<usize>,
     /// A dated line whose amount is printed on the next line: its description and balance.
     waiting: Option<Waiting>,
     /// Dated lines with only a balance, like "Balance of the day" in any language.
@@ -205,12 +221,27 @@ impl<'a> Sorter<'a> {
             let header = r.grid.columns.get(*r.fields.get(&field)?)?;
             (!r.currency.is_empty()).then(|| other_currency(header, r.currency))?
         };
+        let lines = &r.table.lines;
+        let is_charge = |i: &&usize| CHARGE_HEADINGS.is_in(&text_of(&lines[**i]).to_lowercase());
+        let charges: Vec<usize> = headings.at.iter().filter(is_charge).copied().collect();
+        let ends = |i: usize| balances::claims(lines, i, "", r.decimals, r.separator);
+        let ends = (0..lines.len())
+            .filter(|i| r.table.is_pdf && !r.grid.is_header[*i])
+            .flat_map(ends);
+        let ends =
+            ends.filter(|c| c.line != c.value_line && [Role::Start, Role::End].contains(&c.role));
         let mut sorter = Sorter {
+            values: ends.map(|c| c.value_line).collect(),
             r,
             headings,
+            last_day: (r.table.is_pdf && !charges.is_empty())
+                .then(|| last_day(lines))
+                .flatten(),
+            charges,
             foreign_headers: [Debit, Credit, Amount, Balance].map(foreign_header),
             with_fraction: [false; 3],
             previous_date: None,
+            is_start_day: false,
             waiting: None,
             balances: Vec::new(),
             out: Sorted::default(),
@@ -235,6 +266,21 @@ impl<'a> Sorter<'a> {
             text if MONEY.contains(&field) && CURRENCIES.has(text) => "",
             text => text,
         }
+    }
+
+    /// Banks print no day beside interest and fees below their own heading: they are of the last
+    /// one. Unless a payment below that heading has a day.
+    fn charged_at_end(&self, i: usize) -> Option<String> {
+        let at = &self.r.grid.at;
+        let heading = self.headings.at.iter().rfind(|h| **h < at[i])?;
+        let is_first = self.out.raws.last().is_none_or(|r| at[r.at] < *heading)
+            || self
+                .out
+                .day_from_end
+                .last()
+                .is_some_and(|n| at[*n] > *heading);
+        (is_first && self.waiting.is_none() && self.charges.contains(heading))
+            .then(|| self.last_day.clone())?
     }
 
     fn no_amount(&mut self, w: Waiting) {
@@ -274,7 +320,14 @@ impl<'a> Sorter<'a> {
                 balances::role(t).is_some_and(|role| is_plain || named.contains(&role))
             });
         let is_plain_sum = is_balance || labelled(SUMS);
-        let is_total = is_plain_sum || labelled(TOTALS) && (!dated || is_sum_only(description));
+        // "Card 4418 Withdrawals Subtotal"
+        let ends_total = |t: &str| {
+            let last = t.split_whitespace().last().unwrap_or("").to_lowercase();
+            !dated && TOTAL.has(&last) && is_sum_only(t)
+        };
+        let is_total = is_plain_sum
+            || labelled(TOTALS) && (!dated || is_sum_only(description))
+            || ends_total(description);
         // Of another table: its payments count only if the balances or the user say so.
         // So do those below pending ones, if nothing says where these end.
         let (section, ended) = (self.headings.section[at], self.headings.after[at]);
@@ -385,6 +438,12 @@ impl<'a> Sorter<'a> {
                 false => Kind::Text,
             };
         }
+        // "1 Oct Start balance", and the payments of that day below it.
+        if f.dated && f.is_plain_sum && !f.has_amount && self.previous_date.is_none() {
+            self.previous_date = Some(f.date.to_string());
+            self.is_start_day = true;
+        }
+        self.is_start_day &= !f.dated || f.is_plain_sum;
         let mut more = f.cells.iter().skip(grid.columns.len());
         let too_wide = !table.is_pdf && more.any(|c| !c.is_empty());
         // A sentence below the table, in the first column of a CSV.
@@ -399,11 +458,16 @@ impl<'a> Sorter<'a> {
         let is_whole = !f.has_cents && self.with_fraction.contains(&true);
 
         let kind = if f.is_plain_sum && !has_payment
+            || !f.dated && self.values.contains(&grid.at[i])
+            || !f.dated && f.line.cells.iter().any(is_rate)
             || is_note && f.has_amount
             // An account number.
             || grid.above_header[i] && !f.dated && is_whole
             || f.is_no_payment
-            || f.is_doubtful && self.headings.is_points[grid.at[i]] && f.has_amount && is_whole
+            || (f.is_doubtful || POINTS.is_in(&f.description.to_lowercase()))
+                && self.headings.is_points[grid.at[i]]
+                && f.has_amount
+                && is_whole
             || self.headings.at.binary_search(&grid.at[i]).is_ok()
         {
             Kind::Other
@@ -502,8 +566,12 @@ impl<'a> Sorter<'a> {
         if is_header {
             return Kind::Other;
         }
+        let at_end = match dated || is_total {
+            true => None,
+            false => self.charged_at_end(i),
+        };
         // "Previous balance" in a language zanto doesn't know, in the place of the date.
-        let is_label = r.grid.header.is_none()
+        let is_label = (r.grid.header.is_none() || at_end.is_some())
             && !date.is_empty()
             && !date.contains(|c: char| c.is_ascii_digit());
         if !dated && !date.is_empty() && !is_total && !is_label {
@@ -513,11 +581,9 @@ impl<'a> Sorter<'a> {
         if !dated && f.line.cells.len() == 1 && dates_begin(f.description) {
             return Kind::Unreadable("its date isn't in a column of its own".to_string());
         }
-        if !dated && self.previous_date.is_none() {
-            return match is_total || r.grid.header.is_none() {
-                true => Kind::Other,
-                false => Kind::Unreadable("no date".to_string()),
-            };
+        let is_dateless = !dated && self.previous_date.is_none() && at_end.is_none();
+        if is_dateless && (is_total || r.grid.header.is_none()) {
+            return Kind::Other;
         }
         let mut found: Vec<(Field, i64)> = Vec::new();
         for field in [Debit, Credit, Amount] {
@@ -537,6 +603,9 @@ impl<'a> Sorter<'a> {
             }
             return Kind::Other;
         }
+        if is_dateless {
+            return Kind::Unreadable("no date".to_string());
+        }
         if found.len() > 1 && is_total && !dated {
             return Kind::Other;
         }
@@ -549,8 +618,14 @@ impl<'a> Sorter<'a> {
         if found.len() > 1 || is_moved {
             return Kind::Unreadable("more than one amount".to_string());
         }
-        let raw = self.payment(i, f, is_label, found.first().copied(), fee, balance);
-        self.previous_date = Some(raw.date.clone());
+        let mut raw = self.payment(i, f, is_label, found.first().copied(), fee, balance);
+        if let Some(day) = at_end {
+            (raw.date, raw.dated) = (day, true);
+            self.out.day_from_end.push(i);
+        } else {
+            self.previous_date = Some(raw.date.clone());
+        }
+        self.out.day_from_start += usize::from(self.is_start_day && !raw.dated);
         self.out.raws.push(raw);
         Kind::Transaction(dated.then(|| date.to_string()))
     }
@@ -775,13 +850,15 @@ fn doubt_days(r: &Reader, out: &mut Sorted) {
     };
     let is_twice = raws.iter().all(|r| {
         let (own, other) = days(r);
-        own.is_none() || own == other
+        own.is_none() || other.is_none() || own == other
     });
     // Only a page prints a day once for all its payments.
     if is_twice || !r.table.is_pdf {
+        // Where the others have it, a line without either has lost it.
+        let has_other = raws.iter().any(|r| matches!(days(r), (None, Some(_))));
         let is_wrong = |r: &&Raw| {
             let (own, other) = days(r);
-            own.is_none() && other.is_some_and(|d| d != r.date) && !r.not_booked
+            own.is_none() && other.map_or(has_other, |d| d != r.date) && !r.not_booked
         };
         out.day_from_above = raws.iter().filter(is_wrong).map(|r| r.at).collect();
     }
@@ -789,7 +866,28 @@ fn doubt_days(r: &Reader, out: &mut Sorted) {
     let is_name = |r: &Raw| !r.elsewhere && !is_sum_only(&r.row.description);
     let is_blank = |r: &Raw| !r.dated && (!r.is_total || r.is_undated || is_name(r));
     let blank = raws.iter().filter(|r| is_blank(r)).count();
-    if blank == 0 || repeats == 0 && r.table.is_pdf {
+    if blank == 0 {
+        return;
+    }
+    if repeats == 0 && r.table.is_pdf {
+        // One line without a day is no habit. Interest is often printed without one, and the
+        // first payment of a bank that prints each day has lost its own.
+        let is_charge = |r: &Raw| {
+            let name = r.row.description.to_lowercase();
+            let mut words = name.split(|c: char| !c.is_alphabetic());
+            words.any(|w| List("fee|fees|interest|charge|charges|charged").has(w))
+        };
+        let is_blank = |r: &&Raw| is_blank(r);
+        let habit = raws
+            .iter()
+            .filter(is_blank)
+            // A sum has no day either.
+            .filter(|r| !is_charge(r) && is_name(r) && (!r.is_total || r.is_undated))
+            .count();
+        if habit < 2 + out.day_from_start {
+            let above = raws.iter().filter(is_blank).map(|r| r.at);
+            out.day_from_above = above.collect();
+        }
         return;
     }
     let mut next: Vec<Option<String>> = vec![None; raws.len()];

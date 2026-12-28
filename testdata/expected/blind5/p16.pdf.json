@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 8850,
+ "closing_cents": 107415,
+ "rows": [
+  {
+   "date": "2025-12-14",
+   "description": "Contactless Payment",
+   "cents": -745,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-14",
+   "description": "Direct debit FELLSIDE GYM",
+   "cents": -2700,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "Transfer from",
+   "cents": 6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-04",
+   "description": "Bank credit BECKSIDE NURSERIES",
+   "cents": 99010,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "Cash Withdrawal",
+   "cents": -3000,
+   "currency": "GBP"
+  }
+ ]
+}

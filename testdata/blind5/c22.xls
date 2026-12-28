@@ -1,0 +1,24 @@
+Account Name	:	Mr. DEVENDRA PATKAR
+Address	:	14 TANK ROAD
+Date	:	1 Dec 2026
+Account Number	:	_00000030011223344
+Account Description	:	REGULAR SB CHQ-INDIVIDUALS
+Branch	:	MYSORE MAIN
+Drawing Power	:	0.00
+Interest Rate(% p.a.)	:	2.5
+MOD Balance	:	0.00
+CIF No.	:	_80011223344
+IFS Code	:	_SBIN0000999
+MICR Code	:	_570002001
+Nomination Registered	:	Yes
+Balance as on 1 Nov 2026	:	10,10,500.25
+Start Date	:	1 Nov 2026
+End Date	:	30 Nov 2026
+
+Txn Date	Value Date	Description	Ref No./Cheque No.	        Debit	Credit	Balance	
+2 Nov 2026	2 Nov 2026	   TO TRANSFER-UPI/DR/631100223344/BHASKAR T/YESB/q9912/Pay--	TRANSFER TO 4897	1,250.00	 	10,09,250.25	
+5 Nov 2026	5 Nov 2026	   BY TRANSFER-NEFT*UTIB0000001*AXMB263099*LOTUS HANDLOOMS--	TRANSFER TO 4897	 	1,50,000.00	11,59,250.25	
+12 Nov 2026	12 Nov 2026	   ATM WDL-ATM CASH 9921 MG ROAD MYSORE--	TRANSFER TO 4897	5,000.00	 	11,54,250.25	
+25 Nov 2026	25 Nov 2026	   CEMTEX DEP-00000031 251126 PENSION--	TRANSFER TO 4897	 	45,221.00	11,99,471.25	
+
+**This is a computer generated statement and does not require a signature

@@ -1108,6 +1108,16 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
         if !dates_begin(&file.table.lines[at].cells[0].text) {
             continue;
         }
+        // Only a note about this line counts.
+        let cells = file.table.lines[at].cells.iter().map(|c| &c.text);
+        let amounts = cells.filter(|c| is_amount(c) && !is_day(c)).cloned();
+        let amounts: Vec<String> = amounts.chain([plain_amount(row.amount, 2)]).collect();
+        // Notes that name no line: it can be one of those behind the first three.
+        let is_about = |n: &str| {
+            amounts.iter().any(|a| n.contains(a))
+                || n.contains("a payment on another page")
+                || n.contains(", …")
+        };
         for how in HURTS {
             let table = hurt(&file.table, at, how);
             // A file that prints no day twice may leave the second one out.
@@ -1133,7 +1143,7 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
                     MoreOnNextPage,
                 ];
                 (is_more.contains(&how) || rows(s) != rows(&whole))
-                    && !s.notes.iter().any(|n| n != INCOMPLETE_NAMES)
+                    && !s.notes.iter().any(|n| is_about(n))
                     // Below "Pending" it is one of those, and the window counts them.
                     && s.pending == whole.pending
             };

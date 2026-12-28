@@ -225,7 +225,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "takenBackRows": s.taken_back.iter().map(printed).collect::<Vec<_>>(),
         "kinds": s.kinds.iter().map(|(kind, r)| json!({ "kind": kind, "row": printed(r) })).collect::<Vec<_>>(),
         "feeRow": s.fee_row.as_ref().map(|(r, fee)| json!({ "row": printed(r), "fee": to_major(*fee, dec) })),
-        "looksLike": s.looks_like, "sameIn": same_in,
+        "dateOrders": s.date_orders, "looksLike": s.looks_like, "sameIn": same_in,
         "unsignedRow": s.unsigned_row.as_ref().map(printed), "unclearAmount": s.unclear_amount,
     });
     if store {

@@ -93,7 +93,7 @@ pub(super) fn role(label: &str) -> Option<Role> {
     let forward = any(List("forward|fwd"));
     let brought = any(List("b/f|b/d|bf")) || (forward && any(List("brought")));
     let carried = any(List("c/f|c/d|cf")) || (forward && any(List("carried")));
-    let is_due = any(List("due|dues")) && any(List("amount|total"));
+    let is_due = any(List("due|dues|outstanding")) && any(List("amount|total"));
     if !(any(BALANCE) || brought || carried || is_due) {
         return None;
     }
@@ -206,6 +206,28 @@ fn value(
         .map(|(n, c)| (i + 1 + n, read(&c.text)))
 }
 
+/// "Opening" above "Balance", in a box with its values below: both lines as one.
+fn two_lines(lines: &[Line], i: usize) -> Option<[Line; 2]> {
+    let [above, below, values] = lines.get(i..i + 3)? else {
+        return None;
+    };
+    let is_near = below.page == above.page && below.y - above.y <= 1.8 * below.size;
+    let mut cells = above.cells.iter().chain(&below.cells);
+    let has_digit = cells.any(|c| c.text.contains(|c: char| c.is_ascii_digit()));
+    let amounts = values.cells.iter().filter(|c| is_amount(&c.text)).count();
+    if !is_near || has_digit || values.page != above.page || amounts < 3 {
+        return None;
+    }
+    let mut out = above.clone();
+    for cell in &below.cells {
+        let over = |c: &&mut Cell| c.x0 < cell.x1 && cell.x0 < c.x1;
+        let label = out.cells.iter_mut().find(over)?;
+        label.text = format!("{} {}", label.text, cell.text);
+        (label.x0, label.x1) = (label.x0.min(cell.x0), label.x1.max(cell.x1));
+    }
+    Some([out, values.clone()])
+}
+
 /// Every balance that line `i` names. `own`: what stands in its balance column.
 pub(super) fn claims(
     lines: &[Line],
@@ -221,6 +243,16 @@ pub(super) fn claims(
         .collect::<Vec<_>>()
         .join(" ");
     let mut out: Vec<Claim> = Vec::new();
+    if let Some(lines) = two_lines(lines, i) {
+        let mut found = claims(&lines, 0, "", decimals, separator);
+        found.retain(|c| c.value_line == 1);
+        if found.iter().any(|c| c.role == Role::Start) {
+            for claim in &mut found {
+                (claim.line, claim.value_line) = (i, i + 2);
+            }
+            return found;
+        }
+    }
     // "Reward points summary", and below it "Opening balance".
     let is_points = |l: &Line| {
         // "Points Shop" is a name.

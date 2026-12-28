@@ -186,13 +186,24 @@ pub(super) fn belonging<'a>(
         let named = named(proof.r, &sums);
         out.notes.push(format!("Left out as a sum: {named}."));
     }
-    let is_day_unsure = kept.iter().any(|r| r.is_day_unsure);
+    // A payment without a balance on another sheet could stand for any line here.
+    let is_beside = |r: &&Raw| is_next(r) && r.row.balance.is_none();
+    let is_day_unsure =
+        kept.iter().any(|r| r.is_day_unsure) || !table.is_pdf && kept.iter().any(is_beside);
     if kept.iter().any(|r| r.is_total) && (is_day_unsure || !proof.needs(&kept, &|r| r.is_total)) {
         let is_sum = |r: &Raw| r.is_total && !r.elsewhere && (names_sum(r) || !r.dated);
         // Without a word of a sum it can be a payment, and the amount beside it wrong.
         let is_open = kept.iter().any(|r| r.is_undated && !names_sum(r));
         let rest = without(&kept, &is_sum);
+        // The balance behind a sum is that of a payment. One of its own is a step on the way.
+        let ends = [proof.opening, proof.closing];
+        let is_step = |r: &&Raw| {
+            let own = r.row.balance;
+            own.is_some() && !ends.contains(&own) && !rest.iter().any(|o| o.row.balance == own)
+        };
         let is_settled = !is_open
+            && !kept.iter().any(|r| is_sum(r) && is_step(r))
+            && (table.is_pdf || !kept.iter().any(is_beside))
             && rest.len() < kept.len()
             && proof.goes_without(&kept, &rest)
             && (!rest.iter().any(|r| r.is_total) || proof.needs(&rest, &|r| r.is_total));

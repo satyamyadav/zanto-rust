@@ -127,7 +127,8 @@ fn the_end_of_a_page_is_not_the_end_of_the_file() {
         )
     };
     all_are(&[
-        ("another header", "pdf", "bank USD", &two("Day           What happened             Sum\n2026-12-05    Charlie                   -20.00\n2026-12-06    Delta                     -30.00\nBalance at close of business 930.00\n"), "ask totalRows", ""),
+        ("another header", "pdf", "bank USD", &two("Day           What happened             Sum\n2026-12-05    Charlie                   -20.00\n2026-12-06    Delta                     -30.00\nThe end\n"), "ask totalRows", ""),
+        ("another header, and an end that fits", "pdf", "bank USD", &two("Day           What happened             Sum\n2026-12-05    Charlie                   -20.00\n2026-12-06    Delta                     -30.00\nBalance at close of business 930.00\n"), "verified -10.00 -10.00 -20.00 -30.00", ""),
         ("no footer", "pdf", "bank USD", &two("Date          Shop                      Paid     Got\n2026-12-05    Charlie                   20.00\n"), "ask totalRows", ""),
         ("a balance of the day", "pdf", "bank USD", &format!("{}Later items\n2026-12-05 Charlie    20.00\n", ENDS.replace("Closing balance", "Balance on 2026-12-02")), "un", "Charlie"),
         // The balance goes on from table to table.
@@ -268,7 +269,7 @@ fn amounts_that_contradict_the_payments_are_told() {
     all_are(&[
         ("beside a balance", "pdf", "bank USD", &format!("{TABLE}Closing balance   980.00     Uncollected charges   12.50\n"), "unverified", "12.50"),
         ("a summary", "pdf", "bank USD", &format!("Previous balance    Total withdrawals    Total deposits\n1000.00             75.00                0.00\n{TABLE}"), "unverified", "75.00"),
-        ("one cell", "pdf", "bank USD", &format!("{TABLE}Balance at close of business 31 December 2026: 700.00\n"), "unverified", "700.00"),
+        ("one cell", "pdf", "bank USD", &format!("{TABLE}Balance at close of business 31 December 2026: 700.00\n"), "held", ""),
         ("not a sum", "pdf", "bank USD", &format!("{ENDS}Rent    500.00\n"), "un", ""),
         ("a summary that fits", "pdf", "bank USD", &format!("Previous balance    Total withdrawals    Total deposits\n1000.00             20.00                0.00\n{TABLE}"), "verified -10.00 -10.00 | ", ""),
         // Together they are all that was spent.
@@ -1752,4 +1753,650 @@ fn an_excuse_never_hides_a_payment() {
     };
     assert!(asks(2031).starts_with("ask year"), "{}", asks(2031));
     assert!(asks(2026).starts_with("unverified"), "{}", asks(2026));
+}
+
+/// The day of each payment, or why there is none.
+fn days_of(account: &str, text: &str) -> (String, String) {
+    let (is_card, currency) = account.split_once(' ').unwrap();
+    match read(
+        &drawn(text),
+        &Choices::default(),
+        is_card == "card",
+        currency,
+    ) {
+        Ok(s) => {
+            let days: Vec<&str> = s.rows.iter().map(|r| &r.date[2..]).collect();
+            (
+                format!("{} {}", s.check().status, days.join(" ")),
+                s.notes.join(" "),
+            )
+        }
+        Err(p) => (p.text, String::new()),
+    }
+}
+
+#[test]
+fn a_year_on_a_line_of_its_own_counts_from_there_on() {
+    let head = "Statement date: 08 January 2026\nStart balance   200.00\nEnd balance   170.00\nDate          Description               Debit    Credit    Balance\n";
+    let december = "12 Dec        Alpha                     10.00              190.00\n29 Dec        Bravo                     10.00              180.00\n";
+    let january = "02 Jan        Charlie                   10.00              170.00\n";
+    let right = "verified 25-12-12 25-12-29 26-01-02";
+    let days = |text: &str| days_of("bank GBP", text);
+    let (found, _) = days(&format!("{head}2025\n{december}2026\n{january}"));
+    assert_eq!(found, right, "years");
+    let period = head.replace(
+        "Statement date: 08 January 2026",
+        "Statement period 20 Nov 2025 to 19 Jan 2026",
+    );
+    let (found, _) = days(&format!("{period}2025\n{december}2026\n{january}"));
+    assert_eq!(found, right, "years below a period");
+    let (found, _) = days(&format!(
+        "{head}December 2025\n{december}January 2026\n{january}"
+    ));
+    assert_eq!(found, right, "months");
+    // On each payment it is the second line of the date.
+    let two = "28 Dec        Alpha                     10.00              190.00\n2025\n02 Jan        Bravo                     20.00              170.00\n2026\n";
+    let (found, _) = days(&format!("{head}{two}"));
+    assert_eq!(found, "verified 25-12-28 26-01-02", "dates over two lines");
+}
+
+#[test]
+fn a_payment_after_the_end_of_the_statement_is_told() {
+    let rows = "Opening balance   1000.00\nDate          Description               Debit    Credit    Balance\n01 Dec 2026   Alpha                     10.00              990.00\n29 Dec 2026   Bravo                     10.00              980.00\n";
+    let said = "1 payment outside the time of this statement: \"2026-12-29 ";
+    all_are(&[
+        (
+            "after the statement",
+            "pdf",
+            "bank USD",
+            &format!("Statement date: 8 December 2026\n{rows}"),
+            "unverified",
+            said,
+        ),
+        (
+            "after the period",
+            "pdf",
+            "bank USD",
+            &format!("Statement period 1 December 2026 to 8 December 2026\n{rows}"),
+            "unverified",
+            said,
+        ),
+        (
+            "in time",
+            "pdf",
+            "bank USD",
+            &format!("Statement date: 31 December 2026\n{rows}"),
+            "verified -10.00 -10.00 | ",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn interest_without_a_date_is_of_the_last_day_or_told() {
+    let card = |closing: &str, title: &str| {
+        format!("{closing}\nPrevious balance   100.00\nPurchases   22.00\nNew balance   127.00\nDate          Description               Amount\nDec 11        Lilac Diner               $22.00\n{title}              Interest charge on purchases   $5.00\n")
+    };
+    let (days, notes) = days_of(
+        "card USD",
+        &card("Statement closing date 01/08/2026", "Interest charged\n"),
+    );
+    assert_eq!(days, "verified 25-12-11 26-01-08");
+    assert!(
+        notes.contains("got the last day of the statement"),
+        "{notes}"
+    );
+    // Without that heading the file doesn't say it.
+    let more = card("Statement closing date 01/08/2026", "").replace(
+        "$22.00\n",
+        "$12.00\nDec 12        Fern Shop                 $10.00\n",
+    );
+    let (days, notes) = days_of(
+        "card USD",
+        &more.replace("     Interest charge", "     Service"),
+    );
+    assert_eq!(days, "unverified 25-12-11 25-12-12 25-12-12");
+    assert!(notes.contains("got the date of the line above"), "{notes}");
+}
+
+#[test]
+fn days_are_printed_once_by_habit_or_told() {
+    let file = |more: &str| {
+        format!("Opening balance   100.00\nDate          Description               Debit    Credit    Balance\n1 Dec 2026    Alpha                     10.00              90.00\n              Bravo                     10.00              80.00\n{more}5 Dec 2026    Charlie                   10.00              60.00\n")
+    };
+    let above = "1 payment without a date got the date of the line above";
+    all_are(&[
+        ("once", "pdf", "bank USD", &file("").replace("60.00\n", "70.00\n"), "verified", above),
+        ("twice", "pdf", "bank USD", &file("              Delta                     10.00              70.00\n"), "verified -10.00 -10.00 -10.00 -10.00 | ", ""),
+        ("the day of the start balance", "pdf", "bank USD", "Date          Description               Debit    Credit    Balance\n1 Dec 2026    Start balance                                100.00\n              Alpha                     10.00              90.00\n5 Dec 2026    Bravo                     10.00              80.00\n", "verified -10.00 -10.00", above),
+    ]);
+    let found = told(
+        "pdf",
+        "bank USD",
+        &file("              Delta                     10.00              70.00\n"),
+        "{}",
+    );
+    assert!(!found.contains(above), "{found}");
+}
+
+#[test]
+fn a_column_of_kinds_is_no_name() {
+    let name = |text: &str| {
+        let s = read(&csv(text), &Choices::default(), false, "USD").unwrap();
+        s.rows
+            .iter()
+            .map(|r| r.description.clone())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    assert_eq!(name("Date,Transaction,Name,Memo,Amount\n2026-10-13,CREDIT,Payroll,Web,10.10\n2026-10-14,DEBIT,Granite Energy,Web,-2.33\n"), "Payroll, Granite Energy");
+    assert_eq!(name("Date,Transaction,Details,Money In,Money Out,Balance\n13/11/2026,DEBIT,Dune Bakery,,12.00,88.00\n17/11/2026,CREDIT,Hessa K,900.00,,988.00\n"), "Dune Bakery, Hessa K");
+    // It holds more than kinds.
+    assert_eq!(name("Date,Transaction,Memo,Amount\n2026-10-13,CREDIT Payroll,Web,10.10\n2026-10-14,DEBIT,Web,-2.33\n"), "CREDIT Payroll, DEBIT");
+}
+
+#[test]
+fn c_and_d_behind_each_amount_are_its_direction() {
+    let file = |last: &str| {
+        format!("Date          Description               Amount\n18 Oct 2026   Payment received          10,000.00   C\n22 Oct 2026   Sweets                    735.00   D\n25 Oct 2026   Kite Mobiles              2,500.00{last}\n")
+    };
+    for account in ["card INR", "bank INR"] {
+        let found = told("pdf", account, &file("   D"), "{}");
+        assert!(
+            found.starts_with("unverified +10000.00 -735.00 -2500.00 | "),
+            "{found}"
+        );
+    }
+    // Without one on each amount it can be a part of the name.
+    let found = told("pdf", "card INR", &file(""), "{}");
+    assert!(!found.contains("+10000.00 -735.00"), "{found}");
+}
+
+#[test]
+fn page_numbers_are_found_however_they_are_printed() {
+    for text in [
+        "Page1of3",
+        "Page 1of 3",
+        "Page 1 of3",
+        "Page1/3",
+        "Page No.1 of 3",
+        "Page No:1 of 3",
+        "Page:1 of 3",
+        "1of3",
+        "Page 1 out of 3",
+        "Page 1 / Page 3",
+        "P. 1/3",
+        "Page No .: 1 | 3",
+    ] {
+        let found = page_number(text).map(|f| (f.0, f.1));
+        assert_eq!(found, Some((1, Some(3))), "{text}");
+    }
+    // Not said to be a page: only the place tells.
+    for text in [
+        "Boiler 1 of 2",
+        "Page Boy Hair 1/2",
+        "Page 12.50",
+        "3.1/2",
+        "Offer 1of2",
+    ] {
+        assert!(page_number(text).is_none(), "{text}");
+    }
+    assert_eq!(page_number("1 of 2"), Some((1, Some(2), false)));
+    assert_eq!(page_number("Page 3 of 2"), None);
+    // At the edge of a page it is one, between the payments it isn't.
+    let half = "Opening balance   1000.00\nDate          Description               Debit    Credit    Balance\n2026-12-01    Alpha                     10.00              990.00\n";
+    let row = "2026-12-05    Bravo                     10.00              980.00\n";
+    let missing = "Pages of this statement may be missing";
+    all_are(&[
+        (
+            "at the edge",
+            "pdf",
+            "bank USD",
+            &format!("{half}{row}1/2\n"),
+            "unverified",
+            missing,
+        ),
+        (
+            "in a name",
+            "pdf",
+            "bank USD",
+            &format!("{half}1/2\n{row}"),
+            "verified -10.00 -10.00 | ",
+            "",
+        ),
+        (
+            "without a space",
+            "pdf",
+            "bank USD",
+            &format!("{half}{row}Page1of2\n"),
+            "unverified",
+            missing,
+        ),
+    ]);
+}
+
+#[test]
+fn a_file_that_begins_with_the_second_page_is_not_whole() {
+    let page = |date: &str, balance: &str, more: &str| {
+        format!("{more}Date          Description               Debit    Credit    Balance\n{date}    Alpha {date}          10.00              {balance}\n")
+    };
+    let missing = "Pages of this statement may be missing";
+    let (one, two) = (
+        page("2026-12-04", "990.00", ""),
+        page("2026-12-05", "980.00", ""),
+    );
+    all_are(&[
+        (
+            "by its number",
+            "pdf",
+            "bank USD",
+            &format!("Opening balance   1000.00\n{one}Page 2\n===\n{two}"),
+            "unverified",
+            missing,
+        ),
+        (
+            "in words",
+            "pdf",
+            "bank USD",
+            &format!("Opening balance   1000.00\nContinued from previous page\n{one}"),
+            "unverified",
+            missing,
+        ),
+    ]);
+}
+
+#[test]
+fn a_balance_carried_over_is_the_end_only_of_the_whole_period() {
+    let file = |period: &str, start: &str, end: &str| {
+        format!("{period}Date          Description               Debit    Credit    Balance\n{start}                             1000.00\n04 Dec 2026   Alpha                     10.00              990.00\n12 Dec 2026   Bravo                     10.00              980.00\n{end}                             980.00\n")
+    };
+    let period = "Statement period 1 December 2026 to 31 December 2026\n";
+    let (from, on) = (
+        "              Brought forward",
+        "              Carried forward",
+    );
+    let missing = "Pages of this statement may be missing";
+    all_are(&[
+        (
+            "both",
+            "pdf",
+            "bank USD",
+            &file(period, from, on),
+            "verified -10.00 -10.00 | ",
+            "",
+        ),
+        (
+            "no period",
+            "pdf",
+            "bank USD",
+            &file("", from, on),
+            "unverified",
+            missing,
+        ),
+        (
+            "another word for the start",
+            "pdf",
+            "bank USD",
+            &file(period, "              Opening balance", on),
+            "unverified",
+            missing,
+        ),
+        (
+            "from the middle of the period",
+            "pdf",
+            "bank USD",
+            &file(period, "04 Dec 2026   Brought forward", on),
+            "unverified",
+            missing,
+        ),
+        (
+            "until the middle of the period",
+            "pdf",
+            "bank USD",
+            &file(period, from, "12 Dec 2026   Carried forward"),
+            "unverified",
+            missing,
+        ),
+        (
+            "from the first day to the last",
+            "pdf",
+            "bank USD",
+            &file(
+                period,
+                "30 Nov 2026   Brought forward",
+                "31 Dec 2026   Carried forward",
+            ),
+            "verified",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn the_sums_of_a_file_that_does_not_add_up_are_named() {
+    let file = "Opening balance   1000.00\nTotal withdrawals   55.00\nTotal deposits   0.00\nDate          Description               Amount\n2026-12-01    Alpha                     -10.00\n2026-12-02    Bravo                     -10.00\nClosing balance   945.00\n";
+    let named = "The payments don't lead to these sums of the file: \"Total withdrawals 55.00\".";
+    all_are(&[
+        ("another sum", "pdf", "bank USD", file, "held", named),
+        (
+            "their sum",
+            "pdf",
+            "bank USD",
+            &file.replace("55.00", "20.00"),
+            "held -10.00 -10.00 | ",
+            "",
+        ),
+    ]);
+    assert!(!told("pdf", "bank USD", &file.replace("55.00", "20.00"), "{}").contains("don't lead"));
+}
+
+#[test]
+fn a_summary_counts_only_if_it_leads_from_start_to_end() {
+    let file = |interest: &str| {
+        format!("Your previous balance   210.50\nPayments towards your account   120.00 CR\nYour card activity   20.00\nYour interest charges   {interest}\nYour new balance   112.62\nDate          Description               Money out    Money in\n20 Oct 2026   Payment by direct debit                120.00\n21 Oct 2026   Interiors                 30.00\n25 Oct 2026   Interiors                              10.00\n08 Nov 2026   Interest                  2.12\n")
+    };
+    all_are(&[
+        (
+            "it does",
+            "pdf",
+            "card GBP",
+            &file("2.12"),
+            "verified +120.00 -30.00 +10.00 -2.12 | ",
+            "",
+        ),
+        (
+            "it doesn't",
+            "pdf",
+            "card GBP",
+            &file("7.12"),
+            "unverified",
+            "7.12",
+        ),
+    ]);
+    let found = told("pdf", "card GBP", &file("2.12"), "{}");
+    assert!(!found.contains("didn't read"), "{found}");
+}
+
+#[test]
+fn names_over_two_lines_in_a_box_of_balances() {
+    let file = "Previous      Payments and    Purchases and    Total\nBalance       Credits         Debits           Outstanding\n100.00        90.00           20.00            30.00\nDate          Description               Amount\n2026-12-01    Payment received          90.00 CR\n2026-12-02    Bravo                     8.00\n2026-12-03    Charlie                   12.00\n";
+    all_are(&[
+        (
+            "they fit",
+            "pdf",
+            "card INR",
+            file,
+            "verified +90.00 -8.00 -12.00 | ",
+            "",
+        ),
+        (
+            "they don't",
+            "pdf",
+            "card INR",
+            &file.replace("30.00\nDate", "35.00\nDate"),
+            "held",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn headings_are_known_by_their_words() {
+    let title = |text: &str, is_card: bool| match heading(&drawn(text).lines[0], is_card) {
+        Some(Some(Section::Money(way))) => way,
+        _ => "none",
+    };
+    for (text, way) in [
+        ("Customer Deposits", "in"),
+        ("Deposits and Other Additions   There were 2 Deposits and Other Additions totaling $3.00.", "in"),
+        ("Card Withdrawals", "out"),
+        ("Online and Electronic Banking Deductions", "out"),
+        ("Electronic Payments", "out"),
+        ("Deposits and Withdrawals", "none"),
+        ("Card payments", "none"),
+        ("Deposits Hotel", "none"),
+        ("Deposits   2", "none"),
+    ] {
+        assert_eq!(title(text, false), way, "{text}");
+    }
+}
+
+#[test]
+fn more_words_of_banks() {
+    let days = |head: &str, rows: &str| days_of("bank USD", &format!("{head}\n{rows}"));
+    // Two days: that of the sale counts.
+    let (found, _) = days(
+        "Sale Date     Post Date     Description               Amount",
+        "2026-12-01    2026-12-03    Alpha                     -10.00\n",
+    );
+    assert_eq!(found, "unverified 26-12-01");
+    let (found, _) = days("Date          Description               Debit     Ledger    Available", "2026-12-01    Alpha                     10.00     990.00    500.00\n2026-12-02    Bravo                     10.00     980.00    490.00\n");
+    assert_eq!(
+        found,
+        "unverified 26-12-01 26-12-02".replace("unverified", "verified")
+    );
+    let ordinal = "Your account summary for 1st Oct 2026 to 31st Oct 2026\nBalance brought forward from 30th Sep 2026   100.00\nYour balance at close of business 31st Oct 2026   80.00\nDate          Description               Debit    Credit    Balance\n2nd Oct       Alpha                     10.00              90.00\n23rd Oct      Bravo                     10.00              80.00\n";
+    assert_eq!(days_of("bank GBP", ordinal).0, "verified 26-10-02 26-10-23");
+    all_are(&[
+        ("added", "pdf", "bank USD", "Date          Description               Amount subtracted    Amount added    Balance\n2026-12-01    Alpha                     10.00                                90.00\n2026-12-02    Bravo                                          30.00           120.00\n", "verified -10.00 +30.00", ""),
+        ("a star behind the day", "pdf", "card USD", "Previous balance   100.00\nPurchases   20.00\nNew balance   20.00\nDate          Description               Amount\n11/02/26*     Payment                   -$100.00\n11/13/26      Lantern                   $20.00\n", "verified +100.00 -20.00", ""),
+        ("total with the balance", "pdf", "bank INR", "Date          Description               Debit    Credit    Balance\n21-11-2026    Opening balance                              500.00\n25-11-2026    Tea                       20.00              480.00\n27-11-2026    Salary                             45.00     525.00\n              Grand Total               20.00    45.00     525.00\n", "verified -20.00 +45.00 | ", ""),
+        ("made on", "csv", "bank USD", &format!("{CSV}Generated On: 02-NOV-2026,Generated By: 700998.77,,,\n"), "verified -10.00 -10.00", ""),
+        ("points in the same columns", "pdf", "card USD", "Previous balance   100.00\nPurchases   20.50\nNew balance   20.50\nDate          Description               Amount\n2026-12-01    Payment                   -100.00\n2026-12-01    Alpha                     20.50\nRewards activity\n2026-12-02    Points earned             1,250\n2026-12-03    Points redeemed           -500\n", "verified +100.00 -20.50", ""),
+    ]);
+}
+
+#[test]
+fn a_line_of_another_sheet_settles_nothing() {
+    let mut table = csv("Balance as on 2026-03-08,,,200.00\nDate,Details,Amount,Balance\n2026-03-08,PLONK,-53.00,200.00\n,TOTAL ENERGIES,-50.00,\n,BRAVO,-50.00,\n2026-03-04,FEE,-10.00,353.00\nBalance from your last statement,,,363.00\n");
+    let mut other = csv("2026-03-08,OTHER SHEET,-50.00,\n");
+    other.lines[0].page = 2;
+    table.lines.append(&mut other.lines);
+    assert!(
+        said(&table, "bank USD", "{}").starts_with("ask totalRows"),
+        "{}",
+        said(&table, "bank USD", "{}")
+    );
+}
+
+#[test]
+fn an_old_year_does_not_make_the_year_stand_first() {
+    let rows = |note: &str| {
+        format!("Date,Description,Amount\n13/12/26,Alpha,-1.00\n14/12/26,Bravo,-2.00\n{note}")
+    };
+    let ask = |note: &str| {
+        let s = read(&csv(&rows(note)), &Choices::default(), false, "USD").unwrap();
+        (s.asks, s.date_orders)
+    };
+    assert_eq!(
+        ask("Member since 2013-05-01,,\n"),
+        (vec!["dayFirst"], vec!["day", "year"])
+    );
+    assert_eq!(ask(""), (vec![], vec![]));
+}
+
+#[test]
+fn only_orders_that_fit_are_offered() {
+    let s = read(
+        &csv("Date,Description,Amount\n13/03/26,Alpha,-1.00\n"),
+        &Choices::default(),
+        false,
+        "USD",
+    )
+    .unwrap();
+    assert_eq!(
+        (s.asks, s.date_orders),
+        (vec!["dayFirst"], vec!["day", "year"])
+    );
+}
+
+#[test]
+fn kinds_are_remembered_only_if_balances_prove_them() {
+    let known = r#"{"kinds": {"fee": "out", "refund": "in"}}"#;
+    let kinds = |text: &str| {
+        let choices: Choices = serde_json::from_str(known).unwrap();
+        let s = read(&csv(text), &choices, false, "USD").unwrap();
+        s.learned(None).kinds.len()
+    };
+    assert_eq!(kinds("Date,Type,Description,Amount\n2026-12-13,Fee,Alpha,1.00\n2026-12-14,Refund,Bravo,2.00\n"), 0);
+    assert_eq!(kinds("Date,Type,Description,Amount,Balance\n2026-12-13,Fee,Alpha,1.00,9.00\n2026-12-14,Refund,Bravo,2.00,11.00\n"), 2);
+}
+
+#[test]
+fn a_sum_as_large_as_one_payment_proves_nothing() {
+    let file = |last: &str| {
+        format!("Date          Description               Debit    Credit    Balance\n2026-12-01    Alpha                     10.00              990.00\n2026-12-02    Bravo                              30.00     1020.00\n{last}")
+    };
+    all_are(&[
+        (
+            "both columns",
+            "pdf",
+            "bank USD",
+            &file("              Totals                    10.00    30.00\n"),
+            "verified -10.00 +30.00 | ",
+            "",
+        ),
+        // A payment like Alpha can be missing.
+        (
+            "one",
+            "pdf",
+            "bank USD",
+            &file("Purchases   10.00\n"),
+            "unverified",
+            "\"Purchases 10.00\"",
+        ),
+    ]);
+}
+
+#[test]
+fn an_amount_and_a_balance_are_no_second_line_of_a_name() {
+    let file = "Date          Description               Amount\n2026-12-01    Alpha                     -10.00\n              Charlie 15.00    1005.00\n2026-12-02    Bravo                     -10.00\n              More\n";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(found.contains("Charlie"), "{found}");
+}
+
+#[test]
+fn what_is_pending_above_the_table_is_counted() {
+    let file =
+        format!("Opening balance   1000.00\nPending transactions\n5 Dec Foxtrot 12.00\n{TABLE}");
+    let s = read(&drawn(&file), &Choices::default(), false, "USD").unwrap();
+    assert_eq!((s.check().status, s.pending), ("verified", 1));
+}
+
+#[test]
+fn the_answer_that_the_name_shows_is_suggested() {
+    let suggested = |name: &str| {
+        let text =
+            format!("Date,Description,Amount\n2026-12-13,{name},9.00\n2026-12-14,Bravo,2.00\n");
+        let s = read(&csv(&text), &Choices::default(), true, "USD").unwrap();
+        assert_eq!(s.asks, ["unsignedIs"]);
+        s.used.unsigned_is
+    };
+    assert_eq!(
+        suggested("PAYMENT RECEIVED THANK YOU").as_deref(),
+        Some("in")
+    );
+    assert_eq!(suggested("Purchase at Alpha").as_deref(), Some("out"));
+    assert_eq!(suggested("Alpha"), None);
+}
+
+#[test]
+fn a_short_date_around_the_payments_is_no_year() {
+    let file = |around: &str| {
+        format!("Created {around},,\nDate,Description,Amount\n26-03-02,Alpha,-1.00\n26-03-03,Bravo,-2.00\n")
+    };
+    all_are(&[
+        (
+            "short",
+            "csv",
+            "bank USD",
+            &file("26-03-04"),
+            "ask dayFirst",
+            "",
+        ),
+        (
+            "long",
+            "csv",
+            "bank USD",
+            &file("2026-03-04"),
+            "unverified",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn directions_that_depend_on_the_order_of_a_day_are_asked() {
+    // From above +10 -10 -10, from below -10 +10 +10.
+    let rows = "2026-12-01,Alpha,10.00,110.00\n2026-12-01,Bravo,10.00,100.00\n2026-12-01,Charlie,10.00,90.00\n";
+    let file = format!("Opening balance,100.00,,\nDate,Description,Amount,Balance\n{rows}");
+    all_are(&[
+        ("one day", "csv", "bank USD", &file, "ask unsignedIs", ""),
+        (
+            "three days",
+            "csv",
+            "bank USD",
+            &file
+                .replace("01,Bravo", "02,Bravo")
+                .replace("01,Charlie", "03,Charlie"),
+            "verified +10.00 -10.00 -10.00",
+            "",
+        ),
+    ]);
+}
+
+#[test]
+fn a_guessed_second_line_of_a_name_is_told() {
+    let row = |day: u8, name: &str, balance: &str| {
+        format!("2026-12-0{day}    {name:<42}10.00     {balance}\n")
+    };
+    let more = |text: &str| format!("              {text}\n");
+    let file = format!(
+        "Date          Description                                 Debit     Balance\n{}{}{}{}{}",
+        row(1, "Alpha the first of all green grocers in", "990.00"),
+        more("Northumberland"),
+        row(2, "Bravo the second of all the bookshops in", "980.00"),
+        more("Southhampton"),
+        row(3, "Charlie", "970.00"),
+    );
+    let found = told("pdf", "bank USD", &file, "{}");
+    assert!(
+        found.starts_with("verified") && found.contains(INCOMPLETE_NAMES),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_total_with_a_balance_of_its_own_is_a_payment() {
+    // Bravo should be 10.00: with 20.00 the balances fit without the payment above it.
+    let file = "Date,Description,Amount,Balance\n2026-12-01,Alpha,-10.00,90.00\n,TOTAL ENERGIES,-10.00,80.00\n2026-12-02,Bravo,-20.00,70.00\n2026-12-03,Charlie,-5.00,65.00\n";
+    let found = told("csv", "bank USD", file, "{}");
+    assert!(found.starts_with("ask totalRows"), "{found}");
+}
+
+#[test]
+fn another_date_in_the_line_contradicts_the_day_above() {
+    let file = "Opening balance   100.00\nDate          Value Date    Description               Amount\n03 Jun 2026   03 Jun 2026   Alpha                     -10.00\n              02 Jun 2026   Bravo                     -10.00\n              02 Jun 2026   Charlie                   -10.00\n04 Jun 2026                 Delta                     -10.00\nClosing balance   60.00\n";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(
+        found.contains("2 payments without a date got the date of the line above"),
+        "{found}"
+    );
+    // Bravo has none at all, where the others have one.
+    let file = "Date          Value Date    Description               Debit    Credit    Balance\n05 Sep 2026   05 Sep 2026   Alpha                     10.00              90.00\n                            Bravo                     10.00              80.00\n              09 Sep 2026   Bravo two                 10.00              70.00\n11 Sep 2026   11 Sep 2026   Charlie                   10.00              60.00\n13 Sep 2026   13 Sep 2026   Delta                     10.00              50.00\n              13 Sep 2026   Echo                      10.00              40.00\n              13 Sep 2026   Foxtrot                   10.00              30.00\n";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(
+        found.contains("line above: \"Bravo 10.00 80.00\", \"09 Sep"),
+        "{found}"
+    );
+}
+
+#[test]
+fn sums_without_a_day_are_no_habit() {
+    let file = "Previous balance   0.00\nNew balance   40.00\nDate          Description               Amount\n2026-12-01    Alpha                     $10.00\n              Bravo                     $10.00\n2026-12-03    Charlie                   $20.00\n              Total purchases           $40.00\n              Total for A Miller        $40.00\n              Total                     $40.00\n";
+    let found = told("pdf", "card USD", file, r#"{"unsignedIs":"out"}"#);
+    assert!(
+        found.starts_with("verified -10.00 -10.00 -20.00") && found.contains("line above: \"Bravo"),
+        "{found}"
+    );
 }

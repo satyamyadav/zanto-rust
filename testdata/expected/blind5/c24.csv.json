@@ -1,0 +1,28 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 5510000,
+ "closing_cents": 5924400,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "UPI/P2M/630755443322/MADHAV SWEETS/Paym/HDFC BANK",
+   "cents": -62000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-10",
+   "description": "IMPS/P2A/631419887766/REVATI/HDFCBAN/X9911/gift",
+   "cents": 500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "Dr Card Charges ANNUAL 4629XX",
+   "cents": -23600,
+   "currency": "INR"
+  }
+ ]
+}

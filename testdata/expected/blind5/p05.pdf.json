@@ -1,0 +1,53 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -41203,
+ "closing_cents": -16231,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "MOBILE PAYMENT - THANK YOU",
+   "cents": 41203,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "HARVEST LANE MARKET",
+   "cents": 2250,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-24",
+   "description": "LANTERN FILMS",
+   "cents": -1799,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "CAFE NORDLYS OSLO",
+   "cents": -2011,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "HARVEST LANE MARKET",
+   "cents": -13377,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-18",
+   "description": "AplPay CITY BIKE",
+   "cents": -450,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "Interest Charge on Purchases",
+   "cents": -844,
+   "currency": "USD"
+  }
+ ]
+}

@@ -30,6 +30,7 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
         "value" | "net" | "netamount" => return Some(Amount),
         "in" => return Some(Credit),
         "out" | "payments" => return Some(Debit),
+        "ledger" => return Some(Balance),
         _ => {}
     }
     let phrases = lower
@@ -53,9 +54,9 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
             "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" | "subtractions"
-            | "withdrawn" | "debited" | "outgoing" => Debit,
+            | "withdrawn" | "debited" | "subtracted" | "outgoing" => Debit,
             "credit" | "credits" | "deposit" | "deposits" | "cr" | "additions" | "receipts"
-            | "credited" | "incoming" | "refund" | "refunds" => Credit,
+            | "credited" | "added" | "incoming" | "refund" | "refunds" => Credit,
             "balance" | "bal" | "owed" => Balance,
             "amount" | "amt" => Amount,
             "fee" | "fees" | "charge" | "charges" | "commission" => Fee,
@@ -66,7 +67,7 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
                 continue;
             }
             "id" | "no" | "number" if transaction => Reference,
-            "started" | "completed" => continue,
+            "started" | "completed" | "sale" => continue,
             "paid" if found == Some(Date) => continue,
             "time" if found == Some(Date) => continue,
             "value" | "posting" | "posted" | "post" | "booking" | "effective" | "closing"
@@ -221,8 +222,17 @@ pub(super) fn stacked(lines: &[Line]) -> Option<Line> {
     Some(out)
 }
 
+/// "Transaction Details for Statement Period: 29 Sep 26 to 28 Oct 26": the title and the period.
+pub(super) fn header_period(text: &str) -> Option<(&str, (String, String))> {
+    let (title, rest) = text.split_once(" for ")?;
+    Some((title, period_in(rest)?))
+}
+
 /// "Value Dt Withdrawal Amt." is two headers printed close to each other.
-pub(super) fn split_header(cell: Cell) -> Vec<Cell> {
+pub(super) fn split_header(mut cell: Cell) -> Vec<Cell> {
+    if let Some((title, _)) = header_period(&cell.text) {
+        cell.text = title.to_string();
+    }
     if header_field(&cell.text).is_some() || cell.text.len() > MAX_HEADER {
         return vec![cell];
     }

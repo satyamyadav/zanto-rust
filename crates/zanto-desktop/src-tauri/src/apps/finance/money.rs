@@ -115,6 +115,9 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
         }
     }
 
+    // "$20.11 ⧫" can be paid over time. Other signs can say that it isn't paid at all.
+    let after = after.trim_end_matches('⧫');
+
     // Around the digits only signs, brackets, a currency and CR/DR may appear.
     let (mut minus, mut open, mut close, mut plus) = (0, 0, 0, 0);
     let (mut credit, mut debit) = (false, false);
@@ -218,12 +221,19 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
             .trim_end_matches(['T', ' ']),
         None => s,
     };
+    // "11/02/26*" is the day it was booked.
+    let s = s.trim_end().trim_end_matches('*');
     let mut parts: Vec<String> = Vec::new();
     let mut previous = ' ';
     for c in s.chars() {
         if c.is_ascii_alphanumeric() {
             let joins =
                 previous.is_ascii_alphanumeric() && previous.is_ascii_digit() == c.is_ascii_digit();
+            // "2nd Oct"
+            let is_ordinal = |p: &String| ["st", "nd", "rd", "th"].contains(&p.as_str());
+            if !joins && parts.len() > 1 && parts.last().is_some_and(is_ordinal) {
+                parts.pop();
+            }
             match parts.last_mut() {
                 Some(p) if joins => p.push(c.to_ascii_lowercase()),
                 _ => parts.push(c.to_ascii_lowercase().to_string()),
@@ -358,6 +368,7 @@ mod tests {
             ("12.50 CR", 1250),
             ("12.50 Dr", -1250),
             ("12.50DR", -1250),
+            ("$12.50 ⧫", 1250),
             ("AED 12.5", 1250),
             ("Rs.50", 5000),
             ("₹ .50", 50),
@@ -386,6 +397,7 @@ mod tests {
             "(12.50",
             "(-5)",
             "-5 CR",
+            "12.50*",
             "--5",
             "Page 3 of 9",
             "2026-12-01",
@@ -438,6 +450,9 @@ mod tests {
             "2026/12/01",
             "2026-12-01T00:00:00",
             "2026-12-01 10:30",
+            "1st Dec 2026",
+            "December 1st, 2026",
+            "01/12/26*",
         ] {
             assert_eq!(
                 parse_date(text, true).as_deref(),

@@ -21,14 +21,28 @@ pub(super) struct Surroundings {
     pub(super) cards: usize,
 }
 
+/// "Page1of3" as "page", "1", "of", "3".
+fn unglued(word: &str) -> Vec<&str> {
+    let is_number = |w: &str| w.bytes().all(|b| b.is_ascii_digit());
+    let (page, rest) = match word.strip_prefix("page").filter(|w| w.len() < 9) {
+        Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => ("page", rest),
+        _ => ("", word),
+    };
+    match rest.split_once("of") {
+        Some((n, all)) if is_number(n) && is_number(all) => vec![page, n, "of", all],
+        _ => vec![page, rest],
+    }
+}
+
 /// "Page 2 of 3", "P. 2/3", "Page no: 2 | 3": the number of a page and of all of them, and whether
 /// it says so. "2 of 3" can be a payment by instalments as well.
 pub(super) fn page_number(text: &str) -> Option<(u32, Option<u32>, bool)> {
     let text = text.to_lowercase().replace(['/', '|'], " / ");
+    let text = text.replace(['.', ':'], " ").replace("out of", "of");
     let words = text
         .split_whitespace()
-        .map(|w| w.trim_matches(['.', ':', '-', '–', '#', '(', ')']));
-    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+        .map(|w| w.trim_matches(['-', '–', '#', '(', ')']));
+    let words: Vec<&str> = words.flat_map(unglued).filter(|w| !w.is_empty()).collect();
     let number = |i: usize| {
         let n = words.get(i)?.parse::<u32>().ok();
         n.filter(|n| (1..1000).contains(n))
@@ -38,8 +52,10 @@ pub(super) fn page_number(text: &str) -> Option<(u32, Option<u32>, bool)> {
     let read = |i: usize| {
         let n = number(i)?;
         let of = has(i + 1, List("of|/|von|de|di|sur"));
-        let all = number(i + 2).filter(|all| of && n <= *all);
-        Some((n, all, if all.is_some() { i + 3 } else { i + 1 }))
+        // "Page 1 / Page 3"
+        let i_all = i + 2 + usize::from(has(i + 2, PAGE));
+        let all = number(i_all).filter(|all| of && n <= *all);
+        Some((n, all, if all.is_some() { i_all } else { i } + 1))
     };
     let mut named = (0..words.len()).filter(|i| has(*i, PAGE)).filter_map(|i| {
         let is_numbered = has(i + 1, List("no|nr|number|num"));
@@ -61,7 +77,7 @@ fn is_at_edge(lines: &[Line], i: usize) -> bool {
 }
 
 /// The number of each page and of all of them, where the page prints it.
-fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
+fn page_numbers(table: &Table) -> Vec<(u32, (u32, Option<u32>))> {
     let mut out: Vec<(u32, (u32, Option<u32>))> = Vec::new();
     for (i, line) in table.lines.iter().enumerate() {
         if out.last().is_none_or(|p| p.0 != line.page) {
@@ -70,12 +86,25 @@ fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
             out.extend(found.map(|(n, all, _)| (line.page, (n, all))));
         }
     }
-    out.into_iter().map(|(_, found)| found).collect()
+    out
+}
+
+/// The file begins with "Page 2", or says that something stands before it.
+fn begins_later(table: &Table, numbers: &[(u32, (u32, Option<u32>))]) -> bool {
+    let first = table.lines.first().map_or(0, |l| l.page);
+    let is_second = numbers
+        .first()
+        .is_some_and(|(page, found)| *page == first && found.0 > 1);
+    let mut top = table.lines.iter().take_while(|l| l.page == first);
+    is_second && numbers.iter().all(|n| n.1 .0 != 1)
+        || top.any(|l| COMES_FROM.is_in(&text_of(l).to_lowercase()))
 }
 
 /// `(some are missing, all are there)`
 fn pages(table: &Table) -> (bool, bool) {
     let numbers = page_numbers(table);
+    let begins_later = begins_later(table, &numbers);
+    let numbers: Vec<(u32, Option<u32>)> = numbers.into_iter().map(|n| n.1).collect();
     let in_file = table.lines.last().map_or(0, |l| l.page) as usize;
     // All of them in any order: some save the last page first.
     let mut sorted: Vec<u32> = numbers.iter().map(|n| n.0).collect();
@@ -103,7 +132,7 @@ fn pages(table: &Table) -> (bool, bool) {
     let last = table.lines.iter().rev().take(3);
     let mut last = last.filter(|l| l.page as usize == in_file);
     let goes_on = last.any(|l| GOES_ON.is_in(&text_of(l).to_lowercase()));
-    let is_missing = gone as usize > silent || goes_on;
+    let is_missing = gone as usize > silent || goes_on || begins_later;
     (is_missing, !is_missing && has_end)
 }
 
@@ -196,6 +225,8 @@ pub(super) fn surroundings(
             continue;
         }
         if grid.is_header[i] {
+            let found = line.cells.iter().find_map(|c| header_period(&c.text));
+            period_text = period_text.or(found.map(|f| f.1));
             continue;
         }
         let text = line
@@ -208,6 +239,10 @@ pub(super) fn surroundings(
         if !is_description {
             let found =
                 period_in(&text).or_else(|| line.cells.iter().find_map(|c| period_in(&c.text)));
+            // "… for the period October 01, 2026 -", and its end on the next line.
+            let next = table.lines.get(i + 1).filter(|l| l.page == line.page);
+            let next = next.filter(|_| found.is_none() && text.trim_end().ends_with(['-', '–']));
+            let found = found.or_else(|| period_in(&format!("{text} {}", full_text(next?))));
             match is_only_period(&text) {
                 true => period_text = period_text.or(found),
                 false => in_sentence = in_sentence.or(found),

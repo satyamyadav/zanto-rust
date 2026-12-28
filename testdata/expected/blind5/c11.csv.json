@@ -1,0 +1,43 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "PENHALLOW ESTATES ON 30 SEP BBP",
+   "cents": -95000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "THE WHISTLING KETTLE ON 05 OCT BCC",
+   "cents": -1240,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "MR J TREMAYNE REF GYM SPLIT FT",
+   "cents": 2500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "ASHDOWN COUNCIL 77120043 DDR",
+   "cents": -16412,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "BRACKENRIDGE LTD WAGES 00391 BGC",
+   "cents": 231877,
+   "currency": "GBP"
+  }
+ ]
+}

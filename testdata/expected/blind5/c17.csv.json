@@ -1,0 +1,50 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "zero line may be left out with a note or listed as 0",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-01",
+   "description": "Hazelwood Studio Ltd",
+   "cents": 184000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "Tram Stop",
+   "cents": -280,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-04",
+   "description": "Trattoria Bellini",
+   "cents": -3127,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-07",
+   "description": "Holiday Pot",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-11",
+   "description": "Priya Ellerton",
+   "cents": 1550,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "Orchard Energy",
+   "cents": -6210,
+   "currency": "GBP"
+  }
+ ]
+}

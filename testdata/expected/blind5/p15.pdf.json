@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 48800,
+ "closing_cents": 42552,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "CARD PAYMENT TO MOLE & BADGER BOOKS ON 01-10-2026",
+   "cents": -1299,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "DIRECT DEBIT PAYMENT TO RIBBLE COUNCIL REF 77100234, MANDATE NO 0009",
+   "cents": -15100,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "CASHBACK PAID ON DIRECT DEBITS",
+   "cents": 151,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-22",
+   "description": "FASTER PAYMENTS RECEIPT REF 100.00 OWED FROM Y ADEYEMI-CROSS",
+   "cents": 10000,
+   "currency": "GBP"
+  }
+ ]
+}

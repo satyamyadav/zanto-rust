@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 112233,
+ "closing_cents": 238977,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Miete Oktober Hausverwaltung Birkengrund",
+   "cents": -69000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "Buchhandlung Eulenspiegel",
+   "cents": -2380,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-29",
+   "description": "Tischlerei Hollerbach",
+   "cents": 198714,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "Entgeltabrechnung",
+   "cents": -590,
+   "currency": "EUR"
+  }
+ ]
+}

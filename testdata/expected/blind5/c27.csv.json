@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "only one balance, cannot be proven",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 120418,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Stadtwerke Finkenau",
+   "cents": -9450,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "Jorinde Haltermann",
+   "cents": 12000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "REWOLTA Markt",
+   "cents": -5612,
+   "currency": "EUR"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 4,
+   "amount": 8
+  },
+  "decimal": ","
+ },
+ "then": "not_checked"
+}

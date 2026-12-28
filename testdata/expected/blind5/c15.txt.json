@@ -1,0 +1,33 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask",
+  "refused"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 141805,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "CARD PAYMENT TO FOXGLOVE GARDENS,24.50 GBP, RATE 1.00/GBP ON 03-10-2026",
+   "cents": -2450,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "DIRECT DEBIT PAYMENT TO SEVERNSIDE GAS REF 0099112233, MANDATE NO 0021",
+   "cents": -5800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "FASTER PAYMENTS RECEIPT REF.HOLIDAY FROM L PEMBERTON",
+   "cents": 30000,
+   "currency": "GBP"
+  }
+ ]
+}

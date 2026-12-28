@@ -1,0 +1,7 @@
+Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+TOPUP,Current,2026-11-01 08:12:44,2026-11-01 08:12:45,Payment from Leander Voss,500.00,0.00,EUR,COMPLETED,612.40
+CARD_PAYMENT,Current,2026-11-02 19:03:10,2026-11-03 10:22:31,Kiosk Zentral,-12.90,0.00,EUR,COMPLETED,599.50
+CARD_PAYMENT,Current,2026-11-05 11:00:00,,Hotel Lindenhof,-89.00,0.00,EUR,REVERTED,
+ATM,Current,2026-11-08 14:41:00,2026-11-08 14:41:02,Cash withdrawal at Bankomat,-200.00,2.00,EUR,COMPLETED,397.50
+TRANSFER,Current,2026-11-15 07:30:00,2026-11-15 07:30:01,To Mira Solheim,-75.25,0.00,EUR,COMPLETED,322.25
+CARD_PAYMENT,Current,2026-11-16 21:15:37,,Buchladen am Eck,-18.50,0.00,EUR,PENDING,

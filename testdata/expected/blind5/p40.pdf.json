@@ -1,0 +1,78 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: standing order QUENNELL A SAVER 50.00 missing on page 1, also its day balance",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 22200,
+ "closing_cents": 147030,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "WISTERIA TEAROOM",
+   "cents": -1125,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "GREENGAGE FOODS",
+   "cents": -2310,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-07",
+   "description": "AVON WATER SERVICES",
+   "cents": -3975,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "J HOLLIS",
+   "cents": -25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "QUENNELL A SAVER",
+   "cents": -5000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-16",
+   "description": "INT'L 0022114433",
+   "cents": -875,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-16",
+   "description": "Non-Sterling",
+   "cents": -24,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "LARKHILL ACADEMY",
+   "cents": 167200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "CASH NOTEMAC NOV02",
+   "cents": -4000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "TOTAL INTEREST",
+   "cents": -61,
+   "currency": "GBP"
+  }
+ ]
+}

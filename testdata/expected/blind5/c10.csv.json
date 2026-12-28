@@ -1,0 +1,37 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "ELECTRONIC DEPOSIT MARLOW FREIGHT PAYROLL",
+   "cents": 101010,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-08",
+   "description": "WEB AUTHORIZED PMT GRANITE ENERGY",
+   "cents": -11233,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-08",
+   "description": "WEB AUTHORIZED PMT GRANITE ENERGY",
+   "cents": -11233,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-27",
+   "description": "ATM WITHDRAWAL 27TH ST",
+   "cents": -6000,
+   "currency": "USD"
+  }
+ ]
+}

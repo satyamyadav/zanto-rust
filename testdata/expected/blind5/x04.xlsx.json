@@ -1,0 +1,28 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 1500000,
+ "closing_cents": 2624350,
+ "rows": [
+  {
+   "date": "2026-10-06",
+   "description": "UPI/VANI IYER/627911223344/dinner",
+   "cents": -83350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "Recd:IMPS/628611224455/PARAG/KKBK",
+   "cents": 1200000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "Int.Pd:01-10-2026 to 31-10-2026",
+   "cents": 7700,
+   "currency": "INR"
+  }
+ ]
+}

@@ -2,7 +2,7 @@
 //! much as its header.
 
 use super::{cell, header_field, is_amount, is_date, mark, only_mark, Field, Line, Raw};
-use super::{List, BOOKED, NOT_BOOKED};
+use super::{List, BOOKED, KINDS, NOT_BOOKED};
 use std::collections::BTreeMap;
 
 /// A cell that says only in or out: "CR", "D", "+".
@@ -90,6 +90,22 @@ pub(super) fn settle(
             || (0..columns.len()).any(|i| all(i, &is_mark) && !fields.values().any(|f| *f == i)))
     {
         fields.remove(&Mark);
+    }
+    // "Transaction" above "DEBIT" and "CREDIT", and the name in "Details".
+    let is_kind = |c: &str| {
+        let mut words = c
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty());
+        words.all(|w| KINDS.has(&w.to_lowercase()))
+    };
+    if fields.get(&Description).is_some_and(|i| all(*i, &is_kind)) {
+        let is_name = |i: &usize| {
+            !fields.values().any(|f| f == i)
+                && header_field(&columns[*i]) == Some(Description)
+                && column(*i).any(|c| !is_kind(c))
+        };
+        let name = (0..columns.len()).find(is_name);
+        fields.extend(name.map(|i| (Description, i)));
     }
     let has_amount = [Debit, Credit, Amount]
         .iter()

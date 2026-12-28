@@ -1,0 +1,4 @@
+"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen";"Saldo na mutatie";"Tag"
+"20261031";"Kosten BetaalPakket";"NL00INGB0001122334";"";"DV";"Af";"3,55";"Diversen";"Pasvolgnr: 001 31/10/2026 14:22 Transactie: X2";"2414,20";""
+"20261023";"Stichting Waterrand";"NL00INGB0001122334";"";"OV";"Bij";"2100,00";"Overschrijving";"Pasvolgnr: 001 23/10/2026 14:22 Transactie: X1";"2417,75";""
+"20261002";"Bakker Zonneveld";"NL00INGB0001122334";"";"BA";"Af";"12,35";"Betaalautomaat";"Pasvolgnr: 001 02/10/2026 14:22 Transactie: X0";"317,75";""

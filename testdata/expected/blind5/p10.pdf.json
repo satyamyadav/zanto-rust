@@ -1,0 +1,29 @@
+{
+ "account_type": "savings",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 1203455,
+ "closing_cents": 1229366,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "Requested transfer from CHECKING XXXXXXXX1180",
+   "cents": 40000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-20",
+   "description": "Requested transfer to CHECKING XXXXXXXX1180",
+   "cents": -15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "Interest Paid",
+   "cents": 911,
+   "currency": "USD"
+  }
+ ]
+}

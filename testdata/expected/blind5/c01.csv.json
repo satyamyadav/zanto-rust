@@ -1,0 +1,69 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "why": "trailing comma on each row, two identical card payments on one day are real",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 250849,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "ORIG CO NAME:HALVERSON DESIGN ORIG ID:9000412233 DESC DATE:261002 CO ENTRY DESCR:PAYROLL SEC:PPD TRACE#:021000024417733",
+   "cents": 284517,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "ZELLE PAYMENT TO MARLA QUINBY JPM99ab3xk21",
+   "cents": -6500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "BLUE HERON GROCERY 1182 DENVER CO 10/03",
+   "cents": -8743,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "BLUE HERON GROCERY 1182 DENVER CO 10/03",
+   "cents": -8743,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-07",
+   "description": "CHECK 1043",
+   "cents": -120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "NON-CHASE ATM WITHDRAW 448821 10/11 88 LARCH",
+   "cents": -10300,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "NON-CHASE ATM FEE-WITH",
+   "cents": -300,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "Payment to Chase card ending in 7781 10/21",
+   "cents": -41226,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "MONTHLY SERVICE FEE",
+   "cents": -1200,
+   "currency": "USD"
+  }
+ ]
+}

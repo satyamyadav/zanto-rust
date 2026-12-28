@@ -25,12 +25,37 @@ fn is_card_title(line: &Line) -> bool {
     })
 }
 
+/// "Online and Electronic Banking Deductions": nothing but the words of a heading, and one way.
+fn direction_of(title: &str) -> Option<&'static str> {
+    // On a card these are money in.
+    if title == "electronic payments" {
+        return Some("out");
+    }
+    let words = || {
+        title
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+    };
+    let has = |list: List| words().any(|w| list.has(w));
+    let all = [IN_SUMS, OUT_SUMS, HEADING_WORDS];
+    if !words().all(|w| all.iter().any(|l| l.has(w))) {
+        return None;
+    }
+    match (has(IN_SUMS), has(OUT_SUMS)) {
+        (true, false) => Some("in"),
+        (false, true) => Some("out"),
+        _ => None,
+    }
+}
+
 /// `None`: no heading. `Some(None)`: one that ends the section above it.
 pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
     let mut cells = line.cells.iter().filter(|c| !printed(&c.text).is_empty());
+    // "Other Deductions   There was 1 Other Deduction totaling $7.00."
+    let is_sentence = |c: &Cell| c.text.split_whitespace().count() > 5;
     let text = cells
         .next()
-        .filter(|_| cells.next().is_none())?
+        .filter(|_| cells.all(is_sentence))?
         .text
         .to_lowercase();
     let text = text
@@ -64,6 +89,8 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         Section::Daily
     } else if BOOKED_HEADINGS.has(&text) {
         return Some(None);
+    } else if let Some(direction) = direction_of(&text) {
+        Section::Money(direction)
     } else {
         return None;
     };

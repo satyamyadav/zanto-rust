@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 312875,
+ "closing_cents": 1660625,
+ "rows": [
+  {
+   "date": "2026-10-04",
+   "description": "K-NET PURCHASE SOUQ AL ZAHRA",
+   "cents": -7250,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-10-11",
+   "description": "LINK TRANSFER TO B AL MUTAWA",
+   "cents": -120000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-10-25",
+   "description": "SALARY OCT GULF PEARL CO",
+   "cents": 1475500,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "SMS SERVICE FEE",
+   "cents": -500,
+   "currency": "KWD"
+  }
+ ]
+}

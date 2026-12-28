@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: ALDER INSURANCE amount shows -12.00 instead of -72.00",
+ "spaces_count": false,
+ "opening_cents": 55500,
+ "closing_cents": 164485,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "FERN & FIG DINER DENTON TX",
+   "cents": -3815,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "QUARRY HILL LLC DES:PAYROLL",
+   "cents": 120000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-18",
+   "description": "ALDER INSURANCE DES:PREMIUM",
+   "cents": -7200,
+   "currency": "USD"
+  }
+ ]
+}

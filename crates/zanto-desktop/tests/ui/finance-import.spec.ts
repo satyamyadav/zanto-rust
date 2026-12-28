@@ -83,6 +83,14 @@ test.describe("with accounts", () => {
     await expect(years).toContainText("How zanto read this: Year first");
   });
 
+  test("an impossible order of day and month isn't offered", async ({ page }) => {
+    await choose(page, "unclear-years-only.csv");
+    const short = file(page, "unclear-years-only.csv");
+    await expect(short.getByLabel("The day: 1 December")).toBeVisible();
+    await expect(short.getByLabel(/^The year: 26-12-18/)).toBeVisible();
+    await expect(short.getByLabel("The month: 12 January")).toHaveCount(0);
+  });
+
   test("what is unclear is asked, not guessed", async ({ page }) => {
     await choose(page, "unclear.csv");
     const unclear = file(page, "unclear.csv");
@@ -124,6 +132,7 @@ test.describe("with accounts", () => {
     await choose(page, "kinds-fees.csv");
     const kinds = file(page, "kinds-fees.csv");
     await pickAccountOnly(page, "kinds-fees.csv");
+    await expect(kinds).toContainText("Each answer counts for every payment of that kind in this file.");
     await kinds.getByRole("group", { name: /^Fee, for example / }).getByLabel("I spent it").check();
     await expect(button(kinds, "Continue")).toBeDisabled();
     await kinds.getByRole("group", { name: /^Interest, for example / }).getByLabel("I received it").check();

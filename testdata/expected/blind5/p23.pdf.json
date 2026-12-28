@@ -1,0 +1,29 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 1834500,
+ "closing_cents": 1448500,
+ "rows": [
+  {
+   "date": "2026-10-03",
+   "description": "UPI/627699881122/Payment from Ph/panna.sweets@ybl/ICICI Bank/",
+   "cents": -31000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-10",
+   "description": "MMT/IMPS/628312344321/Refund/ TANMAY/Kotak Mahindra",
+   "cents": 145000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-24",
+   "description": "ATM/CASH WDL/24-10-26/00:12:44/0",
+   "cents": -500000,
+   "currency": "INR"
+  }
+ ]
+}

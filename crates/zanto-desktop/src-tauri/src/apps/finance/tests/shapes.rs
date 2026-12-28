@@ -205,7 +205,7 @@ fn a_read_file_has_the_shape_the_window_expects() {
     };
     assert_eq!(
         keys(&answer),
-        "account amountColumns asks choices columns currency feeRow file imported kinds layoutId looksLike otherCurrencies problem \
+        "account amountColumns asks choices columns currency dateOrders feeRow file imported kinds layoutId looksLike otherCurrencies problem \
          result sameDay sameIn sample suggestedAccountId takenBackRows totalRows unclearAmount unsignedRow unusedColumns"
     );
     assert_eq!(

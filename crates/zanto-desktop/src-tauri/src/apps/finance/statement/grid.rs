@@ -69,6 +69,8 @@ pub(super) struct Align {
     pub(super) by: Edge,
     /// Text starts where its header starts. If not, the header is centred.
     pub(super) text_left: bool,
+    /// "C" or "D" stands behind each amount.
+    pub(super) letters: bool,
 }
 
 impl Align {
@@ -109,7 +111,15 @@ impl Align {
             .collect();
         starts.sort_by(f64::total_cmp);
         let middle = starts.get(starts.len() / 2);
+        let is_paid = |c: &Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
+        let mut letters = lines.iter().filter(is_dated);
+        let mut letters = letters.by_ref().filter(|l| l.cells.iter().any(is_paid));
+        let has_letter = |l: &&Line| {
+            let last = l.cells.last().map_or("", |c| c.text.as_str());
+            ["C", "D"].contains(&last)
+        };
         Align {
+            letters: letters.next().is_some_and(has_letter) && letters.all(has_letter),
             by,
             text_left: middle.is_none_or(|middle| *middle < 1.0),
         }
@@ -151,7 +161,8 @@ pub(super) fn place(
         // "CR" printed apart from its amount. Without an amount on this line it makes the
         // line unreadable, so it is never lost.
         // Where text starts it is a kind of payment, "CR" next to "DD" and "SO".
-        if ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) {
+        let is_letter = align.letters && ["C", "D"].contains(&cell.text.as_str());
+        if is_letter || ["CR", "DR"].contains(&cell.text.to_uppercase().as_str()) {
             let is_text = (0..spans.len()).any(|i| {
                 (spans[i].0 - cell.x0).abs() < 0.5 * line.size
                     && !MONEY.iter().any(|f| fields.get(f) == Some(&i))
@@ -612,12 +623,56 @@ pub(super) fn grid<'a>(
     })
 }
 
+/// "2026" or "January 2026" on a line of its own: the year of the dates below it, up to the next
+/// one.
+fn years_above(lines: &mut [(&Line, Vec<String>)], date: usize) {
+    const MONTHS: List = List(
+        "january|february|march|april|may|june|july|august|september|october|november|december|\
+         jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec",
+    );
+    // The first three letters of its month, and the year.
+    let title = |text: &str| -> Option<(String, String)> {
+        let text = text.trim().to_lowercase();
+        let (month, year) = text.rsplit_once(' ').unwrap_or(("", &text));
+        let is_year = year.len() == 4 && year.starts_with("20") && year.parse::<u32>().is_ok();
+        let is_month = month.is_empty() || MONTHS.has(month);
+        (is_year && is_month).then(|| (month.chars().take(3).collect(), year.to_string()))
+    };
+    let is_open = |text: &str| date_with_year(text, true).is_some_and(|d| !d.1);
+    let is_open = |text: &str| is_open(text) || date_with_year(text, false).is_some_and(|d| !d.1);
+    let mut found: Vec<(usize, (String, String))> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for (i, (_, cells)) in lines.iter().enumerate() {
+        let text = cell(cells, Some(&date));
+        found.extend(title(text).map(|t| (i, t)));
+        open.extend(is_open(text).then_some(i));
+    }
+    // "28 Jun" with "2026" below it, on each payment, is a date over two lines.
+    let is_first = |first: usize| open.first().is_none_or(|open| first < *open);
+    let is_title = found.first().is_some_and(|(i, _)| is_first(*i))
+        || 2 * found.len() < open.len()
+        || found.iter().any(|(_, t)| !t.0.is_empty());
+    if !is_title {
+        return;
+    }
+    for i in open {
+        let above = found.iter().rfind(|(at, _)| *at < i);
+        if let Some((_, (month, year))) = above {
+            let text = &mut lines[i].1[date];
+            if text.to_lowercase().contains(month.as_str()) {
+                *text = format!("{} {year}", text.trim());
+            }
+        }
+    }
+}
+
 /// A date printed over two lines: "10" and "Feb", "01-08-" and "2025", "28 Jun" and "2026". Or
 /// with the time below it, which isn't needed.
 pub(super) fn join_dates(lines: &mut [(&Line, Vec<String>)], fields: &BTreeMap<Field, usize>) {
     let Some(&date) = fields.get(&Date) else {
         return;
     };
+    years_above(lines, date);
     let is_time = |s: &str| {
         s.contains(':') && s.chars().all(|c| c.is_ascii_digit() || c == ':') && s.len() <= 8
     };

@@ -1,0 +1,78 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: GULF COAST PETS -70.12 not on the page (blanked), totals still include it",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 94417,
+ "closing_cents": 339915,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "LONGSHORE PRESS DES:PAYROLL ID:XXXXX99120 INDN:CASPIAN DOYLE CO ID:XXXXX00121 PPD",
+   "cents": 187733,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-19",
+   "description": "LONGSHORE PRESS DES:PAYROLL ID:XXXXX99120 INDN:CASPIAN DOYLE CO ID:XXXXX00121 PPD",
+   "cents": 187733,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-23",
+   "description": "Zelle payment from SELMA RUIZ-OTT Conf# 0c81kq2",
+   "cents": 8800,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "CHECKCARD 0930 JUNIPER TACOS TAMPA FL 24055236274083712345678",
+   "cents": -1866,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-06",
+   "description": "PURCHASE 1005 GULF COAST PETS 813-555-0166 FL",
+   "cents": -7012,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "TAMPA WATER DES:UTIL PMT ID:00441-2 INDN:DOYLE CASPIAN CO ID:XXXXX33110 WEB",
+   "cents": -6640,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-26",
+   "description": "Zelle payment to Hugo Lindqvist Conf# 9qk2zza01",
+   "cents": -15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-07",
+   "description": "Check 1181",
+   "cents": -95000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "Check 1183*",
+   "cents": -12050,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "Monthly Maintenance Fee",
+   "cents": -1200,
+   "currency": "USD"
+  }
+ ]
+}

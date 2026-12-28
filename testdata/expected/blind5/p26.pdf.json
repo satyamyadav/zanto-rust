@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -820000,
+ "closing_cents": -161582,
+ "rows": [
+  {
+   "date": "2026-10-12",
+   "description": "PAYMENT RECEIVED 000PP1026012ABCD",
+   "cents": 820000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "MALABAR SPICES KOCHI IN",
+   "cents": -49900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "FUEL SURCHARGE WAIVER EXCL TAX",
+   "cents": 1000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "TEXOR FUELS ERNAKULAM IN",
+   "cents": -101000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "IGST DB @ 18.00%",
+   "cents": -1782,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "LATE PAYMENT CHARGES",
+   "cents": -9900,
+   "currency": "INR"
+  }
+ ]
+}

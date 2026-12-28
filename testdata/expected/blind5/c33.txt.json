@@ -1,0 +1,41 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: LOTUS PHARMACY 1,185.00 line missing, balance jumps",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 4749500,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-04",
+   "description": "UPI-RATNA PROVISIONS-RATNA@YBL-YESB0000001-630811223344-UPI",
+   "cents": -32000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "POS 512345XXXXXX9921 LOTUS PHARMACY",
+   "cents": -118500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "NEFT CR-UTIB0000022-SAFFRON FILMS-NOV",
+   "cents": 3300000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "ATW-512345XXXXXX9921-S1ANPU44-PUNE",
+   "cents": -500000,
+   "currency": "INR"
+  }
+ ]
+}

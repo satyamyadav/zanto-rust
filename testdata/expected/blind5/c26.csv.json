@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "Baeckerei Morgenrot",
+   "cents": -845,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "Hausverwaltung Seeblick",
+   "cents": -78000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-28",
+   "description": "Lindwurm GmbH",
+   "cents": 245019,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-11-28",
+   "description": "Abrechnung",
+   "cents": -495,
+   "currency": "EUR"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 1,
+   "description": 11,
+   "amount": 14
+  },
+  "decimal": ","
+ },
+ "then": "not_checked"
+}

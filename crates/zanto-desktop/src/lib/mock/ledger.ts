@@ -841,6 +841,7 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 // ── Files ────────────────────────────────────────────────────────────────────
 // The file name picks the case:
 //   scan, locked (password "secret")   refused
+//   unclear-years-only         only two of the three date orders are possible
 //   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
 //   refunded, unsigned, thousands      a question: a row that was paid back, in or out, "640.000"
 //   zero                               a line of 0.00 is left out, which a note says
@@ -925,6 +926,8 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     unsignedRow: asks.includes("unsignedIs") ? { ...rows[0], direction: null } : null,
     kinds: asks.includes("kinds") ? ["Fee", "Interest"].map((kind, i) => ({ kind, row: { ...rows[i], direction: null } })) : [],
     feeRow: asks.includes("feeInside") ? { row: rows[0], fee: 1.5 } : null,
+    // "years-only": the 18 of "26-12-18" can't be a month.
+    dateOrders: !asks.includes("dayFirst") ? [] : name.includes("years-only") ? ["day", "year"] : ["day", "month", "year"],
     looksLike: asks.includes("accountType") ? "card" : null,
     sameIn: asks.includes("sameElsewhere") ? "Everyday" : null,
     unclearAmount: asks.includes("decimal") ? "640.000" : null,

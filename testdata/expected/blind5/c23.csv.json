@@ -1,0 +1,32 @@
+{
+ "account_type": "savings",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 7248427,
+ "rows": [
+  {
+   "date": "2026-10-04",
+   "description": "UPI/627812340011/Sent using Paytm/ganga.dairy@ybl/YES BANK LTD",
+   "cents": -38000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-07",
+   "description": "NEFT-CITIN26500012345-VARDHAN TEXTILES-SAL OCT-0012345678-CITI0000001",
+   "cents": 6512300,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-19",
+   "description": "BIL/ONL/000998877/MAHAJAL ELEC/112233",
+   "cents": -214750,
+   "currency": "INR"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -74412,
+ "closing_cents": -37871,
+ "rows": [
+  {
+   "date": "2026-10-26",
+   "description": "Payment Thank You-Mobile",
+   "cents": 60000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "ALPINE GEAR 800-555-0190 CO",
+   "cents": 5000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-17",
+   "description": "BLUE FINCH CAFE DENVER CO",
+   "cents": -1890,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "HOTEL MIRADOR LISBOA",
+   "cents": -16330,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "PARKWELL METER 555-0112 CO",
+   "cents": -300,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-09",
+   "description": "TAMARACK FOODS DENVER CO",
+   "cents": -8842,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "PURCHASE INTEREST CHARGE",
+   "cents": -1097,
+   "currency": "USD"
+  }
+ ]
+}

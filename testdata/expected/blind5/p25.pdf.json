@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": -1812000,
+ "closing_cents": -1752794,
+ "rows": [
+  {
+   "date": "2026-10-18",
+   "description": "NEFT/IMPS/RTGS PAYMENT (Ref# 00000000001018)",
+   "cents": 1500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "SWEETGRASS CAFE  MUMBAI",
+   "cents": -86050,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "IGST-VPS2629412345-RATE 18.0 -27 (Ref# 0999)",
+   "cents": -3600,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-10-21",
+   "description": "FINANCE CHARGES (Ref# ST262950084)",
+   "cents": -20000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-02",
+   "description": "CLOUDHOST*SVC   SINGAPORE",
+   "cents": -201244,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "AMRUT ELECTRONICS   PUNE",
+   "cents": -1129900,
+   "currency": "INR"
+  }
+ ]
+}

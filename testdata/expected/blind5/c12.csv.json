@@ -1,0 +1,50 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "not_checked",
+  "ask"
+ ],
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 51043,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "J ARKWRIGHT RENT",
+   "cents": -72500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "TIDEWELL STORES 3301",
+   "cents": -1865,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "TIDEWELL STORES 3301",
+   "cents": -420,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "MOORGATE PENSIONS",
+   "cents": 88140,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-26",
+   "description": "VIRGO BROADBAND 8812",
+   "cents": -3100,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "OD INTEREST",
+   "cents": -212,
+   "currency": "GBP"
+  }
+ ]
+}

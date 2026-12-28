@@ -1,0 +1,31 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "or": [
+  "refused",
+  "checked",
+  "not_checked"
+ ],
+ "why": "must not mix; the second sheet must be told, asked or refused",
+ "spaces_count": false,
+ "if_checked": {
+  "note": true
+ },
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "FERNDALE CLINIC",
+   "cents": -6000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-19",
+   "description": "GALLOWAY BUILDERS PAY",
+   "cents": 150000,
+   "currency": "USD"
+  }
+ ]
+}

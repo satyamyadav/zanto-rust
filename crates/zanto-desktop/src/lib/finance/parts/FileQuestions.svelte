@@ -178,7 +178,7 @@
   {#if has("dayFirst")}{@render choice("dayFirst", "In a date like 01/12, what comes first?", [
     ["day", "The day: 1 December"], ["month", "The month: 12 January"],
     ...(shortDate ? [["year", `The year: ${shortDate} is from 20${shortDate.slice(0, 2)}`] as [string, string]] : []),
-  ])}{/if}
+  ].filter(([order]) => !read.dateOrders.length || read.dateOrders.some((o) => o === order)) as [string, string][])}{/if}
   {#if has("decimal")}
     {#if read.unclearAmount}
       {@const printed = read.unclearAmount}
@@ -210,6 +210,7 @@
         {/each}
       </fieldset>
     {/each}
+    <p class="text-xs text-muted-foreground">Each answer counts for every payment of that kind in this file. If one kind has both, choose the PDF from your bank instead.</p>
   {/if}
   {#if has("feeInside") && read.feeRow}
     {@const { row: r, fee } = read.feeRow}

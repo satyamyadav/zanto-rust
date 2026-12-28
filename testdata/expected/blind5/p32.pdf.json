@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 60014,
+ "closing_cents": 262924,
+ "rows": [
+  {
+   "date": "2026-10-02",
+   "description": "PRLV SEPA GAZ DE LOIRE ECH/021026",
+   "cents": -6120,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "PAIEMENT CB BOULANGERIE COLOMBE 031026",
+   "cents": -740,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-27",
+   "description": "VIREMENT SEPA RECU /DE ATELIER VERDIER /MOTIF SALAIRE",
+   "cents": 210050,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "COTISATION ESPRIT LIBRE",
+   "cents": -280,
+   "currency": "EUR"
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 77810,
+ "closing_cents": 1154800,
+ "rows": [
+  {
+   "date": "2026-11-04",
+   "description": "POS SAFFRON HOUSE ABU DHABI",
+   "cents": -8800,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "SALARY CREDIT DELMA MARINE LLC",
+   "cents": 1150000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-11-19",
+   "description": "DEWA BILL PAYMENT 2011223344",
+   "cents": -64210,
+   "currency": "AED"
+  }
+ ]
+}

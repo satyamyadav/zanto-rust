@@ -1,0 +1,53 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 71120,
+ "closing_cents": 205404,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Recurring Transfer to Hartnell B Savings Ref #Op0Kz11 xxxxxx4410",
+   "cents": -10000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "Purchase authorized on 09/30 Sorrel Kitchen Fresno CA S306273551002211 Card 8812",
+   "cents": -3417,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "Mosswood School Dir Dep 261002 00412 Hartnell,Bettina",
+   "cents": 214450,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "Check",
+   "cents": -60000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "Purchase authorized on 10/11 Unity Fuel #22 Fresno CA P000000412233 Card 8812",
+   "cents": -4951,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-13",
+   "description": "Zelle to Osric Penn on 10/12 Ref #Rp0Yy88 Pizza",
+   "cents": -1800,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "Interest Payment",
+   "cents": 2,
+   "currency": "USD"
+  }
+ ]
+}

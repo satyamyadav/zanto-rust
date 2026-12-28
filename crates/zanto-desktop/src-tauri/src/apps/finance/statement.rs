@@ -241,6 +241,8 @@ pub(super) struct Statement {
     pub(super) kinds: Vec<(String, Row)>,
     /// A payment with a fee beside it, and that fee, for the question.
     pub(super) fee_row: Option<(Row, i64)>,
+    /// What can stand first in the dates, for the question: "day", "month", "year".
+    pub(super) date_orders: Vec<&'static str>,
     /// What the words around the payments say it is, `card` or `bank`, if the account isn't.
     pub(super) looks_like: Option<&'static str>,
     /// A row whose amount doesn't say if it is in or out, for the question.
@@ -274,8 +276,13 @@ impl Statement {
             .all(|w| w[0].direction == w[1].direction);
         let mut learned = self.used.clone();
         learned.columns = self.answered.clone();
+        let known = known.unwrap_or_default();
         if is_one_way {
-            learned.unsigned_is = known.and_then(|k| k.unsigned_is);
+            learned.unsigned_is = known.unsigned_is;
+        }
+        // Without balances nothing shows that all payments of a kind go the same way.
+        if self.check().status != "verified" {
+            learned.kinds = known.kinds;
         }
         learned
     }
@@ -402,6 +409,7 @@ pub(super) fn read(
         taken_back: Vec::new(),
         kinds: Vec::new(),
         fee_row: None,
+        date_orders: Vec::new(),
         looks_like: None,
         unsigned_row: None,
         unclear_amount: None,
@@ -579,6 +587,7 @@ pub(super) fn read(
     let told = Told {
         headings: &headings,
         sorted: &sorted,
+        at: &r.grid.at,
         owners: &owners,
         claims,
         rows: &rows,
@@ -591,7 +600,18 @@ pub(super) fn read(
             &[]
         },
     };
-    let (lines, unclear) = outcomes(&r, &told)?;
+    let Found {
+        lines,
+        unclear,
+        unproven,
+    } = outcomes(&r, &told)?;
+    if !unproven.is_empty() {
+        out.is_doubtful = true;
+        out.notes.push(format!(
+            "The payments don't lead to these sums of the file: {}.",
+            some_of(unproven.iter().map(|i| text_of(&table.lines[*i])))
+        ));
+    }
     if let Some(text) = unclear {
         out.is_doubtful = true;
         out.notes.push(format!(
@@ -662,12 +682,33 @@ pub(super) fn read(
     let day = start.and_then(|i| first_of.parse(claims[i].date.as_deref()?));
     let from = around.period.as_ref().and_then(|p| first_of.parse(&p.0));
     let is_first_day = day.is_some() && day == from;
+    let is = |i: Option<usize>, role| i.is_some_and(|i| claims[i].role == role);
+    let is_brought = is(start, Role::Brought) || is(start, Role::Carried);
+    let is_carried = is(end, Role::Carried);
+    // Such lines are those of the whole statement if they are of the first and the last day of the
+    // period. Without a day they are too, unless the bank has other words for one of them, or
+    // prints them on each page.
+    // shortcut: then a page without a number can be missing, until a real file shows how to tell.
+    let is_of = |i: Option<usize>, fits: &dyn Fn(&str, &(String, String)) -> bool| {
+        let read = |d: &String| first_of.parse(d);
+        let period = around.period.as_ref();
+        let period = period.and_then(|(from, to)| Some((read(from)?, read(to)?)));
+        let (Some(period), Some(date)) = (period, i.map(|i| &claims[i].date)) else {
+            return false;
+        };
+        date.as_ref()
+            .is_none_or(|d| read(d).is_some_and(|day| fits(&day, &period)))
+    };
+    let carried = claims.iter().filter(|c| c.role == Role::Carried).count();
+    let is_whole = ends_proven
+        && (!is_brought || is_of(start, &|day, (from, _)| day <= from.as_str()))
+        && (!is_carried
+            || is_brought && carried == 1 && is_of(end, &|day, (_, to)| day >= to.as_str()));
     if around.pages_missing || {
-        let is = |i: Option<usize>, role| i.is_some_and(|i| claims[i].role == role);
         table.is_pdf
             && !around.pages_complete
-            && ((is(start, Role::Brought) || is(start, Role::Carried)) && !is_first_day
-                || is(end, Role::Carried))
+            && !is_whole
+            && (is_brought && !is_first_day || is_carried)
     } {
         out.is_doubtful = true;
         out.notes.push(PAGES_MISSING.to_string());
@@ -733,13 +774,17 @@ pub(super) fn read(
             without[..without.len().min(3)].join(", ")
         ));
     }
-    let from_above = &sorted.day_from_above;
-    if !from_above.is_empty() {
-        out.notes.push(format!(
-            "{} without a date got the date of the line above: {}.",
-            count(from_above.len(), "payment"),
-            some_of(from_above.iter().map(|i| text_of(r.grid.lines[*i].0)))
-        ));
+    for (from, lines) in [
+        ("date of the line above", &sorted.day_from_above),
+        ("last day of the statement", &sorted.day_from_end),
+    ] {
+        if !lines.is_empty() {
+            out.notes.push(format!(
+                "{} without a date got the {from}: {}.",
+                count(lines.len(), "payment"),
+                some_of(lines.iter().map(|i| text_of(r.grid.lines[*i].0)))
+            ));
+        }
     }
     if around.cards > 1 {
         out.notes.push(
@@ -857,6 +902,12 @@ fn directions_by_heading(r: &Reader, raws: &mut [Raw]) -> Result<Option<String>,
     if !raws.iter().any(is_money) || !raws.iter().all(|r| r.not_booked || says_nothing(r)) {
         return Ok(None);
     }
+    // Only interest has a heading: on a card the others are read as if it had none.
+    let is_other = |r: &Raw| !is_money(r) && !r.not_booked && !r.is_total;
+    let is_out = |r: &Raw| !matches!(r.section, Some(Section::Money("in")));
+    if r.is_card && raws.iter().any(is_other) && raws.iter().all(is_out) {
+        return Ok(None);
+    }
     for raw in raws {
         let line = || r.where_is(r.grid.lines[raw.at].0);
         match raw.section {
@@ -887,7 +938,7 @@ fn ask_direction(r: &Reader, kept: &[&Raw], out: &mut Statement) {
     let is_plain = |r: &&Raw| r.row.direction.is_none() && r.value > 0;
     let is_hidden = out.opening.is_none() && has_balance && kept.iter().all(is_plain);
     let asked = oldest.filter(|_| is_hidden);
-    let asked = asked.or(plain.max_by_key(|r| r.value));
+    let asked = asked.or(plain.max_by_key(|r| (!r.is_total, r.value)));
     out.unsigned_row = asked.map(|r| r.row.clone());
     // Only a suggestion.
     let name = asked.map_or(String::new(), |r| r.row.description.to_lowercase());
@@ -909,6 +960,8 @@ fn ask_direction(r: &Reader, kept: &[&Raw], out: &mut Statement) {
             out.kinds.push((kind, raw.row.clone()));
         }
     }
+    // Once the directions are known, the balances can show which rows are sums.
+    out.asks.retain(|a| *a != "totalRows");
     let has_kinds = !out.kinds.is_empty() && kept.iter().all(|r| r.value > 0);
     out.asks
         .push(if has_kinds { "kinds" } else { "unsignedIs" });

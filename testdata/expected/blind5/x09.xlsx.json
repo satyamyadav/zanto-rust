@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 55555,
+ "closing_cents": 942210,
+ "rows": [
+  {
+   "date": "2026-11-08",
+   "description": "KNET JAHRA CO-OP",
+   "cents": -12345,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "SALARY DEP",
+   "cents": 900000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "TRANSFER FEE",
+   "cents": -1000,
+   "currency": "KWD"
+  }
+ ]
+}

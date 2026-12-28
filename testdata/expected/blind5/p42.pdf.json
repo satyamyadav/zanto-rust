@@ -1,0 +1,72 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "refused",
+ "or": [
+  "ask",
+  "not_checked",
+  "held"
+ ],
+ "why": "fault: file cut at 55 percent (broken download), second page gone",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "Direct Debit to Southmere Housing",
+   "cents": -81200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-01",
+   "description": "Card Payment to Tin Drum Records",
+   "cents": -2400,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "Received From F Okafor-Lund",
+   "cents": 4800,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "Card Payment to Bramley Bus",
+   "cents": -210,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "Card Payment to Bramley Bus",
+   "cents": -210,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "Card Payment to Osteria Vento",
+   "cents": -1664,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-15",
+   "description": "Internet Banking Transfer to",
+   "cents": -15000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "Received From Wainscott & Pry Ltd",
+   "cents": 201144,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "Cash Machine Withdrawal at",
+   "cents": -6000,
+   "currency": "GBP"
+  }
+ ]
+}

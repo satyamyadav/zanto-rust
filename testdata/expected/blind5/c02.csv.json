@@ -1,0 +1,50 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "date may be post date (+1 day); no balance in file",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "SQ *PINE & OAK COFFEE",
+   "cents": -675,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-05",
+   "description": "AMZN Mktp US*2K4TT91Q3",
+   "cents": -4318,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-08",
+   "description": "AMZN Mktp US*2K4TT91Q3",
+   "cents": 4318,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-12",
+   "description": "Payment Thank You-Mobile",
+   "cents": 52000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-15",
+   "description": "PEAKLINE AIR 0062114498871",
+   "cents": -38940,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-29",
+   "description": "FOREIGN TRANSACTION FEE",
+   "cents": -117,
+   "currency": "USD"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "more_name_is_fine": true,
+ "opening_cents": 1500000,
+ "closing_cents": 1475340,
+ "rows": [
+  {
+   "date": "2026-10-01",
+   "description": "CHQ PAID 000112 OASIS REALTY",
+   "cents": -450000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-02",
+   "description": "CARD NO.471100XXXXXX0091 PALM",
+   "cents": -11235,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-28",
+   "description": "TT REF: 101OCP26 1200.00 USD",
+   "cents": 439200,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "ACCOUNT MAINTENANCE FEE",
+   "cents": -2625,
+   "currency": "AED"
+  }
+ ]
+}

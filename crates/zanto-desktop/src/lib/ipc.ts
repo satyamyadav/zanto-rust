@@ -285,6 +285,8 @@ export type ReadFile = {
   kinds: { kind: string; row: PrintedRow }[];
   /** With "feeInside". */
   feeRow: { row: PrintedRow; fee: number } | null;
+  /** With "dayFirst": what can stand first. */
+  dateOrders: ("day" | "month" | "year")[];
   /** With "accountType". */
   looksLike: "card" | "bank" | null;
   /** With "sameElsewhere": the account that has these payments. */

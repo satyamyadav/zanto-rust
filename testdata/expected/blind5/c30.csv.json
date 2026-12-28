@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "ask",
+ "or": [
+  "not_checked",
+  "refused",
+  "held"
+ ],
+ "why": "fault: WEXCOMBE GYM line (35.00) missing, balance jumps",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 196830,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "HEDGEROW FARM SHOP",
+   "cents": -2210,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "WEXCOMBE GYM",
+   "cents": -3500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "SKELTON & SONS SALARY",
+   "cents": 198000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-20",
+   "description": "SELWORTHY RAIL",
+   "cents": -4460,
+   "currency": "GBP"
+  }
+ ]
+}
