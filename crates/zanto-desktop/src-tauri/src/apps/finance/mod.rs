@@ -361,7 +361,7 @@ fn positive_amount(args: &Value, key: &str, currency: &str) -> Result<i64, Strin
 }
 
 /// Today's date as `YYYY-MM-DD` (from the core's display formatter).
-fn today() -> String {
+pub(crate) fn today() -> String {
     format_ts_display(unix_now())[..10].to_string()
 }
 

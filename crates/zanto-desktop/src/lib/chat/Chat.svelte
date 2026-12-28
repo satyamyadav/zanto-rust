@@ -92,9 +92,14 @@
     });
     grown.observe(root);
     grown.observe(box);
+    let top = box.scrollTop;
     const scrolled = async () => {
+      // Only going up leaves the end: an event can arrive after the answer has grown.
+      const up = box.scrollTop < top;
+      top = box.scrollTop;
       if (opening) return;
-      atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      if (box.scrollHeight - box.scrollTop - box.clientHeight < 40) atEnd = true;
+      else if (up) atEnd = false;
       if (box.scrollTop < 200 && chat?.hasMore && !older) {
         older = true;
         const height = box.scrollHeight;
@@ -229,7 +234,7 @@
     <Loading />
   {:else if chat}
     <div class="space-y-5">
-      {#each turns as turn (turn.user?.id ?? turn.parts![0].id)}
+      {#each turns as turn (turn.user ? turn.user.id : `answer ${turn.parts[0].turnId ?? turn.parts[0].id}`)}
         {#if turn.user}
           <div class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1">
             {#if turn.user.attachments.length}<Attachments sent={turn.user.attachments} />{/if}

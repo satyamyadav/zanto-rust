@@ -58,7 +58,8 @@
 {#snippet markdown(text: string)}<Markdown {text} {from} />{/snippet}
 
 <div class="group max-w-[760px] space-y-3">
-  {#each parts as part (part.id)}
+  <!-- No key: the saved parts have other ids than the live ones, and drawing them anew loses the reading place. -->
+  {#each parts as part}
     {#if part.broken}<p class="text-muted-foreground">This part can't be read any more.</p>{/if}
     {#if part.text}<Markdown text={part.text} {from} live={running} />{/if}
     {#if part.tools.length || part.thinking}<WorkSteps {part} />{/if}

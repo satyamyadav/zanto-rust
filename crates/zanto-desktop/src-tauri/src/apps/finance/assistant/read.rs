@@ -8,6 +8,11 @@ fn month_of(given: &str, months: &[String]) -> Result<String, ToolError> {
     if month_days(&given).is_ok() {
         return Ok(given);
     }
+    match given.as_str() {
+        "this month" => return Ok(months_back(&today(), 0)),
+        "last month" => return Ok(months_back(&today(), 1)),
+        _ => {}
+    }
     let mut words = given.split_whitespace();
     let number = words.next().and_then(month_named);
     let number = number.ok_or_else(|| error("Give the month as 2026-10 or October."))?;
@@ -20,6 +25,13 @@ fn month_of(given: &str, months: &[String]) -> Result<String, ToolError> {
         .find(|m| m.ends_with(&tail))
         .cloned()
         .unwrap_or_else(|| latest(&tail, &today())))
+}
+
+/// The month `back` months before the day `today`, as 2026-10.
+fn months_back(today: &str, back: u32) -> String {
+    let part = |r: std::ops::Range<usize>| today[r].parse::<u32>().unwrap_or(1);
+    let n = part(0..4) * 12 + part(5..7) - 1 - back;
+    format!("{}-{:02}", n / 12, n % 12 + 1)
 }
 
 /// The last month with this ending ("-09") that has begun.
@@ -837,5 +849,15 @@ mod tests {
     fn a_month_without_a_year_is_never_in_the_future() {
         assert_eq!(super::latest("-09", "2027-02-01"), "2026-09");
         assert_eq!(super::latest("-02", "2027-02-01"), "2027-02");
+    }
+}
+
+#[cfg(test)]
+mod last_month_tests {
+    #[test]
+    fn last_month_goes_over_the_year() {
+        assert_eq!(super::months_back("2026-12-28", 1), "2026-11");
+        assert_eq!(super::months_back("2027-01-03", 1), "2026-12");
+        assert_eq!(super::months_back("2027-01-03", 0), "2027-01");
     }
 }

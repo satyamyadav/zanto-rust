@@ -105,9 +105,9 @@ impl ToolSource for AppTools {
             let settings = all.query(env.data, "money_settings", json!({})).ok()?;
             settings["currency"].as_str().map(str::to_string)
         });
-        let mut out = String::new();
+        let mut out = format!("Today is {}.", crate::apps::finance::today());
         if let Some(currency) = currency.flatten() {
-            out += &format!("The main currency is {currency}.");
+            out += &format!(" The main currency is {currency}.");
         }
         if let Some(page) = looking_at {
             out += &format!(" The user is looking at the page: {page}");
@@ -263,7 +263,7 @@ pub struct Nothing {}
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonthSummary {
-    /// 2026-10 or October
+    /// 2026-10, October, "this month" or "last month"
     pub month: String,
     pub currency: Option<String>,
 }

@@ -197,3 +197,22 @@ test("at 900 × 600 only the content scrolls", async ({ page }) => {
   await button(page, "Jump to latest").click();
   await expect.poll(() => main(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);
 });
+
+test("content that grows as a scroll event arrives doesn't stop the following", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await open(page);
+  await send(page, "a slow one");
+  await expect(main(page)).toContainText("This is a long answer.");
+  await expect(running(page)).toHaveCount(0, { timeout: 20_000 });
+  const gap = () => main(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(gap).toBeLessThan(40);
+  // The event of an earlier scroll is handled after a card has made the answer longer.
+  await main(page).evaluate((el) => {
+    const card = document.createElement("div");
+    card.style.height = "400px";
+    el.querySelector(".space-y-5")!.append(card);
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await expect.poll(gap).toBeLessThan(40);
+  await expect(button(page, "Jump to latest")).toBeHidden();
+});
