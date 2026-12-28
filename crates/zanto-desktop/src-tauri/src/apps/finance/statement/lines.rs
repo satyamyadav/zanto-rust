@@ -56,9 +56,9 @@ pub(super) fn numbers(r: &Reader, text: &str) -> Vec<Option<i64>> {
     }
     let mut rest = text.to_string();
     for date in dates_in(text) {
-        // "3 3.00-" and "1,10" are no dates.
-        let last = date.split_whitespace().last().unwrap_or_default();
-        if decimals == 0 || fraction_len(last, r.separator) != decimals {
+        // "3 3.00-", "8.19 09" and "1,10" are no dates.
+        let is_money = |w: &str| decimals > 0 && fraction_len(w, r.separator) == decimals;
+        if !date.split_whitespace().any(is_money) {
             rest = rest.replacen(&date, " ", 1);
         }
     }
@@ -510,10 +510,14 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         let is_listed = matches!(section, Some(Section::Other | Section::Daily));
         // "4.07" can be an amount as well.
         let has_date = dated
-            || line
-                .cells
-                .iter()
-                .any(|c| is_date(&c.text) && !is_amount(&c.text));
+            || line.cells.iter().any(|c| {
+                // "9.00 DR 09/10/2026"
+                let beside = || {
+                    let date = dates_in(&c.text).into_iter().next();
+                    date.is_some_and(|d| is_amount(&c.text.replacen(&d, "", 1)))
+                };
+                is_date(&c.text) && !is_amount(&c.text) || beside()
+            });
         let is_named = has_date && !is_listed && has_name(line);
         // Words beside a date and an amount are those of a payment, whatever else fits.
         let is_fitting = |(label, value): &(String, Option<i64>)| {
@@ -521,7 +525,9 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             if value == 0 || doubted.contains(&(i, value)) {
                 return true;
             }
-            let names_sum = is_sum_only(label) || balances::is_plain(label);
+            // "Debit" beside a name is the kind of a payment.
+            let is_kind = !label.is_empty() && only_mark(label).is_some();
+            let names_sum = !is_kind && (is_sum_only(label) || balances::is_plain(label));
             let fits = known.balances.contains(&value) || known.sums.contains(&value);
             if is_named {
                 return names_sum && fits;
@@ -556,7 +562,7 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             Some(why) if !is_value(i) && (dated || !own.iter().all(is_excused)) => {
                 Outcome::Unread { why, dated: true }
             }
-            _ if (is_part || is_text) && !is_row && !(dated && !own.is_empty()) => Outcome::Part,
+            _ if (is_part || is_text) && !is_row && !(has_date && !own.is_empty()) => Outcome::Part,
             _ if rest.is_empty() && whole() => Outcome::Unread {
                 why: quoted(),
                 dated,

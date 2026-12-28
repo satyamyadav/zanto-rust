@@ -851,6 +851,53 @@ fn payments_of_one_day_that_fit_both_ways_are_asked_about() {
 }
 
 #[test]
+fn an_amount_in_front_of_a_date_is_no_part_of_it() {
+    let text = "8.19 09 Jun 09 Jun Echo\nStatement period 06 Jun 2026 to 09 Jun 2026\n\
+                Amount,Value Dt,Posting Date,Narration,Balance\n\
+                -29.41,06 Jun,06 Jun,Alpha,500.00\n8.19,09 Jun,09 Jun,Echo,508.19\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(!found.starts_with("verified"), "{found}");
+}
+
+#[test]
+fn the_kind_of_a_payment_does_not_make_it_a_sum() {
+    let text = "1.12*,Debit,Foxtrot 43357\nAmount,Type,Narration,Date,Balance\n\
+                10.00,Debit,Alpha,2026-07-08,90.00\n1.12,Debit,Foxtrot 43357,2026-07-09,88.88\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.contains("didn't read 1 line"), "{found}");
+}
+
+#[test]
+fn a_payment_with_its_date_beside_the_amount_in_one_cell_is_never_left_out() {
+    let text = "\
+Date          Details          Amount
+2026-07-08    Alpha            10.00 DR
+2026-07-09    Bravo            20.00 DR
+===
+Details          Amount          Date
+Charlie          9.00 DR 2026-07-10
+";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(found.starts_with("unreadable_rows"), "{found}");
+}
+
+#[test]
+fn a_day_that_is_cut_off_in_its_year_is_noticed() {
+    let text = "Amount,Payee,Date\n-10.00,Alpha,15 Aug 2026\n-20.00,Bravo,11 Aug 2026\n\
+                -30.00,Charlie,03 Aug 20\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.starts_with("cut_off"), "{found}");
+}
+
+#[test]
+fn a_last_payment_without_a_date_is_not_left_out_because_it_fits() {
+    let text = "Previous balance,100.00\nNew balance,58.00\nDate,Payee,Debit,Credit\n\
+                2026-05-07,Alpha,30.00,\n2026-05-20,Bravo,12.00,\n,Charlie,6.00,\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.starts_with("ask"), "{found}");
+}
+
+#[test]
 fn a_note_below_the_last_payment_of_a_sheet_is_no_name() {
     let mut table = csv("Description,Date,Amount,Status\n\
          Alpha,2026-12-01,-10.00,Completed\nStreet 1,,,\n\

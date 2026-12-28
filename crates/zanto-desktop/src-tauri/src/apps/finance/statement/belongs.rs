@@ -169,14 +169,9 @@ pub(super) fn belonging<'a>(
     });
     let is_day_unsure = kept.iter().any(|r| r.is_day_unsure);
     if kept.iter().any(|r| r.is_total) && (is_day_unsure || !proof.needs(&kept, &|r| r.is_total)) {
-        // Between payments it can be one, and the amount beside it wrong.
-        let last = kept.iter().rposition(|r| !r.is_total);
-        let is_between = |i: usize| last.is_some_and(|last| i < last);
         let is_sum = |r: &Raw| r.is_total && !r.elsewhere && (names_sum(r) || !r.dated);
-        let is_open = kept
-            .iter()
-            .enumerate()
-            .any(|(i, r)| r.is_undated && !names_sum(r) && is_between(i));
+        // Without a word of a sum it can be a payment, and the amount beside it wrong.
+        let is_open = kept.iter().any(|r| r.is_undated && !names_sum(r));
         let rest = without(&kept, &is_sum);
         let is_settled = !is_open
             && rest.len() < kept.len()

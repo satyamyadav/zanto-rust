@@ -117,7 +117,8 @@ pub(super) fn cut_line(
         .collect();
     let is_day = rest.iter().all(|c| is_date(c) && c.len() >= 8);
     // 45 is whole where another line says 120.
-    let goes_on = |c: &&str| parts(c) > 0 && (tail(c) > tail(own) || parts(c) > parts(own));
+    let goes_on =
+        |c: &&str| (is_day || parts(c) > 0) && (tail(c) > tail(own) || parts(c) > parts(own));
     // One bank writes 100 for 100.00: a few others say nothing.
     let enough = if is_day { 1 } else { 3 };
     let is_cut = rest.len() >= enough && rest.iter().all(goes_on);
