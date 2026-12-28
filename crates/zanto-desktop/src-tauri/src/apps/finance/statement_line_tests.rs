@@ -2400,3 +2400,17 @@ fn sums_without_a_day_are_no_habit() {
         "{found}"
     );
 }
+
+#[test]
+fn a_payment_below_the_table_is_told_wherever_its_date_stands() {
+    let file = "Balance as on 2026-10-09   70.00\nDebit         Date          Details\n20.00         2026-10-05    Alpha\n4.15          2026-10-09    CASHBACK 1%\n5.85          2026-10-09    Bravo\nOpening balance   100.00\n";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(found.starts_with("verified"), "{found}");
+    let found = told(
+        "pdf",
+        "bank USD",
+        &format!("{file}4.15 2026-10-09 CASHBACK 1%\n"),
+        "{}",
+    );
+    assert!(found.contains("didn't read 1 line"), "{found}");
+}

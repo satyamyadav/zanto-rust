@@ -1124,11 +1124,21 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
             let is_twin = |w: &[Row]| {
                 let dates = |r: &Row| r.cells.iter().filter(|c| is_day(c)).count();
                 let is_other = |r: &Row| r.line != row.line && dates(r) == dates(row);
+                // Below a declined payment of another day, a date is printed again.
+                let between = w[0].line.min(w[1].line) + 1..w[0].line.max(w[1].line);
+                let has_day = |l: &Line| l.cells.iter().any(|c| is_day(&c.text));
+                let is_between = |l: &&Line| l.page == w[0].page && between.contains(&l.number);
                 w[0].date == w[1].date
+                    && !file.table.lines.iter().filter(is_between).any(has_day)
                     && w[0].page == w[1].page
                     && w[0].line != w[1].line
                     && w.iter().all(is_other)
             };
+            // No bank prints a declined payment of another day between them.
+            let is_later = at > 0 && text_of(&file.table.lines[at - 1]).contains("NEVER PAID");
+            if how == NoDate && is_later {
+                continue;
+            }
             if how == NoDate && table.is_pdf && !whole.rows.windows(2).any(is_twin) {
                 continue;
             }
