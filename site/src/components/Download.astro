@@ -1,0 +1,13 @@
+---
+import { release } from "../lib/site";
+---
+
+{
+  release ? (
+    <a class="rounded-md bg-signal px-4 py-2 font-medium text-desk hover:bg-signal/90" href={release.url} target="_blank" rel="noopener">
+      Download {release.version}
+    </a>
+  ) : (
+    <span class="rounded-md border border-rule px-4 py-2 text-ink-dim">Download coming soon</span>
+  )
+}

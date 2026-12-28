@@ -4,7 +4,6 @@
   import { month } from "$lib/format";
   import { asks, openChat } from "$lib/stores/chat.svelte";
   import { chats, PAGE } from "$lib/stores/chats.svelte";
-  import { confirm } from "$lib/stores/confirm.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
@@ -70,7 +69,6 @@
       });
     });
   async function remove(c: ChatInfo) {
-    if (!(await confirm({ title: "Delete this chat?", body: c.title, action: "Delete chat", destructive: true }))) return;
     await act(async () => {
       await ipc.deleteChat(c.id);
       leave(c.id);

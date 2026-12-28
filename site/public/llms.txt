@@ -1,18 +1,21 @@
 # zanto
 
-> Local-first, privacy-first AI workspace for macOS, Windows and Linux. Bring your own model (Claude, GPT, Gemini, …) or run fully offline with Ollama. Consented file, shell, web and document tools. Data never leaves the user's machine. Open source, MIT.
+> Your money, on your own computer. A personal-finance app for the Mac. Open source, MIT.
 
 ## Summary
-zanto is an open-source desktop app (Tauri + Rust) and CLI that gives you a private AI assistant you own end-to-end: your model, your API keys (stored in the OS keychain) or local Ollama, and local SQLite session storage with no telemetry. It can read/write files, run shell commands, fetch the web and parse documents — each behind a per-action permission prompt — and render charts, tables and artifacts. Includes a Personal Finance micro-app.
+zanto imports bank and card statements (PDF, CSV, Excel), sorts spending, and keeps budgets, goals and accounts. An assistant can be turned on; it is off until then.
 
 ## Key facts
-- Platforms: macOS, Windows (download), Linux (build from source)
-- Models: Anthropic, OpenAI, Gemini, Groq, xAI, DeepSeek, Together, Fireworks, Cohere, Ollama (offline)
-- Privacy: local-first, no cloud account, no telemetry
+- Platform: macOS
+- Privacy: Your statements and payments are stored on your Mac. If you turn on an online assistant, what you ask and the finance data needed for the answer go to the provider you choose.
+- Offline: Finance works without the internet and without AI. With Ollama, so does the assistant.
+- Permission: The assistant sees files you attach or folders you allow. It asks before it changes a file. It asks before it opens a folder or a website, unless you allowed that one for good.
+- Keys: Kept in your Mac's keychain.
+- Assistant providers: Ollama, OpenAI, Anthropic, Gemini
 - License: MIT
 - Built with: Rust, Tauri, Svelte, SQLite
 
 ## Links
-- Site: https://satyamyadav.github.io/zanto-site/
+- Site: https://satyamyadav.github.io/zanto-rust/
 - Repository: https://github.com/satyamyadav/zanto-rust
-- Releases / downloads: https://github.com/satyamyadav/zanto-rust/releases
+- Releases: https://github.com/satyamyadav/zanto-rust/releases

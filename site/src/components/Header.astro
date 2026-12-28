@@ -1,5 +1,6 @@
 ---
 import { SITE, href } from "../lib/site";
+import Download from "./Download.astro";
 ---
 
 <header class="sticky top-0 z-30 border-b border-rule/70 backdrop-blur supports-[backdrop-filter]:bg-desk/70">
@@ -11,9 +12,9 @@ import { SITE, href } from "../lib/site";
     <nav class="mono flex items-center gap-0.5 text-[0.82rem] text-ink-dim sm:gap-1">
       <a
         class="rounded-md px-2.5 py-1.5 transition-colors hover:bg-panel hover:text-ink"
-        href={href("/#tour")}
+        href={href("/#assistant")}
       >
-        tour
+        assistant
       </a>
       <a
         class="hidden rounded-md px-2.5 py-1.5 transition-colors hover:bg-panel hover:text-ink sm:block"
@@ -34,14 +35,7 @@ import { SITE, href } from "../lib/site";
         </svg>
         github
       </a>
-      <a
-        class="ml-2 rounded-md bg-signal px-3 py-1.5 font-medium text-desk transition-colors hover:bg-signal/90"
-        href={SITE.releasesLatest}
-        target="_blank"
-        rel="noopener"
-      >
-        Download
-      </a>
+      <span class="ml-2"><Download /></span>
     </nav>
   </div>
 </header>

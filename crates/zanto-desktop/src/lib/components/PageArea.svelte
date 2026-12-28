@@ -8,6 +8,7 @@
   import { onDestroy, tick, untrack, type Component, type Snippet } from "svelte";
   import { setPlace, type Page, type Place } from "$lib/stores/nav.svelte";
   import ErrorState from "./ErrorState.svelte";
+  import AskBox from "$lib/finance/parts/AskBox.svelte";
   import Chat from "$lib/chat/Chat.svelte";
   import Overview from "$lib/finance/Overview.svelte";
   import Transactions from "$lib/finance/Transactions.svelte";
@@ -118,4 +119,6 @@
   </svelte:element>
   <!-- For `PageBar`. -->
   <div id="{place.id}-bar"></div>
+  <!-- Not in the side panel: the chat beside it has its own box. -->
+  {#if main}<AskBox />{/if}
 </div>

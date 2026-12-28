@@ -615,9 +615,7 @@ pub async fn suggest_categories(
         return Err("Turn on the assistant first.".into());
     };
     // An online service sees shop names only with the user's yes.
-    if provider != zanto_core::models::Provider::Ollama
-        && !settings.finance_consent.contains(&provider)
-    {
+    if settings.is_online(provider) && !settings.finance_consent.contains(&provider) {
         return Err("Allow this service to see finance data in Settings first.".into());
     }
     let finance = crate::apps::finance::FinanceApp::default();

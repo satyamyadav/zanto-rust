@@ -11,10 +11,12 @@
   import QueueList from "./QueueList.svelte";
 
   /** `onsend` answers false if it didn't work: then the text comes back. */
-  let { chatId, chat, onsend }: {
+  /** `focus`: whether a new page puts the cursor here. */
+  let { chatId, chat, onsend, focus = true }: {
     chatId: string | null;
     chat: Chat | null;
     onsend: (text: string, attachments: Attachment[]) => Promise<boolean>;
+    focus?: boolean;
   } = $props();
 
   const LONG = 2000;
@@ -91,7 +93,7 @@
   <div class="flex items-end gap-2 rounded-xl border border-input bg-card py-2 pr-2 pl-4 focus-within:ring-2 focus-within:ring-ring">
     <textarea
       bind:this={field}
-      data-focus
+      data-focus={focus ? "" : undefined}
       rows="1"
       aria-label="Message"
       placeholder="Ask about your money…"
