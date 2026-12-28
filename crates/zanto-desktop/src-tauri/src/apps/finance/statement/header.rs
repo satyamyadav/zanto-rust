@@ -261,9 +261,9 @@ pub(super) fn header_at(table: &Table, i: usize) -> Option<(usize, Line, BTreeMa
             let line = header_line(table, i, n)?;
             let fields = header_fields(&line)?;
             let known_here = known(&line);
-            // A name or a balance right above it, that only makes it harder to read, is no part.
-            let below = (n > 1).then(|| header_line(table, i + 1, n - 1)).flatten();
-            if below.is_some_and(|below| known(&below) > known_here) {
+            // A name or a title above it, that only makes it harder to read, is no part.
+            let mut below = (1..n).filter_map(|k| header_line(table, i + n - k, k));
+            if below.any(|below| known(&below) > known_here) {
                 return None;
             }
             Some((2 * known_here - line.cells.len() as i64, n, line, fields))

@@ -688,6 +688,38 @@ Date          Description               Amount    Balance
 }
 
 #[test]
+fn a_name_above_the_title_of_a_second_table_is_no_part_of_its_header() {
+    let row = |y: f64, name, kind, day, amount| {
+        [(30.0, name), (170.0, kind), (317.0, day), (583.0, amount)].map(|(x, t)| (x, y, t))
+    };
+    let mut page = Vec::new();
+    page.extend(row(
+        40.0,
+        "Details",
+        "Type",
+        "Posting Date",
+        ">Transaction Amount",
+    ));
+    page.extend(row(52.0, "Alpha", "DR", "07 Jan 2026", ">27.90"));
+    page.push((30.0, 63.0, "Street"));
+    page.extend(row(75.0, "Bravo", "DR", "08 Jan 2026", ">12.90"));
+    page.push((30.0, 86.0, "Road"));
+    page.push((30.0, 98.0, "Pending transactions"));
+    page.extend(row(
+        110.0,
+        "Details",
+        "Type",
+        "Posting Date",
+        ">Transaction Amount",
+    ));
+    page.extend(row(122.0, "Charlie", "DR", "09 Jan 2026", ">5.00"));
+    let found = read(&pdf(&[page]), &Choices::default(), false, "USD");
+    let found = found.map_err(|p| p.text).unwrap();
+    let names: Vec<&str> = found.rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Alpha Street", "Bravo Road"]);
+}
+
+#[test]
 fn a_balance_right_above_a_second_header_is_no_part_of_it() {
     let text = "\
 Date          Description               Amount    Balance
