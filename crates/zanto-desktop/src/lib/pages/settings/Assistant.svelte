@@ -53,9 +53,10 @@
 
       <Group title="Finance data">
         {#each s.financeConsent as p (p)}
-          <Row title={NAMES[p]} hint="May see your finance data when a question needs it.">
+          {@const name = p === "server" ? (s.providers.server.host ?? NAMES[p]) : NAMES[p]}
+          <Row title={name} hint="May see your finance data when a question needs it.">
             {#snippet children(run)}
-              <Button variant="outline" disabled={readonly} aria-label="Stop sending finance data to {NAMES[p]}" onclick={() => run(() => ipc.setProviderOptions(p, { financeConsent: false }))}>Don't allow any more</Button>
+              <Button variant="outline" disabled={readonly} aria-label="Stop sending finance data to {name}" onclick={() => run(() => ipc.setProviderOptions(p, { financeConsent: false }))}>Don't allow any more</Button>
             {/snippet}
           </Row>
         {:else}

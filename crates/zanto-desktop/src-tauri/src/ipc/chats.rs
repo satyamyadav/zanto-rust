@@ -25,7 +25,7 @@ use zanto_core::chat::{
 };
 use zanto_core::context::{load_context, read_skill_in, SkillScope};
 use zanto_core::models::{
-    client_for, usual_window, ModelClient, ModelInfo, ModelRef, ModelRequest, ModelStream,
+    client_for, look, usual_window, ModelClient, ModelInfo, ModelRef, ModelRequest, ModelStream,
     Provider, MEMORY_LIMIT,
 };
 use zanto_core::permissions::PermissionGuard;
@@ -319,16 +319,16 @@ async fn answer<R: Runtime>(
     let mut info = ModelInfo::default();
     let mut window = usual_window(model.provider);
     let mut client = client_for(&settings, model.provider);
-    if let Some(local) = &local {
+    if matches!(model.provider, Provider::Ollama | Provider::Server) {
         let shown = tokio::select! {
             () = turn.cancel.wait() => Ok(ModelInfo::default()),
-            shown = local.look(&model.model) => shown,
+            shown = look(&settings, &model) => shown,
         };
         match shown {
             Ok(shown) => info = shown,
             Err(e) => client = Err(e),
         }
-        let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
+        let wanted = settings.options(model.provider).window.unwrap_or(window);
         window = wanted
             .clamp(4096, 131_072)
             .min(info.window.unwrap_or(usize::MAX));
@@ -354,6 +354,8 @@ async fn answer<R: Runtime>(
     // A trusted project folder may bring its own answer settings.
     with.tuning = settings.with_project().tuning;
     with.remote = info.remote;
+    // The client goes there, whatever is saved later.
+    with.address = settings.options(with.provider).address;
     match again {
         true => run_again(&turn, &with, store, &tools, input).await,
         false => run_turn(&turn, &with, store, &tools, input).await,
@@ -599,7 +601,12 @@ pub async fn update_chat<R: Runtime>(
             && !settings.finance_consent.contains(&provider)
         {
             let questions = app.state::<Arc<Questions>>().inner().clone();
-            if questions.ask(None, consent_question(provider)).await != Answer::Yes {
+            let ask = consent_question(&settings, provider);
+            let yes = questions.ask(None, ask).await == Answer::Yes;
+            // The address may change while the question is open: the yes was for the other.
+            let same =
+                base.settings.get().options(provider).address == settings.options(provider).address;
+            if !(yes && same) {
                 return Err("Finance data may not be sent there.".into());
             }
             base.settings.update(|s| s.finance_consent.push(provider))?;

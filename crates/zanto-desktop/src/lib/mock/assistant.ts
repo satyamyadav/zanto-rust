@@ -6,12 +6,13 @@ import * as ledger from "./ledger";
 // Tests may set this before the page loads:
 //   __mockSettings  parts of `Settings`, for example {assistant: {on: true, provider: "ollama", model: "mock-small"}}
 //   __mockModels    the models of Ollama; "off": it isn't running
+// A server of the user's own has two models; "mock-blind" can't use tools.
 const test = globalThis as { __mockSettings?: Partial<Settings>; __mockModels?: string[] | "off" };
 
-const provider = (online: boolean) => ({ address: null, window: null, keySaved: false, online });
+const provider = (online: boolean) => ({ address: null, window: null, keySaved: false, online, host: null });
 export const DEFAULTS: Omit<Settings, "theme" | "density" | "hideAmounts" | "remindBackup" | "lastBackup"> = {
   assistant: { on: false, provider: null, model: null },
-  providers: { ollama: provider(false), anthropic: provider(true), openai: provider(true), gemini: provider(true) },
+  providers: { ollama: provider(false), anthropic: provider(true), openai: provider(true), gemini: provider(true), server: provider(true) },
   envKeys: [],
   financeConsent: [],
   tuning: { temperature: null, max_tokens: null, top_p: null, seed: null, thinking: null, stop: [] },
@@ -29,6 +30,15 @@ export const given = () => test.__mockSettings ?? {};
 const model = (name: string, remote = false): ModelInfo => ({
   name, window: 128_000, tools: true, images: false, sizeBytes: remote ? null : 4_700_000_000, remote,
 });
+/** As Rust decides it: only this computer isn't online. */
+function at(address: string) {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (!url || !/^https?:$/.test(url.protocol)) throw "Write the address like http://localhost:1234.";
+  const online = !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const near = !online || /^(10\.|192\.168\.)|\.local$/.test(url.hostname);
+  if (url.protocol === "http:" && !near) throw "Only this Mac and your home network can use http://. Use https:// for this address.";
+  return { online, host: url.host };
+}
 const pulled: string[] = [];
 let pulls = 0;
 
@@ -43,12 +53,16 @@ export const changes = {
     return { assistant: a };
   }) as Change<Settings["assistant"]>,
   set_tuning: ((_, a) => a) as Change<{ tuning: Settings["tuning"] }>,
-  set_provider_options: ((s, { provider: p, financeConsent, ...set }) => ({
-    ...withProvider(s, p, set),
+  set_provider_options: ((s, { provider: p, financeConsent, noTools, ...set }) => ({
+    ...withProvider(s, p, {
+      ...set,
+      ...(p === "server" && set.address !== undefined && at(set.address)),
+      ...(p === "server" && set.address !== s.providers.server.address && { keySaved: false }),
+    }),
     ...(financeConsent !== undefined && {
       financeConsent: [...s.financeConsent.filter((x) => x !== p), ...(financeConsent ? [p] : [])],
     }),
-  })) as Change<{ provider: Provider; address?: string; window?: number; financeConsent?: boolean }>,
+  })) as Change<{ provider: Provider; address?: string; window?: number; financeConsent?: boolean; noTools?: string[] }>,
   set_key: ((s, a) => withProvider(s, a.provider, { keySaved: true })) as Change<{ provider: Provider; key: string }>,
   clear_key: ((s, a) => withProvider(s, a.provider, { keySaved: false })) as Change<{ provider: Provider }>,
   pick_folder: ((s, a) =>
@@ -108,18 +122,21 @@ const PIXEL: Picture = {
 };
 
 export const commands = {
-  list_models: (a: { provider: Provider; key: string | null }) => {
-    const problem = (code: string) => ({ models: [], problem: { code, provider: a.provider, detail: "the mock says so" } });
+  list_models: (a: { provider: Provider; key: string | null; address: string | null }) => {
+    const where = a.provider === "server" && a.address ? at(a.address) : { online: a.provider !== "ollama", host: null };
+    const problem = (code: string) => ({ models: [], problem: { code, provider: a.provider, detail: "the mock says so" }, ...where });
+    const found = (models: ModelInfo[]) => ({ models, problem: null, ...where });
+    if (a.provider === "server") return a.key === "wrong" ? problem("bad_key") : found([model("mock-local"), model("mock-blind")]);
     if (a.provider === "ollama") {
       if (test.__mockModels === "off") return problem("not_running");
-      return { models: [...(test.__mockModels ?? ["mock-small", "mock-large"]), ...pulled].map((m) => model(m)), problem: null };
+      return found([...(test.__mockModels ?? ["mock-small", "mock-large"]), ...pulled].map((m) => model(m)));
     }
-    return a.key === "wrong" ? problem("bad_key") : { models: [model("mock-online", true)], problem: null };
+    return a.key === "wrong" ? problem("bad_key") : found([model("mock-online", true)]);
   },
-  test_model: (a: { provider: Provider; key: string | null }) =>
+  test_model: (a: { provider: Provider; model: string; key: string | null }) =>
     a.key === "wrong"
       ? { ok: false, problem: { code: "bad_key", provider: a.provider, detail: "HTTP 401" }, window: null, tools: null, images: null, seconds: 0.2 }
-      : { ok: true, problem: null, window: 128_000, tools: true, images: false, seconds: 1.4 },
+      : { ok: true, problem: null, window: 128_000, tools: a.model !== "mock-blind", images: false, seconds: 1.4 },
   pull_model: async (a: { model: string }) => {
     const mine = ++pulls;
     for (let part = 1; part <= 10; part++) {

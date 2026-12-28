@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import Loaded from "$lib/components/Loaded.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -13,7 +13,12 @@
   // Nothing is saved before "Done": leaving at any step changes nothing.
   const settings = live(ipc.getSettings, "settings");
 
-  let step = $state<"where" | "local" | "online" | "test">("where");
+  let step = $state<"where" | "local" | "server" | "online" | "test">("where");
+  /** The user's own server, as typed. `at`: what the last list said about it. */
+  let address = $state("");
+  let at = $state<{ online: boolean; host: string | null } | null>(null);
+  /** Models of that server that failed the test with a tool. */
+  let blind = $state<string[]>([]);
   let provider = $state<Online>("openai");
   /** Typed here, kept only in this page until "Done" puts it into the keychain. */
   let key = $state("");
@@ -30,11 +35,12 @@
   const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
   let asked = 0;
-  async function list(p: Provider, typed: string | null = null) {
+  async function list(p: Provider, typed: string | null = null, where: string | null = null) {
     const mine = ++asked;
     try {
-      const answer = await ipc.listModels(p, typed);
+      const answer = await ipc.listModels(p, typed, where);
       if (mine !== asked) return;
+      at = answer;
       [models, problem, error] = [answer.problem ? null : answer.models, answer.problem, null];
     } catch (e) {
       if (mine === asked) error = String(e);
@@ -59,6 +65,27 @@
     go("online");
     if (hasKey(s, p)) list(p);
   }
+
+  // ── Another server ──
+  const askServer = () => list("server", key.trim() || null, address.trim());
+  function server(s: Settings) {
+    key = "";
+    blind = [];
+    address = s.providers.server.address ?? "";
+    go("server");
+  }
+  /** The address or key was changed: the list is of another one. */
+  function typed() {
+    asked++;
+    models = problem = error = null;
+    blind = [];
+  }
+  $effect(() => {
+    if (chosen?.provider !== "server" || !result?.ok) return;
+    const name = chosen.model;
+    const without = untrack(() => blind.filter((m) => m !== name));
+    blind = result.tools ? without : [...without, name];
+  });
 
   // ── Download ──
   let pulling = $state<{ done: number; total: number } | null>(null);
@@ -98,6 +125,8 @@
     error = null;
     try {
       const { provider: p, model } = chosen!;
+      // The address first: a new one forgets the old key.
+      if (p === "server") await ipc.setProviderOptions(p, { address: address.trim(), noTools: [...blind] });
       if (p !== "ollama" && key.trim()) await ipc.setKey(p, key.trim());
       await ipc.setAssistant(true, p, model);
       key = "";
@@ -175,7 +204,40 @@
         {:else}
           <p class="text-muted-foreground">Looking for Ollama…</p>
         {/if}
+        <div class="space-y-3 rounded-xl border bg-card p-5">
+          <p>Do you use LM Studio, llama.cpp, vLLM or another program that speaks the OpenAI API?</p>
+          <Button variant="outline" onclick={() => { if (pulling) cancel(); server(s); }}>Another server</Button>
+        </div>
         <Button variant="ghost" onclick={() => { if (pulling) cancel(); go("where"); }}>Back</Button>
+      {:else if step === "server"}
+        <h2 class="text-base font-semibold">Another server</h2>
+        <form class="space-y-3 rounded-xl border bg-card p-5" onsubmit={(e) => { e.preventDefault(); if (address.trim()) askServer(); }}>
+          <label class="block space-y-1">
+            <span class="block font-medium">Address</span>
+            <Input bind:value={address} placeholder="http://localhost:1234" autocomplete="off" spellcheck="false" oninput={typed} />
+          </label>
+          <label class="block space-y-1">
+            <span class="block font-medium">Key, if the server wants one</span>
+            <Input type="password" bind:value={key} autocomplete="off" spellcheck="false" oninput={typed} />
+          </label>
+          <p class="text-muted-foreground">The key is kept in your Mac's keychain.{s.providers.server.keySaved ? " Leave it empty to keep the saved one, if the address stays." : ""}</p>
+          <Button type="submit" disabled={!address.trim()}>Continue</Button>
+        </form>
+        {#if problem}<p role="alert" class="text-destructive-soft-foreground">{problemText(problem)}</p>{/if}
+        {#if models}
+          {#if at?.online}<p>{at.host} is not this Mac, so it counts as online. zanto asks you before it sends finance data there.</p>{/if}
+          {#if models.some((m) => !m.remote)}
+            <h3 class="font-medium">Choose a model</h3>
+            <ul class="divide-y rounded-xl border bg-card">
+              {#each models.filter((m) => !m.remote) as m (m.name)}
+                {@render row(m.name, m.tools === false || blind.includes(m.name) ? "can't see your finances" : "", false, () => test("server", m.name))}
+              {/each}
+            </ul>
+          {:else}
+            <p>This server has no model to use.</p>
+          {/if}
+        {/if}
+        <Button variant="ghost" onclick={() => { key = ""; go("local"); }}>Back</Button>
       {:else if step === "online"}
         <h2 class="text-base font-semibold">Online</h2>
         <div class="flex gap-2" role="group" aria-label="Service">
@@ -208,11 +270,11 @@
       {:else if chosen}
         <h2 class="text-base font-semibold">Testing {chosen.model}</h2>
         <div class="rounded-xl border bg-card p-5">
-          <ModelCheck provider={chosen.provider} model={chosen.model} key={key.trim() || null} bind:result />
+          <ModelCheck provider={chosen.provider} model={chosen.model} key={key.trim() || null} address={chosen.provider === "server" ? address.trim() : null} bind:result />
         </div>
         <div class="flex gap-2">
           <Button disabled={!result?.ok || busy} onclick={done}>Done</Button>
-          <Button variant="ghost" onclick={() => { if (chosen!.provider === "ollama") go("local"); else { go("online"); list(provider, key.trim() || null); } }}>Back</Button>
+          <Button variant="ghost" onclick={() => { if (chosen!.provider === "ollama") go("local"); else if (chosen!.provider === "server") { go("server"); askServer(); } else { go("online"); list(provider, key.trim() || null); } }}>Back</Button>
         </div>
       {/if}
     {/snippet}

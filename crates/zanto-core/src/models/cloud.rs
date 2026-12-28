@@ -21,6 +21,8 @@ pub struct CloudClient {
     address: Option<Endpoint>,
     /// To keep it out of error messages.
     secret: Option<String>,
+    /// Only for the user's own server, which is asked in our own way.
+    server: Option<reqwest::Client>,
 }
 
 impl CloudClient {
@@ -28,15 +30,27 @@ impl CloudClient {
         Self::with(provider, Some(AuthData::from_single(key)), None)
     }
 
-    /// `address`: for tests.
+    /// The user's own server. `address` must have passed `address::check`.
+    pub fn server(address: &str, key: Option<String>) -> Self {
+        let secret = key.filter(|k| !k.is_empty());
+        // The library wants a key; a server without one doesn't read it.
+        let auth = AuthData::from_single(secret.clone().unwrap_or_else(|| "no-key".into()));
+        let base = crate::address::api_base(address);
+        let mut client = Self::with(Provider::Server, Some(auth), Some(&base));
+        client.secret = secret;
+        client
+    }
+
+    /// `address`: for tests, and the user's own server.
     pub(super) fn with(provider: Provider, key: Option<AuthData>, address: Option<&str>) -> Self {
+        let server = (provider == Provider::Server).then(super::server::http);
         let secret = key.as_ref().and_then(|k| k.single_key_value().ok());
         // The library appends its paths, so the address must end with one "/".
         let address =
             address.map(|a| Endpoint::from_owned(format!("{}/", a.trim().trim_end_matches('/'))));
         let auth = key.clone();
         let to = address.clone();
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .with_web_config(
                 genai::WebConfig::default()
                     .with_connect_timeout(std::time::Duration::from_secs(10)),
@@ -53,14 +67,18 @@ impl CloudClient {
                     }
                     Ok(target)
                 },
-            ))
-            .build();
+            ));
+        if let Some(http) = &server {
+            builder = builder.with_reqwest(http.clone());
+        }
+        let client = builder.build();
         CloudClient {
             provider,
             client,
             key,
             address,
             secret,
+            server,
         }
     }
 
@@ -70,6 +88,7 @@ impl CloudClient {
             Provider::Ollama => AdapterKind::Ollama,
             Provider::Anthropic => AdapterKind::Anthropic,
             Provider::Gemini => AdapterKind::Gemini,
+            Provider::Server => AdapterKind::OpenAI,
             Provider::OpenAI => match AdapterKind::from_model(model) {
                 Ok(AdapterKind::OpenAIResp) => AdapterKind::OpenAIResp,
                 _ => AdapterKind::OpenAI,
@@ -93,14 +112,18 @@ impl CloudClient {
     }
 
     fn error(&self, e: genai::Error) -> ChatError {
-        let (code, detail) = explain(&e, self.secret.as_deref());
-        ChatError::new(code, Some(self.provider), detail)
+        problem(self.provider, &e, self.secret.as_deref())
     }
 }
 
 #[async_trait]
 impl ModelClient for CloudClient {
     async fn models(&self) -> Result<Vec<ModelInfo>, ChatError> {
+        // The library's own list follows redirects and uses the system's proxy.
+        if let Some(http) = &self.server {
+            let address = self.address.as_ref().map_or("", |a| a.base_url());
+            return super::server::models(http, address, self.secret.as_deref()).await;
+        }
         let config = ProviderConfig {
             endpoint: self.address.clone(),
             auth: self.key.clone(),
@@ -141,10 +164,7 @@ impl ModelClient for CloudClient {
                 Ok(ChatStreamEvent::ReasoningChunk(c)) => vec![Ok(ModelEvent::Thinking(c.content))],
                 Ok(ChatStreamEvent::End(end)) => ended(end).into_iter().map(Ok).collect(),
                 Ok(_) => vec![],
-                Err(e) => {
-                    let (code, detail) = explain(&e, secret.as_deref());
-                    vec![Err(ChatError::new(code, Some(provider), detail))]
-                }
+                Err(e) => vec![Err(problem(provider, &e, secret.as_deref()))],
             })
         });
         Ok(events.boxed())
@@ -159,6 +179,16 @@ fn ended(end: StreamEnd) -> Vec<ModelEvent> {
         .into_iter()
         .chain([ModelEvent::Done { usage }])
         .collect()
+}
+
+fn problem(provider: Provider, e: &genai::Error, secret: Option<&str>) -> ChatError {
+    let (code, detail) = explain(e, secret);
+    // "Nothing answers there" means no internet for an online service.
+    let code = match code {
+        ErrorCode::NotRunning if provider != Provider::Server => ErrorCode::Offline,
+        code => code,
+    };
+    ChatError::new(code, Some(provider), detail)
 }
 
 /// The code, and a detail without anything that was sent: the status and the provider's short
@@ -180,7 +210,19 @@ fn explain(e: &genai::Error, secret: Option<&str>) -> (ErrorCode, String) {
             return (ErrorCode::Timeout, "no answer in time".into());
         }
         (_, Some(Web::Reqwest(_))) => return lost,
-        (genai::Error::WebStream { .. }, _) => return lost,
+        // The library boxes what went wrong while streaming.
+        (genai::Error::WebStream { error, .. }, _) => {
+            if let Some(inner @ genai::Error::HttpError { .. }) = error.downcast_ref() {
+                return explain(inner, secret);
+            }
+            let never = error
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(reqwest::Error::is_connect);
+            return match never {
+                true => (ErrorCode::NotRunning, "no connection".to_string()),
+                false => lost,
+            };
+        }
         (genai::Error::RequiresApiKey { .. } | genai::Error::NoAuthData { .. }, _) => (401, ""),
         _ => return (ErrorCode::Other, "the answer could not be read".into()),
     };

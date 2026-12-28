@@ -3,6 +3,9 @@
 mod cloud;
 mod fake;
 mod ollama;
+mod server;
+#[cfg(test)]
+mod server_tests;
 
 pub use cloud::CloudClient;
 pub use fake::{FakeClient, Step};
@@ -25,14 +28,17 @@ pub enum Provider {
     Anthropic,
     OpenAI,
     Gemini,
+    /// A server of the user's own that speaks the OpenAI API.
+    Server,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 4] = [
+    pub const ALL: [Provider; 5] = [
         Provider::Ollama,
         Provider::Anthropic,
         Provider::OpenAI,
         Provider::Gemini,
+        Provider::Server,
     ];
 
     /// As saved, and as the window names it.
@@ -42,6 +48,7 @@ impl Provider {
             Provider::Anthropic => "anthropic",
             Provider::OpenAI => "openai",
             Provider::Gemini => "gemini",
+            Provider::Server => "server",
         }
     }
 
@@ -55,6 +62,7 @@ impl Provider {
             Provider::Anthropic => "Anthropic",
             Provider::OpenAI => "OpenAI",
             Provider::Gemini => "Google",
+            Provider::Server => "your server",
         }
     }
 }
@@ -114,21 +122,68 @@ pub fn client_for(
     settings: &Settings,
     provider: Provider,
 ) -> Result<Box<dyn ModelClient>, ChatError> {
-    if provider == Provider::Ollama {
-        let address = settings.options(provider).address;
-        return Ok(Box::new(OllamaClient::new(
-            address.as_deref().unwrap_or(OLLAMA_ADDRESS),
-        )));
+    let options = settings.options(provider);
+    // A hand-written address obeys the same rules as a typed one.
+    let checked = |address: &str| {
+        crate::address::check(address)
+            .map_err(|why| ChatError::new(ErrorCode::Other, Some(provider), why))
+    };
+    match provider {
+        Provider::Ollama => {
+            let address = checked(options.address.as_deref().unwrap_or(OLLAMA_ADDRESS))?;
+            Ok(Box::new(OllamaClient::new(&address)))
+        }
+        Provider::Server => {
+            let address = options.address.as_deref().ok_or_else(|| {
+                ChatError::new(ErrorCode::Other, Some(provider), "no server is set up")
+            })?;
+            let key = options.key_saved.then(|| keys::read(provider)).flatten();
+            Ok(Box::new(CloudClient::server(&checked(address)?, key)))
+        }
+        _ => {
+            let key = keys::read(provider).ok_or_else(|| {
+                ChatError::new(ErrorCode::BadKey, Some(provider), "no key is saved")
+            })?;
+            Ok(Box::new(CloudClient::new(provider, key)))
+        }
     }
-    let key = keys::read(provider)
-        .ok_or_else(|| ChatError::new(ErrorCode::BadKey, Some(provider), "no key is saved"))?;
-    Ok(Box::new(CloudClient::new(provider, key)))
+}
+
+/// What must be known of a model before anything is sent: whether what it gets is passed on,
+/// and whether it can use tools. For an online provider there is nothing to ask.
+pub async fn look(settings: &Settings, model: &ModelRef) -> Result<ModelInfo, ChatError> {
+    let options = settings.options(model.provider);
+    match model.provider {
+        Provider::Ollama => {
+            let address = options.address.as_deref().unwrap_or(OLLAMA_ADDRESS);
+            OllamaClient::new(address).look(&model.model).await
+        }
+        Provider::Server => {
+            let address = options.address.as_deref().unwrap_or_default();
+            let remote = server::passes_on(address, &model.model).await?;
+            // Some servers say how much a model reads at once. If it can't be asked, the
+            // chat itself says what is wrong.
+            let listed = match client_for(settings, model.provider) {
+                Ok(client) => client.models().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            let found = listed.into_iter().find(|m| m.name == model.model);
+            Ok(ModelInfo {
+                name: model.model.clone(),
+                window: found.and_then(|m| m.window),
+                tools: options.no_tools.contains(&model.model).then_some(false),
+                remote,
+                ..Default::default()
+            })
+        }
+        _ => Ok(ModelInfo::default()),
+    }
 }
 
 /// The window of a model whose provider doesn't say.
 pub fn usual_window(provider: Provider) -> usize {
     match provider {
-        Provider::Ollama => 16_384,
+        Provider::Ollama | Provider::Server => 16_384,
         Provider::Anthropic => 200_000,
         Provider::OpenAI => 128_000,
         Provider::Gemini => 1_000_000,

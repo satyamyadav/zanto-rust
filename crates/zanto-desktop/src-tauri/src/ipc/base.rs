@@ -227,8 +227,9 @@ pub fn close_old_data_notice<R: Runtime>(
 pub fn for_window(s: &Settings) -> Value {
     let providers = Provider::ALL.map(|p| {
         let o = s.options(p);
+        let host = o.address.as_deref().and_then(zanto_core::address::host);
         let all = json!({"address": o.address, "window": o.window, "keySaved": o.key_saved,
-                         "online": s.is_online(p)});
+                         "online": s.is_online(p), "host": host});
         (p.id().to_string(), all)
     });
     let from_environment = |p: &Provider| keys::from_environment(*p).is_some();

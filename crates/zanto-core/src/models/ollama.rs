@@ -41,14 +41,9 @@ fn refused(status: u16, message: &str) -> ChatError {
 impl OllamaClient {
     pub fn new(address: &str) -> Self {
         let address = address.trim().trim_end_matches('/').to_string();
-        let mut http = reqwest::Client::builder().connect_timeout(Duration::from_secs(10));
-        // A proxy would take what is meant for this computer out of it.
-        if crate::settings::is_here(&address) {
-            http = http.no_proxy();
-        }
         OllamaClient {
             address,
-            http: http.build().expect("the HTTP client starts"),
+            http: super::server::http(),
         }
     }
 

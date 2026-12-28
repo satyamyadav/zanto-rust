@@ -20,10 +20,11 @@ fn entry(p: Provider) -> Result<keyring::Entry, String> {
     keyring::Entry::new(service(), p.id()).map_err(|e| e.to_string())
 }
 
-/// None: this provider needs no key.
+/// None: no variable holds its key. The user's own server has its key in the keychain only,
+/// so that it never goes to another address than the one it was saved with.
 fn variable(p: Provider) -> Option<&'static str> {
     match p {
-        Provider::Ollama => None,
+        Provider::Ollama | Provider::Server => None,
         Provider::Anthropic => Some("ANTHROPIC_API_KEY"),
         Provider::OpenAI => Some("OPENAI_API_KEY"),
         Provider::Gemini => Some("GEMINI_API_KEY"),
@@ -32,7 +33,9 @@ fn variable(p: Provider) -> Option<&'static str> {
 
 /// The keychain first.
 pub fn read(p: Provider) -> Option<String> {
-    variable(p)?;
+    if p == Provider::Ollama {
+        return None;
+    }
     if let Some(key) = KNOWN.lock().unwrap().get(&p) {
         return Some(key.clone());
     }

@@ -14,7 +14,11 @@ if (test.__mockEmpty) ledger.reset(true);
 const DEFAULTS: Settings = {
   theme: "system", density: "normal", hideAmounts: false, remindBackup: true, lastBackup: null, ...assistant.DEFAULTS,
 };
-let settings: Settings = { ...DEFAULTS, ...assistant.given() };
+let settings: Settings = {
+  ...DEFAULTS, ...assistant.given(),
+  // Rust always names every provider.
+  providers: { ...DEFAULTS.providers, ...assistant.given().providers },
+};
 let copies: Copy[] = [{ name: "before-update-2026-12-01-0900.db", date: "2026-12-01 09:00", bytes: 2_400_000 }];
 const start = (): StartState => ({
   state: "ok", message: null, path: "/mock/zanto.db", backups: copies, settings: "ok", oldDataCopy: null, ...test.__mockStart,

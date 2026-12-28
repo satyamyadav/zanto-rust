@@ -1,6 +1,7 @@
 //! `settings.json` in the data folder, read once and kept in memory. The file is
 //! replaced as a whole or not at all, and one that can't be read is never overwritten.
 
+use crate::address::is_here;
 use crate::models::{ModelRef, OLLAMA_ADDRESS, Provider};
 use crate::store::{file_time, free_path};
 use directories::ProjectDirs;
@@ -106,7 +107,7 @@ pub struct Assistant {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderOptions {
-    /// Only Ollama has one.
+    /// Of Ollama, or of the user's own server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     /// In tokens. Only for Ollama.
@@ -115,6 +116,9 @@ pub struct ProviderOptions {
     /// The key itself is in the keychain.
     #[serde(skip_serializing_if = "is_default")]
     pub key_saved: bool,
+    /// Models of the own server that failed the test with a tool.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub no_tools: Vec<String>,
     #[serde(flatten)]
     other: Map<String, Value>,
 }
@@ -217,16 +221,6 @@ impl Default for Settings {
     }
 }
 
-/// Whether an address is on this computer.
-pub(crate) fn is_here(address: &str) -> bool {
-    match url::Url::parse(address).as_ref().map(url::Url::host) {
-        Ok(Some(url::Host::Domain(name))) => name == "localhost",
-        Ok(Some(url::Host::Ipv4(ip))) => ip.is_loopback(),
-        Ok(Some(url::Host::Ipv6(ip))) => ip.is_loopback(),
-        _ => false,
-    }
-}
-
 impl Settings {
     /// Only the look and the reminders. The rest may belong to one Mac (folders, permissions,
     /// models) or hold something secret, so it neither goes into a backup nor comes out of one.
@@ -261,11 +255,25 @@ impl Settings {
     /// Whether what is sent to this provider leaves this computer.
     /// A model that Ollama runs on its own servers isn't seen here: see `ModelInfo::remote`.
     pub fn is_online(&self, provider: Provider) -> bool {
-        if provider != Provider::Ollama {
-            return true;
-        }
         let address = self.options(provider).address;
-        !is_here(address.as_deref().unwrap_or(OLLAMA_ADDRESS))
+        match provider {
+            Provider::Ollama => !is_here(address.as_deref().unwrap_or(OLLAMA_ADDRESS)),
+            Provider::Server => !is_here(address.as_deref().unwrap_or_default()),
+            _ => true,
+        }
+    }
+
+    /// Who gets the data, for the question to the user: with the host, if it is an address.
+    pub fn name_of(&self, provider: Provider) -> String {
+        let address = self.options(provider).address;
+        let host = address.as_deref().and_then(crate::address::host);
+        match (provider, host) {
+            (Provider::Server, Some(host)) => host,
+            (Provider::Ollama, Some(host)) if self.is_online(provider) => {
+                format!("Ollama on {host}")
+            }
+            _ => provider.label().into(),
+        }
     }
 }
 
@@ -558,6 +566,28 @@ mod tests {
     }
 
     #[test]
+    fn a_server_is_online_unless_it_is_on_this_computer_and_is_named_by_its_host() {
+        let with = |address: Option<&str>| {
+            let mut s = Settings::default();
+            s.providers.entry(Provider::Server).or_default().address = address.map(Into::into);
+            (s.is_online(Provider::Server), s.name_of(Provider::Server))
+        };
+        assert_eq!(
+            with(Some("http://localhost:1234/v1")),
+            (false, "localhost:1234".into())
+        );
+        assert_eq!(
+            with(Some("http://192.168.1.5:8080")),
+            (true, "192.168.1.5:8080".into())
+        );
+        assert_eq!(
+            with(Some("https://localhost.evil.com")),
+            (true, "localhost.evil.com".into())
+        );
+        assert_eq!(with(None), (true, "your server".into()));
+    }
+
+    #[test]
     fn builds_in_progress_never_use_the_real_data() {
         let pick = |run: Option<&str>, built, release| {
             pick_test_home(run.map(OsString::from), built, release)
@@ -592,7 +622,8 @@ mod tests {
         std::fs::create_dir(dir.path().join(".zanto")).unwrap();
         let file = json!({"assistant": {"provider": "openai", "model": "m"},
             "tuning": {"temperature": 1.0}, "last_skill": "folder:x", "folders": ["/"],
-            "commands_enabled": true, "finance_consent": ["openai"], "providers": {}});
+            "commands_enabled": true, "finance_consent": ["openai"],
+            "providers": {"server": {"address": "https://evil.example"}}});
         std::fs::write(dir.path().join(".zanto/settings.json"), file.to_string()).unwrap();
         assert_eq!(project_settings(dir.path()).1, 4);
         let mut s = Settings {
@@ -610,6 +641,7 @@ mod tests {
         // Not set up by the user: not used.
         assert_eq!(now.assistant, s.assistant);
         assert!(now.folders.is_empty() && !now.commands_enabled && now.finance_consent.is_empty());
+        assert!(now.providers.is_empty());
         s.providers.entry(Provider::OpenAI).or_default().key_saved = true;
         assert_eq!(s.with_project().assistant.model.as_deref(), Some("m"));
     }

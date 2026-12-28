@@ -527,3 +527,19 @@ for (const scheme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("a server elsewhere is named by its host, also where finance data may go", async ({ page }) => {
+  const server = { address: "https://models.example.com", window: null, keySaved: false, online: true, host: "models.example.com" };
+  const off = { ...server, address: null, host: null };
+  await page.addInitScript((g) => Object.assign(window, g), {
+    __mockSettings: {
+      assistant: { on: true, provider: "server", model: "mock-local" },
+      providers: { ollama: { ...off, online: false }, anthropic: off, openai: off, gemini: off, server },
+      financeConsent: ["server"],
+    },
+  });
+  await open(page, "Assistant");
+  await expect(page.locator("main")).toContainText("Online: models.example.com · mock-local");
+  await button(page, "Stop sending finance data to models.example.com").click();
+  await expect(page.locator("main")).toContainText("No online service may see your finance data.");
+});
