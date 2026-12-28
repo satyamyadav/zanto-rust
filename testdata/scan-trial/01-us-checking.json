@@ -1,0 +1,128 @@
+{
+ "account_currency": "USD",
+ "account_type": "checking",
+ "opening_cents": 1800000,
+ "closing_cents": 1039960,
+ "rows": [
+  {
+   "date": "2026-04-01",
+   "description": "GLUGALOT FUEL",
+   "cents": -376
+  },
+  {
+   "date": "2026-04-03",
+   "description": "FIZZWOCK CAFE",
+   "cents": -30084
+  },
+  {
+   "date": "2026-04-04",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 125118
+  },
+  {
+   "date": "2026-04-04",
+   "description": "MOONPIPE MOBILE",
+   "cents": -85237
+  },
+  {
+   "date": "2026-04-05",
+   "description": "ZORBLAT MARKET",
+   "cents": -28490
+  },
+  {
+   "date": "2026-04-07",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -69257
+  },
+  {
+   "date": "2026-04-09",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -65087
+  },
+  {
+   "date": "2026-04-13",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -30360
+  },
+  {
+   "date": "2026-04-13",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -38082
+  },
+  {
+   "date": "2026-04-14",
+   "description": "FIZZWOCK CAFE",
+   "cents": -73035
+  },
+  {
+   "date": "2026-04-15",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -24467
+  },
+  {
+   "date": "2026-04-16",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -15945
+  },
+  {
+   "date": "2026-04-16",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -66647
+  },
+  {
+   "date": "2026-04-16",
+   "description": "OTTERLY PET SUPPLIES",
+   "cents": -39863
+  },
+  {
+   "date": "2026-04-19",
+   "description": "QUIMBLE GROCER",
+   "cents": -66328
+  },
+  {
+   "date": "2026-04-20",
+   "description": "MOONPIPE MOBILE",
+   "cents": -63044
+  },
+  {
+   "date": "2026-04-21",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -54404
+  },
+  {
+   "date": "2026-04-25",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -72032
+  },
+  {
+   "date": "2026-04-25",
+   "description": "FIZZWOCK CAFE",
+   "cents": -11433
+  },
+  {
+   "date": "2026-04-25",
+   "description": "MOONPIPE MOBILE",
+   "cents": -21556
+  },
+  {
+   "date": "2026-04-26",
+   "description": "ZORBLAT MARKET",
+   "cents": -48665
+  },
+  {
+   "date": "2026-04-26",
+   "description": "TRANSFER FROM SAVINGS",
+   "cents": 184842
+  },
+  {
+   "date": "2026-04-27",
+   "description": "MOONPIPE MOBILE",
+   "cents": -80684
+  },
+  {
+   "date": "2026-04-28",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -84924
+  }
+ ]
+}

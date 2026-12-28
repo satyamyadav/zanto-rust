@@ -17,6 +17,7 @@
   import { AMOUNT_HINT, amountText, parseAmount } from "./money";
   import More from "./More.svelte";
   import Rows from "./Rows.svelte";
+  import ScanCheck from "./ScanCheck.svelte";
   import Select from "./Select.svelte";
   import { steady } from "./steady";
   import { some, statementState, unchecked } from "./words";
@@ -32,6 +33,12 @@
   const waits = $derived(!!s && (held || unchecked(s)));
   const from = $derived(group ?? (held ? "statements" : waits ? "unchecked" : undefined));
   const money = (value: number, plus = false) => amount(value, s!.currency, { plus });
+
+  // A scan: a yes for every payment and both balances, then it can be added. Rust holds to that.
+  const scan = $derived(!!s?.scan && held);
+  const accounts = live(() => ipc.financeQuery("accounts"), "finance");
+  const card = $derived(accounts.data?.accounts.find((a) => a.id === s?.accountId)?.type === "credit");
+  const checked = $derived(scan && s!.check === "verified" && !!s!.openingOk && !!s!.closingOk && s!.rows.every((r) => r.ignored || r.confirmed));
 
   async function finish(accept: boolean) {
     const done = await tryAct("finish_statement", { id, accept }, (a) =>
@@ -81,7 +88,8 @@
     {#if s}
       <div use:steady class="flex flex-wrap items-center gap-2">
         {#if held}
-          {#if broken}<Button variant="outline" onclick={accept}>Add anyway…</Button>{:else}<Button onclick={() => finish(false)}>Add to my payments</Button>{/if}
+          {#if scan}<Button disabled={!checked} onclick={() => finish(false)}>Add to my payments</Button>
+          {:else if broken}<Button variant="outline" onclick={accept}>Add anyway…</Button>{:else}<Button onclick={() => finish(false)}>Add to my payments</Button>{/if}
           <Button variant="outline" onclick={() => edit(null, null)}>Add a missing first payment</Button>
           <Button variant="ghost" onclick={discard}>Discard statement…</Button>
         {:else}
@@ -107,6 +115,13 @@
   {#snippet loading()}<Rows count={8} />{/snippet}
   {#snippet children(s)}
     <div class="space-y-4">
+      {#if scan}
+        {#if s.check !== "verified" && s.rows.every((r) => r.ignored || r.confirmed) && s.openingOk && s.closingOk}
+          <Line warn>The balance doesn't add up: the start and all payments don't give the end. A payment may be missing or wrong. Compare them with the picture again.</Line>
+        {/if}
+        {#each s.notes as note (note)}<p class="px-1 break-words text-muted-foreground">{note}</p>{/each}
+        <ScanCheck {s} {money} {card} onedit={edit} onignore={ignore} />
+      {:else}
       {#if held}
         <div role="status" class={["space-y-1 rounded-xl px-4 py-3", "border", broken ? "border-warning/40 bg-warning-soft/40" : "border-success/40 bg-success-soft/40"]}>
           {#if !broken}
@@ -185,6 +200,7 @@
           </tbody>
         </table>
       </div>
+      {/if}
     </div>
   {/snippet}
 </Loaded>

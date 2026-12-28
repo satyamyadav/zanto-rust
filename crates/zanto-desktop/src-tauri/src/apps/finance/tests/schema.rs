@@ -174,7 +174,7 @@ fn rows(ds: &DataStore, query: &str) -> String {
 fn version_1_becomes_the_newest_one_with_the_same_balances() {
     let (_, ds, dir) = version_1();
     open(&ds).unwrap();
-    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "3");
+    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "4");
 
     // What today's code of version 1 showed for this data.
     let balances = ds.with_conn(|c| balances(c, "/ws", "2026-12-27")).unwrap();
@@ -279,7 +279,7 @@ fn the_updated_tables_are_those_of_a_new_database() {
     }
 }
 
-/// A database of version 2: the newest one without what version 3 added.
+/// A database of version 2: the newest one without what versions 3 and 4 added.
 fn version_2() -> (FinanceApp, DataStore, TempDir) {
     let (_, ds, dir) = version_1();
     open(&ds).unwrap();
@@ -291,6 +291,13 @@ fn version_2() -> (FinanceApp, DataStore, TempDir) {
         .execute_batch(
             "ALTER TABLE fin_statements DROP COLUMN notes_json;
              ALTER TABLE fin_statements DROP COLUMN is_doubtful;
+             ALTER TABLE fin_statements DROP COLUMN is_scan;
+             ALTER TABLE fin_statements DROP COLUMN opening_ok;
+             ALTER TABLE fin_statements DROP COLUMN closing_ok;
+             ALTER TABLE fin_statement_rows DROP COLUMN doubt;
+             ALTER TABLE fin_statement_rows DROP COLUMN confirmed;
+             ALTER TABLE fin_statement_rows DROP COLUMN place;
+             DROP TABLE fin_scan_pages;
              UPDATE fin_schema SET version = 2;
              INSERT INTO fin_operations (id, workspace, label, made_by, created_at) VALUES (1, '/ws', 'Imported savings-november.csv', 'user', 0);
              INSERT INTO fin_changes (operation_id, table_name, row_id, after_json)
@@ -317,7 +324,7 @@ fn a_held_statement_of_version_2_is_in_doubt_and_its_import_can_be_undone() {
         .as_str()
         .unwrap()
         .contains("older zanto"));
-    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "3");
+    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "4");
     assert_eq!(rows(&f.1, payments), before);
     assert_eq!(copies(&f.2).len(), 1);
     let doubtful = "SELECT id, is_doubtful, status FROM fin_statements ORDER BY id";
@@ -352,7 +359,7 @@ fn data_of_a_newer_zanto_is_refused_unchanged() {
     let (app, ds, dir) = version_1();
     open(&ds).unwrap();
     ds.with_conn(|c| {
-        c.execute_batch("UPDATE fin_schema SET version = 4; PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute_batch("UPDATE fin_schema SET version = 5; PRAGMA wal_checkpoint(TRUNCATE)")
     })
     .unwrap();
     drop(ds);

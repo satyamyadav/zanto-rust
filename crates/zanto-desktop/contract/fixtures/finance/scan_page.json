@@ -1,0 +1,11 @@
+{
+  "args": {
+    "id": 11,
+    "page": 1
+  },
+  "answer": {
+    "image": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22600%22%20height%3D%22800%22%3E%3Crect%20width%3D%22600%22%20height%3D%22800%22%20fill%3D%22%23f4f4f0%22/%3E%3Crect%20x%3D%2240%22%20y%3D%22155%22%20width%3D%22520%22%20height%3D%229%22%20fill%3D%22%23999%22/%3E%3Crect%20x%3D%2240%22%20y%3D%22195%22%20width%3D%22520%22%20height%3D%229%22%20fill%3D%22%23999%22/%3E%3Crect%20x%3D%2240%22%20y%3D%22235%22%20width%3D%22520%22%20height%3D%229%22%20fill%3D%22%23999%22/%3E%3Crect%20x%3D%2240%22%20y%3D%22275%22%20width%3D%22520%22%20height%3D%229%22%20fill%3D%22%23999%22/%3E%3C/svg%3E",
+    "width": 600,
+    "height": 800
+  }
+}

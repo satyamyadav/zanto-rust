@@ -520,7 +520,7 @@ test("each action can be undone and leaves everything as it was", async () => {
   const everything = () => Promise.all(questions.map(([n, args]) => financeQuery(n, args).catch((e) => e)));
   const before = await everything();
   const kiosk = (await one("corner kiosk")).id;
-  const examples: { [K in Exclude<keyof FinanceActions, "undo" | "reopen_account" | "delete_account" | "forget_layout">]: FinanceActions[K] } = {
+  const examples: { [K in Exclude<keyof FinanceActions, "undo" | "reopen_account" | "delete_account" | "forget_layout" | "confirm_statement_row" | "confirm_statement_balance">]: FinanceActions[K] } = {
     add_transaction: { accountId: 1, direction: "out", name: "Tea", amount: 2, date: TODAY },
     update_transaction: { id: kiosk, set: { name: "Kiosk", amount: 4 } },
     delete_transactions: { ids: [kiosk] },

@@ -670,3 +670,44 @@ test("a first payment by hand makes the account first", async ({ page }) => {
   await button(sheet, "Add").click();
   await expect(row(page, "Kiosk")).toContainText("−3.20");
 });
+
+test("a scanned statement needs a yes for every payment and both balances", async ({ page }) => {
+  await start(page);
+  await go(page, { kind: "import" });
+  await choose(page, "photographed.pdf");
+  await pickAccountOnly(page, "photographed.pdf");
+  await button(file(page, "photographed.pdf"), "Continue").click();
+  await expect(file(page, "photographed.pdf")).toContainText("A scan, to check");
+  await importButton(page).click();
+  await button(file(page, "photographed.pdf"), "Check it").click();
+
+  const add = page.getByRole("button", { name: "Add to my payments" });
+  const rows = page.getByRole("list", { name: "Scanned payments" });
+  await expect(page.getByRole("img", { name: "Page 1 of the scanned statement" })).toBeVisible();
+  await expect(page.locator("[data-frame]")).toBeVisible();
+  await expect(rows).toContainText("Read in two ways: 60.00 or 68.00");
+  await expect(add).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Add anyway…" })).toHaveCount(0);
+
+  // A correction is a yes to that payment.
+  await rows.getByRole("button", { name: /^Correct HARBOR DENTAL/ }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Amount (USD)").fill("50");
+  await button(sheet, "Save").click();
+  await expect(page.getByText("2 payments left to check")).toBeVisible();
+
+  await rows.getByRole("button", { name: /^Yes, GREEN BASKET/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(rows.getByRole("button", { name: /^Yes, STREET PIANO/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Every payment is checked")).toBeVisible();
+  await expect(add).toBeDisabled();
+
+  await button(page.getByRole("main"), "Yes, balance at the start is right").click();
+  await expect(add).toBeDisabled();
+  await page.getByRole("textbox", { name: "Balance at the end" }).fill("913.80");
+  await page.getByRole("textbox", { name: "Balance at the end" }).press("Enter");
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(toast(page)).toContainText("3 payments added");
+});

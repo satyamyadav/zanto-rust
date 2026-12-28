@@ -1,0 +1,108 @@
+{
+ "account_currency": "EUR",
+ "account_type": "checking",
+ "opening_cents": 4130000,
+ "closing_cents": 3863172,
+ "rows": [
+  {
+   "date": "2026-08-01",
+   "description": "MOONPIPE MOBILE",
+   "cents": -61581
+  },
+  {
+   "date": "2026-08-02",
+   "description": "ZORBLAT MARKET",
+   "cents": -13465
+  },
+  {
+   "date": "2026-08-04",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -28507
+  },
+  {
+   "date": "2026-08-06",
+   "description": "PRETENDLY FRESH",
+   "cents": -51144
+  },
+  {
+   "date": "2026-08-08",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -18288
+  },
+  {
+   "date": "2026-08-09",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 50118
+  },
+  {
+   "date": "2026-08-12",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -27553
+  },
+  {
+   "date": "2026-08-12",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -21921
+  },
+  {
+   "date": "2026-08-15",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -26940
+  },
+  {
+   "date": "2026-08-17",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -50329
+  },
+  {
+   "date": "2026-08-20",
+   "description": "NOODLEFROG BISTRO",
+   "cents": -54482
+  },
+  {
+   "date": "2026-08-21",
+   "description": "REFUND BUMBLEPAGE BOOKS",
+   "cents": 104034
+  },
+  {
+   "date": "2026-08-21",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -543
+  },
+  {
+   "date": "2026-08-23",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -8753
+  },
+  {
+   "date": "2026-08-24",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -63112
+  },
+  {
+   "date": "2026-08-24",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -63174
+  },
+  {
+   "date": "2026-08-25",
+   "description": "ZORBLAT MARKET",
+   "cents": -7571
+  },
+  {
+   "date": "2026-08-26",
+   "description": "ZORBLAT MARKET",
+   "cents": -46977
+  },
+  {
+   "date": "2026-08-27",
+   "description": "ZORBLAT MARKET",
+   "cents": -54996
+  },
+  {
+   "date": "2026-08-27",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 178356
+  }
+ ]
+}

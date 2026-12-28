@@ -14,6 +14,7 @@ import goalsFile from "../../../contract/fixtures/finance/goals.json" with { typ
 import reviewsFile from "../../../contract/fixtures/finance/reviews.json" with { type: "json" };
 import rulesFile from "../../../contract/fixtures/finance/rules.json" with { type: "json" };
 import settingsFile from "../../../contract/fixtures/finance/money_settings.json" with { type: "json" };
+import scanPageFile from "../../../contract/fixtures/finance/scan_page.json" with { type: "json" };
 import statementFile from "../../../contract/fixtures/finance/statement.json" with { type: "json" };
 import statementsFile from "../../../contract/fixtures/finance/statements.json" with { type: "json" };
 import subscriptionsFile from "../../../contract/fixtures/finance/subscriptions.json" with { type: "json" };
@@ -30,7 +31,7 @@ type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "tr
 type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
   anchor: { date: string; amount: number; typedToday: boolean } | null;
 };
-type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows"> & Partial<Pick<Statement, "notes">>;
+type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows"> & Partial<Pick<Statement, "notes" | "openingOk" | "closingOk">>;
 type State = {
   nextId: number;
   rows: Row[];
@@ -348,8 +349,9 @@ function shops(): Shop[] {
 }
 
 /** The same walk as `statement::check`. */
-function check(s: Pick<StoredStatement, "opening" | "closing" | "rows">): { check: Statement["check"]; break: Break | null } {
-  const rows = s.rows.filter((r) => !r.ignored);
+function check(s: Pick<StoredStatement, "opening" | "closing" | "rows" | "scan">): { check: Statement["check"]; break: Break | null } {
+  // A scan's balances beside the payments are read, not confirmed: only its ends count.
+  const rows = s.rows.filter((r) => !r.ignored).map((r) => (s.scan ? { ...r, balance: null } : r));
   const unknown = rows.findIndex((r) => r.direction === null);
   if (unknown >= 0) return { check: "held", break: { row: unknown, rowId: rows[unknown].id, line: rows[unknown].line, expected: null, printed: null } };
   if (s.opening === null || (s.closing === null && !rows.some((r) => r.balance !== null))) return { check: "unverified", break: null };
@@ -367,7 +369,7 @@ function check(s: Pick<StoredStatement, "opening" | "closing" | "rows">): { chec
 function statementInfo(s: StoredStatement): StatementInfo {
   const { name, currency } = account(s.accountId);
   const { id, file, accountId, start, end, status, checked } = s;
-  return { id, file, accountId, account: name, currency, start, end, status, checked, rowCount: s.rows.filter((r) => !r.ignored).length };
+  return { id, file, accountId, account: name, currency, start, end, status, checked, ...(s.scan && { scan: true as const }), rowCount: s.rows.filter((r) => !r.ignored).length };
 }
 
 /** Also in another file, or typed by hand: stays when the statement goes. */
@@ -380,7 +382,7 @@ function statement(id: number): Statement {
   // Statements from the fixtures have no printed balances, so what was found then still holds.
   const result = s.status === "held" ? check(s) : { check: s.status === "accepted" ? ("held" as const) : s.status, break: null };
   return {
-    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, notes: s.notes ?? [], rows: s.rows,
+    ...statementInfo(s), ...result, ...(s.scan && { openingOk: s.openingOk, closingOk: s.closingOk }), opening: s.opening, closing: s.closing, notes: s.notes ?? [], rows: s.rows,
     removal: s.status === "held" ? null : { removed: gone.length, edited: gone.filter((r) => r.edited).length, stay: mine.length - gone.length },
   };
 }
@@ -425,6 +427,8 @@ const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) 
       .sort((a, b) => Number(b.status === "held") - Number(a.status === "held") || b.end.localeCompare(a.end) || b.id - a.id),
   }),
   statement: ({ id }) => statement(id),
+  // A page with a grey line where each payment is.
+  scan_page: () => scanPageFile.answer,
   reviews: () => ({
     matches: state.matches.map((m) => ({ ...m, first: toTx(get(state.rows, m.first, "payment")), second: toTx(get(state.rows, m.second, "payment")) })),
     quality: quality(),
@@ -753,6 +757,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
     if (!s) throw `There is no statement row with the id ${id}.`;
     const r = heldStatement(s.id).rows.find((x) => x.id === id)!;
     Object.assign(r, fix);
+    if (s.scan && fix.amount !== undefined) r.confirmed = true;
     r.changed = (["date", "description", "amount", "direction"] as const).some((k) => r[k] !== r.printed[k]);
     return { statement: statement(s.id) };
   },
@@ -764,8 +769,22 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
     rows.splice(rows.findIndex((r) => r.id === after) + 1, 0, row);
     return { statement: statement(id) };
   },
+  confirm_statement_row({ id }) {
+    const s = state.statements.find((x) => x.rows.some((r) => r.id === id))!;
+    heldStatement(s.id).rows.find((r) => r.id === id)!.confirmed = true;
+    return { statement: statement(s.id) };
+  },
+  confirm_statement_balance({ id, which, amount }) {
+    const s = heldStatement(id);
+    s[which] = amount;
+    s[which === "opening" ? "openingOk" : "closingOk"] = true;
+    return { statement: statement(id) };
+  },
   finish_statement({ id, accept }) {
     const s = heldStatement(id);
+    if (s.scan && s.rows.some((r) => !r.ignored && !r.confirmed)) throw "Say yes to every payment first.";
+    if (s.scan && !(s.openingOk && s.closingOk)) throw "Confirm the balance at the start and at the end first.";
+    if (s.scan) accept = false;
     if (s.rows.some((r) => !r.ignored && r.direction === null)) throw "Some rows don't say if money came in or went out.";
     const result = check(s).check;
     if (result === "held" && !accept) throw "The balance doesn't add up yet.";
@@ -841,6 +860,7 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 // ── Files ────────────────────────────────────────────────────────────────────
 // The file name picks the case:
 //   scan, locked (password "secret")   refused
+//   photographed                       a scan: held until a yes for every payment and both balances
 //   unclear-years-only         only two of the three date orders are possible
 //   unclear, amounts, foreign, totals  a question: date order, two amount columns, another currency in the first row, a row like a total
 //   refunded, unsigned, thousands      a question: a row that was paid back, in or out, "640.000"
@@ -914,7 +934,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     ...(sameDay && !a.choices.afterBalance ? ["afterBalance" as const] : []),
   ];
   const head: ReadFile = {
-    problem: null, file: name, account: mine?.name ?? null, currency: mine?.currency ?? null,
+    problem: null, ...(name.includes("photographed") && { scan: true as const }), file: name, account: mine?.name ?? null, currency: mine?.currency ?? null,
     suggestedAccountId: known ? (state.accounts[0]?.id ?? null) : null,
     columns: ["Date", "Description", "Amount", amounts ? "Amount (AED)" : "Balance", foreign ? "Currency" : "Branch"],
     unusedColumns: foreign ? [] : [4],
@@ -971,11 +991,16 @@ export async function previewStatement(a: FileArgs): Promise<Preview> {
 
 export async function importStatement(a: FileArgs): Promise<ImportAnswer> {
   const { stored, ...answer } = read(a);
+  if (stored && a.path.includes("photographed")) {
+    stored.scan = true;
+    stored.rows = stored.rows.map((r, i) => ({ ...r, doubt: i === 1 ? "Read in two ways: 60.00 or 68.00" : "", confirmed: false, place: 0.2 + i / 20 }));
+    stored.openingOk = stored.closingOk = false;
+  }
   if (!stored) return structuredClone(answer.problem ? answer : { ...answer, imported: null }) as ImportAnswer;
   const { change, out } = recorded(`Imported ${stored.file}`, true, () => {
     const s = { ...stored, id: state.nextId++, rows: stored.rows.map((r) => ({ ...r, id: state.nextId++ })) };
     state.statements.push(s);
-    const { check: status } = check(s);
+    const status = s.scan ? "held" : check(s).check;
     return status === "held"
       ? { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0, sameEndAs: null }
       : file(s, status, a.choices.afterBalance?.map((position) => position + FIRST_LINE));

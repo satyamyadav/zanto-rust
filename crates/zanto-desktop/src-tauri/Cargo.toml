@@ -11,6 +11,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Only to read what the Swift compiler says about itself. Already part of the build.
+serde_json = "1"
 
 [dependencies]
 tauri = { version = "2", features = [] }

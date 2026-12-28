@@ -9,7 +9,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::path::Path;
 use zanto_core::store::copy_database;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 /// Money is whole numbers in the account currency's smallest unit. The other versions follow.
 const VERSION_1: &str = "
@@ -295,6 +295,41 @@ fn version_3() -> String {
     out
 }
 
+/// Scanned statements: their rows are confirmed one by one, beside a picture of the page.
+fn version_4() -> String {
+    let mut out = "UPDATE fin_schema SET version = 4;
+         ALTER TABLE fin_statements ADD COLUMN is_scan INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE fin_statements ADD COLUMN opening_ok INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE fin_statements ADD COLUMN closing_ok INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE fin_statement_rows ADD COLUMN doubt TEXT NOT NULL DEFAULT '';
+         ALTER TABLE fin_statement_rows ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE fin_statement_rows ADD COLUMN place REAL; -- from the top, 0 to 1
+         CREATE TABLE fin_scan_pages (
+             workspace TEXT NOT NULL, file_sha256 TEXT NOT NULL, page INTEGER NOT NULL,
+             width REAL NOT NULL, height REAL NOT NULL, jpeg TEXT NOT NULL, -- base64
+             PRIMARY KEY (workspace, file_sha256, page));"
+        .to_string();
+    // Undo compares whole rows, so what it keeps needs the new columns too.
+    for row in ["before_json", "after_json"] {
+        for (table, set) in [
+            (
+                "fin_statements",
+                "'$.is_scan', 0, '$.opening_ok', 0, '$.closing_ok', 0",
+            ),
+            (
+                "fin_statement_rows",
+                "'$.doubt', '', '$.confirmed', 0, '$.place', NULL",
+            ),
+        ] {
+            out += &format!(
+                "UPDATE fin_changes SET {row} = json_set({row}, {set})
+                 WHERE table_name = '{table}' AND {row} IS NOT NULL;"
+            );
+        }
+    }
+    out
+}
+
 /// `None`: there are no finance tables.
 fn version(c: &Connection) -> rusqlite::Result<Option<i64>> {
     let table = |name: &str| {
@@ -336,7 +371,7 @@ pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
     if version != Some(VERSION) {
         let copy = match version {
             Some(0) if has_old_data(c)? => Some("zanto-before-finance-v2"),
-            Some(1 | 2) => Some("before-update"),
+            Some(1..=3) => Some("before-update"),
             _ => None,
         };
         let copy = match copy {
@@ -365,8 +400,11 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
         }
     }
-    if from == Some(2) {
-        tx.execute_batch(&version_3())?;
+    if let Some(2 | 3) = from {
+        if from == Some(2) {
+            tx.execute_batch(&version_3())?;
+        }
+        tx.execute_batch(&version_4())?;
         return tx.commit();
     }
     if from != Some(1) {
@@ -374,6 +412,7 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
     }
     tx.execute_batch(VERSION_2)?;
     tx.execute_batch(&version_3())?;
+    tx.execute_batch(&version_4())?;
     // As if the user had chosen them, so that no rule changes them. Except card payments:
     // they would count as refunds then.
     tx.execute_batch(&format!(

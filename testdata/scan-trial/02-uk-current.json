@@ -1,0 +1,148 @@
+{
+ "account_currency": "GBP",
+ "account_type": "checking",
+ "opening_cents": 2220000,
+ "closing_cents": 1397629,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -24483
+  },
+  {
+   "date": "2026-05-02",
+   "description": "QUIMBLE GROCER",
+   "cents": -33003
+  },
+  {
+   "date": "2026-05-03",
+   "description": "REFUND BUMBLEPAGE BOOKS",
+   "cents": 171552
+  },
+  {
+   "date": "2026-05-03",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -20970
+  },
+  {
+   "date": "2026-05-06",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -58544
+  },
+  {
+   "date": "2026-05-06",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -36833
+  },
+  {
+   "date": "2026-05-07",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -1663
+  },
+  {
+   "date": "2026-05-09",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -9058
+  },
+  {
+   "date": "2026-05-10",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -33768
+  },
+  {
+   "date": "2026-05-12",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -58661
+  },
+  {
+   "date": "2026-05-13",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -48229
+  },
+  {
+   "date": "2026-05-14",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -51856
+  },
+  {
+   "date": "2026-05-17",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -56393
+  },
+  {
+   "date": "2026-05-19",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -49514
+  },
+  {
+   "date": "2026-05-20",
+   "description": "OTTERLY PET SUPPLIES",
+   "cents": -43020
+  },
+  {
+   "date": "2026-05-20",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -18391
+  },
+  {
+   "date": "2026-05-21",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -43464
+  },
+  {
+   "date": "2026-05-22",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -23088
+  },
+  {
+   "date": "2026-05-22",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -31990
+  },
+  {
+   "date": "2026-05-24",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -53491
+  },
+  {
+   "date": "2026-05-24",
+   "description": "GLUGALOT FUEL",
+   "cents": -57555
+  },
+  {
+   "date": "2026-05-26",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -50758
+  },
+  {
+   "date": "2026-05-26",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -19976
+  },
+  {
+   "date": "2026-05-27",
+   "description": "OTTERLY PET SUPPLIES",
+   "cents": -20537
+  },
+  {
+   "date": "2026-05-28",
+   "description": "PRETENDLY FRESH",
+   "cents": -33647
+  },
+  {
+   "date": "2026-05-28",
+   "description": "ZORBLAT MARKET",
+   "cents": -51498
+  },
+  {
+   "date": "2026-05-28",
+   "description": "FIZZWOCK CAFE",
+   "cents": -59583
+  },
+  {
+   "date": "2026-05-28",
+   "description": "QUIMBLE GROCER",
+   "cents": -3950
+  }
+ ]
+}

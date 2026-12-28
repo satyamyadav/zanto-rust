@@ -19,6 +19,9 @@ Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/`, `blind5/` and `
   in sections are in that order. A file with a mistake (`FAULT`) may have any outcome but `checked`.
 - `blind5/`: the same by a fifth tester. Only the form was changed, as in `blind4/`. A PDF's name may go on, since the tester
   took its first line, and the columns are given where a file doesn't name them in English.
+- `scan-trial/`: ten statements to print and scan, with the expected result beside each, from `scripts/make-scan-trial.py`.
+- `scans/`: the same ten made to look scanned, from `scripts/make-scans.swift`. Score them with
+  `cargo test -p zanto-desktop the_ten_scans -- --ignored --nocapture`.
 - `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 

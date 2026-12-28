@@ -188,6 +188,8 @@ export type StatementInfo = {
   /** "I checked these rows." */
   checked: boolean;
   rowCount: number;
+  /** Typed in by text recognition: every payment is confirmed before it counts. */
+  scan?: true;
 };
 export type PrintedRow = { date: string; description: string; amount: number; direction: Direction | null };
 export type StatementRow = PrintedRow & {
@@ -199,6 +201,11 @@ export type StatementRow = PrintedRow & {
   changed: boolean;
   balance: number | null;
   printed: PrintedRow;
+  /** Scans only: why it needs a second look ("" if nothing does), the user's yes, and how far
+   * down its page it is, 0 to 1. */
+  doubt?: string;
+  confirmed?: boolean;
+  place?: number | null;
 };
 /** Where the balance stops adding up. No row: the closing balance doesn't fit.
  * `expected` is null if the row doesn't say whether money came in or went out. */
@@ -211,6 +218,9 @@ export type Statement = StatementInfo & {
   /** What the reading of the file said, as in `ReadFile`. */
   notes: string[];
   rows: StatementRow[];
+  /** Scans only: the user's yes to each balance. */
+  openingOk?: boolean;
+  closingOk?: boolean;
   /** What `remove_statement` would do. null: held, nothing is counted yet. */
   removal: { removed: number; edited: number; stay: number } | null;
 };
@@ -261,6 +271,8 @@ export type Choices = {
 export type Problem = { problem: { code: string; text: string } };
 export type ReadFile = {
   problem: null;
+  /** The file holds only pictures and was read by text recognition. */
+  scan?: true;
   file: string;
   account: string | null;
   currency: string | null;
@@ -365,6 +377,8 @@ export type FinanceQueries = {
   /** Held ones first, then the newest. */
   statements: { args: None; answer: { statements: StatementInfo[] } };
   statement: { args: { id: number }; answer: Statement };
+  /** The straightened page of a scan, as a data URL. */
+  scan_page: { args: { id: number; page: number }; answer: { image: string; width: number; height: number } };
   reviews: { args: None; answer: { matches: Match[]; quality: Quality } };
   /** The 50 newest. */
   changes: { args: None; answer: { changes: Change[] } };
@@ -426,6 +440,8 @@ export type FinanceActions = {
   add_statement_row: Id & { after: number | null } & RowFields;
   finish_statement: Id & { accept: boolean };
   discard_statement: Id;
+  confirm_statement_row: Id;
+  confirm_statement_balance: Id & { which: "opening" | "closing"; amount: number };
   confirm_matches: Ids;
   reject_matches: Ids;
   undo: Ids;
@@ -450,6 +466,8 @@ export type FinanceAnswers = {
   save_rule: { id: number; older: number };
   fix_statement_row: { statement: Statement };
   add_statement_row: { statement: Statement };
+  confirm_statement_row: { statement: Statement };
+  confirm_statement_balance: { statement: Statement };
   finish_statement: Omit<Imported, "change">;
   /** Later changes that must be undone too. If there are any, nothing was undone. */
   undo: { blockedBy: Change[] };
@@ -773,6 +791,8 @@ export const ipc = {
   financeAction: <K extends keyof FinanceActions>(name: K, args: FinanceActions[K]) =>
     invoke<ActionAnswer<K>>("finance_action", { name, args }),
   financeExport: (filter: TxFilter) => invoke<{ path: string } | null>("finance_export", { filter }),
+  /** Stops reading scanned files, at the next page. */
+  cancelScan: () => invoke<null>("cancel_scan"),
   // The password is used once and never stored. `balances`: typed from the paper statement.
   previewStatement: (...[path, accountId, choices, password, balances]: StatementArgs) =>
     invoke<Preview>("preview_statement", { path, accountId, choices, password, balances }),

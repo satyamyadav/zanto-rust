@@ -75,6 +75,9 @@ Except for `public/`, `blind/`, `blind2/`, `blind3/`, `blind4/`, `blind5/` and `
   in sections are in that order. A file with a mistake (`FAULT`) may have any outcome but `checked`.
 - `blind5/`: the same by a fifth tester. Only the form was changed, as in `blind4/`. A PDF's name may go on, since the tester
   took its first line, and the columns are given where a file doesn't name them in English.
+- `scan-trial/`: ten statements to print and scan, with the expected result beside each, from `scripts/make-scan-trial.py`.
+- `scans/`: the same ten made to look scanned, from `scripts/make-scans.swift`. Score them with
+  `cargo test -p zanto-desktop the_ten_scans -- --ignored --nocapture`.
 - `cases/`: small files from a review, each for one way in which a file was read wrongly.
 - `expected/`: for each file, what a correct reader finds (`<file name>.json`).
 
@@ -301,7 +304,8 @@ def pdf_lock(password, file_id):
 def make_pdf(pages, password=None, scanned=False):
     """Pages of (x, y from the top, text). Text that starts with ">" ends at x.
     `scanned`: each page is a picture, with the text invisible on top of it."""
-    widths = {**dict.fromkeys("0123456789", 5.56), ",": 2.78, ".": 2.78, " ": 2.78, "-": 3.33, "C": 7.22, "R": 7.22, "D": 7.22, "r": 3.33}
+    widths = {**dict.fromkeys("0123456789", 5.56), ",": 2.78, ".": 2.78, " ": 2.78, "-": 3.33, "C": 7.22, "R": 7.22, "D": 7.22, "r": 3.33,
+              "A": 6.67, "B": 6.67, "M": 8.33, "N": 7.22, "O": 7.78, "P": 6.67, "a": 5.56, "c": 5.0, "e": 5.56, "i": 2.22, "l": 2.22, "m": 8.33, "n": 5.56, "o": 5.56, "t": 2.78, "u": 5.56, "y": 5.0}
     file_id = hashlib.md5(b"testdata").digest()
     key, lock = pdf_lock(password, file_id) if password else (None, None)
     objects = [b"<</Type/Catalog/Pages 2 0 R>>",
