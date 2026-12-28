@@ -783,6 +783,8 @@ impl<'a> Run<'a> {
         let output = usage.as_ref().and_then(|u| count(u.completion_tokens));
         self.usage.estimated |= input.is_none() || output.is_none();
         self.usage.input_tokens += input.unwrap_or(sent as u32);
+        let used = u64::from(input.unwrap_or(sent as u32));
+        self.usage.context = (used * 100 / self.model.window.max(1) as u64).min(100) as u8;
         self.usage.output_tokens += output.unwrap_or(estimate(&said.text) as u32);
     }
 

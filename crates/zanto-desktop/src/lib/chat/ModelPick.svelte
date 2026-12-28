@@ -5,6 +5,7 @@
   import { assistant, providerName, where } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
   import { chats } from "$lib/stores/chats.svelte";
+  import { live } from "$lib/stores/live.svelte";
   import { say } from "$lib/stores/toast.svelte";
 
   /** The model of this chat. */
@@ -21,6 +22,7 @@
       providers.map((p) => ipc.listModels(p).then((a) => a.models.map((m) => ({ provider: p, name: m.name })), () => [])),
     ).then((lists) => (found = lists.flat()));
   });
+  const settings = live(ipc.getSettings, "settings");
   async function choose(provider: Provider, model: string) {
     try {
       chat.info = await ipc.updateChat(chat.id, { provider, model });
@@ -40,6 +42,9 @@
     {/snippet}
   </Menu.Trigger>
   <Menu.Content align="end" class="max-h-72 w-auto min-w-52">
+    {#if settings.data?.showContext && chat.context !== null}
+      <p class="px-2 py-1 text-xs text-muted-foreground">Context {chat.context} % full</p>
+    {/if}
     {#each found ?? [] as m (`${m.provider} ${m.name}`)}
       <Menu.Item onSelect={() => choose(m.provider, m.name)}>
         <span class="flex-1">{m.name}{m.name === model && m.provider === provider ? " ✓" : ""}</span>

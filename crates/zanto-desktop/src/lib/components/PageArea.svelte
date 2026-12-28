@@ -17,6 +17,7 @@
   import Import from "$lib/finance/Import.svelte";
   import Categories from "$lib/finance/Categories.svelte";
   import FirstStart from "$lib/finance/FirstStart.svelte";
+  import CardBeside from "$lib/pages/CardBeside.svelte";
   import Library from "$lib/pages/Library.svelte";
   import Settings from "$lib/pages/settings/Settings.svelte";
   import Setup from "$lib/pages/Setup.svelte";
@@ -35,6 +36,7 @@
     budgets: Budgets,
     import: Import,
     categories: Categories,
+    card: CardBeside,
     library: Library,
     settings: Settings,
     setup: Setup,

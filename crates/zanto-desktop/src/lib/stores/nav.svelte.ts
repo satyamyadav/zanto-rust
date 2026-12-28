@@ -1,6 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
-import type { TxFilter } from "$lib/ipc";
+import type { Block, TxFilter } from "$lib/ipc";
 
 /** The pages that can also be open beside a chat. */
 export type FinancePage =
@@ -12,9 +12,13 @@ export type FinancePage =
   | { kind: "import"; statementId?: number; tab?: "todo" | "imported"; group?: "statements" | "balances" | "pairs" | "unchecked" }
   | { kind: "categories"; section?: "shops" };
 
+/** A card of a chat, beside it. */
+export type CardPage = { kind: "card"; chatId: string; block: Block };
+
 /** Everything that can be open in the main area. */
 export type Page =
   | FinancePage
+  | CardPage
   | { kind: "library"; itemId?: number }
   | { kind: "settings"; section?: string }
   /** Turning on the assistant. */
@@ -92,17 +96,19 @@ export class Place {
   }
 }
 
-/** A finance page beside a chat. What can't be shown there opens in the main area. */
+const fitsBeside = (page: Page): page is FinancePage | CardPage => page.kind === "card" || isFinance(page);
+
+/** A finance page or a card beside a chat. What can't be shown there opens in the main area. */
 class Side extends Place {
-  constructor(page: FinancePage) {
+  constructor(page: FinancePage | CardPage) {
     super("side", page);
   }
   go(page: Page) {
-    if (isFinance(page)) super.go(page);
+    if (fitsBeside(page)) super.go(page);
     else nav.go(page);
   }
   replace(page: Page) {
-    if (isFinance(page)) super.replace(page);
+    if (fitsBeside(page)) super.replace(page);
     else nav.go(page);
   }
 }
@@ -119,7 +125,7 @@ class Main extends Place {
     return this.page.kind === "chat" ? this.#sides.get(this.page.chatId) : undefined;
   }
   /** If this chat isn't open, the page waits with it. */
-  openSide(chatId: string | null, page: FinancePage) {
+  openSide(chatId: string | null, page: FinancePage | CardPage) {
     const side = this.#sides.get(chatId);
     if (side) side.go(page);
     else this.#sides.set(chatId, new Side(page));

@@ -86,7 +86,9 @@
         {#if covers}Previous page{:else}<ArrowLeft />{/if}
       </Button>
     {/if}
-    <Button variant="ghost" size="sm" class="ml-auto" onclick={() => nav.go(side.page)}>Open as page</Button>
+    <!-- A card stays with its chat. -->
+    {#if side.page.kind !== "card"}<Button variant="ghost" size="sm" class="ml-auto" onclick={() => nav.go(side.page)}>Open as page</Button>
+    {:else}<span class="ml-auto"></span>{/if}
     {#if !covers}<Button variant="ghost" size="icon-sm" aria-label="Close the side panel" title="Close" onclick={close}><X /></Button>{/if}
   </div>
   <div class="min-h-0 flex-1">

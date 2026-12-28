@@ -146,6 +146,7 @@ async fn an_answer_with_steps_is_shown_and_saved() {
         (TurnEnd::Done, "It was 42.")
     );
     assert!(result.usage.estimated && result.usage.input_tokens > 0);
+    assert!((1..=100).contains(&result.usage.context));
     assert_eq!(
         *chat.heard.0.lock().unwrap(),
         [

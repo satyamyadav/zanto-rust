@@ -3,6 +3,7 @@
 //   not running, bad key, no credit, busy, offline, too long, timeout: that error, half-way
 //   slow       a long text, for Stop
 //   table      a card made by the assistant
+//   aside      a text card marked to open beside the chat
 //   file, site, command, delete: that question
 //   form       a form in place of the ask box; "inline form": a card in the answer
 //   two questions: two of them, one after the other
@@ -136,7 +137,7 @@ class Turn {
     stops.delete(this.chat.info.id);
     this.chat.info.state = state === "failed" ? "failed" : "idle";
     this.chat.info.updatedAt = Math.floor(Date.now() / 1000);
-    const usage = { inputTokens: 900, outputTokens: 60, estimated: false };
+    const usage = { inputTokens: 900, outputTokens: 60, estimated: false, context: 43 };
     this.emit({ type: "turn_ended", state, usage, ...(error && { error }) });
     changed();
   }
@@ -215,6 +216,12 @@ function script(text: string): (turn: Turn) => Promise<void> {
   if (has("form")) return question({ kind: "form", title: "Which payments?", fields: FIELDS, place: has("inline") ? "inline" : "box" });
   const asks = Object.keys(QUESTIONS).find(has);
   if (asks) return question(QUESTIONS[asks]);
+  if (has("aside")) {
+    return async (turn) => {
+      await turn.card({ kind: "text", title: "Letter", origin: "assistant", hasFinance: false, side: true, data: "Dear landlord" });
+      await turn.text("Here it is.");
+    };
+  }
   if (has("table")) {
     return async (turn) => {
       await turn.tool("show", { kind: "table", title: "Trips" }, async () => {

@@ -25,6 +25,8 @@ export class Chat {
   /** The parts of the answer that is running. */
   live = $state<Msg[]>([]);
   running = $state(false);
+  /** Percent of the window, from the last answer since zanto was opened. */
+  context = $state<number | null>(null);
   queue = $state<Waiting[]>([]);
   /** After Stop or an error, waiting messages stay until "Send now". */
   paused = $state(false);
@@ -131,7 +133,10 @@ export class Chat {
       this.running = true;
       return;
     }
-    if (event.type === "turn_ended") return void this.#end(event.state);
+    if (event.type === "turn_ended") {
+      this.context = event.usage.context;
+      return void this.#end(event.state);
+    }
     this.running = true;
     let part = this.live.at(-1);
     // A new part begins with text after steps.
@@ -145,7 +150,10 @@ export class Chat {
     else if (event.type === "turn_tool_done") {
       const tool = this.live.flatMap((m) => m.tools).find((t) => t.id === event.id);
       if (tool) Object.assign(tool, { ok: event.ok, text: event.text });
-    } else if (event.type === "turn_block") part.blocks.push(event.block);
+    } else if (event.type === "turn_block") {
+      part.blocks.push(event.block);
+      if (event.block.side) nav.openSide(this.id, { kind: "card", chatId: this.id, block: event.block });
+    }
     else if (event.type === "turn_notice") part.notices.push({ kind: event.kind, text: event.text });
     else if (event.type === "turn_next_steps") part.nextSteps = event.steps;
   }

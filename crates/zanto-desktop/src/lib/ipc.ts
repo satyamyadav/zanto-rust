@@ -614,7 +614,8 @@ export type ChatInfo = {
   skill: string | null;
   sawFinance: boolean;
 };
-export type Usage = { inputTokens: number; outputTokens: number; estimated: boolean };
+/** `context`: how full the model's window was with the last request, in percent. */
+export type Usage = { inputTokens: number; outputTokens: number; estimated: boolean; context: number };
 
 export type TurnEvent = { chatId: string; turnId: string } & (
   | { type: "turn_started" }
@@ -885,6 +886,8 @@ export const ipc = {
   readPicture: (from: { fileId: number } | { path: string }) => invoke<Picture>("read_picture", from),
   savePicture: (picture: Picture) => invoke<{ fileId: number }>("save_picture", picture),
 
+  /** For "@": files in the allowed folders whose name holds `typed`, as full paths. At most 20. */
+  listFiles: (typed: string) => invoke<string[]>("list_files", { typed }),
   openPath: (path: string) => invoke<null>("open_path", { path }),
   whichExist: (paths: string[]) => invoke<string[]>("which_exist", { paths }),
   loadRemoteImage: (url: string, from: { chatId?: string; libraryId?: number }) =>

@@ -15,6 +15,7 @@ async function open(page: Page, set: object = {}) {
 test("a picked file goes with the message; a statement waits for a choice", async ({ page }) => {
   await open(page, { __mockFiles: ["/mock/notes.txt", "/mock/statement.csv"] });
   await button(page, "Attach a file").click();
+  await page.getByRole("menuitem", { name: "Attach a file…" }).click();
   await box(page).fill("read these");
   await expect(button(page, "Send")).toBeDisabled();
   await box(page).press("Enter");
