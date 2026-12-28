@@ -1,12 +1,13 @@
 <script lang="ts">
-  // A question of the assistant: in place of the ask box, or for a form also in the answer.
+  // A question of the assistant: above the ask box, or for a form also in the answer.
   import { onMount, untrack } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import { ipc, type AskAnswer, type ChatQuestion } from "$lib/ipc";
   import { draft, clearDraft } from "$lib/stores/drafts.svelte";
   import { announce, say } from "$lib/stores/toast.svelte";
 
-  let { ask, inline = false }: { ask: ChatQuestion; inline?: boolean } = $props();
+  /** `over`: over the whole window, not part of a chat. */
+  let { ask, inline = false, over = false }: { ask: ChatQuestion; inline?: boolean; over?: boolean } = $props();
 
   // One question, one component: the caller uses `{#key ask.id}`.
   const q = untrack(() => ask);
@@ -58,7 +59,7 @@
       e.preventDefault();
       e.stopPropagation();
       void answer("no");
-    } else if (e.key === "Tab" && !inline) {
+    } else if (e.key === "Tab" && over) {
       const all = [...box.querySelectorAll<HTMLElement>("button, input, select, summary")];
       const [from, to] = e.shiftKey ? [all[0], all.at(-1)] : [all.at(-1), all[0]];
       if (document.activeElement === from) {
@@ -67,11 +68,11 @@
       }
     }
   }
-  // Read before this component takes the place of the ask box.
   const typing = !!document.activeElement?.matches("textarea, input");
   onMount(() => {
     announce(`zanto asks: ${title}`);
-    if (inline) return;
+    // In a chat the cursor stays with whoever is writing: Enter there only adds to the list.
+    if (inline || (typing && !over)) return;
     // Whoever was typing doesn't answer by accident with the next Enter.
     (typing ? box : box.querySelector<HTMLElement>(q.kind === "form" ? "input, select" : "[data-safe]"))?.focus();
   });

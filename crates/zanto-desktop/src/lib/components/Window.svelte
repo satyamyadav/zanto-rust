@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { ipc } from "$lib/ipc";
   import { live } from "$lib/stores/live.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import { undoLast } from "$lib/stores/toast.svelte";
+  import { Button } from "$lib/components/ui/button";
   import LeftMenu, { MENU } from "./LeftMenu.svelte";
   import ErrorState from "./ErrorState.svelte";
   import Loading from "./Loading.svelte";
   import ScreenQuestion from "$lib/chat/ScreenQuestion.svelte";
   import PageArea from "./PageArea.svelte";
-  import SidePanel, { BOTH } from "./SidePanel.svelte";
+  import ChatColumn from "./ChatColumn.svelte";
   import Notice from "$lib/pages/settings/Notice.svelte";
   import Trouble from "$lib/pages/settings/Trouble.svelte";
 
@@ -36,9 +37,12 @@
     localStorage.setItem(FOLDED, folded ? "1" : "0");
   }
 
-  // ── Beside a chat ──
+  // ── The two columns ──
+  const BOTH = 900;
   let room = $state(0);
-  const covers = $derived(room < BOTH);
+  $effect.pre(() => {
+    if (room) nav.narrow = room < BOTH;
+  });
 
   // ── Keys ──
   const mac = /Mac/.test(navigator.platform);
@@ -49,9 +53,7 @@
     // A dialog has to be answered first.
     if (document.querySelector("[role=dialog]")) return;
     const typing = (e.target as Element).closest?.("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]");
-    // On the page the user is in, else on the first that has one.
-    const inside = document.activeElement?.closest("aside") ?? document;
-    const search = inside.querySelector<HTMLInputElement>("[data-area] input[type=search]");
+    const search = document.querySelector<HTMLInputElement>("main[data-area] input[type=search]");
     const page = MENU[Number(e.key) - 1];
     if (page) nav.go({ kind: page.kind });
     else if (e.key === ",") nav.go({ kind: "settings" });
@@ -60,8 +62,9 @@
     else if (e.key === "]") nav.forward();
     else if (e.key === "f" && search) {
       // In a low window it is scrolled away.
+      nav.show("page");
       search.closest("[data-area]")!.scrollTop = 0;
-      search.select();
+      void tick().then(() => search.select());
     }
     else if (e.key === "z" && !typing) undoLast();
     else return;
@@ -75,13 +78,22 @@
 <div class="flex h-screen bg-background text-sm text-foreground">
   {#if ready && start.data}
     <LeftMenu {folded} attention={start.data.settings !== "ok"} onfold={fold} />
-    <div class="relative flex min-w-0 flex-1" bind:clientWidth={room}>
-      <div class="flex min-w-0 flex-1" inert={!!nav.side && covers}>
-        <PageArea place={nav}>
-          {#snippet above()}<div class="*:first:mt-6"><Notice start={start.data!} /></div>{/snippet}
-        </PageArea>
+    <div class="flex min-w-0 flex-1 flex-col" bind:clientWidth={room}>
+      {#if nav.narrow && nav.hasChat}
+        <div role="group" aria-label="Show" class="flex justify-center gap-1 border-b p-1">
+          {#each [["chat", "Chat"], ["page", "Page"]] as const as [column, name]}
+            <Button variant={nav.view === column ? "secondary" : "ghost"} size="sm" aria-pressed={nav.view === column} onclick={() => nav.show(column)}>{name}</Button>
+          {/each}
+        </div>
+      {/if}
+      <div class="relative flex min-h-0 flex-1">
+        {#if nav.hasChat}<ChatColumn {room} />{/if}
+        <div data-column="page" class={["flex min-h-0 min-w-0 flex-1 flex-col", !nav.shows("page") && "invisible absolute inset-0 **:transition-none!"]}>
+          <PageArea place={nav}>
+            {#snippet above()}<div class="*:first:mt-6"><Notice start={start.data!} /></div>{/snippet}
+          </PageArea>
+        </div>
       </div>
-      {#if nav.side}<SidePanel side={nav.side} {room} {covers} />{/if}
     </div>
   {:else}
     <main class="m-auto w-full max-w-lg p-6">

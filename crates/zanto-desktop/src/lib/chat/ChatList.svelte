@@ -57,7 +57,7 @@
     });
   }
   const leave = (id: string) => {
-    if (nav.page.kind === "chat" && nav.page.chatId === id) nav.replace({ kind: "chat", chatId: null });
+    if (nav.chatId === id) nav.replace({ kind: "chat", chatId: null });
   };
   const archive = (c: ChatInfo) =>
     act(async () => {
@@ -103,7 +103,7 @@
       {#each groups as [name, list] (name)}
         <li role="presentation" class="px-2.5 pt-2 text-xs text-muted-foreground" aria-hidden="true">{name}</li>
         {#each list as c (c.id)}
-          {@const open = nav.page.kind === "chat" && nav.page.chatId === c.id}
+          {@const open = nav.chatId === c.id}
           {@const note = mark(c)}
           <li class={["group flex items-center rounded-md", open ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/50"]}>
             {#if renaming?.id === c.id}
@@ -124,7 +124,7 @@
               <button
                 type="button"
                 class={["flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", open && "font-medium"]}
-                aria-current={open ? "page" : undefined}
+                aria-current={open ? "true" : undefined}
                 title={c.title}
                 onclick={() => nav.go({ kind: "chat", chatId: c.id })}
                 oncontextmenu={(e) => {

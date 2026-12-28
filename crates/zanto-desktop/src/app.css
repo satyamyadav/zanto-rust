@@ -48,6 +48,9 @@
   --input: oklch(0.63 0.01 264);
   --ring: oklch(0.52 0.19 278);
 
+  /* The chat column, so that it can be told from the app column. */
+  --chat: oklch(0.955 0.008 264);
+
   --sidebar: oklch(0.975 0.003 264);
   --sidebar-foreground: oklch(0.21 0.02 266);
   --sidebar-primary: oklch(0.52 0.19 278);
@@ -92,6 +95,8 @@
   --border: oklch(0.3 0.02 266);
   --input: oklch(0.56 0.02 266);
   --ring: oklch(0.68 0.2 278);
+
+  --chat: oklch(0.165 0.02 266);
 
   --sidebar: oklch(0.225 0.023 266);
   --sidebar-foreground: oklch(0.96 0.014 270);
@@ -170,6 +175,10 @@ html[data-density="relaxed"] { font-size: 17.5px; }
     font-family: var(--font-sans);
     font-feature-settings: "cv05", "ss01";
     -webkit-font-smoothing: antialiased;
+  }
+  /* Everything in the column takes its background from here. */
+  [data-column="chat"] {
+    --background: var(--chat);
   }
   /* Display face carries headings, the brand mark, and KPI numerals. */
   h1, h2, h3, .font-display {

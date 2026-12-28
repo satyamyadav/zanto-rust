@@ -6,7 +6,8 @@ import { chats } from "./chats.svelte";
 import { nav, type FinancePage } from "./nav.svelte";
 import { say } from "./toast.svelte";
 
-export type Waiting = { text: string; attachments: Attachment[] };
+/** `lookingAt`: the page beside the chat when it was written. */
+export type Waiting = { text: string; attachments: Attachment[]; lookingAt?: object | null };
 
 const message = (set: Partial<Msg>): Msg => ({
   id: 0, role: "assistant", text: "", broken: false, turnId: null, state: "done", error: null, attachments: [],
@@ -73,9 +74,9 @@ export class Chat {
   sent(text: string, attachments: Attachment[]) {
     this.messages = [...this.messages, message({ id: --made, role: "user", text, attachments })];
   }
-  async send(text: string, attachments: Attachment[] = []) {
+  async send(text: string, attachments: Attachment[] = [], lookingAt = nav.lookingAt()) {
     if (this.running) {
-      this.queue.push({ text, attachments });
+      this.queue.push({ text, attachments, lookingAt });
       return true;
     }
     this.running = true;
@@ -88,7 +89,7 @@ export class Chat {
       if (this.info?.archived) this.info = await ipc.updateChat(this.id, { archived: false });
       this.sent(text, attachments);
       own = made;
-      await ipc.sendMessage(this.id, text, attachments);
+      await ipc.sendMessage(this.id, text, attachments, lookingAt);
       return true;
     } catch (e) {
       this.running = false;
@@ -100,7 +101,7 @@ export class Chat {
   sendWaiting() {
     this.paused = false;
     const next = this.queue.shift();
-    if (next) void this.send(next.text, next.attachments);
+    if (next) void this.send(next.text, next.attachments, next.lookingAt);
   }
   async stop() {
     this.paused = this.queue.length > 0;
@@ -152,14 +153,14 @@ export class Chat {
       if (tool) Object.assign(tool, { ok: event.ok, text: event.text });
     } else if (event.type === "turn_block") {
       part.blocks.push(event.block);
-      if (event.block.side) nav.openSide(this.id, { kind: "card", chatId: this.id, block: event.block });
+      if (event.block.side) nav.openBeside(this.id, { kind: "card", chatId: this.id, block: event.block });
     }
     else if (event.type === "turn_notice") part.notices.push({ kind: event.kind, text: event.text });
     else if (event.type === "turn_next_steps") part.nextSteps = event.steps;
   }
   async #end(state: Msg["state"]) {
     this.ends++;
-    if (!(nav.page.kind === "chat" && nav.page.chatId === this.id)) chats.unseen.add(this.id);
+    if (!(nav.chatId === this.id && nav.shows("chat"))) chats.unseen.add(this.id);
     await this.load();
     this.live = [];
     this.#whole = false;
@@ -220,6 +221,6 @@ const ready = Promise.all([
   ipc.onAskClosed((id) => (asks.list = asks.list.filter((a) => a.id !== id))),
   ipc.onOpenPage(async (link) => {
     const page = await toPage(link);
-    if (page) nav.openSide(link.chatId, page);
+    if (page) nav.openBeside(link.chatId, page);
   }),
 ]);

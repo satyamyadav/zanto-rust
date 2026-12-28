@@ -65,8 +65,8 @@
     {#if part.tools.length || part.thinking}<WorkSteps {part} />{/if}
     {#each part.blocks as block}
       {@const page = pageOf(block)}
-      <!-- "Open": the finance page with all of it, or the card itself. -->
-      <Card {block} chatId={chat.id} {markdown} onopen={() => nav.openSide(chat.id, page ?? { kind: "card", chatId: chat.id, block })} />
+      <!-- "Open": beside the chat, the finance page with all of it, or the card itself. -->
+      <Card {block} chatId={chat.id} {markdown} onopen={() => nav.openBeside(chat.id, page ?? { kind: "card", chatId: chat.id, block })} />
     {/each}
     {#each part.tools as t (t.id)}
       {@const line = answered(t)}

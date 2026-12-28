@@ -19,7 +19,7 @@
   /** The button is gone afterwards, so the focus goes to the page. */
   async function undo() {
     await undoLast();
-    if (document.activeElement === document.body) document.querySelector("h1")?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
   }
 </script>
 
@@ -28,7 +28,7 @@
   <div
     role="group"
     aria-label="Last change"
-    class="fixed bottom-[calc(max(var(--page-bar,0px),var(--side-bar,0px))+var(--ask-bar,0px)+1.25rem)] left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm shadow-lg"
+    class="fixed bottom-[calc(max(var(--page-bar,0px),var(--chat-bar,0px))+1.25rem)] left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm shadow-lg"
     onmousemove={() => (mouse = true)}
     onmouseleave={() => (mouse = false)}
     onfocusin={() => (focus = true)}

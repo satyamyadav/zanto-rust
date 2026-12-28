@@ -1,10 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { load } from "./app";
-import { button, start } from "./finance";
+import { button, chatColumn, start } from "./finance";
 
 const ON = { assistant: { on: true, provider: "ollama", model: "mock-small" } };
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-const main = (page: Page) => page.locator("main");
 const menu = (page: Page) => page.getByRole("navigation", { name: "Main menu" });
 
 async function open(page: Page, set: object = {}) {
@@ -22,8 +21,8 @@ test("a picked file goes with the message; a statement waits for a choice", asyn
   await expect(box(page)).toHaveValue("read these");
   await button(page, "Let the assistant read it").click();
   await button(page, "Send").click();
-  await expect(main(page)).toContainText("notes.txt");
-  await expect(main(page)).toContainText("statement.csv");
+  await expect(chatColumn(page)).toContainText("notes.txt");
+  await expect(chatColumn(page)).toContainText("statement.csv");
   await expect(button(page, "Remove notes.txt")).toHaveCount(0);
 });
 
@@ -50,7 +49,7 @@ test('"/" chooses a skill, and with no match Enter sends', async ({ page }) => {
   await box(page).fill("/usr/bin");
   await expect(page.getByRole("listbox", { name: "Skills" })).toHaveCount(0);
   await box(page).press("Enter");
-  await expect(main(page)).toContainText("/usr/bin");
+  await expect(chatColumn(page)).toContainText("/usr/bin");
 });
 
 test('"Hide amounts" also hides them in the cards of zanto', async ({ page }) => {
