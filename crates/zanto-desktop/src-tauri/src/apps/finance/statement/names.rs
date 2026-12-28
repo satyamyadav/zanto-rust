@@ -288,17 +288,22 @@ pub(super) fn owners(
             && line(i).page != line(last).page
             && (is_named || column(last, left(i)).is_some())
     });
-    // "Closing balance" right below a payment, in line with its name and without an amount.
+    // "Closing balance" or "New Balance Store" beside a payment, in line with its name and without
+    // an amount.
     let is_label = |k: usize| {
-        let at = raws[k].at;
-        let mut below = (at + 1..lines.len()).skip_while(|i| matches!(kinds[*i], Kind::Text));
-        let i = below.next().unwrap_or(0);
-        let is_next = i > 0 && matches!(kinds[i], Kind::Other) && near(i) && on_page(i);
-        is_next && {
-            let text = text_of(line(i));
-            let is_one = line(i).cells.iter().filter(|c| !c.text.is_empty()).count() == 1;
-            is_one && balances::is_plain(&text) && column(at, left(i)).is_some() && left(i) > 0.0
-        }
+        let is_text = |i: &usize| matches!(kinds[*i], Kind::Text);
+        let below = (raws[k].at + 1..lines.len()).find(|i| !is_text(i));
+        let above = (0..raws[k].first).rev().find(|i| !is_text(i));
+        let is_it = |i: usize| {
+            let filled = line(i).cells.iter().filter(|c| !c.text.is_empty());
+            matches!(kinds[i], Kind::Other)
+                && filled.count() == 1
+                && balances::role(&text_of(line(i))).is_some()
+                && column(raws[k].at, left(i)).is_some()
+                && left(i) > 0.0
+        };
+        below.is_some_and(|i| near(i) && on_page(i) && is_it(i))
+            || above.is_some_and(|i| near(i + 1) && on_page(i + 1) && is_it(i))
     };
     let is_unsure = goes_on
         || (0..raws.len()).any(is_label)

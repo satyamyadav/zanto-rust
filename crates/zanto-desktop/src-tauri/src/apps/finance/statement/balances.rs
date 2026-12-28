@@ -182,9 +182,10 @@ fn value(
     if let Some(before) = cells[..at].last().filter(|c| is_amount(&c.text)) {
         return Some((i, read(&before.text)));
     }
+    // Above another number, "New Balance Store" is a name.
     let near = lines[i + 1..]
         .iter()
-        .take(2)
+        .take(if is_plain(&label.text) { 2 } else { 0 })
         .filter(|l| l.page == lines[i].page);
     let below = |c: &&Cell| c.x0 <= label.x1 && c.x1 >= label.x0 && is_amount(&c.text);
     let found = near
@@ -215,8 +216,12 @@ pub(super) fn claims(
     let mut out: Vec<Claim> = Vec::new();
     // "Reward points summary", and below it "Opening balance".
     let is_points = |l: &Line| {
+        // "Points Shop" is a name.
+        let own = List(
+            "reward|rewards|loyalty|bonus|points|your|card|earned|balance|summary|total|details",
+        );
         let text = l.cells[0].text.to_lowercase();
-        l.cells.len() == 1 && text.contains("points")
+        l.cells.len() == 1 && text.contains("points") && text.split_whitespace().all(|w| own.has(w))
     };
     if lines[i.saturating_sub(2)..i].iter().any(is_points) {
         return out;

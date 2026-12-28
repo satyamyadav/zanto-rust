@@ -1240,8 +1240,8 @@ fn a_line_is_passed_over_only_if_the_balances_prove_it_or_it_is_named() {
             "csv",
             "bank USD",
             &csv(",Service fee,-5.00,"),
-            "unverified",
-            unread,
+            "ask totalRows",
+            "",
         ),
         (
             "in one cell",
@@ -1272,8 +1272,8 @@ fn a_line_is_passed_over_only_if_the_balances_prove_it_or_it_is_named() {
             "pdf",
             "bank USD",
             &page("              Service fee               -5.00"),
-            "unverified",
-            unread,
+            "ask totalRows",
+            "",
         ),
         (
             "a sum in and out",
@@ -1624,4 +1624,41 @@ fn a_guessed_day_and_a_short_name_are_told() {
         "unverified +900.00 -10.00 +50.00",
         "if a minus is money in or out",
     )]);
+}
+
+/// Names that sound like a balance, a sum or points.
+#[test]
+fn a_shop_with_the_name_of_a_balance_is_a_shop() {
+    let head = "Date          Description               Debit    Credit    Balance\n";
+    let shop = format!("Opening balance   100.00\n{head}              New Balance Store 1042\n2026-12-01    Alpha                     10.00              90.00\n              Points Shop\nClosing balance   90.00\n");
+    let total = format!("{head}2026-12-01    Total Energies            10.00              90.00\n              Fees\n2026-12-02    Bravo                     10.00              80.00\n");
+    let last = "Date,Value date,Description,Amount\n2026-12-02,2026-12-02,Alpha,-10.00\n,2026-12-02,Bravo,-10.00\n,,Charlie,-10.00\n,2026-12-01,Delta,-10.00\n";
+    all_are(&[
+        (
+            "a balance above a payment",
+            "pdf",
+            "bank USD",
+            &shop,
+            "verified -10.00",
+            "may be incomplete",
+        ),
+        (
+            "a heading below a sum",
+            "pdf",
+            "bank USD",
+            &total,
+            "verified -10.00 -10.00",
+            "",
+        ),
+        (
+            "a day that isn't that of the line above",
+            "csv",
+            "bank USD",
+            last,
+            "unverified",
+            "without a date",
+        ),
+    ]);
+    // "Fees" stands where a name goes on: it begins no section.
+    assert!(told("pdf", "bank USD", &total, "{}").contains("may be incomplete"));
 }

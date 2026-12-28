@@ -88,6 +88,26 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/// Names that sound like something else: a sum, a balance, points, a rate.
+const REAL_NAMES: [&str; 16] = [
+    "SERVICE FEE",
+    "INTEREST",
+    "INTEREST PAID",
+    "CASH WITHDRAWAL",
+    "CARD PAYMENT",
+    "CASHBACK 1%",
+    "REWARDS CLUB",
+    "TOTAL ENERGIES",
+    "POINTS SHOP",
+    "BALANCE YOGA",
+    "NEW BALANCE STORE 1042",
+    "AVAILABLE NOW LTD",
+    "PURCHASE POINT PETROL",
+    "LIMIT BREAK GYM",
+    "MEMBERSHIP FEE FOR THE CARD IN 2026",
+    "CARD PAYMENT TO THE BIG STORE IN LONDON GB",
+];
+
 /// Two files with the same layout dice look the same, and hold other payments.
 fn make(seed: u64) -> File {
     make_with(&mut Dice(seed), &mut Dice(seed.rotate_left(17)))
@@ -102,6 +122,7 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
     let mut truth: Vec<Payment> = Vec::new();
     // Words that are headings elsewhere. In the first column nobody could tell.
     let has_headings = layout.percent(15);
+    let has_real_names = layout.percent(25);
     let most_lines = layout.one(&[1, 1, 2, 3]);
     for i in 0..count {
         day.2 += dice.one(&[0, 0, 1, 2, 4]);
@@ -133,6 +154,9 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
             format!("{}{id} {}{id}{more}", dice.one(&word), dice.one(&word))
         });
         let mut name: Vec<String> = name.collect();
+        if has_real_names && dice.percent(60) {
+            name[0] = dice.one(&REAL_NAMES).to_string();
+        }
         if has_headings && dice.percent(40) {
             let words = [
                 "Interest rates",
@@ -1079,7 +1103,7 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
                     && w[0].line != w[1].line
                     && w.iter().all(is_other)
             };
-            if how == NoDate && !whole.rows.windows(2).any(is_twin) {
+            if how == NoDate && table.is_pdf && !whole.rows.windows(2).any(is_twin) {
                 continue;
             }
             let found = checked(&table);

@@ -534,7 +534,10 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
                 || known.sums.contains(&value)
                 || above.has(value) && !single.contains(&value);
             if is_named {
-                return names_sum && fits && (told.ends_proven || !single.contains(&value));
+                // "3 May Interest paid 5.00" can be there once more.
+                let is_clear = TOTAL.is_in(label) || balances::is_plain(label);
+                let is_new = !single.contains(&value) || told.ends_proven && is_clear;
+                return names_sum && fits && is_new;
             }
             if told.ends_proven {
                 let is_single = names_sum && single.contains(&value);

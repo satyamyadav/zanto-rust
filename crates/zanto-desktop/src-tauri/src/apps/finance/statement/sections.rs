@@ -102,7 +102,9 @@ pub(super) fn headings(r: &Reader) -> Headings {
     let is_paid = |n: usize| {
         let get = |f| r.get(&grid.lines[n].1, f);
         let has_amount = [Debit, Credit, Amount].iter().any(|f| is_amount(get(*f)));
-        has_amount && !TOTALS.starts(get(Description))
+        let name = get(Description);
+        // "Total Energies" is a shop.
+        has_amount && (!TOTALS.starts(name) || !is_sum_only(name))
     };
     // For each line, the last one above it that is more than a name, and the last payment.
     let (mut other, mut paid) = (None, None);
