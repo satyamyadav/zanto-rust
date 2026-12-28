@@ -74,6 +74,15 @@ test.describe("with accounts", () => {
     await expect(locked).toContainText("A question for you");
   });
 
+  test("a short date can begin with the year", async ({ page }) => {
+    await choose(page, "unclear-years.csv");
+    const years = file(page, "unclear-years.csv");
+    await years.getByRole("combobox", { name: "Which account is this from?" }).selectOption({ label: "Everyday (USD)" });
+    await years.getByLabel("The year: 26-12-18 is from 2026").check();
+    await button(years, "Continue").click();
+    await expect(years).toContainText("How zanto read this: Year first");
+  });
+
   test("what is unclear is asked, not guessed", async ({ page }) => {
     await choose(page, "unclear.csv");
     const unclear = file(page, "unclear.csv");

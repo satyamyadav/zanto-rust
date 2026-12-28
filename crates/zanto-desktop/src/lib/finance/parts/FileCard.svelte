@@ -51,10 +51,10 @@
   let changing = $state(false);
   const how = $derived.by(() => {
     if (!read?.columns.length) return "";
-    const { dayFirst, decimal, unsignedIs, columns = {} } = read.choices;
+    const { dayFirst, yearFirst, decimal, unsignedIs, columns = {} } = read.choices;
     const named = (use: keyof typeof columns, text: string) => (columns[use] === undefined ? [] : [`column "${read.columns[columns[use]!]}" = ${text}`]);
     return [
-      ...(dayFirst === undefined ? [] : [dayFirst ? "Day first" : "Month first"]),
+      ...(yearFirst ? ["Year first"] : dayFirst === undefined ? [] : [dayFirst ? "Day first" : "Month first"]),
       ...(decimal ? [`amounts like ${decimal === "." ? "1,234.50" : "1.234,50"}`] : []),
       ...(unsignedIs ? [`no sign = money ${unsignedIs}`] : []),
       ...named("debit", "money out"), ...named("credit", "money in"), ...named("amount", "amount"), ...named("balance", "balance"),

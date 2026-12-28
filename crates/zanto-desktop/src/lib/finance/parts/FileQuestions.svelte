@@ -39,9 +39,10 @@
       account: accountId ?? read.suggestedAccountId,
       forAll: true,
       uses: read.columns.map((_, i) => (Object.entries(c.columns ?? {}).find(([, at]) => at === i)?.[0] ?? "") as ColumnUse | ""),
-      dayFirst: known(c.dayFirst, c.dayFirst ? "day" : "month"),
+      dayFirst: known(c.yearFirst ?? c.dayFirst, c.yearFirst ? "year" : c.dayFirst ? "day" : "month"),
       decimal: known(c.decimal, c.decimal ?? ""),
-      unsignedIs: known(c.unsignedIs, c.unsignedIs ?? ""),
+      // If it is asked, this is only a suggestion.
+      unsignedIs: c.unsignedIs ?? "",
       kinds: read.kinds.map(() => "" as Direction | ""),
       feeInside: "",
       belongs: "",
@@ -57,6 +58,8 @@
   const f = $derived(form.value);
   /** The file may be of another account. */
   const doubt = $derived(has("accountType") || has("sameElsewhere"));
+  /** "26-03-02" can begin with the year. */
+  const shortDate = $derived(read.sample.flat().find((text) => /^\d\d([-./])\d\d\1\d\d$/.test(text)));
   const uses = $derived(f.uses.filter(Boolean));
   const ready = $derived(
     (!has("account") || f.account !== null) &&
@@ -77,7 +80,10 @@
     const f = $state.snapshot(form.value);
     const next: Choices = { ...given };
     if (has("columns")) next.columns = Object.fromEntries(f.uses.flatMap((use, i) => (use ? [[use, i]] : [])));
-    if (f.dayFirst) next.dayFirst = f.dayFirst === "day";
+    if (f.dayFirst) {
+      next.yearFirst = f.dayFirst === "year" || undefined;
+      next.dayFirst = next.yearFirst ? undefined : f.dayFirst === "day";
+    }
     if (f.decimal) next.decimal = f.decimal as "." | ",";
     if (f.unsignedIs) next.unsignedIs = f.unsignedIs as Direction;
     if (has("kinds")) next.kinds = { ...given.kinds, ...Object.fromEntries(read.kinds.map(({ kind }, i) => [kind.toLowerCase(), f.kinds[i] as Direction])) };
@@ -169,7 +175,10 @@
     {#if has("columns")}<p class="text-xs text-muted-foreground">{read.asks.includes("columns") && read.unusedColumns.length ? `Not clear: ${read.unusedColumns.map((i) => read.columns[i]).join(", ")}. ` : ""}zanto needs the date, and an amount or separate columns for money in and money out. Each only once.</p>{/if}
   {/if}
 
-  {#if has("dayFirst")}{@render choice("dayFirst", "In a date like 01/12, what comes first?", [["day", "The day: 1 December"], ["month", "The month: 12 January"]])}{/if}
+  {#if has("dayFirst")}{@render choice("dayFirst", "In a date like 01/12, what comes first?", [
+    ["day", "The day: 1 December"], ["month", "The month: 12 January"],
+    ...(shortDate ? [["year", `The year: ${shortDate} is from 20${shortDate.slice(0, 2)}`] as [string, string]] : []),
+  ])}{/if}
   {#if has("decimal")}
     {#if read.unclearAmount}
       {@const printed = read.unclearAmount}

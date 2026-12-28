@@ -899,7 +899,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     : null;
   const asks: ReadFile["asks"] = [
     ...(mine ? [] : ["account" as const]),
-    ...(name.includes("unclear") && a.choices.dayFirst === undefined ? ["dayFirst" as const] : []),
+    ...(name.includes("unclear") && a.choices.dayFirst === undefined && !a.choices.yearFirst ? ["dayFirst" as const] : []),
     ...(amounts && a.choices.columns?.amount === undefined ? ["amountColumn" as const] : []),
     ...(foreign && !a.choices.otherCurrency ? ["otherCurrency" as const] : []),
     ...(totals && !a.choices.totalRows ? ["totalRows" as const] : []),
@@ -917,7 +917,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     suggestedAccountId: known ? (state.accounts[0]?.id ?? null) : null,
     columns: ["Date", "Description", "Amount", amounts ? "Amount (AED)" : "Balance", foreign ? "Currency" : "Branch"],
     unusedColumns: foreign ? [] : [4],
-    sample: [["18/12/2026", "GREEN BASKET 1812", "-31.20", amounts ? "-114.60" : "968.80", foreign ? "SEK" : "12"]],
+    sample: [[name.includes("years") ? "26-12-18" : "18/12/2026", "GREEN BASKET 1812", "-31.20", amounts ? "-114.60" : "968.80", foreign ? "SEK" : "12"]],
     choices: { columns: { date: 0, description: 1, amount: 2, ...(!amounts && { balance: 3 }) }, dayFirst: true, decimal: ".", ...a.choices },
     layoutId: known ? 1 : null, asks, amountColumns: amounts ? [2, 3] : [], otherCurrencies: foreign ? ["SEK"] : [],
     totalRows: all.filter((r) => r.special === "total").map((r) => r.printed), sameDay, result: null,
