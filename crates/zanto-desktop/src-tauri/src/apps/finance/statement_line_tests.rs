@@ -2447,3 +2447,76 @@ DAILY BALANCES
         assert!(found.contains(name), "{found}");
     }
 }
+
+#[test]
+fn the_name_of_the_shop_is_better_than_its_kind_or_a_remark() {
+    let card = "Previous balance   100.00\nTotal amount due   470.00\nDATE          TRANSACTION DETAILS       MERCHANT CATEGORY     AMOUNT (Rs.)\n2026-11-02    SWIGGY BANGALORE          RESTAURANTS           450.00 Dr\n2026-11-04    BIG BAZAAR                DEPT STORES           20.00 Dr\n2026-11-06    PAYMENT RECEIVED                                100.00 Cr\n";
+    let found = |kind: &str, account: &str, text: &str| {
+        let table = match kind {
+            "pdf" => drawn(text),
+            _ => csv(text),
+        };
+        let (is_card, currency) = account.split_once(' ').unwrap();
+        let s = read(&table, &Choices::default(), is_card == "card", currency).unwrap();
+        let names = s.rows.iter().map(|r| r.description.clone());
+        names.collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(
+        found("pdf", "card INR", card),
+        "SWIGGY BANGALORE, BIG BAZAAR, PAYMENT RECEIVED"
+    );
+    for (a, b) in [
+        ("Transaction Details", "Remarks"),
+        ("Remarks", "Transaction Details"),
+        ("Details", "Memo"),
+        ("Description", "Details"),
+        ("Details", "Merchant Category"),
+    ] {
+        let (first, second) = match a {
+            "Remarks" => ("thanks", "Alpha"),
+            _ => ("Alpha", "thanks"),
+        };
+        let file = format!("Date,{a},{b},Debit,Credit,Balance\n2026-12-01,{first},{second},10.00,,90.00\n2026-12-02,{first},{second},10.00,,80.00\n");
+        assert_eq!(found("csv", "bank USD", &file), "Alpha, Alpha", "{a}, {b}");
+    }
+}
+
+#[test]
+fn a_box_about_rewards_has_no_balance_of_the_account() {
+    let file = "Previous balance   100.00\nTotal amount due   120.00\nDate          Description               Amount\n2026-12-01    Alpha                     70.00 D\n2026-12-02    Bravo                     50.00 D\n2026-12-03    Payment received          100.00 C\n";
+    for title in [
+        "REWARD SUMMARY",
+        "Cashback Summary",
+        "Miles Summary",
+        "Membership Rewards Points",
+        "Reward Points Summary",
+    ] {
+        let more = format!("{file}\n{title}\nPrevious Balance     Earned     Redeemed     Closing Balance\n1200                 310        0            1510\n");
+        let found = told("pdf", "card USD", &more, "{}");
+        assert!(found.starts_with("verified"), "{title}: {found}");
+    }
+    // The name of a card is no such title.
+    let card = "Rewards Card\nPrevious balance   100.00\nTotal amount due   130.00\nDate          Description               Amount\n2026-12-01    Alpha                     70.00 D\n2026-12-02    Bravo                     50.00 D\n2026-12-03    Payment received          100.00 C\n";
+    let found = told("pdf", "card USD", card, "{}");
+    assert!(found.contains("Total amount due 130.00"), "{found}");
+}
+
+#[test]
+fn a_quiet_month_is_read_whatever_stands_below_it() {
+    let file = "Date          Payment type and details            Paid out    Paid in    Balance\n01 Nov 26          BALANCE BROUGHT FORWARD                                   500.00\n06 Nov 26     DD   VODAFONE LTD                      12.00                  488.00\n24 Nov 26     CR   M OYELARAN DINNER                             40.00      528.00\n                   Ref: 50007\n30 Nov 26          BALANCE CARRIED FORWARD                                  528.00\n\n                      Credit Interest Rates\n                                 balance     AER\n                                 variable    0.00 %\n                      Your branch\n                      12 High Street\n                      Leeds\n                      Information about the scheme\n";
+    let file = format!("1 November to 30 November 2026\n{file}");
+    let found = told("pdf", "bank GBP", &file, "{}");
+    assert!(found.contains("-12.00 +40.00"), "{found}");
+}
+
+#[test]
+fn a_period_is_found_without_spaces_and_by_its_first_and_last_day() {
+    for period in [
+        "Statement Period: Dec 12 2025-Jan 11 2026",
+        "OPEN TO CLOSE DATE: 12/12/2025 - 01/11/2026",
+    ] {
+        let file = format!("{period}\nOpening balance   100.00\nDate          Description               Amount\n12/28         Alpha                     -10.00\n01/05         Bravo                     -10.00\nClosing balance   80.00\n");
+        let days = days_of("bank USD", &file);
+        assert!(days.0 == "verified 25-12-28 26-01-05", "{period}: {days:?}");
+    }
+}

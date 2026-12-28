@@ -89,6 +89,14 @@ pub(super) fn dates_in(text: &str) -> Vec<String> {
                 [a, b] if a.contains(['/', '.']) && b.contains(['/', '.']) => {
                     vec![a.to_string(), b.to_string()]
                 }
+                // "Dec 12 2025-Jan 11 2026"
+                [a, b]
+                    if a.len() == 4
+                        && a.parse::<u32>().is_ok()
+                        && month_named(&b.to_lowercase()).is_some() =>
+                {
+                    vec![a.to_string(), b.to_string()]
+                }
                 _ => vec![w.to_string()],
             }
         })

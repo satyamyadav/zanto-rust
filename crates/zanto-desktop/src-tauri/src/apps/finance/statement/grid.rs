@@ -102,15 +102,24 @@ impl Align {
             .map(|by| (cost(by), by))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(Edge::Right, |(_, by)| by);
-        let mut starts: Vec<f64> = cells()
-            .filter(|(c, _)| !is_amount(&c.text))
-            .map(|(c, size)| {
-                let distances = spans.iter().map(|s| (s.0 - c.x0).abs());
-                distances.fold(f64::MAX, f64::min) / size
-            })
-            .collect();
-        starts.sort_by(f64::total_cmp);
-        let middle = starts.get(starts.len() / 2);
+        // Below a table with few payments, more text can stand elsewhere than in it.
+        let starts_left = |lines: &[&Line]| {
+            let cells = lines
+                .iter()
+                .flat_map(|l| l.cells.iter().map(|c| (c, l.size)));
+            let mut starts: Vec<f64> = cells
+                .filter(|(c, _)| !is_amount(&c.text))
+                .map(|(c, size)| {
+                    let distances = spans.iter().map(|s| (s.0 - c.x0).abs());
+                    distances.fold(f64::MAX, f64::min) / size
+                })
+                .collect();
+            starts.sort_by(f64::total_cmp);
+            let middle = starts.get(starts.len() / 2);
+            middle.is_none_or(|middle| *middle < 1.0)
+        };
+        let dated: Vec<&Line> = lines.iter().filter(is_dated).copied().collect();
+        let text_left = starts_left(lines) || is_table && starts_left(&dated);
         let is_paid = |c: &Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
         let mut letters = lines.iter().filter(is_dated);
         let mut letters = letters.by_ref().filter(|l| l.cells.iter().any(is_paid));
@@ -121,7 +130,7 @@ impl Align {
         Align {
             letters: letters.next().is_some_and(has_letter) && letters.all(has_letter),
             by,
-            text_left: middle.is_none_or(|middle| *middle < 1.0),
+            text_left,
         }
     }
 }

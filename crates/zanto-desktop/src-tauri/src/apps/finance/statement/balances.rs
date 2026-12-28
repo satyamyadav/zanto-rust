@@ -257,10 +257,17 @@ pub(super) fn claims(
     let is_points = |l: &Line| {
         // "Points Shop" is a name.
         let own = List(
-            "reward|rewards|loyalty|bonus|points|your|card|earned|balance|summary|total|details",
+            "reward|rewards|loyalty|bonus|points|your|card|earned|balance|summary|total|details|\
+             cashback|miles|membership",
         );
         let text = l.cells[0].text.to_lowercase();
-        l.cells.len() == 1 && text.contains("points") && text.split_whitespace().all(|w| own.has(w))
+        // "Rewards Card" is the name of an account.
+        let is_about = text.contains("points")
+            || ["reward", "cashback", "miles"]
+                .iter()
+                .any(|w| text.contains(w))
+                && !text.contains("card");
+        l.cells.len() == 1 && is_about && text.split_whitespace().all(|w| own.has(w))
     };
     if lines[i.saturating_sub(2)..i].iter().any(is_points) {
         return out;

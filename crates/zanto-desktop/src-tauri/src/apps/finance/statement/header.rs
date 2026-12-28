@@ -38,7 +38,8 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
         .replace("money out", "debit")
         .replace("paid in", "credit")
         .replace("money in", "credit")
-        .replace("counter party", "counterparty");
+        .replace("counter party", "counterparty")
+        .replace("merchant category", "category");
     let words: Vec<&str> = phrases
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -111,16 +112,20 @@ pub(super) fn header_fields(line: &Line) -> Option<BTreeMap<Field, usize>> {
             // "Transaction date" is better than "Value date", whichever comes first.
             let worse: &[&str] = match field {
                 Date => &["value", "started"],
-                Description => &["detail"],
+                Description => &["detail", "remark", "memo"],
                 Balance => &["available"],
                 Amount => &["value"],
                 Mark => &["type"],
                 _ => &[],
             };
-            let is_worse = |text: &str| worse.iter().any(|w| text.to_lowercase().contains(w));
+            // The later in the list, the worse.
+            let rank = |text: &str| {
+                let text = text.to_lowercase();
+                worse.iter().rposition(|w| text.contains(w))
+            };
             let replaces = fields
                 .get(&field)
-                .is_some_and(|j: &usize| is_worse(&line.cells[*j].text) && !is_worse(&cell.text));
+                .is_some_and(|j: &usize| rank(&line.cells[*j].text) > rank(&cell.text));
             if replaces {
                 fields.insert(field, i);
             } else {

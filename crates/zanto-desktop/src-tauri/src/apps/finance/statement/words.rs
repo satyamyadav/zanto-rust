@@ -111,7 +111,7 @@ pub(super) const NO_PAYMENT_PHRASES: List =
 pub(super) const POINTS: List = List("points|reward|miles");
 /// Words of a line that is about the whole statement, and those that say nothing else.
 pub(super) const PERIOD_WORDS: List = List(
-    "statement|period|transaction|transactions|activity|opening|closing|billing|cycle|\
+    "statement|period|transaction|transactions|activity|opening|closing|open|close|billing|cycle|\
      período|periodo|extrato|extracto|kontoauszug|zeitraum|période|relevé",
 );
 pub(super) const SMALL_WORDS: List = List(
