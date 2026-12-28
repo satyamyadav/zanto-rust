@@ -241,6 +241,10 @@ test("nothing scrolls sideways, and nothing is cut off", async ({ page }) => {
 
 test("without the assistant, only one line in the menu names it", async ({ page }) => {
   await page.goto("/");
+  // Nothing saved: the Library is hidden too. The mock starts with saved things.
+  await load(page);
+  await expect(menu(page)).toContainText("Library");
+  await page.evaluate(() => ((window as any).app.assistant.saved = 0));
   for (const name of NAMES) {
     await menu(page).getByRole("button", { name }).click();
     await expect(title(page)).toHaveText(name);
