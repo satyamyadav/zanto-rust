@@ -67,7 +67,8 @@ for (const [text, answers, kinds, ok] of [
   ["delete them", ["no"], ["confirm"], [false]],
   ["two questions", ["once", "always"], ["file", "site"], [true, true]],
   ["a form", [{ account: "Everyday" }], ["form box"], [true]],
-  ["an inline form", ["no"], ["form inline"], [false]],
+  // A skipped form is no failed step, as in Rust.
+  ["an inline form", ["no"], ["form inline"], [true]],
 ] as const) {
   test(`the assistant asks: ${text}`, async ({ page }) => {
     const { asks, messages, state } = await talk(page, text, [...answers]);

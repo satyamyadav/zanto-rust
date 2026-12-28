@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Number, Value};
 use std::sync::OnceLock;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use zanto_core::ask::{Answer, Ask, Field, FieldKind, FormPlace};
 use zanto_core::chat::{NextStep, Turn};
 use zanto_core::models::{
@@ -78,7 +78,15 @@ impl ToolSource for AppTools {
             data: base.data().map_err(ToolError::new)?,
             picked: &picked,
         };
+        let page = (name == "open_page").then(|| args.clone());
         let out = call(&env, turn, name, args).await;
+        // The window opens it beside the chat.
+        if let (true, Some(mut page)) = (out.is_ok(), page) {
+            page["chatId"] = json!(turn.chat_id);
+            if let Err(e) = app.emit("open_page", page) {
+                eprintln!("the window was not told: {e}");
+            }
+        }
         if out.is_ok() && changes(name) {
             changed(app, Area::Finance);
         }

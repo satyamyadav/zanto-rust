@@ -17,6 +17,8 @@ serde_json = "1"
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# Only used from Rust: the window gets no permission for it.
+tauri-plugin-notification = "2"
 # Only its functions; the plugin itself would let the window open anything.
 tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"

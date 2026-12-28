@@ -177,8 +177,9 @@ pub async fn open_path(path: PathBuf) -> Result<(), String> {
 
 /// Those of `paths` that are full paths of existing files or folders.
 #[tauri::command]
-pub async fn which_exist(paths: Vec<String>) -> Result<Vec<String>, String> {
-    not_ready(paths)
+pub async fn which_exist(mut paths: Vec<String>) -> Result<Vec<String>, String> {
+    paths.retain(|p| Path::new(p).is_absolute() && Path::new(p).exists());
+    Ok(paths)
 }
 
 /// `Picture`. Refused for a chat or an item with finance data.

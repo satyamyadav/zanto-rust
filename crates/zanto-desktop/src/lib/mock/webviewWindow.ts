@@ -1,17 +1,18 @@
 type DragPayload = { type: "enter" | "over" | "leave" | "drop"; paths: string[] };
 type DropHandler = (e: { payload: DragPayload }) => void;
-let dropHandler: DropHandler | null = null;
+// Like Tauri: every listener hears it, and one that stops takes only itself away.
+const handlers = new Set<DropHandler>();
 
 export function getCurrentWebviewWindow() {
   return {
     onDragDropEvent(cb: DropHandler) {
-      dropHandler = cb;
-      return Promise.resolve(() => { dropHandler = null; });
+      handlers.add(cb);
+      return Promise.resolve(() => void handlers.delete(cb));
     },
   };
 }
 
 // Test-facing: simulate a native file drop.
 export function emitDrop(payload: DragPayload): void {
-  dropHandler?.({ payload });
+  handlers.forEach((handle) => handle({ payload }));
 }

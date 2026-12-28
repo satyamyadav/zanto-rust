@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
+  import { undo } from "$lib/finance/parts/act";
   import { day } from "$lib/format";
   import { ipc, type Block, type LibraryKind } from "$lib/ipc";
   import { say } from "$lib/stores/toast.svelte";
@@ -22,6 +23,18 @@
   let asTable = $state(false);
   let details = $state(false);
   let saved = $state(false);
+  let undone = $state(false);
+
+  async function takeBack(id: number) {
+    try {
+      if (await undo([id])) {
+        undone = true;
+        say("Undone");
+      }
+    } catch (e) {
+      say(String(e));
+    }
+  }
 
   async function save() {
     const app = block.origin === "app";
@@ -54,6 +67,14 @@
   }
 </script>
 
+{#if ok && block.kind === "change"}
+  <!-- A change in Finance: one line, with "Undo". -->
+  <div class="flex items-center gap-3 rounded-lg border bg-card px-4 py-2">
+    <span class={["flex-1 break-words", undone && "text-muted-foreground line-through"]}>{block.data.text}</span>
+    {#if undone}<span class="text-muted-foreground">Undone</span>
+    {:else}<Button variant="outline" size="sm" onclick={() => block.kind === "change" && takeBack(block.data.operationId)}>Undo</Button>{/if}
+  </div>
+{:else}
 <figure class="@container min-w-0 rounded-xl border bg-card p-4" aria-label={block.title}>
   <figcaption class="mb-3">
     <div class="font-semibold break-words">{block.title}</div>
@@ -84,3 +105,4 @@
     </div>
   {/if}
 </figure>
+{/if}

@@ -187,7 +187,14 @@ function script(text: string): (turn: Turn) => Promise<void> {
     await turn.tool(name, q as unknown as ToolUse["args"], async () => {
       const answer = await turn.ask(q);
       no = answer === "no";
-      return { ok: !no, text: no ? "the user didn't allow it" : JSON.stringify(answer) };
+      if (q.kind !== "form") return { ok: !no, text: no ? "the user didn't allow it" : JSON.stringify(answer) };
+      // The words of `ask` in `assistant.rs`.
+      if (no) return { text: "The user skipped the form. Don't ask again; say what you still need." };
+      const given = q.fields.flatMap((f) => {
+        const v = (answer as Record<string, unknown>)[f.name];
+        return v === null || v === undefined || v === "" ? [] : [`${f.label}: ${v}`];
+      });
+      return { text: `The user answered: ${given.join(" · ")}` };
     });
     await turn.text(no ? "Then I leave it." : "Done.");
   };
@@ -248,7 +255,7 @@ const busy = (chat: Chat) => {
 };
 
 export const commands = {
-  send_message: (a: { chatId: string | null; text: string; attachments: Msg["attachments"] }) => {
+  send_message: (a: { chatId: string | null; text: string; attachments: Msg["attachments"]; skill?: string }) => {
     let chat = a.chatId ? find(a.chatId) : undefined;
     if (chat) busy(chat);
     else {
@@ -256,7 +263,7 @@ export const commands = {
       chat = {
         info: {
           id, title: a.text.slice(0, 60), updatedAt: Math.floor(Date.now() / 1000), archived: false, state: "idle",
-          provider: null, model: null, skill: null, sawFinance: false,
+          provider: null, model: null, skill: a.skill || null, sawFinance: false,
         },
         messages: [], deleted: false,
       };
