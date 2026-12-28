@@ -130,7 +130,7 @@
         <div class="grid gap-3 sm:grid-cols-2">
           <button type="button" class="space-y-2 rounded-xl border bg-card p-4 text-left outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" onclick={() => go("local")}>
             <span class="block text-base font-semibold">On this Mac</span>
-            <span class="block">Free and private. Nothing leaves your Mac. Needs the free app Ollama and about 10 GB of space. Slower, and answers are simpler.</span>
+            <span class="block">Free and private. Nothing leaves your Mac. Needs the free app Ollama and about 10 GB of space. Slower, and answers are simpler. It can get amounts wrong: check them against the list it shows or the finance pages.</span>
             <span class="block text-muted-foreground">Recommended for Macs with an Apple chip and 16 GB of memory or more.</span>
           </button>
           <button type="button" class="space-y-2 rounded-xl border bg-card p-4 text-left outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" onclick={() => online("openai", s)}>
