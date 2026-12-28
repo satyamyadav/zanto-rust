@@ -37,7 +37,20 @@ pub(super) async fn run_calls(
                 let (name, args) = (c.fn_name.clone(), c.fn_arguments.clone());
                 async move { tools.run(turn, &name, args).await }
             };
-            let results = join_all(batch.iter().map(run)).await;
+            let all = join_all(batch.iter().map(run));
+            // A tool that reads can be dropped; one that changes data is finished, and asks
+            // `Cancel::stopped` itself before it saves.
+            let results = if read_only(&batch[0]) || batch[0].fn_name == "fetch_url" {
+                tokio::select! {
+                    biased;
+                    () = turn.cancel.wait() => {
+                        batch.iter().map(|_| Err(ToolError::new(STOPPED))).collect()
+                    }
+                    results = all => results,
+                }
+            } else {
+                all.await
+            };
             // Before anyone gets to see what the tools found.
             store
                 .save_flags(&turn.chat_id, &turn.flags)

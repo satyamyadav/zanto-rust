@@ -205,7 +205,8 @@ async fn main() {
         client,
         model,
         settings,
-        guard: Arc::new(PermissionGuard::new(file)),
+        guard: Arc::new(PermissionGuard::new(file.clone())),
+        file,
     };
     let good = match args.question {
         Some(q) => chat.answer(&q).await,
@@ -268,6 +269,7 @@ struct Chat {
     model: ModelRef,
     settings: Settings,
     guard: Arc<PermissionGuard>,
+    file: Arc<SettingsFile>,
 }
 
 impl Chat {
@@ -311,12 +313,13 @@ impl Chat {
         );
         let provider = self.model.provider;
         let window = self.settings.options(provider).window;
-        let model = Model {
-            client: self.client.as_ref(),
-            name: self.model.model.clone(),
-            window: window.unwrap_or(usual_window(provider)),
-            tuning: self.settings.tuning.clone(),
-        };
+        let model = Model::new(
+            self.client.as_ref(),
+            provider,
+            self.model.model.clone(),
+            window.unwrap_or(usual_window(provider)),
+            &self.file,
+        );
         let input = UserInput {
             text: question.into(),
             ..Default::default()

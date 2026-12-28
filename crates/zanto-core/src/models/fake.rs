@@ -57,6 +57,12 @@ impl FakeClient {
         self
     }
 
+    /// And then answered again.
+    pub fn then_answer(self, steps: Vec<Step>) -> Self {
+        self.script.lock().unwrap().push_back(Ok(steps));
+        self
+    }
+
     /// Everything that was sent to the model.
     pub fn requests(&self) -> Vec<ModelRequest> {
         self.requests.lock().unwrap().clone()

@@ -6776,6 +6776,7 @@ name = "zanto-desktop"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "reqwest",
  "schemars 1.2.1",
  "semver",

@@ -1,27 +1,116 @@
-//! One answer of the assistant.
-//! shortcut: no limit of rounds, no time limits, no second tries: 2c (02 sections 4.1 to 4.6).
+//! One answer of the assistant (02 sections 4, 5 and 6).
 
 use super::fallback::extract_raw_tool_calls;
-use super::tools::run_calls;
+use super::history::{self, estimate, estimate_json};
+use super::tools::{STOPPED, run_calls};
 use super::types::{
-    ChatError, ErrorCode, MessageMeta, MsgState, Notice, NoticeKind, Turn, TurnEnd, TurnEvent,
-    TurnResult, Usage, UserInput,
+    ChatError, ChatFlags, ErrorCode, MessageMeta, MsgState, NextStep, Notice, NoticeKind, ToolUse,
+    Turn, TurnEnd, TurnEvent, TurnResult, Usage, UserInput,
 };
-use super::{history, prompt};
-use crate::models::{GenaiTool, ModelClient, ModelEvent, ModelRequest, ToolCall};
-use crate::settings::Tuning;
+use super::{BlockOrigin, prompt};
+use crate::ask::{Answer, Ask};
+use crate::models::{
+    GenaiTool, GenaiUsage, ModelClient, ModelEvent, ModelRequest, Provider, ToolCall,
+};
+use crate::settings::{SettingsFile, Tuning};
 use crate::store::{Store, StoreError};
 use crate::tools::ToolSet;
-use futures::StreamExt;
 use genai::chat::{ChatMessage, ContentPart, MessageContent, ToolResponse};
+use std::sync::atomic::Ordering::SeqCst;
+use std::time::Duration;
+use tokio::time::{Instant, sleep, timeout};
 
 /// Who answers.
 pub struct Model<'a> {
     pub client: &'a dyn ModelClient,
+    pub provider: Provider,
     pub name: String,
     /// In tokens.
     pub window: usize,
     pub tuning: Tuning,
+    /// For the consent to send finance data.
+    pub settings: &'a SettingsFile,
+    /// Ollama runs it on its own servers.
+    pub remote: bool,
+    pub limits: Limits,
+}
+
+/// How long to wait, and how often to ask.
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub first_word: Duration,
+    pub silence: Duration,
+    /// Then the screen says that the model is loading.
+    pub loading: Duration,
+    /// Before the second and third try.
+    pub retries: [Duration; 2],
+    /// Requests of one answer.
+    pub rounds: usize,
+}
+
+impl Limits {
+    pub fn of(provider: Provider) -> Limits {
+        let local = provider == Provider::Ollama;
+        let wait = Duration::from_secs(if local { 300 } else { 120 });
+        Limits {
+            first_word: wait,
+            silence: wait,
+            loading: Duration::from_secs(if local { 15 } else { 3600 }),
+            retries: [Duration::from_secs(2), Duration::from_secs(6)],
+            rounds: if local { 10 } else { 25 },
+        }
+    }
+}
+
+impl<'a> Model<'a> {
+    pub fn new(
+        client: &'a dyn ModelClient,
+        provider: Provider,
+        name: String,
+        window: usize,
+        settings: &'a SettingsFile,
+    ) -> Self {
+        Model {
+            client,
+            provider,
+            name,
+            window,
+            tuning: settings.get().tuning,
+            settings,
+            remote: false,
+            limits: Limits::of(provider),
+        }
+    }
+
+    fn online(&self) -> bool {
+        self.remote || self.settings.get().is_online(self.provider)
+    }
+}
+
+const SUMMARY_FAILED: &str =
+    "Older messages could not be summarized. The assistant no longer sees them.";
+const NOT_ALLOWED: &str = "the user didn't allow it";
+const ENOUGH: &str = " (Three searches found nothing. Answer now with what you have.)";
+const CONTINUE: &str = "The assistant has been working for a while. Continue?";
+
+/// The question before finance data goes online.
+pub fn consent_question(provider: Provider) -> Ask {
+    let name = provider.label();
+    Ask::Confirm {
+        text: format!(
+            "**Send finance data to {name}?** To answer, the assistant sends the transactions, \
+             amounts and names it looks up to {name}. zanto itself keeps no copy anywhere else."
+        ),
+        yes: format!("Allow for {name}"),
+        no: "Not now".into(),
+    }
+}
+
+/// What a new chat costs before the user types: instructions and tools.
+pub fn instruction_tokens(tools: &ToolSet, flags: &ChatFlags) -> usize {
+    let offered = tools.offered(flags);
+    let schemas: Vec<GenaiTool> = offered.iter().map(|d| (d.schema)()).collect();
+    estimate(&prompt::instructions(tools, &UserInput::default())) + tools_size(&schemas)
 }
 
 /// Answer one question. The chat exists already; everything is saved in it, also if the answer
@@ -34,36 +123,23 @@ pub async fn run_turn(
     input: UserInput,
 ) -> TurnResult {
     turn.send(TurnEvent::Started);
-    let mut run = Run {
-        turn,
-        model,
-        store,
-        tools,
-        messages: Vec::new(),
-        text: String::new(),
-        usage: Usage::default(),
-        used: Vec::new(),
-    };
-    let end = match run.answer(input).await {
-        Ok(true) => TurnEnd::Stopped,
-        Ok(false) => TurnEnd::Done,
-        Err(e) => TurnEnd::Failed(e),
-    };
-    let (state, error) = match &end {
-        TurnEnd::Done => (MsgState::Done, None),
-        TurnEnd::Stopped => (MsgState::Stopped, None),
-        TurnEnd::Failed(e) => (MsgState::Failed, Some(e.clone())),
-    };
-    turn.send(TurnEvent::Ended {
-        state,
-        error,
-        usage: run.usage,
-    });
-    TurnResult {
-        end,
-        text: run.text,
-        usage: run.usage,
-    }
+    let mut run = Run::new(turn, model, store, tools);
+    let end = run.answer(input).await;
+    run.end(end)
+}
+
+/// Run the last question of the chat again, after `Store::delete_after`.
+pub async fn run_again(
+    turn: &Turn,
+    model: &Model<'_>,
+    store: &Store,
+    tools: &ToolSet,
+    input: UserInput,
+) -> TurnResult {
+    turn.send(TurnEvent::Started);
+    let mut run = Run::new(turn, model, store, tools);
+    let end = run.again(input).await;
+    run.end(end)
 }
 
 pub(super) fn unsaved(e: StoreError) -> ChatError {
@@ -79,12 +155,15 @@ struct Run<'a> {
     model: &'a Model<'a>,
     store: &'a Store,
     tools: &'a ToolSet,
-    /// The whole chat.
-    messages: Vec<ChatMessage>,
+    /// The whole chat, as it may be sent.
+    messages: Vec<history::Placed>,
     text: String,
     usage: Usage,
     /// Tools of this answer, and whether they worked.
     used: Vec<(String, bool)>,
+    /// The chat had seen finance data before this question, so its history holds some.
+    old_finance: bool,
+    declined: bool,
 }
 
 /// What the model said to one request.
@@ -97,162 +176,631 @@ struct Said {
     broken: Option<Option<ChatError>>,
 }
 
-impl Run<'_> {
-    /// Whether it was stopped.
+impl<'a> Run<'a> {
+    fn new(turn: &'a Turn, model: &'a Model<'a>, store: &'a Store, tools: &'a ToolSet) -> Self {
+        Run {
+            turn,
+            model,
+            store,
+            tools,
+            messages: Vec::new(),
+            text: String::new(),
+            usage: Usage::default(),
+            used: Vec::new(),
+            old_finance: false,
+            declined: false,
+        }
+    }
+
+    /// `Ok(true)`: stopped.
+    fn end(self, end: Result<bool, ChatError>) -> TurnResult {
+        let end = match end {
+            Ok(true) => TurnEnd::Stopped,
+            Ok(false) => TurnEnd::Done,
+            Err(e) => TurnEnd::Failed(e),
+        };
+        let (state, error) = match &end {
+            TurnEnd::Done => (MsgState::Done, None),
+            TurnEnd::Stopped => (MsgState::Stopped, None),
+            TurnEnd::Failed(e) => (MsgState::Failed, Some(e.clone())),
+        };
+        self.turn.send(TurnEvent::Ended {
+            state,
+            error,
+            usage: self.usage,
+        });
+        TurnResult {
+            end,
+            text: self.text,
+            usage: self.usage,
+        }
+    }
+
+    fn load(&mut self) -> Result<(), ChatError> {
+        let rows = self.store.rows(&self.turn.chat_id).map_err(unsaved)?;
+        let placed = rows.into_iter().filter_map(|row| {
+            let mut message = row.message?;
+            let stopped = row.meta.is_some_and(|m| m["state"] == "stopped");
+            let empty = !message.content.contains_tool_call()
+                && message
+                    .content
+                    .joined_texts()
+                    .is_none_or(|t| t.trim().is_empty());
+            if stopped && empty && row.role == "assistant" {
+                message = ChatMessage::assistant("[stopped by the user]");
+            }
+            Some((row.position, message))
+        });
+        self.messages = placed.collect();
+        Ok(())
+    }
+
     async fn answer(&mut self, input: UserInput) -> Result<bool, ChatError> {
-        let chat = self.store.load_session(&self.turn.chat_id);
-        self.messages = chat.map_err(unsaved)?.messages;
+        self.load()?;
+        self.old_finance = self.turn.flags.finance();
+        if input.attachments.iter().any(|a| a.as_statement.is_some()) {
+            self.turn.flags.set_finance();
+            self.old_finance = true;
+        }
         let question = MessageMeta {
             turn_id: Some(self.turn.turn_id.clone()),
             attachments: input.attachments.clone(),
             ..Default::default()
         };
-        self.save(ChatMessage::user(input.text.as_str()), &question)?;
+        // The text the user typed stays the first part, which is what the screen shows.
+        let mut parts = vec![ContentPart::from_text(input.text.clone())];
+        for file in &input.attachments {
+            if let Some(path) = &file.path {
+                parts.push(ContentPart::from_text(format!("\n[Attached file: {path}]")));
+            }
+        }
+        self.save(
+            ChatMessage::user(MessageContent::from_parts(parts)),
+            &question,
+        )?;
+        self.rounds(input).await
+    }
+
+    async fn again(&mut self, input: UserInput) -> Result<bool, ChatError> {
+        self.load()?;
+        self.old_finance = self.turn.flags.finance();
+        self.rounds(input).await
+    }
+
+    async fn rounds(&mut self, mut input: UserInput) -> Result<bool, ChatError> {
+        let attached = self.messages.iter().any(|(_, m)| {
+            m.content
+                .texts()
+                .iter()
+                .any(|t| t.contains("[Attached file: "))
+        });
+        if attached || !input.attachments.is_empty() {
+            self.turn.flags.set_files();
+        }
+        self.store
+            .save_flags(&self.turn.chat_id, &self.turn.flags)
+            .map_err(unsaved)?;
+        // Skill and context files get at most a quarter of the window.
+        let most = self.model.window;
+        let mut remarks = Vec::new();
+        for (what, text) in [
+            ("skill", &mut input.skill),
+            ("context files", &mut input.context),
+        ] {
+            if let Some(text) = text
+                && estimate(text) > most / 8
+            {
+                *text = history::cut(text, most / 2);
+                remarks.push(format!("zanto sent only the start of your {what}."));
+            }
+        }
         let system = prompt::instructions(self.tools, &input);
+
+        let local = self.model.provider == Provider::Ollama;
+        let (mut rounds, mut same, mut empty_searches) = (0, 0, 0);
+        let mut last_call = None;
+        let mut without_tools = false;
+        let mut notices = Vec::new();
+        for text in remarks {
+            self.notice(&mut notices, NoticeKind::Remark, Some(text));
+        }
         loop {
-            let said = self.ask(&system).await;
-            let mut meta = MessageMeta {
-                turn_id: Some(self.turn.turn_id.clone()),
-                thinking: said.thinking,
-                ..Default::default()
+            if self.turn.cancel.stopped() {
+                return self.stopped(notices);
+            }
+            if !self.consented().await && self.old_finance {
+                let error = self.error(ErrorCode::NeedsConsent, "");
+                return self.failed(error, String::new(), String::new(), notices);
+            }
+            if self.turn.cancel.stopped() {
+                return self.stopped(notices);
+            }
+            rounds += 1;
+            without_tools |= local && rounds >= self.model.limits.rounds;
+            let request = match self.request(&system, without_tools, &mut notices).await? {
+                Ok(request) => request,
+                Err(None) => return self.stopped(notices),
+                Err(Some(error)) => {
+                    return self.failed(error, String::new(), String::new(), notices);
+                }
             };
+            let offered: Vec<String> = request.tools.iter().map(|t| t.name.to_string()).collect();
+            let said = self.ask(request, &mut notices).await;
             if !said.text.trim().is_empty() {
                 self.text = said.text.clone();
             }
-            if let Some(error) = said.broken {
-                meta.state = match error {
-                    Some(_) => MsgState::Failed,
-                    None => MsgState::Stopped,
-                };
-                meta.error = error.clone();
-                self.save(ChatMessage::assistant(said.text), &meta)?;
-                return error.map_or(Ok(true), Err);
+            match said.broken {
+                Some(Some(error)) => return self.failed(error, said.text, said.thinking, notices),
+                Some(None) => {
+                    let meta = MessageMeta {
+                        state: MsgState::Stopped,
+                        thinking: said.thinking,
+                        notices,
+                        ..self.meta()
+                    };
+                    self.save(ChatMessage::assistant(said.text), &meta)?;
+                    return Ok(true);
+                }
+                None => {}
             }
+            let mut meta = MessageMeta {
+                thinking: said.thinking,
+                notices: std::mem::take(&mut notices),
+                ..self.meta()
+            };
             let mut calls = said.calls;
             let mut text = said.text;
-            if calls.is_empty() {
-                calls = extract_raw_tool_calls(&text);
-                if calls.is_empty() {
-                    self.remarks(&text, &mut meta);
-                    self.save(ChatMessage::assistant(text), &meta)?;
-                    return Ok(false);
+            // A local model may write its call as text.
+            if calls.is_empty() && local {
+                calls = extract_raw_tool_calls(&text, &offered);
+                if !calls.is_empty() {
+                    text.clear();
+                    self.text.clear();
                 }
-                text.clear();
+            }
+            if calls.is_empty() || without_tools {
+                self.finish(&text, &mut meta);
+                self.save(ChatMessage::assistant(text), &meta)?;
+                return Ok(false);
             }
 
+            for call in &calls {
+                let now = Some((call.fn_name.clone(), call.fn_arguments.to_string()));
+                same = if now == last_call { same + 1 } else { 1 };
+                last_call = now;
+            }
             // Saved before the tools run, so that nothing they change is without a trace.
-            let at = self.save(with_calls(text, calls.clone()), &meta)?;
+            let message = with_calls(text, calls.clone());
+            let at = self.save(message, &meta)?;
             run_calls(self.turn, self.store, self.tools, &calls, &mut meta).await?;
+            if !self.consented().await {
+                for tool in &mut meta.tools {
+                    (tool.ok, tool.text) = (false, NOT_ALLOWED.into());
+                }
+            }
+            for tool in &meta.tools {
+                self.used.push((tool.name.clone(), tool.ok));
+                if is_search(&tool.name) {
+                    empty_searches = if found_nothing(tool) {
+                        empty_searches + 1
+                    } else {
+                        0
+                    };
+                }
+            }
             let stopped = self.turn.cancel.stopped();
             if stopped {
                 meta.state = MsgState::Stopped;
             }
+            // `suggest_next` ends the answer, unless nothing was said yet.
+            let ends = !stopped
+                && !self.text.is_empty()
+                && meta.tools.iter().any(|t| t.name == "suggest_next" && t.ok);
+            if ends {
+                let answer = self.text.clone();
+                self.finish(&answer, &mut meta);
+            }
             self.store
                 .set_message_meta(&self.turn.chat_id, at, &meta)
                 .map_err(unsaved)?;
-            for tool in &meta.tools {
-                self.used.push((tool.name.clone(), tool.ok));
-                let result = match tool.ok {
+            for (i, tool) in meta.tools.iter().enumerate() {
+                let mut result = match tool.ok {
                     true => tool.text.clone(),
                     false => format!("error: {}", tool.text),
                 };
-                let answer = ToolResponse::new(tool.id.clone(), result);
+                if empty_searches >= 3 && i + 1 == meta.tools.len() {
+                    result.push_str(ENOUGH);
+                    empty_searches = 0;
+                }
+                let mut answer = ToolResponse::new(tool.id.clone(), result);
+                // Google wants the name too.
+                answer.fn_name = Some(tool.name.clone());
                 self.save(ChatMessage::from(answer), &MessageMeta::default())?;
             }
             if stopped {
                 return Ok(true);
             }
+            if ends {
+                return Ok(false);
+            }
+            if same >= 3 || (!local && rounds >= self.model.limits.rounds) {
+                let ask = Ask::Confirm {
+                    text: CONTINUE.into(),
+                    yes: "Continue".into(),
+                    no: "Stop here".into(),
+                };
+                match self.question(ask).await {
+                    Some(Answer::Yes) => (rounds, same) = (0, 0),
+                    Some(_) => {
+                        let mut meta = self.meta();
+                        self.finish("", &mut meta);
+                        self.save(ChatMessage::assistant(""), &meta)?;
+                        return Ok(false);
+                    }
+                    None => return Ok(true),
+                }
+            }
         }
     }
 
-    /// One request to the model.
-    async fn ask(&mut self, system: &str) -> Said {
-        let mut said = Said::default();
-        let offered = self.tools.offered(&self.turn.flags);
-        let request = ModelRequest {
-            model: self.model.name.clone(),
-            system: system.into(),
-            messages: history::to_send(&self.messages),
-            tools: offered.iter().map(|d| (d.schema)()).collect(),
-            options: self.model.tuning.clone(),
-            window: self.model.window,
+    fn meta(&self) -> MessageMeta {
+        MessageMeta {
+            turn_id: Some(self.turn.turn_id.clone()),
+            ..Default::default()
+        }
+    }
+
+    fn error(&self, code: ErrorCode, detail: &str) -> ChatError {
+        ChatError::new(code, Some(self.model.provider), detail)
+    }
+
+    fn stopped(&mut self, notices: Vec<Notice>) -> Result<bool, ChatError> {
+        let meta = MessageMeta {
+            state: MsgState::Stopped,
+            notices,
+            ..self.meta()
         };
-        let sent = size(&request);
-        let cancel = &self.turn.cancel;
-        let mut events = tokio::select! {
+        self.save(ChatMessage::assistant(""), &meta)?;
+        Ok(true)
+    }
+
+    fn failed(
+        &mut self,
+        error: ChatError,
+        text: String,
+        thinking: String,
+        notices: Vec<Notice>,
+    ) -> Result<bool, ChatError> {
+        let meta = MessageMeta {
+            state: MsgState::Failed,
+            error: Some(error.clone()),
+            thinking,
+            notices,
+            ..self.meta()
+        };
+        self.save(ChatMessage::assistant(text), &meta)?;
+        Err(error)
+    }
+
+    fn notice(&self, notices: &mut Vec<Notice>, kind: NoticeKind, text: Option<String>) {
+        let notice = Notice { kind, text };
+        notices.push(notice.clone());
+        self.turn.send(TurnEvent::Notice(notice));
+    }
+
+    /// Ask the user. None: stopped meanwhile.
+    async fn question(&self, ask: Ask) -> Option<Answer> {
+        tokio::select! {
             biased;
-            () = cancel.wait() => {
-                said.broken = Some(None);
-                return said;
-            }
-            events = self.model.client.stream(request) => match events {
-                Ok(events) => events,
-                Err(e) => {
-                    said.broken = Some(Some(e));
-                    return said;
+            () = self.turn.cancel.wait() => None,
+            answer = self.turn.interactor.ask(Some(self.turn), ask) => Some(answer),
+        }
+    }
+
+    /// Whether what this chat has seen may be sent to the model. Asked before every request.
+    async fn consented(&mut self) -> bool {
+        let provider = self.model.provider;
+        if !self.turn.flags.saw_finance.load(SeqCst)
+            || !self.model.online()
+            || self
+                .model
+                .settings
+                .get()
+                .finance_consent
+                .contains(&provider)
+        {
+            return true;
+        }
+        if self.declined {
+            return false;
+        }
+        let ask = consent_question(provider);
+        if self.question(ask).await == Some(Answer::Yes) {
+            // If it can't be saved, it counts for this time only.
+            let _ = self.model.settings.update(|s| {
+                if !s.finance_consent.contains(&provider) {
+                    s.finance_consent.push(provider);
                 }
-            },
+            });
+            return true;
+        }
+        self.declined = true;
+        false
+    }
+
+    /// The next request, with the history fitted into the window. `Err(None)`: stopped.
+    async fn request(
+        &mut self,
+        system: &str,
+        without_tools: bool,
+        notices: &mut Vec<Notice>,
+    ) -> Result<Result<ModelRequest, Option<ChatError>>, ChatError> {
+        let offered = match without_tools {
+            true => Vec::new(),
+            false => self.tools.offered(&self.turn.flags),
         };
-        let mut usage = None;
+        let tools: Vec<GenaiTool> = offered.iter().map(|d| (d.schema)()).collect();
+        let window = self.model.window;
+        let taken = estimate(system) + tools_size(&tools) + (window / 4).min(8192);
+        let (mut summary, after) = self.store.summary(&self.turn.chat_id).map_err(unsaved)?;
+        let budget = window.saturating_sub(taken);
+        let tidied = history::tidy(self.messages.clone());
+        let left = budget.saturating_sub(summary.as_deref().map_or(0, estimate));
+        let Some(fit) = history::fit(&tidied, after, left) else {
+            return Ok(Err(Some(self.error(ErrorCode::TooLong, ""))));
+        };
+        if let Some(upto) = fit.upto {
+            let new = tokio::select! {
+                biased;
+                () = self.turn.cancel.wait() => return Ok(Err(None)),
+                new = timeout(
+                    self.model.limits.first_word,
+                    history::summarize(self.model, summary.as_deref(), &fit.dropped),
+                ) => new,
+            };
+            match new {
+                Ok(Ok(new)) => {
+                    summary = Some(new);
+                    self.notice(notices, NoticeKind::Summarized, None);
+                }
+                _ => self.notice(
+                    notices,
+                    NoticeKind::SummaryFailed,
+                    Some(SUMMARY_FAILED.into()),
+                ),
+            }
+            self.store
+                .set_summary_upto(&self.turn.chat_id, summary.as_deref(), upto)
+                .map_err(unsaved)?;
+        }
+        let mut system = system.to_string();
+        if let Some(summary) = summary {
+            system = format!("{system}\n\nEarlier in this chat, summarized:\n{summary}");
+        }
+        Ok(Ok(ModelRequest {
+            model: self.model.name.clone(),
+            system,
+            messages: fit.send,
+            tools,
+            options: self.model.tuning.clone(),
+            window,
+        }))
+    }
+
+    /// One request, tried again if that may help and nothing was shown.
+    async fn ask(&mut self, request: ModelRequest, notices: &mut Vec<Notice>) -> Said {
+        let mut again = self.model.limits.retries.iter();
+        let mut was_empty = false;
         loop {
-            let event = tokio::select! {
+            let sent = size(&request);
+            let mut said = self.once(request.clone(), notices).await;
+            self.count(sent, &said);
+            let shown = !said.0.text.is_empty();
+            let wait = match &said.0.broken {
+                Some(Some(e))
+                    if !shown && matches!(e.code, ErrorCode::Busy | ErrorCode::Offline) =>
+                {
+                    again.next().copied()
+                }
+                None if !shown && said.0.calls.is_empty() => {
+                    if was_empty {
+                        said.0.broken = Some(Some(self.error(ErrorCode::Empty, "")));
+                        None
+                    } else {
+                        was_empty = true;
+                        Some(Duration::ZERO)
+                    }
+                }
+                _ => None,
+            };
+            let Some(wait) = wait else {
+                return said.0;
+            };
+            if !wait.is_zero() {
+                self.notice(notices, NoticeKind::TryingAgain, None);
+                tokio::select! {
+                    biased;
+                    () = self.turn.cancel.wait() => {
+                        said.0.broken = Some(None);
+                        return said.0;
+                    }
+                    () = sleep(wait) => {}
+                }
+            }
+        }
+    }
+
+    async fn once(
+        &mut self,
+        request: ModelRequest,
+        notices: &mut Vec<Notice>,
+    ) -> (Said, Option<GenaiUsage>) {
+        let mut said = Said::default();
+        let mut usage = None;
+        let limits = &self.model.limits;
+        let cancel = &self.turn.cancel;
+        let start = Instant::now();
+        let mut loading = Some(start + limits.loading);
+        let mut deadline = start + limits.first_word;
+        let client = self.model.client;
+        let mut connecting = Some(client.stream(request));
+        let mut events = None;
+        loop {
+            let next = async {
+                match (&mut connecting, &mut events) {
+                    (Some(c), _) => Next::Connected(c.await),
+                    (None, Some(e)) => Next::Event(futures::StreamExt::next(e).await),
+                    (None, None) => Next::Event(None),
+                }
+            };
+            let next = tokio::select! {
                 biased;
                 () = cancel.wait() => {
                     said.broken = Some(None);
                     break;
                 }
-                event = events.next() => event,
+                next = next => next,
+                () = sleep_until(loading) => Next::Slow,
+                () = tokio::time::sleep_until(deadline) => {
+                    said.broken = Some(Some(self.error(ErrorCode::Timeout, "")));
+                    break;
+                }
             };
-            match event {
-                None => break,
-                Some(Err(e)) => {
+            let event = match next {
+                Next::Slow => {
+                    loading = None;
+                    self.notice(notices, NoticeKind::LoadingModel, None);
+                    continue;
+                }
+                Next::Connected(found) => {
+                    connecting = None;
+                    match found {
+                        Ok(stream) => events = Some(stream),
+                        Err(e) => {
+                            said.broken = Some(Some(e));
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Next::Event(None) => break,
+                Next::Event(Some(Err(e))) => {
                     said.broken = Some(Some(e));
                     break;
                 }
-                Some(Ok(ModelEvent::Text(text))) => {
+                Next::Event(Some(Ok(event))) => event,
+            };
+            loading = None;
+            deadline = Instant::now() + limits.silence;
+            match event {
+                ModelEvent::Text(text) => {
                     said.text.push_str(&text);
                     self.turn.send(TurnEvent::Text { text });
                 }
-                Some(Ok(ModelEvent::Thinking(text))) => {
+                ModelEvent::Thinking(text) => {
                     said.thinking.push_str(&text);
                     self.turn.send(TurnEvent::Thinking { text });
                 }
-                Some(Ok(ModelEvent::ToolCalls(calls))) => said.calls.extend(calls),
-                Some(Ok(ModelEvent::Done { usage: u })) => usage = u,
+                ModelEvent::ToolCalls(calls) => said.calls.extend(calls),
+                ModelEvent::Done { usage: u } => usage = u,
             }
         }
+        (said, usage)
+    }
+
+    fn count(&mut self, sent: usize, (said, usage): &(Said, Option<GenaiUsage>)) {
         let count = |n: Option<i32>| n.map(|n| n.max(0) as u32);
         let input = usage.as_ref().and_then(|u| count(u.prompt_tokens));
         let output = usage.as_ref().and_then(|u| count(u.completion_tokens));
         self.usage.estimated |= input.is_none() || output.is_none();
-        self.usage.input_tokens += input.unwrap_or(sent.div_ceil(4) as u32);
-        self.usage.output_tokens += output.unwrap_or(said.text.chars().count().div_ceil(4) as u32);
-        said
+        self.usage.input_tokens += input.unwrap_or(sent as u32);
+        self.usage.output_tokens += output.unwrap_or(estimate(&said.text) as u32);
     }
 
-    fn remarks(&self, answer: &str, meta: &mut MessageMeta) {
+    /// Remarks and next steps below a finished answer.
+    fn finish(&self, answer: &str, meta: &mut MessageMeta) {
         for source in self.tools.more() {
             if let Some(text) = source.remark(self.turn, answer, &self.used) {
-                let notice = Notice {
-                    kind: NoticeKind::Remark,
-                    text: Some(text),
-                };
-                meta.notices.push(notice.clone());
-                self.turn.send(TurnEvent::Notice(notice));
+                self.notice(&mut meta.notices, NoticeKind::Remark, Some(text));
             }
+        }
+        let more = self.tools.more().iter();
+        let mut steps: Vec<NextStep> = more
+            .flat_map(|s| s.next_steps(self.turn, &self.used))
+            .collect();
+        // A web page could have written the assistant's.
+        if !self.turn.flags.outside() {
+            let suggested = meta
+                .tools
+                .iter()
+                .filter(|t| t.name == "suggest_next" && t.ok)
+                .filter_map(|t| t.args["texts"].as_array())
+                .flatten()
+                .filter_map(|t| t.as_str())
+                .map(str::trim)
+                .filter(|t| !t.is_empty());
+            steps.extend(suggested.map(|t| NextStep {
+                text: t.chars().take(80).collect(),
+                from: BlockOrigin::Assistant,
+                page: None,
+            }));
+        }
+        steps.truncate(3);
+        if !steps.is_empty() {
+            meta.next_steps = steps.clone();
+            self.turn.send(TurnEvent::NextSteps { steps });
         }
     }
 
     /// Add a message to the chat. Its position comes back.
     fn save(&mut self, message: ChatMessage, meta: &MessageMeta) -> Result<usize, ChatError> {
-        let at = self.messages.len();
         let meta = (*meta != MessageMeta::default()).then(|| serde_json::json!(meta));
-        self.store
-            .append_message_meta(&self.turn.chat_id, at, &message, meta.as_ref())
+        let at = self
+            .store
+            .append(&self.turn.chat_id, &message, meta.as_ref())
             .map_err(unsaved)?;
-        self.messages.push(message);
+        self.messages.push((at, message));
         Ok(at)
     }
+}
+
+enum Next {
+    Connected(Result<crate::models::ModelStream, ChatError>),
+    Event(Option<Result<ModelEvent, ChatError>>),
+    Slow,
+}
+
+async fn sleep_until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn is_search(name: &str) -> bool {
+    name.starts_with("search_") || name.starts_with("find_") || name == "list_saved"
+}
+
+fn found_nothing(tool: &ToolUse) -> bool {
+    let text = tool.text.trim();
+    !tool.ok && tool.text != STOPPED
+        || text.is_empty()
+        || text == "[]"
+        || ["No ", "Nothing"].iter().any(|s| text.starts_with(s))
+}
+
+fn tools_size(tools: &[GenaiTool]) -> usize {
+    tools.iter().map(tool_tokens).sum()
+}
+
+pub(super) fn tool_tokens(tool: &GenaiTool) -> usize {
+    let schema = tool.schema.as_ref().map(|s| s.to_string());
+    estimate_json(&format!(
+        "{}{}{}",
+        tool.name,
+        tool.description.as_deref().unwrap_or_default(),
+        schema.unwrap_or_default()
+    ))
 }
 
 /// The text goes before the calls, but after what some models want back first.
@@ -269,242 +817,13 @@ fn with_calls(text: String, calls: Vec<ToolCall>) -> ChatMessage {
     ChatMessage::assistant(MessageContent::from_parts(parts))
 }
 
-/// In characters.
+/// In tokens, about.
 fn size(r: &ModelRequest) -> usize {
-    let text = |m: &ChatMessage| m.content.size();
-    r.system.len()
-        + r.messages.iter().map(text).sum::<usize>()
-        + r.tools.iter().map(GenaiTool::size).sum::<usize>()
+    estimate(&r.system)
+        + r.messages.iter().map(history::tokens).sum::<usize>()
+        + tools_size(&r.tools)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ask::Nobody;
-    use crate::chat::{Block, BlockKind, BlockOrigin, Cancel, Stop, TurnEvents};
-    use crate::models::{FakeClient, ModelInfo, Step};
-    use crate::permissions::PermissionGuard;
-    use crate::settings::SettingsFile;
-    use crate::store::Session;
-    use crate::tools::{Group, ToolDef, ToolError, ToolResult, ToolSource, tool};
-    use serde_json::{Value, json};
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-    use tempfile::TempDir;
-
-    #[derive(Default)]
-    struct Heard(Mutex<Vec<String>>);
-    impl TurnEvents for Heard {
-        fn send(&self, turn: &Turn, event: TurnEvent) {
-            let (name, data) = event.message(turn);
-            let what = ["text", "name", "ok", "state"].map(|k| match &data[k] {
-                Value::Null => String::new(),
-                Value::String(s) => format!(" {s}"),
-                other => format!(" {other}"),
-            });
-            self.0.lock().unwrap().push(name + &what.concat());
-        }
-    }
-
-    /// `look` shows a card and has seen finance data, `fail` fails.
-    struct Money;
-    #[async_trait::async_trait]
-    impl ToolSource for Money {
-        fn defs(&self) -> Vec<ToolDef> {
-            #[derive(schemars::JsonSchema)]
-            #[allow(dead_code)]
-            struct None {}
-            [
-                (
-                    "look",
-                    (|| tool::<None>("look", "Look.")) as fn() -> GenaiTool,
-                ),
-                ("fail", || tool::<None>("fail", "Fail.")),
-            ]
-            .map(|(name, schema)| ToolDef {
-                name,
-                group: Group::App,
-                read_only: true,
-                schema,
-            })
-            .into()
-        }
-        async fn run(&self, turn: &Turn, name: &str, _: Value) -> ToolResult {
-            if name == "fail" {
-                return Err(ToolError::new("no such month"));
-            }
-            turn.flags.set_finance();
-            turn.show(Block {
-                kind: BlockKind::Transactions,
-                title: "October".into(),
-                data: json!({}),
-                origin: BlockOrigin::App,
-                as_of: None,
-                has_finance: true,
-                side: false,
-            });
-            Ok("42".into())
-        }
-        fn instructions(&self) -> String {
-            "Say the currency.".into()
-        }
-        fn remark(&self, _: &Turn, _: &str, used: &[(String, bool)]) -> Option<String> {
-            used.is_empty().then(|| "zanto didn't look this up.".into())
-        }
-    }
-
-    struct Chat {
-        store: Store,
-        tools: ToolSet,
-        heard: Arc<Heard>,
-        turn: Turn,
-        stop: Stop,
-        _dir: TempDir,
-    }
-
-    fn chat() -> Chat {
-        let dir = TempDir::new().unwrap();
-        let store = Store::open_at(&dir.path().join("zanto.db")).unwrap();
-        let session = Session::new("", "default");
-        store.save_session(&session).unwrap();
-        let file = SettingsFile::open(dir.path().join("settings.json"));
-        let tools = ToolSet::for_chat(
-            Arc::new(PermissionGuard::new(Arc::new(file))),
-            &ModelInfo::default(),
-            vec![Arc::new(Money)],
-            |_| false,
-        );
-        let heard = Arc::new(Heard::default());
-        let (stop, cancel) = Cancel::new();
-        let flags = Arc::new(store.flags(&session.id).unwrap());
-        let turn = Turn::new(session.id, cancel, flags, Arc::new(Nobody), heard.clone());
-        Chat {
-            store,
-            tools,
-            heard,
-            turn,
-            stop,
-            _dir: dir,
-        }
-    }
-
-    impl Chat {
-        async fn ask(&self, client: &FakeClient, text: &str) -> TurnResult {
-            let model = Model {
-                client,
-                name: "m".into(),
-                window: 1000,
-                tuning: Tuning::default(),
-            };
-            let input = UserInput {
-                text: text.into(),
-                ..Default::default()
-            };
-            run_turn(&self.turn, &model, &self.store, &self.tools, input).await
-        }
-        fn saved(&self) -> Vec<Option<Value>> {
-            self.store.load_message_meta(&self.turn.chat_id).unwrap()
-        }
-    }
-
-    #[tokio::test]
-    async fn an_answer_with_steps_is_shown_and_saved() {
-        let chat = chat();
-        let client = FakeClient::new([
-            vec![
-                Step::text("Let me look."),
-                Step::call("1", "look", json!({})),
-                Step::call("2", "fail", json!({})),
-            ],
-            vec![Step::text("It was "), Step::text("42.")],
-        ]);
-        let result = chat.ask(&client, "How much?").await;
-        assert_eq!(
-            (result.end, result.text.as_str()),
-            (TurnEnd::Done, "It was 42.")
-        );
-        assert!(result.usage.estimated && result.usage.input_tokens > 0);
-        assert_eq!(
-            *chat.heard.0.lock().unwrap(),
-            [
-                "turn_started",
-                "turn_text Let me look.",
-                "turn_tool look",
-                "turn_tool fail",
-                "turn_block",
-                "turn_tool_done 42 true",
-                "turn_tool_done no such month false",
-                "turn_text It was ",
-                "turn_text 42.",
-                "turn_ended done",
-            ]
-        );
-        let saved = chat.saved();
-        assert_eq!(saved.len(), 5, "question, calls, two results, answer");
-        let steps = saved[1].as_ref().unwrap();
-        assert_eq!(steps["tools"][1]["ok"], false);
-        assert_eq!(steps["blocks"][0]["title"], "October");
-        assert!(chat.store.flags(&chat.turn.chat_id).unwrap().finance());
-
-        let sent = client.requests();
-        assert!(sent[0].system.contains("Say the currency."));
-        let names = |i: usize| -> Vec<String> {
-            sent[i].tools.iter().map(|t| t.name.to_string()).collect()
-        };
-        assert_eq!(names(0), ["look", "fail", "fetch_url", "suggest_next"]);
-        assert_eq!(
-            names(1),
-            ["look", "fail", "suggest_next"],
-            "no web after finance data"
-        );
-        let last = &sent[1].messages;
-        assert_eq!(last[1].content.first_text(), Some("Let me look."));
-        assert_eq!(
-            last[3].content.tool_responses()[0].content,
-            json!("error: no such month")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failure_keeps_the_text_so_far_and_the_question() {
-        let chat = chat();
-        let busy = ChatError::new(ErrorCode::Busy, None, "HTTP 503");
-        let client = FakeClient::new([vec![Step::text("It w"), Step::Fail(busy.clone())]])
-            .then_refuse(busy.clone());
-        for text in ["It w", ""] {
-            let result = chat.ask(&client, "How much?").await;
-            assert_eq!(result.end, TurnEnd::Failed(busy.clone()));
-            assert_eq!(result.text, text);
-            let saved = chat.saved().pop().flatten().unwrap();
-            assert_eq!(saved["state"], "failed");
-            assert_eq!(saved["error"]["code"], "busy");
-        }
-        // The empty answer isn't sent, and an amount nobody looked up is marked.
-        let client = FakeClient::new([vec![Step::text("5 EUR")]]);
-        chat.ask(&client, "And now?").await;
-        assert_eq!(client.requests()[0].messages.len(), 4);
-        let saved = chat.saved().pop().flatten().unwrap();
-        assert_eq!(saved["notices"][0]["text"], "zanto didn't look this up.");
-    }
-
-    #[tokio::test]
-    async fn stop_ends_the_wait_for_the_model() {
-        let long = Duration::from_secs(60);
-        let mut connecting = FakeClient::new([vec![]]);
-        connecting.connecting = long;
-        let answering = FakeClient::new([vec![Step::text("It w"), Step::Wait(long)]]);
-        for (client, text) in [(connecting, ""), (answering, "It w")] {
-            let chat = chat();
-            let stopped = async {
-                tokio::time::sleep(Duration::from_millis(30)).await;
-                chat.stop.stop();
-            };
-            let both = async { tokio::join!(chat.ask(&client, "How much?"), stopped).0 };
-            let result = tokio::time::timeout(Duration::from_secs(1), both).await;
-            let result = result.expect("within a second");
-            assert_eq!((result.end, result.text.as_str()), (TurnEnd::Stopped, text));
-            let saved = chat.saved().pop().flatten().unwrap();
-            assert_eq!(saved["state"], "stopped");
-        }
-    }
-}
+#[path = "turn_tests.rs"]
+mod tests;
