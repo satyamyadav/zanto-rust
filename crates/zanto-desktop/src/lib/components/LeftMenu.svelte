@@ -43,6 +43,11 @@
     const { accounts: all, quality: q } = accounts.data;
     return q.heldStatements + q.matchesWaiting + q.uncheckedStatements + all.filter((a) => a.question).length;
   });
+  const settings = live(ipc.getSettings, "settings");
+  $effect(() => {
+    const now = settings.data?.assistant;
+    if (now) assistant.on = now.on && !!now.model;
+  });
   const fold = $derived(folded ? "Show names" : "Hide names");
 </script>
 

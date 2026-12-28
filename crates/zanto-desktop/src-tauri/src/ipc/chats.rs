@@ -146,6 +146,12 @@ impl Interactor for Asking {
     }
 }
 
+/// Turning the assistant off stops every running answer.
+pub(super) fn stop_all() {
+    let running: Vec<String> = RUNNING.lock().unwrap().keys().cloned().collect();
+    running.iter().for_each(|chat| stop(chat));
+}
+
 /// For a provider without a key: the question is saved, and the answer says why.
 struct Refuses(ChatError);
 
@@ -289,6 +295,8 @@ async fn answer<R: Runtime>(
         window,
         &base.settings,
     );
+    // A trusted project folder may bring its own answer settings.
+    with.tuning = settings.with_project().tuning;
     with.remote = info.remote;
     match again {
         true => run_again(&turn, &with, store, &tools, input).await,
@@ -340,6 +348,8 @@ pub async fn send_message<R: Runtime>(
 
 /// A new chat takes the model and skill used last.
 fn new_chat(store: &Store, settings: &Settings) -> Result<String, String> {
+    // A trusted project folder may bring its own model and skill.
+    let settings = settings.with_project();
     let model = settings
         .model()
         .ok_or("The assistant isn't set up yet.".to_string())?;

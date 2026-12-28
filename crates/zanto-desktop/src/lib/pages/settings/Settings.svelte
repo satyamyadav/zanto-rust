@@ -6,10 +6,17 @@
   import { live } from "$lib/stores/live.svelte";
   import { nav, type Page } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
-    import Coins from "@lucide/svelte/icons/coins";
+  import Bot from "@lucide/svelte/icons/bot";
+  import Coins from "@lucide/svelte/icons/coins";
   import Database from "@lucide/svelte/icons/database";
   import Info from "@lucide/svelte/icons/info";
+  import Folder from "@lucide/svelte/icons/folder";
   import Palette from "@lucide/svelte/icons/palette";
+  import Wrench from "@lucide/svelte/icons/wrench";
+  import Advanced from "./Advanced.svelte";
+  import Assistant from "./Assistant.svelte";
+  import FilesWeb from "./FilesWeb.svelte";
+  import Skills from "./Skills.svelte";
   import About from "./About.svelte";
   import Banner from "./Banner.svelte";
   import Data from "./Data.svelte";
@@ -23,10 +30,15 @@
   const SECTIONS = [
     { id: "general", name: "General", Icon: Palette },
     { id: "money", name: "Money", Icon: Coins },
+    { id: "assistant", name: "Assistant", Icon: Bot },
+    { id: "files", name: "Files and web", Icon: Folder },
     { id: "data", name: "Data", Icon: Database },
     { id: "about", name: "About", Icon: Info },
+    { id: "advanced", name: "Advanced", Icon: Wrench },
   ];
-  const open = $derived((SECTIONS.find((s) => s.id === page.section) ?? SECTIONS[0]).id);
+  // Skills are a page of their own, under Advanced.
+  const section = $derived(page.section === "skills" ? "advanced" : page.section);
+  const open = $derived((SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]).id);
 
   const start = live(ipc.startState, "settings");
 
@@ -89,6 +101,14 @@
           <General {readonly} />
         {:else if open === "money"}
           <Money />
+        {:else if open === "assistant"}
+          <Assistant {readonly} />
+        {:else if open === "files"}
+          <FilesWeb {readonly} />
+        {:else if page.section === "skills"}
+          <Skills />
+        {:else if open === "advanced"}
+          <Advanced {readonly} />
         {:else if open === "data"}
           <Data {readonly} {start} />
         {:else}

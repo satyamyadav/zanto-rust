@@ -21,7 +21,10 @@
   import ShopTable from "./parts/ShopTable.svelte";
   import { ACCOUNT_TYPES, some } from "./parts/words";
 
-  const STEPS = 4;
+  /** The last step offers the assistant, if it is off. */
+  let off = $state(false);
+  ipc.getSettings().then((s) => (off = !s.assistant.on), () => {});
+  const STEPS = $derived(off ? 5 : 4);
   // Stays while the app runs, also when the user looks at another page.
   const form = draft("first_start", {
     step: 1, currency: currencyHere(), name: "", type: "checking" as AccountType, balance: "",
@@ -40,7 +43,8 @@
   }, "finance");
   const account = $derived<Account | undefined>(data.data?.accounts[0]);
   // The account is there already: the first two questions are answered.
-  const step = $derived(f.step < 3 && account ? 3 : f.step);
+  let offered = $state(false);
+  const step = $derived(offered ? 5 : f.step < 3 && account ? 3 : f.step);
 
   onMount(() => {
     const off = ipc.onFileDrop((paths) => files.add(() => ipc.acceptDropped(paths)));
@@ -85,6 +89,13 @@
       return ipc.financeAction("save_account", { id, name, type, currency, balance: { amount: owed ? -typed! : typed!, date: today() } });
     });
   function finish() {
+    if (off && !offered) {
+      offered = true;
+      return;
+    }
+    overview();
+  }
+  function overview() {
     const { latestMonth, thisMonth } = data.data!;
     nav.replace({ kind: "overview", ...(latestMonth && latestMonth !== thisMonth && { month: latestMonth }) });
   }
@@ -141,6 +152,15 @@
           <FileList accounts={accounts.filter((a) => !a.closed)} {statements} onimported={(done) => { if (done.some((d) => d.status !== "held")) go(4); }}>
             {#snippet other()}<Button variant="ghost" onclick={() => go(4)}>{imported.length ? "Continue" : "I'll type payments myself"}</Button>{/snippet}
           </FileList>
+        {:else if step === 5}
+          <div class="space-y-4 rounded-xl border bg-card p-6">
+            {@render title("Turn on the assistant")}
+            <p>Optional. It answers questions about your money. It can run on this Mac, or online. You can do this later too.</p>
+            <div class="flex gap-2">
+              <Button onclick={() => nav.replace({ kind: "setup" })}>Turn on the assistant</Button>
+              <Button variant="ghost" onclick={overview}>Not now</Button>
+            </div>
+          </div>
         {:else}
           <div class="flex items-center gap-3">
             <CircleCheck class="size-6 shrink-0 text-success" />
