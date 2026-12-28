@@ -173,9 +173,10 @@ pub(super) fn headings(r: &Reader) -> Headings {
     let sections: Vec<Option<Section>> = (0..table.lines.len())
         .map(|i| {
             let page = table.lines[i].page;
-            // "Pending" in the column for it is about one payment.
+            // "Pending" in the column for it is about one payment, but not right above a header.
             let place = grid.at.binary_search(&i);
-            let is_status = place.is_ok_and(|n| !r.get(&grid.lines[n].1, Status).is_empty());
+            let is_status = place.is_ok_and(|n| !r.get(&grid.lines[n].1, Status).is_empty())
+                && grid.is_header.get(i + 1) != Some(&true);
             let found = heading(&table.lines[i], is_card).filter(|_| !is_status);
             if let Some(found) = found.filter(|_| !is_wrapped(i)) {
                 (section, ended, last_page) = (found, None, None);

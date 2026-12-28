@@ -78,6 +78,11 @@ impl Align {
                 .iter()
                 .flat_map(|l| l.cells.iter().map(|c| (c, l.size)))
         };
+        // The balances above and below the table stand elsewhere.
+        let is_dated = |l: &&&Line| l.cells.iter().any(|c| dates_begin(&c.text));
+        let rows: Vec<&&Line> = lines.iter().filter(is_dated).collect();
+        let rows = || rows.iter().flat_map(|l| &l.cells);
+        let is_table = rows().any(|c| is_amount(&c.text) && !is_date(&c.text));
         let cost = |by: Edge| -> f64 {
             // "16.05" in the column for dates is none.
             let is_near = |c: &Cell| {
@@ -85,8 +90,9 @@ impl Align {
                 money.any(|s| c.x0 < s.1 && s.0 < c.x1)
             };
             let is_own = |c: &Cell| is_amount(&c.text) && (!is_date(&c.text) || is_near(c));
-            let amounts = cells().filter(|(c, _)| is_own(c));
-            let distances = amounts.filter_map(|(c, _)| money_distance(c, spans, fields, by));
+            let all = cells().map(|(c, _)| c).filter(|_| !is_table);
+            let amounts = all.chain(rows().filter(|_| is_table)).filter(|c| is_own(c));
+            let distances = amounts.filter_map(|c| money_distance(c, spans, fields, by));
             distances.map(|(d, _)| d.min(50.0)).sum()
         };
         let by = [Edge::Right, Edge::Left, Edge::Middle]

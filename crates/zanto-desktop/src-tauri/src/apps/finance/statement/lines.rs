@@ -189,7 +189,7 @@ fn is_sentence(r: &Reader, line: &Line, text: &str) -> bool {
     let mut from_end = text.split_whitespace().rev();
     let is_last = from_end
         .next()
-        .is_some_and(|w| is_amount(w) && !w.ends_with('.'))
+        .is_some_and(|w| is_amount(w.trim_end_matches('*')) && !w.ends_with('.'))
         && !from_end
             .next()
             .is_some_and(|w| List("above|below|over|under|than").has(w));
@@ -569,7 +569,7 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         let is_paid = line.cells.iter().any(|c| {
             let words: Vec<&str> = c.text.split_whitespace().collect();
             let is_marked = |w: &[&str]| is_amount(w[0]) && only_mark(w[1]).is_some();
-            let is_minus = |w: &&&str| w.starts_with('-') && is_amount(w);
+            let is_minus = |w: &&&str| w.starts_with('-') && is_amount(w.trim_end_matches('*'));
             let mut ends = words.first().into_iter().chain(words.last());
             words.windows(2).any(is_marked) || words.len() > 1 && ends.any(|w| is_minus(&w))
         });

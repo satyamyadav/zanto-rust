@@ -761,7 +761,9 @@ fn doubt_days(r: &Reader, out: &mut Sorted) {
     let printed: Vec<&Raw> = raws.iter().filter(|r| r.dated && !r.not_booked).collect();
     let is_same = |w: &&[&Raw]| {
         let between = &kinds[w[0].at + 1..w[1].at];
-        between.iter().all(|k| matches!(k, Kind::Text))
+        between
+            .iter()
+            .all(|k| matches!(k, Kind::Text | Kind::Other))
             && w[0].row.page == w[1].row.page
             && w[0].date == w[1].date
     };

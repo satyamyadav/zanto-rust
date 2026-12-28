@@ -199,8 +199,8 @@ pub(super) fn owners(
             parts.push((run.below.unwrap_or(0), run.lines.clone(), false));
         } else if !amount_last && !has_above && !has_text_above && all_named && text_below {
             parts.push((run.above.unwrap_or(0), run.lines.clone(), true));
-            // A single long name can be long by chance.
-            is_guess |= !is_shown && unclear.len() == 1;
+            // A name can be long by chance.
+            is_guess |= !is_shown;
         }
     }
 

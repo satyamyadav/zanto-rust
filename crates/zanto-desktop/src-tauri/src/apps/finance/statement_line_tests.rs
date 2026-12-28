@@ -1659,6 +1659,12 @@ fn a_shop_with_the_name_of_a_balance_is_a_shop() {
             "without a date",
         ),
     ]);
+    // "Pending" above a header is a title, also in the place of the statuses.
+    let later = "Date          Details        State        Amount    Balance\n2026-12-01    Alpha          Completed    -10.00    90.00\n2026-12-03    Bravo          Completed    -20.00    70.00\n                             Pending\nDate          Details        State        Amount    Balance\n2026-12-03    Charlie                     -5.00\n";
+    assert_eq!(
+        told("pdf", "bank USD", later, "{}"),
+        "verified -10.00 -20.00, 1 pending | "
+    );
     // The first line of a name below the header is no part of that.
     let above = "Date          Details                            Amount    Balance\n              AVAILABLE NOW LTD\n2026-12-01    Alpha                              -10.00    90.00\n2026-12-03    Bravo                              -20.00    70.00\n";
     let found = told("pdf", "bank USD", above, "{}");
@@ -1672,6 +1678,13 @@ fn a_card_account_in_a_bank_account_is_asked_about() {
     let text = "Example Bank Cash Card,Account ending in 0000\nPrevious Statement Balance,150.00\nNew Balance,97.45\nDate,Description,Amount\n2026-10-29,Alpha,12.45\n2026-11-03,Online payment,-150.00\n2026-11-14,Bravo,85.00\n";
     assert!(told("csv", "bank USD", text, "{}").starts_with("ask accountType"));
     assert!(told("csv", "card USD", text, "{}").starts_with("verified -12.45 +150.00 -85.00"));
+}
+
+#[test]
+fn a_balance_below_the_table_moves_no_amount() {
+    let text = "Date        Description       Credit Amount      Debit\n2026-04-04  Alpha                                 63.69\n2026-04-04  Bravo                                 87.43\n2026-04-04  Charlie                     88.65\n2026-04-04  Delta                                  0.28\n2026-04-02  Echo                                 798.00\nBalance as on 2026-04-04    1567.99\n";
+    let found = told("pdf", "card USD", text, "{}");
+    assert!(found.contains(" +88.65 "), "{found}");
 }
 
 /// Rules that nothing else here would miss.
