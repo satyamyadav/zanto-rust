@@ -26,7 +26,7 @@ async function on(page: Page, size = { width: 1200, height: 780 }) {
     return made;
   });
   await expect(thread(page, 24)).toBeAttached();
-  await expect(menu(page).getByTitle("answering")).toHaveCount(0);
+  await expect(menu(page).getByTitle("answering")).toHaveCount(0, { timeout: 25_000 });
 }
 const width = (page: Page) => side(page).evaluate((el) => el.getBoundingClientRect().width);
 

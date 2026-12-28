@@ -30,7 +30,7 @@ const model = (name: string, remote = false): ModelInfo => ({
   name, window: 128_000, tools: true, images: false, sizeBytes: remote ? null : 4_700_000_000, remote,
 });
 const pulled: string[] = [];
-let cancelled = false;
+let pulls = 0;
 
 type Change<A> = (settings: Settings, args: A) => Partial<Settings>;
 const withProvider = (s: Settings, p: Provider, set: object) => ({
@@ -121,17 +121,18 @@ export const commands = {
       ? { ok: false, problem: { code: "bad_key", provider: a.provider, detail: "HTTP 401" }, window: null, tools: null, images: null, seconds: 0.2 }
       : { ok: true, problem: null, window: 128_000, tools: true, images: false, seconds: 1.4 },
   pull_model: async (a: { model: string }) => {
-    cancelled = false;
+    const mine = ++pulls;
     for (let part = 1; part <= 10; part++) {
       await new Promise((r) => setTimeout(r, 50));
-      if (cancelled) throw "The download was stopped.";
+      // Cancelled, or a newer download took its place.
+      if (mine !== pulls) throw "The download was stopped.";
       emit("pull_progress", { model: a.model, done: part * 470_000_000, total: 4_700_000_000 });
     }
     pulled.push(a.model);
     return null;
   },
   cancel_pull: () => {
-    cancelled = true;
+    pulls++;
     return null;
   },
   read_project_folder: () => ({ name: "House", skills: ["House report"], settings: ["temperature"] }),
