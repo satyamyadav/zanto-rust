@@ -138,7 +138,7 @@ test("an error has its text and buttons, and stays after reopening", async ({ pa
   await expect(chats(page).getByTitle("failed")).toBeVisible();
 });
 
-test("the list: rename, archive, delete with a question and Undo", async ({ page }) => {
+test("the list: rename, archive, delete at once, with Undo", async ({ page }) => {
   await open(page);
   await send(page, "first one");
   await expect(main(page)).toContainText("You bought groceries.");
@@ -156,7 +156,7 @@ test("the list: rename, archive, delete with a question and Undo", async ({ page
   await expect(chats(page).getByRole("button", { name: "Food", exact: true })).toBeVisible();
   await chats(page).getByRole("button", { name: "Food", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await button(page.getByRole("dialog"), "Delete chat").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(chats(page)).toContainText("No archived chats.");
   await button(toast(page), "Undo").click();
   await expect(chats(page).getByRole("button", { name: "Food", exact: true })).toBeVisible();

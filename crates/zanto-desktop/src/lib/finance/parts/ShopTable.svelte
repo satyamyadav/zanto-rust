@@ -5,6 +5,8 @@
   import { usePlace } from "$lib/stores/nav.svelte";
   import { makeRule } from "./act";
   import CategorySelect from "./CategorySelect.svelte";
+  import SuggestCategories from "./SuggestCategories.svelte";
+  import { assistant } from "$lib/stores/assistant.svelte";
   import { steady } from "./steady";
   import { some } from "./words";
 
@@ -16,8 +18,16 @@
   let shown = $state(PART);
   let table = $state<HTMLElement>();
   let next: number | null = null;
+  /** Suggested categories by shop, not applied yet. */
+  let picks = $state<Record<string, string>>({});
 
   async function pick(s: Shop, category: string | null) {
+    // A suggestion is only changed here; "Apply" does it.
+    if (s.shop in picks) {
+      if (category) picks[s.shop] = category;
+      else delete picks[s.shop];
+      return true;
+    }
     if (!category) return false;
     const at = shops.indexOf(s);
     const done = await makeRule({ contains: s.shop, category, name: s.name }, s.count);
@@ -32,6 +42,7 @@
   });
 </script>
 
+{#if assistant.on}<SuggestCategories {shops} {categories} bind:picks />{/if}
 <div class="overflow-clip rounded-xl border bg-card">
   <table bind:this={table} class="w-full table-fixed" aria-label="Shops without a category">
     <thead class="text-xs text-muted-foreground">
@@ -50,7 +61,7 @@
             <span class="block text-xs text-muted-foreground">{some(s.count, "payment")}<span class="tabular-nums @lg:hidden">{" · "}{sums}</span></span>
           </td>
           <td class="hidden py-2 pr-2 text-right tabular-nums @lg:table-cell">{sums}</td>
-          <td class="py-2 pr-4 pl-2"><CategorySelect label="Category for {s.name}" none="Choose…" value={null} {categories} onpick={(c) => pick(s, c)} /></td>
+          <td class="py-2 pr-4 pl-2"><CategorySelect label="Category for {s.name}" none="Choose…" value={picks[s.shop] ?? null} {categories} onpick={(c) => pick(s, c)} /></td>
         </tr>
       {/each}
     </tbody>

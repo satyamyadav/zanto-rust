@@ -29,7 +29,7 @@
     "targets": "all",
     "category": "Finance",
     "shortDescription": "Your money, on your own computer.",
-    "longDescription": "Import bank and card statements, sort your spending, and keep budgets and goals. Your data stays on this computer.",
+    "longDescription": "Import bank and card statements, sort your spending, and keep budgets and goals. Your statements and payments are stored on your Mac. If you turn on an online assistant, what you ask and the finance data needed for the answer go to the provider you choose.",
     "homepage": "https://github.com/satyamyadav/zanto-rust",
     "publisher": "zanto",
     "copyright": "Copyright © 2026 zanto",

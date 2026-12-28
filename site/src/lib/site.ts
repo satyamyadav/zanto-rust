@@ -1,14 +1,23 @@
 // Central site config + helpers.
 
+/** The public texts: the same in the README, llms.txt and the app. */
+export const TEXT = {
+  privacy:
+    "Your statements and payments are stored on your Mac. If you turn on an online assistant, what you ask and the finance data needed for the answer go to the provider you choose.",
+  offline: "Finance works without the internet and without AI. With Ollama, so does the assistant.",
+  permission:
+    "The assistant sees files you attach or folders you allow. It asks before it changes a file. It asks before it opens a folder or a website, unless you allowed that one for good.",
+  keys: "Kept in your Mac's keychain.",
+  providers: "Ollama, OpenAI, Anthropic, Gemini",
+} as const;
+
 export const SITE = {
   name: "zanto",
-  tagline: "A private, local-first AI workspace for your desktop.",
+  tagline: "Your money, on your own computer.",
   description:
-    "Private, local-first AI for your desktop. Bring your own model — or run fully offline with Ollama. " +
-    "It works your files, runs tools and renders charts, with focused apps like personal finance. Nothing leaves your machine.",
+    "Personal finance for the Mac: import bank and card statements, sort your spending, keep budgets and goals. " + TEXT.privacy,
   blog: "https://blog.zanto.xyz/",
   repo: "https://github.com/satyamyadav/zanto-rust",
-  releasesLatest: "https://github.com/satyamyadav/zanto-rust/releases/latest",
   releases: "https://github.com/satyamyadav/zanto-rust/releases",
   linkedin: "https://www.linkedin.com/in/satyamyadav",
 } as const;
@@ -21,3 +30,15 @@ export function href(path: string): string {
   const p = path.startsWith("/") ? path : `/${path}`;
   return `${base}${p}`;
 }
+
+/** The newest release, pre-releases included, read when the site is built. null: none yet. */
+async function newest(): Promise<{ version: string; url: string } | null> {
+  try {
+    const answer = await fetch("https://api.github.com/repos/satyamyadav/zanto-rust/releases?per_page=1");
+    const [r] = answer.ok ? await answer.json() : [];
+    return r ? { version: r.tag_name, url: r.html_url } : null;
+  } catch {
+    return null;
+  }
+}
+export const release = await newest();

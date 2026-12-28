@@ -167,9 +167,9 @@ export function chatOf(id: string): Chat {
 export const openChat = (id: string) => open.get(id);
 
 /** The first message makes the chat. */
-export async function startChat(text: string, attachments: Attachment[] = []): Promise<Chat> {
+export async function startChat(text: string, attachments: Attachment[] = [], lookingAt: object | null = null): Promise<Chat> {
   await ready;
-  const { chatId } = await ipc.sendMessage(null, text, attachments);
+  const { chatId } = await ipc.sendMessage(null, text, attachments, lookingAt);
   const chat = chatOf(chatId);
   chat.sent(text, attachments);
   // Events may have come already; the message stands before them.
@@ -181,7 +181,8 @@ export async function startChat(text: string, attachments: Attachment[] = []): P
 
 /** Questions that wait, in the order they came. */
 export const asks = $state<{ list: ChatQuestion[] }>({ list: [] });
-export const askFor = (chatId: string | null) => asks.list.find((a) => a.chatId === chatId || a.chatId === null);
+/** null: a question caused by a screen; the window shows it, wherever the user is. */
+export const askFor = (chatId: string | null) => asks.list.find((a) => a.chatId === chatId);
 
 const PAGES: PageLink["page"][] = ["overview", "transactions", "accounts", "budgets", "import", "categories"];
 /** A page the assistant or a next step names, with the names as the user knows them. */

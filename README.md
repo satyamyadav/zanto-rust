@@ -1,73 +1,36 @@
-# zanto — your private, local-first AI workspace
+# zanto: your money, on your own computer
 
-**A private AI assistant you own — bring your own model (Claude, GPT, Gemini) or run fully offline with Ollama. Your files and keys never leave your machine.**
+**Personal finance for the Mac.** Your statements and payments are stored on your Mac. If you turn on an online assistant, what you ask and the finance data needed for the answer go to the provider you choose.
 
-[![Release](https://img.shields.io/github/v/release/satyamyadav/zanto-rust)](https://github.com/satyamyadav/zanto-rust/releases)
+[![Release](https://img.shields.io/github/v/release/satyamyadav/zanto-rust?include_prereleases)](https://github.com/satyamyadav/zanto-rust/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-informational)
 
-zanto is an open-source, local-first AI assistant (desktop **and** CLI) built in Rust + Tauri — a
-private alternative to cloud AI apps. Point it at your own provider key or a local **Ollama**
-model, give it consented access to your files, shell, and the web, and get answers rendered as
-real artifacts — charts, tables, and documents — not just text. **No cloud account. No telemetry.**
-
-> **v1.0.0 is an early release.** The macOS build is ad-hoc signed (not yet
-> notarized), so it opens with a one-time right-click → **Open** — no Terminal
-> command. Windows is unsigned and shows a SmartScreen prompt on first run
-> (see [Install](#install)).
-
-## Screenshots
-
-| Chat + artifacts | Personal Finance — import | Finance dashboard |
+| Overview | Ask about it | Sort by shop |
 |---|---|---|
-| ![Chat answering with a chart and summary table](docs/images/chat-chart.png) | ![Personal Finance importing and categorizing a statement](docs/images/finance-import.png) | ![Finance dashboard with net worth, spending chart, and top categories](docs/images/dashboard.png) |
+| ![The Overview page](site/public/shots/overview-light.png) | ![A chat with the payments beside it](site/public/shots/chat-light.png) | ![Suggested categories](site/public/shots/sort-light.png) |
 
-## Why zanto
+The pictures show invented data.
 
-- **You own the stack.** Bring-your-own API key (stored in the OS keychain), or
-  run fully offline against local **Ollama**. No middleman server.
-- **10+ providers, one app.** Anthropic, OpenAI, Gemini, Groq, xAI, DeepSeek,
-  Together, Fireworks, Cohere, Ollama — switch models live and tune generation
-  parameters globally or per provider.
-- **Real tools, with consent.** Reads, writes, searches, and edits files; runs
-  shell commands; fetches the web; parses PDFs and Office docs — every filesystem
-  action is permission-gated (allow once / session / forever / deny).
-- **Artifacts, not just chat.** Renders charts, tables, metrics, and documents
-  inline or on a side canvas; pin the ones worth keeping.
-- **Sessions that survive.** SQLite-backed, crash-safe, resumable, with automatic
-  context summarization for long conversations.
-- **Micro-apps.** Focused tools on the same engine — starting with a private
-  **Personal Finance** app (transactions, budgets, accounts, net worth), fully local.
-- **Also a CLI.** `zanto` runs in the terminal for one-shot and interactive use.
+## What it does
+
+- Imports bank and card statements (PDF, CSV, Excel) and checks them against the balances they print.
+- Shows what came in, what went out, and your subscriptions and monthly bills.
+- Sorts spending by category, and remembers your choice for each shop.
+- Keeps budgets, goals and accounts. Saves payments as CSV. Changes can be undone.
+- **Offline:** Finance works without the internet and without AI. With Ollama, so does the assistant.
+
+## The assistant
+
+Off until you turn it on. Then you can ask about your money on every finance page, and it can suggest categories.
+
+- **Providers:** Ollama, OpenAI, Anthropic, Gemini.
+- **Permission:** The assistant sees files you attach or folders you allow. It asks before it changes a file. It asks before it opens a folder or a website, unless you allowed that one for good.
+- **Keys:** Kept in your Mac's keychain.
 
 ## Install
 
-Download the latest build for your OS from the
-[**Releases**](https://github.com/satyamyadav/zanto-rust/releases) page.
-
-| OS | Artifact | First-run note |
-|----|----------|----------------|
-| macOS | `.dmg` (universal) | Right-click the app → **Open** → **Open** (ad-hoc signed — no Terminal command) |
-| Windows | `.msi` / `.exe` (NSIS) | Unsigned: SmartScreen → **More info** → **Run anyway** |
-| Linux | `.AppImage` / `.deb` | `chmod +x zanto_*.AppImage` and run, or `sudo dpkg -i zanto_*.deb` |
-
-These prompts appear because the builds aren't notarized (macOS) or signed
-(Windows) yet — Developer-ID signing and notarization are the top post-launch item.
-
-## Quickstart
-
-1. Launch zanto and open **Settings**.
-2. Pick a **provider** and **model**, then either:
-   - paste an **API key** (stored in your OS keychain), or
-   - set the provider's env var before launching — e.g.
-     `OPENAI_API_KEY=sk-… ` / `ANTHROPIC_API_KEY=…` / `GEMINI_API_KEY=…` — which
-     zanto reads automatically; or
-   - select **Ollama** and point it at your local server for a fully offline setup.
-3. Grant a folder under **Folder access** so the assistant can read/write there.
-4. Start chatting. File actions will ask for permission the first time.
-
-> No Secret Service on Linux? Keychain writes will fail — set the provider env var
-> instead (zanto reads it and shows the key as “Saved”).
+Download the newest version from [Releases](https://github.com/satyamyadav/zanto-rust/releases) and open the `.dmg`.
+The app isn't notarized yet: the first time, right-click it, then **Open**.
 
 ## Build from source
 
@@ -94,21 +57,11 @@ scripts/check.sh
 
 ```
 crates/
-├── zanto-core/      pure Rust library — chat loop, tools, permissions, sessions, config
-├── zanto-cli/       terminal frontend
-└── zanto-desktop/   Tauri app (Rust backend + SvelteKit UI)
+├── zanto-core/      library: chat, tools, permissions, storage
+├── zanto-cli/       command line version, for developers
+└── zanto-desktop/   the Mac app (Tauri, Svelte)
 ```
-
-Multi-provider model access is via the [`genai`](https://crates.io/crates/genai)
-crate; sessions persist to SQLite; tools run behind a permission guard.
-
-## Roadmap
-
-Signed macOS/Windows builds · Mac App Store & Microsoft Store listings · prebuilt Linux packages.
-⭐ Star the repo if you'd use this — interest drives what ships next.
 
 ## License
 
 [MIT](LICENSE) © 2026 Satyam Yadav
-
-<sub>Keywords: local-first AI, private AI assistant, offline AI app, bring-your-own-model, Ollama desktop app, open-source ChatGPT alternative, AI agent with file &amp; shell tools, Rust + Tauri AI, private personal finance AI.</sub>

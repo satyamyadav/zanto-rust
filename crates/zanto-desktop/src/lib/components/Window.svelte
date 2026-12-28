@@ -7,6 +7,7 @@
   import LeftMenu, { MENU } from "./LeftMenu.svelte";
   import ErrorState from "./ErrorState.svelte";
   import Loading from "./Loading.svelte";
+  import ScreenQuestion from "$lib/chat/ScreenQuestion.svelte";
   import PageArea from "./PageArea.svelte";
   import SidePanel, { BOTH } from "./SidePanel.svelte";
   import Notice from "$lib/pages/settings/Notice.svelte";
@@ -69,6 +70,7 @@
 </script>
 
 <svelte:window {onkeydown} />
+<ScreenQuestion />
 
 <div class="flex h-screen bg-background text-sm text-foreground">
   {#if ready && start.data}

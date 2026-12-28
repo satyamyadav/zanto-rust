@@ -19,12 +19,13 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: SITE.name,
-  applicationCategory: "DeveloperApplication",
-  operatingSystem: "macOS, Windows, Linux",
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "macOS",
   description: SITE.description,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   license: "https://opensource.org/licenses/MIT",
   downloadUrl: SITE.releases,
+  inLanguage: "en",
   codeRepository: SITE.repo,
 };
 ---
@@ -52,14 +53,6 @@ const jsonLd = {
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
     <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)}></script>
-    <link rel="preconnect" href="https://rsms.me/" />
-    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-    />
   </head>
   <body class="min-h-screen font-display antialiased">
     <Header />
