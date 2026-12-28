@@ -573,7 +573,11 @@ fn category_hint(env: &Env, filter: &Value) -> Result<Option<String>, ToolError>
     if text.is_empty() || filter.get("categories").is_some() {
         return Ok(None);
     }
-    let one = |word: &str| word.trim_end_matches('s').to_string();
+    // Singular: "utility" means Utilities.
+    let one = |word: &str| match word.strip_suffix("ies") {
+        Some(stem) => format!("{stem}y"),
+        None => word.trim_end_matches('s').to_string(),
+    };
     let wanted = one(&text);
     let all = env.read(|c, ws| Ok(load_categories(c, ws)?))?;
     let meant = all.into_iter().find(|category| {
