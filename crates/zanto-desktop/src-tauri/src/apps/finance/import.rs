@@ -5,8 +5,10 @@
 
 use super::statement::{self, check, net, read, Check, Choices, Problem, Row, Statement};
 use super::*;
+use crate::scan::Scan;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use zanto_core::tools::docs::parse_table::{read_table, Table};
 
 /// What the account, its remembered layouts and the user say about a file. Taken from the
@@ -47,6 +49,14 @@ pub(crate) struct StatementFile {
     sha256: String,
     /// With the remembered layout that was used.
     found: Result<(Statement, Option<(i64, Choices)>), Problem>,
+    scanned: Option<Scanned>,
+}
+
+/// What a scan has beyond its payments.
+struct Scanned {
+    scan: Arc<Scan>,
+    /// Per row: why it needs a second look, and its place on the page.
+    marks: Vec<(String, Option<f64>)>,
 }
 
 impl StatementFile {
@@ -58,26 +68,104 @@ impl StatementFile {
                 code: e.code(),
                 text: e.to_string(),
             })
-            .and_then(|table| {
-                let (target, user) = (&known.target, &known.user);
-                let first = read_for(target, &table, user)?;
-                // A remembered layout answers what the user didn't.
-                match known.layouts.get(&first.fingerprint) {
-                    Some((id, layout)) => {
-                        let choices = user.clone().or(layout.clone(), &sha256);
-                        Ok((
-                            read_for(target, &table, &choices)?,
-                            Some((*id, layout.clone())),
-                        ))
-                    }
-                    None => Ok((first, None)),
-                }
-            });
+            .and_then(|table| understand(&table, known, &sha256));
         Self {
             name: name.to_string(),
             sha256,
             found,
+            scanned: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn unread(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            sha256: name.to_string(),
+            found: Err(Problem {
+                code: "no_text",
+                text: String::new(),
+            }),
+            scanned: None,
+        }
+    }
+
+    /// The PDF holds only pictures: `crate::scan` has to read it.
+    pub(crate) fn needs_scan(&self) -> bool {
+        matches!(&self.found, Err(p) if p.code == "no_text")
+    }
+
+    /// The same file, read as a scan: of the ways to read it, the one that adds up best.
+    pub(crate) fn scanned(self, scan: Result<Arc<Scan>, String>, known: &Known) -> Self {
+        let failed = |code: &'static str, text: String| Err(Problem { code, text });
+        let scan = match scan {
+            Ok(scan) => scan,
+            Err(text) => {
+                return Self {
+                    found: failed("scan_failed", text),
+                    ..self
+                };
+            }
+        };
+        let rank = |found: &Result<(Statement, _), Problem>| match found {
+            Ok((s, _)) if !s.asks.is_empty() => 3,
+            Ok((s, _)) => match s.check().status {
+                "verified" => 0,
+                "unverified" => 1,
+                _ => 2,
+            },
+            Err(_) => 4,
+        };
+        let best = scan
+            .variants
+            .iter()
+            .map(|v| (v, understand(&v.table, known, &self.sha256)))
+            .min_by_key(|(v, found)| (rank(found), v.doubts.len()));
+        let Some((variant, found)) = best else {
+            return Self {
+                found: failed("scan_failed", "This file could not be read.".into()),
+                ..self
+            };
+        };
+        if let Some(text) = variant.too_faint() {
+            return Self {
+                found: failed("too_faint", text.into()),
+                ..self
+            };
+        }
+        let marks = match &found {
+            Ok((s, _)) => scan_marks::marks(s, variant, &scan.pictures),
+            Err(_) => Vec::new(),
+        };
+        Self {
+            found,
+            scanned: Some(Scanned {
+                scan: scan.clone(),
+                marks,
+            }),
+            ..self
+        }
+    }
+}
+
+/// Read a table with what is known about the account.
+fn understand(
+    table: &Table,
+    known: &Known,
+    sha256: &str,
+) -> Result<(Statement, Option<(i64, Choices)>), Problem> {
+    let (target, user) = (&known.target, &known.user);
+    let first = read_for(target, table, user)?;
+    // A remembered layout answers what the user didn't.
+    match known.layouts.get(&first.fingerprint) {
+        Some((id, layout)) => {
+            let choices = user.clone().or(layout.clone(), sha256);
+            Ok((
+                read_for(target, table, &choices)?,
+                Some((*id, layout.clone())),
+            ))
+        }
+        None => Ok((first, None)),
     }
 }
 
@@ -229,6 +317,9 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "dateOrders": s.date_orders, "looksLike": s.looks_like, "sameIn": same_in,
         "unsignedRow": s.unsigned_row.as_ref().map(printed), "unclearAmount": s.unclear_amount,
     });
+    if file.scanned.is_some() {
+        out["scan"] = json!(true);
+    }
     if store {
         out["imported"] = Value::Null;
     }
@@ -276,21 +367,29 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
                 [s.left_out.join(", ")],
             )?;
         }
+        // A scan counts only after the user has said yes to every payment.
+        let status = match file.scanned {
+            Some(_) => "held",
+            None => result.status,
+        };
         c.execute(
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
-                                         opening_minor, closing_minor, status, created_at, notes_json, is_doubtful)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now() as i64,
-                    json!(s.notes).to_string(), s.is_doubtful],
+                                         opening_minor, closing_minor, status, created_at, notes_json, is_doubtful, is_scan)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, status, unix_now() as i64,
+                    json!(s.notes).to_string(), s.is_doubtful, file.scanned.is_some()],
         )?;
         let id = c.last_insert_rowid();
         for (position, r) in s.rows.iter().enumerate() {
             insert_row(c, id, position as i64, r)?;
         }
+        if let Some(scanned) = &file.scanned {
+            store_scan(c, ws, id, &file.sha256, scanned)?;
+        }
         // A remembered layout learns what this file shows, like a day after the 12th.
-        let is_known = layout.is_some() && result.status != "held";
+        let is_known = layout.is_some() && status != "held";
         let learned = s.learned(layout.map(|l| l.1), &user, &file.sha256);
-        if result.status == "verified" || user != Choices::default() || is_known {
+        if status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
@@ -298,7 +397,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             )?;
         }
         let after = s.rows.iter().map(|r| after.contains(&r.position)).collect();
-        match result.status {
+        match status {
             // shortcut: `after` is lost here. A file without balances is only held if a row doesn't
             // say in or out; give fin_statement_rows a column for it if that turns up.
             "held" => Ok(filed(id, "held", Filed::default())),
@@ -435,6 +534,52 @@ fn insert_row(c: &Connection, statement_id: i64, position: i64, r: &Row) -> rusq
     Ok(())
 }
 
+/// The marks of a scan's rows, and the pictures of its pages.
+fn store_scan(
+    c: &Connection,
+    ws: &str,
+    id: i64,
+    sha256: &str,
+    scanned: &Scanned,
+) -> rusqlite::Result<()> {
+    for (position, (doubt, place)) in scanned.marks.iter().enumerate() {
+        c.prepare_cached("UPDATE fin_statement_rows SET doubt = ?3, place = ?4 WHERE statement_id = ?1 AND position = ?2")?
+            .execute(params![id, position as i64, doubt, place])?;
+    }
+    // Pictures of statements that are gone. Not at once, so that "Undo" finds them again.
+    c.execute(
+        "DELETE FROM fin_scan_pages WHERE file_sha256 NOT IN (SELECT file_sha256 FROM fin_statements)",
+        [],
+    )?;
+    for (page, p) in (1..).zip(&scanned.scan.pictures) {
+        c.execute(
+            "INSERT OR REPLACE INTO fin_scan_pages (workspace, file_sha256, page, width, height, jpeg)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![ws, sha256, page, p.width, p.height, p.jpeg],
+        )?;
+    }
+    Ok(())
+}
+
+/// The picture of one page of a scanned statement, for the window.
+pub(super) fn scan_page(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    let id = id_arg(args)?;
+    let page = args["page"].as_i64().unwrap_or(1);
+    let found: Option<(f64, f64, String)> = c
+        .query_row(
+            "SELECT p.width, p.height, p.jpeg FROM fin_scan_pages p
+             JOIN fin_statements s ON s.file_sha256 = p.file_sha256 AND s.workspace = p.workspace
+             WHERE s.id = ?1 AND s.workspace = ?2 AND p.page = ?3",
+            params![id, ws, page],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let (width, height, jpeg) = found.ok_or_else(|| missing("page", page))?;
+    Ok(
+        json!({ "width": width, "height": height, "image": format!("data:image/jpeg;base64,{jpeg}") }),
+    )
+}
+
 /// `Break` of `ipc.ts`: where the balance stops adding up. `rows` holds each row's id and
 /// line in the file.
 fn break_json(check: &Check, dec: u32, rows: &[(Option<i64>, u32)]) -> Value {
@@ -465,6 +610,10 @@ struct Stored {
     category: String,
     balance: Option<i64>,
     ignored: bool,
+    /// Scans only.
+    doubt: String,
+    confirmed: bool,
+    place: Option<f64>,
 }
 
 fn load_rows(c: &Connection, statement_id: i64) -> rusqlite::Result<Vec<Stored>> {
@@ -472,7 +621,7 @@ fn load_rows(c: &Connection, statement_id: i64) -> rusqlite::Result<Vec<Stored>>
         "SELECT id, page, line, raw_json, row_date, description, amount_minor, direction,
                 COALESCE(fixed_date, row_date), COALESCE(fixed_description, description),
                 COALESCE(fixed_amount_minor, amount_minor), COALESCE(fixed_direction, direction),
-                category, balance_minor, ignored
+                category, balance_minor, ignored, doubt, confirmed, place
          FROM fin_statement_rows WHERE statement_id = ?1 ORDER BY position",
     )?
     .query_map([statement_id], |r| {
@@ -489,6 +638,9 @@ fn load_rows(c: &Connection, statement_id: i64) -> rusqlite::Result<Vec<Stored>>
             category: r.get(12)?,
             balance: r.get(13)?,
             ignored: r.get(14)?,
+            doubt: r.get(15)?,
+            confirmed: r.get(16)?,
+            place: r.get(17)?,
         })
     })?
     .collect()
@@ -510,6 +662,10 @@ struct Head {
     notes: String,
     /// It didn't understand all of the file.
     is_doubtful: bool,
+    is_scan: bool,
+    /// The user confirmed the balance at the start and at the end. Scans only.
+    opening_ok: bool,
+    closing_ok: bool,
 }
 
 fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<(i64, Head)>> {
@@ -517,7 +673,7 @@ fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec
         "SELECT s.id, s.account_id, a.name, a.currency, s.file_name, s.status, s.period_start, s.period_end,
                 s.opening_minor, s.closing_minor, s.checked_at IS NOT NULL,
                 (SELECT COUNT(*) FROM fin_statement_rows r WHERE r.statement_id = s.id AND NOT r.ignored),
-                s.notes_json, s.is_doubtful
+                s.notes_json, s.is_doubtful, s.is_scan, s.opening_ok, s.closing_ok
          FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
          WHERE s.workspace = ?1 AND (?2 IS NULL OR s.id = ?2)
          ORDER BY s.status = 'held' DESC, s.period_end DESC, s.id DESC",
@@ -539,6 +695,9 @@ fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec
                 row_count: r.get(11)?,
                 notes: r.get(12)?,
                 is_doubtful: r.get(13)?,
+                is_scan: r.get(14)?,
+                opening_ok: r.get(15)?,
+                closing_ok: r.get(16)?,
             },
         ))
     })?
@@ -554,10 +713,14 @@ fn head(c: &Connection, ws: &str, id: i64) -> Res<Head> {
 
 /// `StatementInfo` of `ipc.ts`.
 fn info(id: i64, h: &Head) -> Value {
-    json!({
+    let mut out = json!({
         "id": id, "file": h.file, "accountId": h.account_id, "account": h.account, "currency": h.currency,
         "start": h.start, "end": h.end, "status": h.status, "checked": h.checked, "rowCount": h.row_count,
-    })
+    });
+    if h.is_scan {
+        out["scan"] = json!(true);
+    }
+    out
 }
 
 fn check_stored(h: &Head, rows: &[Stored]) -> Check {
@@ -565,10 +728,17 @@ fn check_stored(h: &Head, rows: &[Stored]) -> Check {
     let nets: Vec<_> = rows
         .iter()
         .filter(|r| !r.ignored)
-        .map(|r| (net(r.amount, r.direction.as_deref()), r.balance))
+        // A scan's balances beside the payments are read, not confirmed: only its ends count.
+        .map(|r| {
+            (
+                net(r.amount, r.direction.as_deref()),
+                r.balance.filter(|_| !h.is_scan),
+            )
+        })
         .collect();
     let mut found = check(h.opening, h.closing, &nets);
-    found.doubt(h.is_doubtful);
+    // Every payment of a scan is confirmed by the user, so the reading's own doubt is answered.
+    found.doubt(h.is_doubtful && !h.is_scan);
     found
 }
 
@@ -613,11 +783,20 @@ pub(super) fn get_statement(c: &Connection, ws: &str, args: &Value) -> Res<Value
                     != (&r.date, &r.description, &r.amount, &r.direction)
             );
             row["printed"] = printed_row(date, description, *amount, direction.as_deref(), dec);
+            if h.is_scan {
+                row["doubt"] = json!(r.doubt);
+                row["confirmed"] = json!(r.confirmed);
+                row["place"] = json!(r.place);
+            }
             row
         })
         .collect();
     let mut out = info(id, &h);
     out["check"] = json!(result.status);
+    if h.is_scan {
+        out["openingOk"] = json!(h.opening_ok);
+        out["closingOk"] = json!(h.closing_ok);
+    }
     out["opening"] = json!(h.opening.map(|v| to_major(v, dec)));
     out["closing"] = json!(h.closing.map(|v| to_major(v, dec)));
     out["break"] = break_json(&result, dec, &active);
@@ -672,6 +851,16 @@ pub(super) fn fix_row(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
          WHERE id = ?1",
         params![id, date, args["description"].as_str(), amount, direction_arg(args)?, args["ignored"].as_bool()],
     )?;
+    // A correction of a scanned payment is the user's yes to it.
+    let corrected = ["date", "description", "amount", "direction"]
+        .iter()
+        .any(|k| !args[*k].is_null());
+    if h.is_scan && corrected {
+        c.execute(
+            "UPDATE fin_statement_rows SET confirmed = 1 WHERE id = ?1",
+            [id],
+        )?;
+    }
     Ok(json!({ "statement": get_statement(c, ws, &json!({ "id": statement }))? }))
 }
 
@@ -702,6 +891,58 @@ pub(super) fn add_row(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
          VALUES (?1, ?2, 0, 0, ?3, ?4, ?5, ?6)",
         params![id, position, date, text(args, "description").unwrap_or(""), amount, direction],
     )?;
+    // Typed by the user, so there is nothing left to confirm.
+    c.execute(
+        "UPDATE fin_statement_rows SET confirmed = 1 WHERE id = ?1",
+        [c.last_insert_rowid()],
+    )?;
+    Ok(json!({ "statement": get_statement(c, ws, args)? }))
+}
+
+/// "Yes, this payment is as the picture shows it."
+pub(super) fn confirm_row(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    let id = id_arg(args)?;
+    let found: Option<(i64, bool)> = c
+        .query_row(
+            "SELECT statement_id, COALESCE(fixed_direction, direction) IS NOT NULL FROM fin_statement_rows WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (statement, has_direction) = found.ok_or_else(|| missing("statement row", id))?;
+    if !held(c, ws, statement)?.is_scan {
+        return Err("Only scanned payments are confirmed one by one.".into());
+    }
+    if !has_direction {
+        return Err(
+            "Correct this payment first: it doesn't say if money came in or went out.".into(),
+        );
+    }
+    c.execute(
+        "UPDATE fin_statement_rows SET confirmed = 1 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(json!({ "statement": get_statement(c, ws, &json!({ "id": statement }))? }))
+}
+
+/// The balance at the "opening" or "closing" of a scan, as the user confirms it.
+pub(super) fn confirm_balance(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
+    let id = id_arg(args)?;
+    let h = held(c, ws, id)?;
+    if !h.is_scan {
+        return Err("Only the balances of a scan are confirmed.".into());
+    }
+    let amount = amount_from_json(&args["amount"], decimals(&h.currency))?;
+    let sql = match text(args, "which") {
+        Some("opening") => {
+            "UPDATE fin_statements SET opening_minor = ?2, opening_ok = 1 WHERE id = ?1"
+        }
+        Some("closing") => {
+            "UPDATE fin_statements SET closing_minor = ?2, closing_ok = 1 WHERE id = ?1"
+        }
+        _ => return Err("Say which balance.".into()),
+    };
+    c.execute(sql, params![id, amount])?;
     Ok(json!({ "statement": get_statement(c, ws, args)? }))
 }
 
@@ -715,6 +956,18 @@ pub(super) fn finish(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         return Err("Some rows don't say if money came in or went out.".into());
     }
     let result = check_stored(&h, &rows);
+    if h.is_scan {
+        // No way around these: "accept" is not looked at.
+        if rows.iter().any(|r| !r.ignored && !r.confirmed) {
+            return Err("Say yes to every payment first.".into());
+        }
+        if !(h.opening_ok && h.closing_ok && h.opening.is_some() && h.closing.is_some()) {
+            return Err("Confirm the balance at the start and at the end first.".into());
+        }
+        if result.status != "verified" {
+            return Err("The balance doesn't add up yet.".into());
+        }
+    }
     let status = match result.status {
         "held" if args["accept"] == json!(true) => "accepted",
         "held" => return Err("The balance doesn't add up yet.".into()),

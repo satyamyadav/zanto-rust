@@ -1,0 +1,88 @@
+{
+ "account_currency": "USD",
+ "account_type": "savings",
+ "opening_cents": 4320000,
+ "closing_cents": 3971206,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "PRETENDLY FRESH",
+   "cents": -68345
+  },
+  {
+   "date": "2026-07-02",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -32867
+  },
+  {
+   "date": "2026-07-02",
+   "description": "NOODLEFROG BISTRO",
+   "cents": -5940
+  },
+  {
+   "date": "2026-07-06",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -79161
+  },
+  {
+   "date": "2026-07-07",
+   "description": "GLUGALOT FUEL",
+   "cents": -37274
+  },
+  {
+   "date": "2026-07-09",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -59977
+  },
+  {
+   "date": "2026-07-14",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 142875
+  },
+  {
+   "date": "2026-07-15",
+   "description": "QUIMBLE GROCER",
+   "cents": -57725
+  },
+  {
+   "date": "2026-07-16",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 229518
+  },
+  {
+   "date": "2026-07-16",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -25652
+  },
+  {
+   "date": "2026-07-19",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -70399
+  },
+  {
+   "date": "2026-07-19",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -41304
+  },
+  {
+   "date": "2026-07-21",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -57251
+  },
+  {
+   "date": "2026-07-26",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -65887
+  },
+  {
+   "date": "2026-07-27",
+   "description": "QUIMBLE GROCER",
+   "cents": -54215
+  },
+  {
+   "date": "2026-07-27",
+   "description": "PRETENDLY FRESH",
+   "cents": -65190
+  }
+ ]
+}

@@ -1,0 +1,138 @@
+{
+ "account_currency": "USD",
+ "account_type": "credit",
+ "opening_cents": -84300,
+ "closing_cents": -569050,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "ZORBLAT MARKET",
+   "cents": -14150
+  },
+  {
+   "date": "2026-07-02",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -17156
+  },
+  {
+   "date": "2026-07-03",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -10901
+  },
+  {
+   "date": "2026-07-03",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -5783
+  },
+  {
+   "date": "2026-07-04",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -25523
+  },
+  {
+   "date": "2026-07-04",
+   "description": "PRETENDLY FRESH",
+   "cents": -16308
+  },
+  {
+   "date": "2026-07-05",
+   "description": "ZORBLAT MARKET",
+   "cents": -35990
+  },
+  {
+   "date": "2026-07-06",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -19232
+  },
+  {
+   "date": "2026-07-08",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -33416
+  },
+  {
+   "date": "2026-07-08",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -39350
+  },
+  {
+   "date": "2026-07-09",
+   "description": "GLUGALOT FUEL",
+   "cents": -10672
+  },
+  {
+   "date": "2026-07-09",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": 2933
+  },
+  {
+   "date": "2026-07-10",
+   "description": "GLUGALOT FUEL",
+   "cents": -30421
+  },
+  {
+   "date": "2026-07-10",
+   "description": "OTTERLY PET SUPPLIES",
+   "cents": -34104
+  },
+  {
+   "date": "2026-07-12",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -22568
+  },
+  {
+   "date": "2026-07-13",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -4454
+  },
+  {
+   "date": "2026-07-13",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -29011
+  },
+  {
+   "date": "2026-07-16",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -28668
+  },
+  {
+   "date": "2026-07-17",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -36703
+  },
+  {
+   "date": "2026-07-18",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -6717
+  },
+  {
+   "date": "2026-07-18",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -18284
+  },
+  {
+   "date": "2026-07-24",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -8104
+  },
+  {
+   "date": "2026-07-25",
+   "description": "QUIMBLE GROCER",
+   "cents": -19166
+  },
+  {
+   "date": "2026-07-25",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -23501
+  },
+  {
+   "date": "2026-07-26",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": 21538
+  },
+  {
+   "date": "2026-07-27",
+   "description": "NOODLEFROG BISTRO",
+   "cents": -19039
+  }
+ ]
+}

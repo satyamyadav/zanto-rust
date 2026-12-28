@@ -13,6 +13,7 @@ mod import;
 mod ledger;
 mod overview;
 mod plans;
+mod scans;
 mod schema;
 mod shapes;
 mod speed;

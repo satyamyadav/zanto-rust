@@ -1,7 +1,7 @@
 //! PDF text as lines of cells, each with its position on the page. Generic: which
 //! cell belongs to which column is the caller's decision.
 
-use super::parse_table::{Cell, Line, ReadError};
+use super::parse_table::{Cell, Line, ReadError, Table};
 use pdf_extract::{
     Document, Error, LoadOptions, MediaBox, Object, OutputDev, OutputError, Transform,
 };
@@ -91,6 +91,84 @@ impl OutputDev for Glyphs {
     fn end_line(&mut self) -> Result<(), OutputError> {
         Ok(())
     }
+}
+
+/// A word that text recognition found on a scanned page, in points from the top left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub page: u32,
+    /// The middle of the word.
+    pub y: f64,
+    pub x0: f64,
+    pub x1: f64,
+    /// Letter height.
+    pub size: f64,
+    pub text: String,
+}
+
+/// Recognised words as the table of a PDF with text, so that the same reader takes it.
+pub fn table_from_words(words: &[Word]) -> Table {
+    let mut glyphs = Vec::with_capacity(words.len() * 2);
+    for w in words {
+        let glyph = |x0, x1, text: &str| Glyph {
+            page: w.page,
+            y: w.y,
+            x0,
+            x1,
+            size: w.size,
+            text: text.to_string(),
+        };
+        glyphs.push(glyph(w.x0, w.x1, &w.text));
+        // Words stay apart however close they are.
+        glyphs.push(glyph(w.x1, w.x1, " "));
+    }
+    Table {
+        lines: lines(glyphs),
+        is_pdf: true,
+        typed_numbers: false,
+    }
+}
+
+/// A scan with more pages is refused.
+pub const MAX_SCAN_PAGES: usize = 20;
+/// More than a page scanned at 600 dpi. A larger picture only costs memory.
+const MAX_IMAGE_PIXELS: i64 = 80_000_000;
+
+/// What has to be true before a scanned file is given to the system to draw: the limits of
+/// every PDF, at most `MAX_SCAN_PAGES`, and no huge pictures. Gives the number of pages.
+pub fn check_scan(bytes: &[u8], password: Option<&str>) -> Result<usize, ReadError> {
+    std::panic::catch_unwind(|| {
+        checks::before_loading(bytes)?;
+        let options = password.map(LoadOptions::with_password).unwrap_or_default();
+        let doc = Document::load_mem_with_options(bytes, options).map_err(|_| damaged())?;
+        let pages = doc.get_pages().len();
+        if pages == 0 {
+            return Err(damaged());
+        }
+        if pages > MAX_SCAN_PAGES {
+            return Err(ReadError::TooLarge(format!(
+                "This scan has more than {MAX_SCAN_PAGES} pages. Scan it in parts."
+            )));
+        }
+        for object in doc.objects.values() {
+            let Object::Stream(stream) = object else {
+                continue;
+            };
+            let number = |key: &[u8]| {
+                let value = stream.dict.get(key).ok()?;
+                doc.dereference(value).ok()?.1.as_i64().ok()
+            };
+            if let (Some(w), Some(h)) = (number(b"Width"), number(b"Height"))
+                && (w < 0 || h < 0 || w.saturating_mul(h) > MAX_IMAGE_PIXELS)
+            {
+                return Err(ReadError::TooLarge(
+                    "A picture in this PDF is too large.".to_string(),
+                ));
+            }
+        }
+        Ok(pages)
+    })
+    .unwrap_or_else(|_| Err(damaged()))
 }
 
 /// Read every line of a PDF. A page that shows something but holds no text (a scan)
@@ -550,6 +628,50 @@ mod tests {
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
         assert_eq!(read_pdf(&bytes, None), Err(ReadError::NoText(vec![2])));
+    }
+
+    #[test]
+    fn recognised_words_become_a_table() {
+        let word = |text: &str, x0: f64, x1: f64| Word {
+            page: 1,
+            y: 10.0,
+            x0,
+            x1,
+            size: 8.0,
+            text: text.to_string(),
+        };
+        let table = table_from_words(&[
+            word("Car", 0.0, 14.0),
+            word("EMI", 14.5, 30.0),
+            word("4.50", 90.0, 110.0),
+        ]);
+        let cells: Vec<_> = table.lines[0]
+            .cells
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(cells, ["Car EMI", "4.50"]);
+    }
+
+    #[test]
+    fn a_scan_has_limits() {
+        assert_eq!(check_scan(&make_pdf(&vec![vec![]; 20]), None), Ok(20));
+        let many = check_scan(&make_pdf(&vec![vec![]; 21]), None);
+        assert!(matches!(many, Err(ReadError::TooLarge(_))), "{many:?}");
+        assert!(check_scan(b"%PDF-1.5 broken", None).is_err());
+
+        let mut doc = Document::load_mem(&make_pdf(&[vec![]])).unwrap();
+        let huge = pdf_extract::Stream::new(
+            pdf_extract::dictionary! { "Subtype" => "Image", "Width" => 100_000, "Height" => 100_000 },
+            vec![0],
+        );
+        doc.add_object(huge);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        assert!(matches!(
+            check_scan(&bytes, None),
+            Err(ReadError::TooLarge(_))
+        ));
     }
 
     #[test]

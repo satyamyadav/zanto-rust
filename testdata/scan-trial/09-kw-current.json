@@ -1,0 +1,113 @@
+{
+ "account_currency": "KWD",
+ "account_type": "checking",
+ "opening_cents": 6960000,
+ "closing_cents": 6540443,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -23205
+  },
+  {
+   "date": "2026-06-02",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -96035
+  },
+  {
+   "date": "2026-06-03",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 96588
+  },
+  {
+   "date": "2026-06-05",
+   "description": "PRETENDLY FRESH",
+   "cents": -67357
+  },
+  {
+   "date": "2026-06-06",
+   "description": "FIZZWOCK CAFE",
+   "cents": -102477
+  },
+  {
+   "date": "2026-06-09",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -39165
+  },
+  {
+   "date": "2026-06-11",
+   "description": "PRETENDLY FRESH",
+   "cents": -96119
+  },
+  {
+   "date": "2026-06-11",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -102263
+  },
+  {
+   "date": "2026-06-12",
+   "description": "QUIMBLE GROCER",
+   "cents": -52975
+  },
+  {
+   "date": "2026-06-13",
+   "description": "ZORBLAT MARKET",
+   "cents": -27146
+  },
+  {
+   "date": "2026-06-15",
+   "description": "MOONPIPE MOBILE",
+   "cents": -116261
+  },
+  {
+   "date": "2026-06-15",
+   "description": "ZORBLAT MARKET",
+   "cents": -111861
+  },
+  {
+   "date": "2026-06-17",
+   "description": "FIZZWOCK CAFE",
+   "cents": -32029
+  },
+  {
+   "date": "2026-06-18",
+   "description": "TRANSFER FROM SAVINGS",
+   "cents": 237687
+  },
+  {
+   "date": "2026-06-20",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -26909
+  },
+  {
+   "date": "2026-06-20",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 132846
+  },
+  {
+   "date": "2026-06-20",
+   "description": "ZORBLAT MARKET",
+   "cents": -18456
+  },
+  {
+   "date": "2026-06-22",
+   "description": "REFUND BUMBLEPAGE BOOKS",
+   "cents": 199923
+  },
+  {
+   "date": "2026-06-23",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -71462
+  },
+  {
+   "date": "2026-06-24",
+   "description": "PRETENDLY FRESH",
+   "cents": -10020
+  },
+  {
+   "date": "2026-06-28",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -92861
+  }
+ ]
+}

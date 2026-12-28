@@ -22,6 +22,7 @@ mod money;
 mod overview;
 mod plans;
 mod quality;
+mod scan_marks;
 mod schema;
 mod statement;
 mod statements;
@@ -59,6 +60,7 @@ impl FinanceApp {
             "subscriptions" => subscriptions(c, ws),
             "statements" => import::list_statements(c, ws),
             "statement" => import::get_statement(c, ws, args),
+            "scan_page" => import::scan_page(c, ws, args),
             "reviews" => matching::list_reviews(c, ws),
             "changes" => undo::changes(c, ws),
             "money_settings" => money_settings(c, ws),
@@ -109,6 +111,8 @@ fn run(data: &DataStore, name: &str, args: &Value) -> Result<Value, String> {
         "delete_rule" => delete_row(c, ws, "fin_category_rules", "rule", args),
         "fix_statement_row" => import::fix_row(c, ws, args),
         "add_statement_row" => import::add_row(c, ws, args),
+        "confirm_statement_row" => import::confirm_row(c, ws, args),
+        "confirm_statement_balance" => import::confirm_balance(c, ws, args),
         "finish_statement" => import::finish(c, ws, args),
         "discard_statement" => import::discard(c, ws, args),
         "confirm_matches" => matching::confirm(c, ws, args),
@@ -195,6 +199,8 @@ fn label(c: &Connection, ws: &str, name: &str, args: &Value) -> rusqlite::Result
         }
         .to_string(),
         "fix_statement_row" | "add_statement_row" => "Corrected a held statement".to_string(),
+        "confirm_statement_row" => "Confirmed a scanned payment".to_string(),
+        "confirm_statement_balance" => "Confirmed a scanned balance".to_string(),
         "finish_statement" => format!("Added the payments of {}", file()?),
         "discard_statement" => format!("Discarded {}", file()?),
         "confirm_matches" => "Confirmed a match".to_string(),

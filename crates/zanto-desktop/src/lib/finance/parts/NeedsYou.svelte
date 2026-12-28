@@ -25,7 +25,9 @@
 
   const groups = $derived(
     ([
-      { id: "statements", name: "Don't add up", count: held.length, title: "Statements that don't add up", text: "Their payments don't count until you have looked at them." },
+      held.some((s) => s.scan)
+        ? { id: "statements", name: "To check", count: held.length, title: "Statements to check", text: "Their payments don't count until you have checked them." } as const
+        : { id: "statements", name: "Don't add up", count: held.length, title: "Statements that don't add up", text: "Their payments don't count until you have looked at them." } as const,
       { id: "balances", name: "Different balances", count: asked.length, title: "Different balances", text: "Your statement says something else than the balance you typed." },
       { id: "pairs", name: "May belong together", count: matches.length, title: "Payments that may belong together", text: "Both sides count until you decide." },
       { id: "unchecked", name: "Not checked", count: compare.length, title: "Statements without a checked balance", text: "Compare the payments with your paper or PDF. They count already." },

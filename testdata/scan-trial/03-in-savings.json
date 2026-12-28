@@ -1,0 +1,118 @@
+{
+ "account_currency": "INR",
+ "account_type": "savings",
+ "opening_cents": 247500000,
+ "closing_cents": 229405921,
+ "rows": [
+  {
+   "date": "2026-06-01",
+   "description": "NOODLEFROG BISTRO",
+   "cents": -3996040
+  },
+  {
+   "date": "2026-06-03",
+   "description": "MOONPIPE MOBILE",
+   "cents": -1945602
+  },
+  {
+   "date": "2026-06-05",
+   "description": "PRETENDLY FRESH",
+   "cents": -127160
+  },
+  {
+   "date": "2026-06-07",
+   "description": "QUIMBLE GROCER",
+   "cents": -1337243
+  },
+  {
+   "date": "2026-06-08",
+   "description": "GLUGALOT FUEL",
+   "cents": -2527316
+  },
+  {
+   "date": "2026-06-08",
+   "description": "MOONPIPE MOBILE",
+   "cents": -3965806
+  },
+  {
+   "date": "2026-06-09",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -3581489
+  },
+  {
+   "date": "2026-06-12",
+   "description": "FIZZWOCK CAFE",
+   "cents": -1125424
+  },
+  {
+   "date": "2026-06-16",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 903414
+  },
+  {
+   "date": "2026-06-16",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -2164203
+  },
+  {
+   "date": "2026-06-16",
+   "description": "MOONPIPE MOBILE",
+   "cents": -2525290
+  },
+  {
+   "date": "2026-06-18",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -2943750
+  },
+  {
+   "date": "2026-06-18",
+   "description": "ZORBLAT MARKET",
+   "cents": -1949499
+  },
+  {
+   "date": "2026-06-18",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -2346273
+  },
+  {
+   "date": "2026-06-19",
+   "description": "FIZZWOCK CAFE",
+   "cents": -2738060
+  },
+  {
+   "date": "2026-06-19",
+   "description": "GLUGALOT FUEL",
+   "cents": -1771144
+  },
+  {
+   "date": "2026-06-20",
+   "description": "REFUND BUMBLEPAGE BOOKS",
+   "cents": 7171488
+  },
+  {
+   "date": "2026-06-20",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 12168195
+  },
+  {
+   "date": "2026-06-21",
+   "description": "ZORBLAT MARKET",
+   "cents": -3443303
+  },
+  {
+   "date": "2026-06-23",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -2465438
+  },
+  {
+   "date": "2026-06-27",
+   "description": "TRANSFER FROM SAVINGS",
+   "cents": 2992950
+  },
+  {
+   "date": "2026-06-27",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -377086
+  }
+ ]
+}

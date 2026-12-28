@@ -1,0 +1,158 @@
+{
+ "account_currency": "AED",
+ "account_type": "checking",
+ "opening_cents": 13800000,
+ "closing_cents": 11839308,
+ "rows": [
+  {
+   "date": "2026-03-01",
+   "description": "GLUGALOT FUEL",
+   "cents": -101279
+  },
+  {
+   "date": "2026-03-01",
+   "description": "BUMBLEPAGE BOOKS",
+   "cents": -46294
+  },
+  {
+   "date": "2026-03-02",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -48929
+  },
+  {
+   "date": "2026-03-03",
+   "description": "FIZZWOCK CAFE",
+   "cents": -131427
+  },
+  {
+   "date": "2026-03-04",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -103469
+  },
+  {
+   "date": "2026-03-05",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -51244
+  },
+  {
+   "date": "2026-03-07",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -189042
+  },
+  {
+   "date": "2026-03-09",
+   "description": "ZORBLAT MARKET",
+   "cents": -269925
+  },
+  {
+   "date": "2026-03-09",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -189565
+  },
+  {
+   "date": "2026-03-11",
+   "description": "FIZZWOCK CAFE",
+   "cents": -159653
+  },
+  {
+   "date": "2026-03-12",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -47122
+  },
+  {
+   "date": "2026-03-14",
+   "description": "GLUGALOT FUEL",
+   "cents": -61349
+  },
+  {
+   "date": "2026-03-16",
+   "description": "MOONPIPE MOBILE",
+   "cents": -163825
+  },
+  {
+   "date": "2026-03-16",
+   "description": "WAFFLEGNOME BAKERY",
+   "cents": -253721
+  },
+  {
+   "date": "2026-03-16",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 821556
+  },
+  {
+   "date": "2026-03-18",
+   "description": "SPROCKLE HARDWARE",
+   "cents": -9043
+  },
+  {
+   "date": "2026-03-18",
+   "description": "MOONPIPE MOBILE",
+   "cents": -196515
+  },
+  {
+   "date": "2026-03-19",
+   "description": "REFUND BUMBLEPAGE BOOKS",
+   "cents": 455091
+  },
+  {
+   "date": "2026-03-19",
+   "description": "MOONPIPE MOBILE",
+   "cents": -28318
+  },
+  {
+   "date": "2026-03-22",
+   "description": "TRUNDLEBUS TICKETS",
+   "cents": -50421
+  },
+  {
+   "date": "2026-03-22",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -46791
+  },
+  {
+   "date": "2026-03-24",
+   "description": "MOONPIPE MOBILE",
+   "cents": -234558
+  },
+  {
+   "date": "2026-03-24",
+   "description": "OTTERLY PET SUPPLIES",
+   "cents": -40192
+  },
+  {
+   "date": "2026-03-25",
+   "description": "CASH WITHDRAWAL ATM",
+   "cents": -159201
+  },
+  {
+   "date": "2026-03-25",
+   "description": "GLUGALOT FUEL",
+   "cents": -45152
+  },
+  {
+   "date": "2026-03-25",
+   "description": "PICKLEMOOSE DINER",
+   "cents": -236741
+  },
+  {
+   "date": "2026-03-26",
+   "description": "SALARY PIPWORTH LTD",
+   "cents": 29460
+  },
+  {
+   "date": "2026-03-26",
+   "description": "SOCKWOMBLE CLOTHING",
+   "cents": -131768
+  },
+  {
+   "date": "2026-03-27",
+   "description": "LANTERN PHARMACY 204",
+   "cents": -98434
+  },
+  {
+   "date": "2026-03-28",
+   "description": "GLUGALOT FUEL",
+   "cents": -172821
+  }
+ ]
+}

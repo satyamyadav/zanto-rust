@@ -2,7 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { amount, day } from "$lib/format";
-  import type { Account, StatementInfo } from "$lib/ipc";
+  import { ipc, type Account, type StatementInfo } from "$lib/ipc";
   import { usePlace } from "$lib/stores/nav.svelte";
   import FileText from "@lucide/svelte/icons/file-text";
   import X from "@lucide/svelte/icons/x";
@@ -40,6 +40,7 @@
     : item.error || problem ? { text: "Not imported", colour: "bg-destructive-soft text-destructive-soft-foreground" }
     : statement ? { text: statementState(statement), colour: statement.status === "verified" ? "bg-success-soft text-success-soft-foreground" : "bg-warning-soft text-warning-soft-foreground" }
     : read?.asks.length ? { text: "A question for you", colour: "bg-accent text-accent-foreground" }
+    : read?.scan ? { text: "A scan, to check", colour: "bg-warning-soft text-warning-soft-foreground" }
     : result?.status === "verified" ? { text: "Balance checked", colour: "bg-success-soft text-success-soft-foreground" }
     : result ? { text: result.status === "held" ? "Doesn't add up" : "Not checked", colour: "bg-warning-soft text-warning-soft-foreground" }
     : null,
@@ -87,6 +88,10 @@
     <FileText class="size-4 shrink-0 text-muted-foreground" />
     <h3 class="min-w-0 flex-1 truncate text-sm font-medium" title={item.name}>{item.name}</h3>
     {#if badge}<span role="status" class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium {badge.colour}">{badge.text}</span>{/if}
+    {#if item.busy && item.name.toLowerCase().endsWith(".pdf")}
+      <!-- Only a scan takes long enough to press it. -->
+      <Button variant="ghost" size="sm" aria-label="Cancel reading {item.name}" onclick={() => ipc.cancelScan()}>Cancel</Button>
+    {/if}
     {#if !item.busy}
       <Button variant="ghost" size="icon-sm" aria-label="{imported ? 'Hide' : 'Remove'} {item.name}" title={imported ? "Hide" : "Remove from this list"} onclick={() => files.remove(item)}><X /></Button>
     {/if}
@@ -103,6 +108,9 @@
     </div>
   {:else if problem}
     <p role="alert">{sentence(problem.text)}</p>
+    {#if problem.code === "scan_failed"}
+      <Button variant="outline" size="sm" disabled={item.busy} onclick={() => files.read(item)}>Try again</Button>
+    {/if}
     {#if problem.code === "password_needed" || problem.code === "wrong_password"}
       <form class="flex max-w-md items-end gap-2" onsubmit={(e) => { e.preventDefault(); if (item.password) reread({}); }}>
         <div class="flex-1"><Field label="Password of the file"><Input type="password" autocomplete="off" bind:value={item.password} /></Field></div>
@@ -124,7 +132,7 @@
   {:else if imported}
     {@render notes()}
     {#if held}
-      <p>Its balance doesn't add up, so nothing is counted until you have looked at it.</p>
+      <p>{read?.scan ? "It is from a scan, so nothing is counted until you have said yes to every payment." : "Its balance doesn't add up, so nothing is counted until you have looked at it."}</p>
       <Button size="sm" onclick={() => nav.go({ kind: "import", statementId: imported.statementId })}>Check it</Button>
     {:else}
       <p>
@@ -167,7 +175,9 @@
         <div class="min-w-0"><dt class="text-xs text-muted-foreground">{name}</dt><dd class="break-words tabular-nums">{value}</dd></div>
       {/each}
     </dl>
-    {#if result.status === "held"}
+    {#if read.scan}
+      <p>This is a scan. After importing it you check every payment beside the picture of the page. Until then it doesn't count.</p>
+    {:else if result.status === "held"}
       <p>The balance doesn't add up. You can import the file and correct it then. Until that is done, it doesn't count.</p>
     {:else if result.status === "verified" && !result.openingConfirmed}
       <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
@@ -176,7 +186,9 @@
     {#if result.beforeBalance}
       <p>{some(result.beforeBalance, "payment")} {result.beforeBalance === 1 ? "is" : "are"} from before your balance date, so the balance stays as it is.</p>
     {/if}
-    {#if result.status === "unverified" && !item.balances && result.opening !== null && result.closing !== null}
+    {#if read.scan}
+      <!-- Its balances are typed and confirmed beside the picture. -->
+    {:else if result.status === "unverified" && !item.balances && result.opening !== null && result.closing !== null}
       <p>So the balances don't prove these payments. Compare them with your statement before you import them.</p>
     {:else if result.status === "unverified" || item.balances}
       <form class="space-y-3 rounded-lg bg-muted/60 p-4" onsubmit={check}>

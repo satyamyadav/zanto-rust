@@ -38,8 +38,9 @@ export function notExact(accounts: Account[], currency?: string): string {
   return `Not exact: ${unknown.length === 1 ? `the balance of ${unknown[0].name} is` : `the balances of ${unknown.length} accounts are`} unknown`;
 }
 
-export const statementState = (s: Pick<StatementInfo, "status" | "checked">) =>
-  s.status === "verified" ? "Balance checked"
+export const statementState = (s: Pick<StatementInfo, "status" | "checked" | "scan">) =>
+  s.scan ? (s.status === "held" ? "From a scan, to check" : "From a scan")
+  : s.status === "verified" ? "Balance checked"
   : s.status === "held" ? "Doesn't add up"
   : s.checked ? "Checked by you"
   : s.status === "accepted" ? "Accepted by you"

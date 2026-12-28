@@ -2,6 +2,7 @@ mod apps;
 mod assistant;
 mod interaction;
 mod ipc;
+mod scan;
 
 /// For `examples/statement_check.rs`.
 pub use apps::finance::{compare as compare_statement, describe as describe_statement};
@@ -75,6 +76,7 @@ fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             ipc::finance::finance_action,
             ipc::finance::preview_statement,
             ipc::finance::import_statement,
+            ipc::finance::cancel_scan,
             ipc::finance::finance_export,
             ipc::files::open_path,
             ipc::files::which_exist,

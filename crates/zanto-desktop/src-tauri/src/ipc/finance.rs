@@ -72,12 +72,26 @@ pub(crate) async fn read_file(
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        within(READING_LIMIT, move || {
-            StatementFile::read(&name, &bytes, password.as_deref(), &known)
+        let bytes = std::sync::Arc::new(bytes);
+        let (the_bytes, secret) = (bytes.clone(), password.clone());
+        let (file, known) = within(READING_LIMIT, move || {
+            let file = StatementFile::read(&name, &the_bytes, secret.as_deref(), &known);
+            (file, known)
+        })?;
+        // Outside of the limit: a scan takes seconds a page, and the user can cancel it.
+        Ok(match file.needs_scan() {
+            true => file.scanned(crate::scan::scan(&bytes, password.as_deref()), &known),
+            false => file,
         })
     })
     .await
     .map_err(|_| "This file could not be read.".to_string())?
+}
+
+/// Stop reading scanned files, at the next page.
+#[tauri::command]
+pub fn cancel_scan() {
+    crate::scan::cancel();
 }
 
 /// Read a statement and check it, without storing anything.
