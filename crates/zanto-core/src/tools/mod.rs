@@ -250,6 +250,10 @@ pub fn tool<A: JsonSchema>(name: &str, description: &str) -> GenaiTool {
 }
 
 fn shorten(schema: &mut Value) {
+    // Schemars writes "any value" as `true`; Ollama refuses the whole request for it.
+    if *schema == Value::Bool(true) {
+        *schema = Value::Object(Default::default());
+    }
     let Some(map) = schema.as_object_mut() else {
         return;
     };
@@ -278,7 +282,7 @@ fn shorten(schema: &mut Value) {
     if let Some(Value::Object(properties)) = map.get_mut("properties") {
         properties.values_mut().for_each(shorten);
     }
-    for key in ["items", "additionalProperties", "anyOf"] {
+    for key in ["items", "anyOf"] {
         match map.get_mut(key) {
             Some(Value::Array(all)) => all.iter_mut().for_each(shorten),
             Some(one) => shorten(one),

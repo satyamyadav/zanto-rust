@@ -249,3 +249,16 @@ pub struct ListSaved {
 pub struct ReadSaved {
     pub id: i64,
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_argument_is_described_by_an_object() {
+        for def in super::TOOLS {
+            let schema = (def.schema)().schema.unwrap();
+            for (name, value) in schema["properties"].as_object().into_iter().flatten() {
+                assert!(value.is_object(), "{}.{name}: {value}", def.name);
+            }
+        }
+    }
+}
