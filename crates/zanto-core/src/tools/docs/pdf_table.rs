@@ -463,6 +463,15 @@ mod tests {
     }
 
     #[test]
+    fn letters_drawn_as_one_are_read_as_letters() {
+        let printed = "O\u{FB03}ce \u{FB01}ve \u{FB02}at \u{FB00} \u{FB04} \u{FB06}op";
+        assert_eq!(
+            texts(word(printed, 0.0, 10.0)),
+            [["Office five flat ff ffl stop"]]
+        );
+    }
+
+    #[test]
     fn arabic_is_read_from_right_to_left() {
         for (printed, read) in [
             // The shapes of "شراء نقاط بيع", from left to right.

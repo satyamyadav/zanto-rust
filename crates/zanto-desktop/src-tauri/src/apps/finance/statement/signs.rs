@@ -110,11 +110,9 @@ pub(super) fn settle_signs(
         let is_said = choices.unsigned_is.is_some() && !is_owed
             // "CR" on some of them says what the others are.
             || raws.iter().any(|r| r.row.direction.is_some());
-        let owed = status(raws, out.opening, out.closing);
-        if is_said && owed != "verified" {
+        if is_said && status(raws, out.opening, out.closing) != "verified" {
             flip(raws, out);
-            let own = status(raws, out.opening, out.closing);
-            if own != "verified" && (owed != "held" || own == "held") {
+            if status(raws, out.opening, out.closing) != "verified" {
                 flip(raws, out);
             }
         }

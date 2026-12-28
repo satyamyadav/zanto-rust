@@ -4,7 +4,7 @@
 use super::tests::{csv, pdf, said};
 use super::*;
 
-/// The page as it is drawn. Two spaces end a cell, "===" ends a page.
+/// The page as it is drawn. Two spaces end a cell, "===" ends a page, "~" is half a line.
 fn drawn(text: &str) -> Table {
     let mut pages: Vec<Vec<(f64, f64, String)>> = vec![vec![]];
     let mut y = 40.0;
@@ -12,6 +12,10 @@ fn drawn(text: &str) -> Table {
         if line.starts_with("===") {
             pages.push(vec![]);
             y = 40.0;
+            continue;
+        }
+        if line == "~" {
+            y += 6.0;
             continue;
         }
         let mut from = 0;
@@ -571,4 +575,64 @@ fn many_lines_that_look_like_headings_are_read_in_time() {
         "{:?}",
         start.elapsed()
     );
+}
+
+#[test]
+fn payments_on_a_second_sheet_without_a_header_are_asked() {
+    let newest_first = "Date,Description,Debit,Credit,Balance\n2026-12-02,Bravo,10.00,,980.00\n\
+                        2026-12-01,Alpha,10.00,,990.00\n2026-12-02,Bravo,10.00,,\n";
+    let mut table = csv(newest_first);
+    table.lines[3].page = 2;
+    let found = said(&table, "bank USD", "{}");
+    assert!(found.starts_with("ask totalRows"), "{found}");
+}
+
+#[test]
+fn a_name_at_the_top_of_a_page_belongs_to_the_payment_before_it_only_when_it_stands_apart() {
+    let page = |gap: &str| {
+        format!(
+            "\
+Date          Description               Debit    Credit    Balance
+2026-12-01    Alpha                     10.00              990.00
+              Street
+
+2026-12-02    Bravo                     10.00              980.00
+=== 
+              Market
+{gap}2026-12-03    Charlie                   10.00              970.00
+              Road
+"
+        )
+    };
+    let bravo = |gap: &str| {
+        let table = drawn(&page(gap));
+        let found = read(&table, &Choices::default(), false, "USD")
+            .ok()
+            .unwrap();
+        let is_unsure = found.notes.iter().any(|n| n == INCOMPLETE_NAMES);
+        (found.rows[1].description.clone(), is_unsure)
+    };
+    assert_eq!(bravo(""), ("Bravo".to_string(), true));
+    assert_eq!(bravo("~\n"), ("Bravo Market".to_string(), false));
+}
+
+#[test]
+fn a_balance_before_its_name_is_understood() {
+    let text = "\
+1000.00   Opening balance
+Date          Description               Amount
+2026-12-01    Alpha                     -10.00
+980.00   Closing balance
+";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(found.starts_with("held"), "{found}");
+}
+
+#[test]
+fn a_payment_that_looked_like_a_total_counts_for_the_direction() {
+    // Money out has a minus in the column for it, and only the balances show that.
+    let text = "Opening balance,,100.00\nDate,Description,Debit\n2026-12-01,Alpha,-10.00\n\
+                2026-12-02,Total,-30.00\n2026-12-03,Bravo,5.00\nClosing balance,,65.00\n";
+    let found = told("csv", "bank USD", text, r#"{"totalRows":"import"}"#);
+    assert!(found.starts_with("verified"), "{found}");
 }
