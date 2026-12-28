@@ -10,6 +10,7 @@
 //! No filesystem watching: callers re-load explicitly. Missing paths are skipped
 //! (warn-logged, never an error).
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::settings::ContextFolder;
@@ -37,20 +38,30 @@ pub struct Skill {
 /// - **Disabled** sources (`on == false`) are skipped entirely.
 ///
 /// Each contributing file is wrapped with a `--- context: <path> ---` header.
-pub fn load_context(sources: &[ContextFolder]) -> String {
+///
+/// Also whether one of these files holds finance data, by `is_statement`: the chat has then
+/// seen it, like after a tool that read it.
+pub fn load_context(sources: &[ContextFolder], is_statement: fn(&Path) -> bool) -> (String, bool) {
     let mut out = String::new();
+    let mut finance = false;
+    let mut add = |out: &mut String, file: &Path| {
+        let before = out.len();
+        let more = append_file(out, file);
+        finance |= out.len() > before && is_statement(file);
+        more
+    };
 
     for source in sources.iter().filter(|s| s.on) {
         let path = source.path.as_path();
         if path.is_dir() {
             for file in dir_text_files(path) {
-                if !append_file(&mut out, &file) {
-                    return out;
+                if !add(&mut out, &file) {
+                    return (out, finance);
                 }
             }
         } else if path.is_file() {
-            if !append_file(&mut out, path) {
-                return out;
+            if !add(&mut out, path) {
+                return (out, finance);
             }
         } else {
             eprintln!(
@@ -60,7 +71,7 @@ pub fn load_context(sources: &[ContextFolder]) -> String {
         }
     }
 
-    out
+    (out, finance)
 }
 
 /// Top-level `*.md`/`*.txt` files in `dir`, sorted by path. Non-recursive.
@@ -68,8 +79,10 @@ fn dir_text_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
             .filter_map(|e| e.ok())
+            // Plain files only: a link in a folder someone sent could lead anywhere.
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
             .map(|e| e.path())
-            .filter(|p| p.is_file() && is_text_ext(p))
+            .filter(|p| is_text_ext(p))
             .collect(),
         Err(e) => {
             eprintln!(
@@ -97,7 +110,7 @@ fn append_file(out: &mut String, path: &Path) -> bool {
         return false;
     }
 
-    let body = match std::fs::read_to_string(path) {
+    let body = match read_start(path) {
         Ok(s) => s,
         Err(e) => {
             eprintln!(
@@ -127,6 +140,23 @@ fn append_file(out: &mut String, path: &Path) -> bool {
     }
     out.push_str("\n\n");
     true
+}
+
+/// The start of a text file, a little more than is used, however large the file is.
+fn read_start(path: &Path) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    let most = PER_FILE_CAP as u64 + 4;
+    std::fs::File::open(path)?
+        .take(most)
+        .read_to_end(&mut bytes)?;
+    // The cut may go through a character.
+    if let Err(e) = std::str::from_utf8(&bytes)
+        && e.error_len().is_none()
+        && bytes.len() as u64 == most
+    {
+        bytes.truncate(e.valid_up_to());
+    }
+    String::from_utf8(bytes).map_err(std::io::Error::other)
 }
 
 /// Borrow the prefix of `s` no longer than `max` bytes, ending on a UTF-8 char
@@ -423,7 +453,7 @@ mod tests {
             enabled(dir.display()),
             enabled(root.join("does-not-exist").display()),
         ];
-        let out = load_context(&sources);
+        let (out, _) = load_context(&sources, |_| false);
 
         assert!(out.contains("--- context:"));
         assert!(out.contains("hello notes"));
@@ -435,13 +465,32 @@ mod tests {
     }
 
     #[test]
+    fn a_context_folder_tells_of_statements_and_follows_no_links() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join("docs");
+        fs::create_dir(&dir).unwrap();
+        // The cut goes through a character.
+        fs::write(dir.join("a.txt"), "ü".repeat(PER_FILE_CAP) + "x").unwrap();
+        fs::write(tmp.path().join("secret"), "secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(tmp.path().join("secret"), dir.join("b.txt")).unwrap();
+        let sources = [enabled(dir.display())];
+        let bank = |p: &Path| p.ends_with("bank.txt");
+        let (text, finance) = load_context(&sources, bank);
+        assert!(text.contains("üü") && !text.contains("secret") && !finance);
+
+        fs::write(dir.join("bank.txt"), "01.02. 5,00").unwrap();
+        assert!(load_context(&sources, bank).1);
+    }
+
+    #[test]
     fn load_context_respects_total_cap() {
         let tmp = TempDir::new().unwrap();
         let big = tmp.path().join("big.txt");
         // Larger than TOTAL_CAP so truncation must kick in.
         fs::write(&big, "x".repeat(TOTAL_CAP * 2)).unwrap();
 
-        let out = load_context(&[enabled(big.display())]);
+        let (out, _) = load_context(&[enabled(big.display())], |_| false);
         assert!(out.len() <= TOTAL_CAP + 64); // header + truncation note slack
         assert!(out.contains("[truncated]"));
     }
@@ -464,7 +513,7 @@ mod tests {
                 on: false,
             },
         ];
-        let out = load_context(&sources);
+        let (out, _) = load_context(&sources, |_| false);
 
         assert!(out.contains("enabled body"));
         assert!(!out.contains("disabled body"));

@@ -11,6 +11,7 @@ pub mod shapes;
 mod statement;
 pub use statement::is_statement;
 mod web;
+pub use web::load_picture;
 
 use crate::chat::{ChatFlags, NextStep, Turn};
 use crate::models::{GenaiTool, ModelInfo};

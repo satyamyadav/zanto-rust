@@ -26,12 +26,6 @@ pub enum Area {
     Settings,
 }
 
-/// For a command that a later package fills. Takes its arguments, so that their names and
-/// types are fixed already.
-pub fn not_ready<T>(_args: impl Sized) -> Result<T, String> {
-    Err("This isn't ready yet.".into())
-}
-
 /// Tell the window that something was changed.
 pub fn changed<R: Runtime>(app: &AppHandle<R>, area: Area) {
     if let Err(e) = app.emit("data_changed", json!({ "areas": [area] })) {

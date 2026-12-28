@@ -40,13 +40,15 @@ fn refused(status: u16, message: &str) -> ChatError {
 
 impl OllamaClient {
     pub fn new(address: &str) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .unwrap_or_default();
+        let address = address.trim().trim_end_matches('/').to_string();
+        let mut http = reqwest::Client::builder().connect_timeout(Duration::from_secs(10));
+        // A proxy would take what is meant for this computer out of it.
+        if crate::settings::is_here(&address) {
+            http = http.no_proxy();
+        }
         OllamaClient {
-            address: address.trim().trim_end_matches('/').to_string(),
-            http,
+            address,
+            http: http.build().expect("the HTTP client starts"),
         }
     }
 
@@ -104,6 +106,14 @@ impl OllamaClient {
             size_bytes: None,
             remote: found["remote_host"].as_str().is_some_and(|h| !h.is_empty()),
         })
+    }
+
+    /// What must be known before anything is sent: a model may run on Ollama's own servers.
+    /// If it can't be found out, nothing may be sent.
+    pub async fn look(&self, model: &str) -> Result<ModelInfo, ChatError> {
+        tokio::time::timeout(Duration::from_secs(10), self.show(model))
+            .await
+            .unwrap_or_else(|_| Err(error(ErrorCode::Offline, "no answer about the model")))
     }
 
     /// Download a model. `progress`: bytes done and in all. Dropping this stops it.

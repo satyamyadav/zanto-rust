@@ -318,24 +318,30 @@ async fn answer<R: Runtime>(
     let local = (model.provider == Provider::Ollama).then(|| ollama(&settings, None));
     let mut info = ModelInfo::default();
     let mut window = usual_window(model.provider);
+    let mut client = client_for(&settings, model.provider);
     if let Some(local) = &local {
         let shown = tokio::select! {
-            () = turn.cancel.wait() => None,
-            shown = tokio::time::timeout(Duration::from_secs(10), local.show(&model.model)) => {
-                shown.ok().and_then(Result::ok)
-            }
+            () = turn.cancel.wait() => Ok(ModelInfo::default()),
+            shown = local.look(&model.model) => shown,
         };
-        info = shown.unwrap_or_default();
+        match shown {
+            Ok(shown) => info = shown,
+            Err(e) => client = Err(e),
+        }
         let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
         window = wanted
             .clamp(4096, 131_072)
             .min(info.window.unwrap_or(usize::MAX));
     }
-    let client = client_for(&settings, model.provider).unwrap_or_else(|e| Box::new(Refuses(e)));
+    let client = client.unwrap_or_else(|e| Box::new(Refuses(e)));
     let tools: Arc<dyn ToolSource> = app.state::<Arc<AppTools>>().inner().clone();
     let tools = ToolSet::for_chat(guard(&base), &info, vec![tools], finance::is_statement);
     input.skill = skill(&settings, chosen.as_deref());
-    let context = load_context(&settings.context_folders);
+    let (context, finance) = load_context(&settings.context_folders, finance::is_statement);
+    // As if a tool had read them: no web and commands, and online only with the user's yes.
+    if finance {
+        turn.flags.set_finance();
+    }
     input.context = (!context.is_empty()).then(|| outside::wrap("context files", &context));
     let name = model.model.clone();
     let mut with = Model::new(
@@ -631,8 +637,103 @@ pub async fn restore_chat<R: Runtime>(
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// An Ollama that answers everything with `body`, and the paths that were asked for.
+    pub fn ollama(body: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut start = [0; 65536];
+                let n = stream.read(&mut start).unwrap();
+                let start = String::from_utf8_lossy(&start[..n]).into_owned();
+                let path = start.split(' ').nth(1).unwrap_or_default();
+                kept.lock().unwrap().push(path.to_string());
+                let length = body.len();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all((head + body).as_bytes());
+            }
+        });
+        (address, asked)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One question with a bank file in a context folder. The paths Ollama was asked for,
+    /// and whether the chat has seen finance data.
+    fn ask_with_a_bank_file(shown: &'static str) -> (Vec<String>, bool) {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::Listener;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("notes");
+        std::fs::create_dir(&folder).unwrap();
+        let bank = "Date\tText\tAmount\n01.02.2026\tShop\t-5,00\n02.02.2026\tShop\t-6,00\n";
+        std::fs::write(folder.join("bank.txt"), bank).unwrap();
+        let (address, asked) = testing::ollama(shown);
+        let app = crate::with_commands(mock_builder())
+            .manage(Base::new(dir.path(), dir.path().join("zanto.db")))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let base = app.state::<Base>();
+        base.start();
+        let update = |s: &mut Settings| {
+            s.assistant.on = true;
+            s.assistant.provider = Some(Provider::Ollama);
+            s.assistant.model = Some("m".into());
+            s.providers.entry(Provider::Ollama).or_default().address = Some(address);
+            let folder = zanto_core::settings::ContextFolder {
+                path: folder,
+                on: true,
+            };
+            s.context_folders = vec![folder];
+        };
+        base.settings.update(update).unwrap();
+        let (send, ended) = std::sync::mpsc::channel();
+        app.listen_any("turn_ended", move |_| send.send(()).unwrap());
+        let handle = app.handle().clone();
+        let sent = tauri::async_runtime::block_on(send_message(
+            handle,
+            app.state(),
+            app.state(),
+            None,
+            "hello".into(),
+            Vec::new(),
+            None,
+            None,
+        ))
+        .unwrap();
+        ended.recv_timeout(Duration::from_secs(60)).unwrap();
+        let flags = base.chats().unwrap().flags(&sent.chat_id).unwrap();
+        let asked = asked.lock().unwrap().clone();
+        (asked, flags.finance())
+    }
+
+    #[test]
+    fn a_bank_file_in_a_context_folder_counts_as_finance_data() {
+        let answer = r#"{"message":{"content":"hi"},"done":true}"#;
+        let (asked, finance) = ask_with_a_bank_file(answer);
+        assert!(asked.contains(&"/api/chat".into()), "{asked:?}");
+        assert!(finance);
+    }
+
+    #[test]
+    fn nothing_is_sent_to_a_model_that_ollama_says_nothing_about() {
+        let (asked, _) = ask_with_a_bank_file("not known");
+        assert!(asked.contains(&"/api/show".into()), "{asked:?}");
+        assert!(!asked.contains(&"/api/chat".into()), "{asked:?}");
+    }
+
     use zanto_core::chat::instruction_tokens;
     use zanto_core::settings::SettingsFile;
 

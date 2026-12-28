@@ -84,7 +84,7 @@ async fn fetch(client: &Client, net: Net, set: &ToolSet, turn: &Turn, url: &str)
         let answer = tokio::select! {
             biased;
             () = turn.cancel.wait() => return Err(ToolError::new(STOPPED)),
-            answer = open(client, &url, left) => answer,
+            answer = open(client, &url, left, MOST_BYTES) => answer,
         };
         left = left.saturating_sub(since.elapsed());
         // Never the library's own text: it holds the address, and the page can choose that.
@@ -112,12 +112,71 @@ async fn fetch(client: &Client, net: Net, set: &ToolSet, turn: &Turn, url: &str)
     Err(ToolError::new("the page leads to too many others"))
 }
 
+const MOST_PICTURE: usize = 10 * 1024 * 1024;
+
+/// A picture that the user pressed "Load" for: its type and bytes. They agreed to this site
+/// only, so a redirect to another one is refused.
+pub async fn load_picture(url: &str) -> Result<(&'static str, Vec<u8>), String> {
+    let client = client().ok_or("Pictures can't be loaded.")?;
+    picture(client, REAL, url).await
+}
+
+async fn picture(client: &Client, net: Net, url: &str) -> Result<(&'static str, Vec<u8>), String> {
+    let mut url = Url::parse(url).map_err(|_| "This is not a web address.")?;
+    let host = url.host_str().unwrap_or_default().to_string();
+    let end = Instant::now() + TIME;
+    for _ in 0..=REDIRECTS {
+        check(&url, net).map_err(|e| e.text)?;
+        if url.host_str() != Some(&host) {
+            return Err("The picture is on another site. Open the address instead.".into());
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        let answer = open(client, &url, left, MOST_PICTURE + 1).await;
+        match answer.map_err(|_| "The picture could not be loaded.")? {
+            Page::Moved(to) => url = url.join(&to).map_err(|_| "This is not a web address.")?,
+            Page::Text(bytes) if bytes.len() > MOST_PICTURE => {
+                return Err("This picture is larger than 10 MB.".into());
+            }
+            Page::Text(bytes) => {
+                let kind = picture_kind(&bytes).ok_or("This isn't a picture.")?;
+                return Ok((kind, bytes));
+            }
+        }
+    }
+    Err("The address leads to too many others.".into())
+}
+
+/// By the bytes: a site can name any type. Never SVG, which can hold more than a picture.
+fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
 enum Page {
     Moved(String),
     Text(Vec<u8>),
 }
 
-async fn open(client: &Client, url: &Url, time: Duration) -> reqwest::Result<Page> {
+async fn open(client: &Client, url: &Url, time: Duration, most: usize) -> reqwest::Result<Page> {
     let answer = client.get(url.clone()).timeout(time).send().await?;
     let to = answer
         .headers()
@@ -126,15 +185,17 @@ async fn open(client: &Client, url: &Url, time: Duration) -> reqwest::Result<Pag
     if let Some(to) = to {
         return Ok(Page::Moved(String::from_utf8_lossy(to.as_bytes()).into()));
     }
-    Ok(Page::Text(start_of(answer.error_for_status()?).await?))
+    Ok(Page::Text(
+        start_of(answer.error_for_status()?, most).await?,
+    ))
 }
 
-async fn start_of(mut answer: Response) -> reqwest::Result<Vec<u8>> {
+async fn start_of(mut answer: Response, most: usize) -> reqwest::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     while let Some(part) = answer.chunk().await? {
-        let most = MOST_BYTES - bytes.len();
-        bytes.extend(&part[..part.len().min(most)]);
-        if bytes.len() == MOST_BYTES {
+        let left = most - bytes.len();
+        bytes.extend(&part[..part.len().min(left)]);
+        if bytes.len() == most {
             break;
         }
     }
@@ -490,6 +551,52 @@ mod tests {
         assert_eq!(error.text, "the site answered 404");
         assert!(get(&place, &turn, &format!("{url}picture")).await.is_err());
         assert!(get(&place, &turn, &url).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_picture_comes_only_from_the_site_shown_and_is_one() {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+        fn answer(path: &str, port: u16) -> Vec<u8> {
+            let with = |body: &[u8]| {
+                let head =
+                    b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n";
+                [head, body].concat()
+            };
+            match path {
+                "/near" => moved("/a.png"),
+                "/away" => moved(&format!("http://two.test:{port}/a.png")),
+                "/router" => moved("http://192.168.1.1/a.png"),
+                "/svg" => with(b"<svg onload='x()'/>"),
+                "/page" => with(b"<html>"),
+                "/large" => with(&[PNG, &vec![0; MOST_PICTURE]].concat()),
+                "/gone" => b"HTTP/1.1 404 X\r\nConnection: close\r\n\r\n\x89PNG\r\n\x1a\n".to_vec(),
+                _ => with(PNG),
+            }
+        }
+        let (port, asked) = server(answer).await;
+        let client = client_with(HERE).unwrap();
+        let load = |url: String| {
+            let client = &client;
+            async move { picture(client, HERE, &url).await }
+        };
+        let site = url_of("one.test", port);
+        for good in ["a.png", "near"] {
+            let found = load(format!("{site}{good}")).await.unwrap();
+            assert_eq!(found, ("image/png", PNG.to_vec()));
+        }
+        for bad in ["away", "router", "svg", "page", "large", "gone"] {
+            assert!(load(format!("{site}{bad}")).await.is_err(), "{bad}");
+        }
+        for bad in [
+            "file:///a.png".into(),
+            url_of("evil.test", port),
+            "a.png".into(),
+        ] {
+            assert!(load(bad).await.is_err());
+        }
+        assert!(load_picture(&url_of("127.0.0.1", port)).await.is_err());
+        let asked = asked.lock().unwrap();
+        assert!(asked.len() == 9 && !asked.join("").contains("two.test"));
     }
 
     #[tokio::test]
