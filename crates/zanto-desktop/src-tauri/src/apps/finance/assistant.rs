@@ -5,7 +5,6 @@
 use super::*;
 use crate::assistant::*;
 use crate::ipc::files::Picked;
-use std::path::Path;
 use std::sync::Mutex;
 use zanto_core::ask::{Answer, Ask};
 use zanto_core::chat::{Block, BlockKind, BlockOrigin, NextStep, Turn};
@@ -107,51 +106,7 @@ fn card(turn: &Turn, kind: BlockKind, title: String, data: Value) {
     });
 }
 
-/// Whether the statement reader finds dated amounts in a file.
-#[allow(dead_code)] // for `ToolSet::for_chat`: 2c
-                    // shortcut: a file that the reader can't open (password, scan) counts as no statement; the
-                    // assistant can't read its text either.
-pub fn is_statement(path: &Path) -> bool {
-    let big = std::fs::metadata(path).map_or(true, |m| {
-        m.len() > zanto_core::tools::docs::parse_table::MAX_BYTES
-    });
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    match (big, std::fs::read(path)) {
-        (false, Ok(bytes)) => dated_amounts(&name, &bytes),
-        // Unknown: treat it as one.
-        _ => true,
-    }
-}
-
-fn dated_amounts(name: &str, bytes: &[u8]) -> bool {
-    use zanto_core::tools::docs::parse_table::read_table;
-    let Ok(table) = read_table(name, bytes, None) else {
-        return false;
-    };
-    let dated = |text: &str| {
-        let words: Vec<&str> = text.split_whitespace().collect();
-        parse_date(text, true)
-            .or_else(|| parse_date(text, false))
-            .is_some()
-            || words.iter().any(|w| parse_date(w, true).is_some())
-            || words
-                .windows(3)
-                .any(|w| parse_date(&w.join(" "), true).is_some())
-    };
-    let amount = |text: &str| {
-        text.split_whitespace().any(|w| {
-            let decimals = w
-                .rsplit_once(['.', ','])
-                .is_some_and(|(_, d)| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()));
-            decimals && parse_date(w, true).is_none()
-        })
-    };
-    let lines = table.lines.iter().filter(|line| {
-        let cells = || line.cells.iter().map(|c| c.text.trim());
-        cells().any(dated) && cells().any(amount)
-    });
-    lines.take(2).count() == 2
-}
+pub use zanto_core::tools::is_statement;
 
 /// What answers of the assistant changed, for "Try again" (02 section 4.6).
 #[allow(dead_code)] // for `retry_turn`: 2c

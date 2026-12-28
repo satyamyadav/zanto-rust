@@ -335,7 +335,9 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         let given = given.or(args.month.as_ref());
         let read = given.map(|d| {
             day(d, &months, end).map_err(|_| {
-                error(format!("`{key}` takes a day such as 2026-10-31 or a month."))
+                error(format!(
+                    "`{key}` takes a day such as 2026-10-31 or a month."
+                ))
             })
         });
         read.transpose()
@@ -446,7 +448,10 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         // Each transfer has two sides.
         out += &match args.kind {
             Some(Kind::Transfer) => {
-                format!("\nTotal moved between own accounts: {}.", money(&s["out"], cur))
+                format!(
+                    "\nTotal moved between own accounts: {}.",
+                    money(&s["out"], cur)
+                )
             }
             _ => format!(
                 "\nTotal of all {total} found: {} out, {} in.",

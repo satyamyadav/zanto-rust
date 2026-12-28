@@ -1,7 +1,6 @@
 use async_trait::async_trait;
 use clap::{Parser, Subcommand};
 use std::io::{IsTerminal, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,7 +18,7 @@ use zanto_core::permissions::{Access, PermissionGuard};
 use zanto_core::settings::{Settings, SettingsFile, data_dir};
 use zanto_core::store::{Session, SessionMeta, Store};
 use zanto_core::time::{format_ts_display, unix_now};
-use zanto_core::tools::{ToolSet, docs::parse_table, outside};
+use zanto_core::tools::{ToolSet, is_statement, outside};
 
 // ---- CLI definition ----
 
@@ -256,54 +255,6 @@ fn on_ctrl_c(running: Running) {
             }
         }
     });
-}
-
-// ---- Bank statements ----
-
-/// Whether a file looks like a bank statement: two lines with a day and an amount. A file that
-/// can't be read counts as one.
-// shortcut: simpler than the desktop app's reader, and errs towards "yes"; move that one to
-// zanto-core if the two must agree.
-fn is_statement(path: &Path) -> bool {
-    let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= parse_table::MAX_BYTES);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let Some(bytes) = small.then(|| std::fs::read(path).ok()).flatten() else {
-        return true;
-    };
-    let Ok(table) = parse_table::read_table(&name, &bytes, None) else {
-        return false;
-    };
-    let lines = table.lines.iter().filter(|line| {
-        let words = line.cells.iter().flat_map(|c| c.text.split_whitespace());
-        dated_amount(words)
-    });
-    lines.take(2).count() == 2
-}
-
-fn dated_amount<'a>(words: impl Iterator<Item = &'a str>) -> bool {
-    const MONTHS: [&str; 12] = [
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
-    ];
-    let (mut day, mut amount) = (false, false);
-    for word in words {
-        let word = word
-            .trim_matches(|c: char| !c.is_alphanumeric())
-            .to_lowercase();
-        let digits = word.chars().filter(char::is_ascii_digit).count();
-        let marks = word
-            .chars()
-            .filter(|c| matches!(c, '-' | '/' | '.'))
-            .count();
-        let date = (marks == 2 && digits >= 4)
-            || (marks == 1 && word.contains('/') && digits >= 2)
-            || MONTHS.iter().any(|m| word.starts_with(m));
-        day |= date;
-        amount |= !date
-            && word
-                .rsplit_once(['.', ','])
-                .is_some_and(|(_, d)| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()));
-    }
-    day && amount
 }
 
 // ---- Entry point ----
@@ -633,30 +584,5 @@ fn truncate(s: &str, max: usize) -> String {
         s.to_string()
     } else {
         format!("{}…", s.chars().take(max - 1).collect::<String>())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_statement_has_days_and_amounts() {
-        let dir = std::env::temp_dir().join(format!("zanto-cli-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = |name: &str, text: &str| {
-            std::fs::write(dir.join(name), text).unwrap();
-            is_statement(&dir.join(name))
-        };
-        assert!(file(
-            "a.csv",
-            "Date,Name,Amount\n2026-10-03,Tea,-4.50\n09/10/2026,Bus,20.00\n"
-        ));
-        assert!(file(
-            "b.csv",
-            "Day;Text;Out\n3 Oct;Tea;4,50\n9 Oct;Bus;20,00\n"
-        ));
-        assert!(!file("c.txt", "Shopping list\nTea 2.50\nCake, 3 May\n"));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

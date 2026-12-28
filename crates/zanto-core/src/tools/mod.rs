@@ -8,6 +8,8 @@ pub(crate) mod library;
 pub mod outside;
 mod run_command;
 pub mod shapes;
+mod statement;
+pub use statement::is_statement;
 mod web;
 
 use crate::chat::{ChatFlags, NextStep, Turn};
@@ -94,7 +96,7 @@ pub trait ToolSource: Send + Sync {
 pub struct ToolSet {
     guard: Arc<PermissionGuard>,
     more: Vec<Arc<dyn ToolSource>>,
-    /// Whether a file looks like a bank statement. The reader is in the desktop app.
+    /// Whether a file looks like a bank statement: `is_statement`, or a fake in tests.
     pub is_statement: fn(&Path) -> bool,
     defs: Vec<ToolDef>,
 }
