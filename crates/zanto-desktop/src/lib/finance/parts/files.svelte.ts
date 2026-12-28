@@ -117,7 +117,7 @@ class Files {
     const changes = done.flatMap((d) => d.change ?? []);
     const added = done.reduce((n, d) => n + d.added, 0);
     if (done.length) this.last = { added, held: done.some((d) => d.status === "held") };
-    if (changes.length) say(`${some(added, "payment")} added from ${some(done.length, "file")}`, () => undo(changes));
+    if (changes.length) say(added ? `${some(added, "payment")} added from ${some(done.length, "file")}` : "Nothing added to your payments yet", () => undo(changes));
     return done;
   }
 
