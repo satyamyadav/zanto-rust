@@ -155,6 +155,7 @@ pub(super) fn in_order(
     other.sort_by(|a, b| a.row.date.cmp(&b.row.date));
     let fees = raws.iter().any(|r| r.fee.is_some());
     let mut best = None;
+    let mut proven: Option<(Option<String>, Rows)> = None;
     for order in [usual, other] {
         // The amount can already contain the fee.
         let tried = match (fees, choices.fee_inside) {
@@ -173,7 +174,17 @@ pub(super) fn in_order(
                 verified,
             );
             if found.as_ref().is_some_and(|(_, rows)| verified(rows)) {
-                return found;
+                // All on one day, and each order shows another direction: nobody can tell.
+                match (&proven, &found) {
+                    (Some(a), Some(b)) if ways(&a.1) != ways(&b.1) => return None,
+                    (Some(_), _) => return proven,
+                    _ => {}
+                }
+                if first != last {
+                    return found;
+                }
+                proven = found;
+                break;
             }
             // Nor can one that the balances contradict be the best.
             let is_wrong =
@@ -185,7 +196,12 @@ pub(super) fn in_order(
             }
         }
     }
-    best
+    proven.or(best)
+}
+
+/// Which way each payment goes.
+fn ways(rows: &[Row]) -> BTreeMap<usize, Option<&'static str>> {
+    rows.iter().map(|r| (r.position, r.direction)).collect()
 }
 
 pub(super) fn directions(

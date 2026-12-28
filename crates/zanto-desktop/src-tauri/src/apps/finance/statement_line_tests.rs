@@ -756,6 +756,112 @@ Date          Description               Amount    Balance
 }
 
 #[test]
+fn a_starred_line_below_the_balance_at_the_start_is_not_left_out_in_silence() {
+    let text = "\
+Statement period 07 Jun 2026 to 11 Jun 2026
+New balance                     600.82
+
+Amount       Date      Payee              Balance
+-7.30        07 Jun    Alpha              -149.81
+-695.81      09 Jun    Bravo              -845.62
+1,655.97     09 Jun    Charlie            810.35
+-205.46      10 Jun    Delta              604.89
+0.04         11 Jun    Echo               604.93
+-4.11        11 Jun    Foxtrot            600.82
+             Balance as on 07 Jun         -142.51
+
+-7.30*       07 Jun    Alpha              -149.81*
+";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(
+        !found.starts_with("verified") || !found.ends_with("| "),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_date_is_no_amount_when_the_columns_are_lined_up() {
+    let title = [
+        (46.0, "Credit Amount"),
+        (154.0, "Debit"),
+        (198.0, "Value Dt"),
+    ];
+    let title = title
+        .into_iter()
+        .chain([(268.0, "Posting Date"), (366.0, "Narration")]);
+    let title = title.chain([(513.0, "Balance")]);
+    let mut page: Vec<(f64, f64, &str)> = title.map(|(x, t)| (x, 40.0, t)).collect();
+    let rows = [
+        (184.0, ">0.54", "16 May", "Golf", ">10700.93"),
+        (184.0, ">4.44", "15 May", "Foxtrot", ">10701.47"),
+        (184.0, ">1660.89", "14 May", "Echo", ">10705.91"),
+        (184.0, ">2.48", "14 May", "Delta", ">12366.80"),
+        (121.0, ">0.35", "12 May", "Charlie", ">12369.28"),
+    ];
+    for (n, (x, amount, day, name, balance)) in rows.into_iter().enumerate() {
+        let y = 60.0 + 20.0 * n as f64;
+        page.extend([(x, y, amount), (198.0, y, day), (268.0, y, day)]);
+        page.extend([(366.0, y, name), (555.0, y, balance)]);
+    }
+    page.push((30.0, 200.0, "Statement period 12 May 2026 to 16 May 2026"));
+    let found = read(&pdf(&[page]), &Choices::default(), false, "USD");
+    let rows = found.map_err(|p| p.text).unwrap().rows;
+    assert_eq!(rows[0].direction, Some("in"));
+}
+
+#[test]
+fn payments_of_one_day_that_fit_both_ways_are_asked_about() {
+    let text = "Minimum payment due,25.00\nDescription,Date,Amount,Balance\n\
+                Alpha,2026-05-02,-1613.91,-5401.41\nBravo,2026-05-02,-1613.91,-3787.50\n\
+                Charlie,2026-05-02,-1613.91,-2173.59\n";
+    let found = told("csv", "card USD", text, "{}");
+    assert!(found.starts_with("ask"), "{found}");
+}
+
+#[test]
+fn a_note_below_the_last_payment_of_a_sheet_is_no_name() {
+    let mut table = csv("Description,Date,Amount,Status\n\
+         Alpha,2026-12-01,-10.00,Completed\nStreet 1,,,\n\
+         Bravo,2026-12-02,-20.00,Completed\nStreet 2,,,\n\
+         Charlie,2026-12-03,-30.00,Completed\nPlease look at this statement and tell us\n\
+         Delta,2026-12-03,-5.00,Declined\n");
+    table.lines.last_mut().unwrap().page += 1;
+    let found = read(&table, &Choices::default(), false, "USD");
+    let rows = found.map_err(|p| p.text).unwrap().rows;
+    let names: Vec<&str> = rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Alpha Street 1", "Bravo Street 2", "Charlie"]);
+}
+
+#[test]
+fn a_name_that_goes_on_below_another_header_is_not_cut_in_silence() {
+    let text = "\
+Date          Description               Amount
+2026-12-01    Alpha                     -10.00
+              Street
+
+2026-12-02    Bravo                     -10.00
+===
+Amount        Reference   Description               Date
+                          Road
+";
+    let table = drawn(text);
+    let found = read(&table, &Choices::default(), false, "USD")
+        .ok()
+        .unwrap();
+    let is_told = found.notes.iter().any(|n| n == INCOMPLETE_NAMES);
+    assert!(is_told, "{:?}", found.notes);
+}
+
+#[test]
+fn a_balance_of_the_only_day_is_the_one_at_the_start_if_it_fits() {
+    let text = "New balance,-20.00\nDate,Description,Amount,Type,Balance\n\
+                2026-12-01,Bravo,100.00,,-20.00\n2026-12-01,Alpha,10.00,CR,80.00\n\
+                2026-12-01,Charlie,30.00,,70.00\n,Balance as on 2026-12-01,,,100.00\n";
+    let found = read(&csv(text), &Choices::default(), true, "USD");
+    assert_eq!(found.map_err(|p| p.text).unwrap().opening, Some(10000));
+}
+
+#[test]
 fn a_balance_right_below_a_header_is_no_part_of_it() {
     let text = "\
 Pending

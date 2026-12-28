@@ -79,7 +79,13 @@ impl Align {
                 .flat_map(|l| l.cells.iter().map(|c| (c, l.size)))
         };
         let cost = |by: Edge| -> f64 {
-            let amounts = cells().filter(|(c, _)| is_amount(&c.text));
+            // "16.05" in the column for dates is none.
+            let is_near = |c: &Cell| {
+                let mut money = MONEY.iter().filter_map(|f| spans.get(*fields.get(f)?));
+                money.any(|s| c.x0 < s.1 && s.0 < c.x1)
+            };
+            let is_own = |c: &Cell| is_amount(&c.text) && (!is_date(&c.text) || is_near(c));
+            let amounts = cells().filter(|(c, _)| is_own(c));
             let distances = amounts.filter_map(|(c, _)| money_distance(c, spans, fields, by));
             distances.map(|(d, _)| d.min(50.0)).sum()
         };

@@ -645,7 +645,12 @@ pub(super) fn read(
     if out.opening.is_none() && found.status == "verified" {
         let start = claims.iter().filter(|c| c.role != Role::Now);
         let mut start = start.filter_map(|c| Some(owned(c.value?, is_card)));
-        out.opening = start.find(|v| found.opening == Some(*v));
+        // A card can print what is left.
+        let is_it = |v: &i64| {
+            let is_turned = is_card && found.opening == Some(-*v);
+            found.opening == Some(*v) || is_turned
+        };
+        out.opening = start.find(is_it).and(found.opening);
     }
     let is_answered = choices.columns.contains_key(&Date) && !choices.is_remembered;
     if !choices.trying && (is_answered || found.status != "verified") {

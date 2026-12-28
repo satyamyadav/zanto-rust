@@ -30,6 +30,7 @@ pub(super) fn owners(
     kinds: &[Kind],
     raws: &[Raw],
     is_pdf: bool,
+    name: Option<&usize>,
 ) -> (Vec<Option<usize>>, bool) {
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     let line = |i: usize| lines[i].0;
@@ -198,12 +199,12 @@ pub(super) fn owners(
     // Beside a heading, a sum or the end of the page it can also be a note. It has to look like
     // the text of the other payments.
     let mut more = Vec::new();
+    let page_of = |k: usize| line(raws[k].at).page;
+    let is_last = |k: usize| k + 1 == raws.len() || page_of(k + 1) != page_of(k);
     for run in &runs {
         let (k, is_below) = match (run.above, run.below) {
-            // Below the last payment of a CSV, the first column can hold a note.
-            (Some(k), None) if is_pdf || k + 1 < raws.len() || left(run.lines.start) > 0.0 => {
-                (k, true)
-            }
+            // Below the last payment of a sheet, the first column can hold a note.
+            (Some(k), None) if is_pdf || !is_last(k) || left(run.lines.start) > 0.0 => (k, true),
             (None, Some(k)) => (k, false),
             _ => continue,
         };
@@ -277,7 +278,11 @@ pub(super) fn owners(
     let is_known = |i: &usize| matches!(kinds[*i], Kind::Other) || is_note(*i);
     let next = (last + 1..lines.len()).find(|i| !is_known(i));
     let goes_on = next.filter(is_open).is_some_and(|i| {
-        !raws.is_empty() && line(i).page != line(last).page && column(last, left(i)).is_some()
+        // That page can have its columns elsewhere.
+        let is_named = !cell(&lines[i].1, name).is_empty();
+        !raws.is_empty()
+            && line(i).page != line(last).page
+            && (is_named || column(last, left(i)).is_some())
     });
     let is_unsure = goes_on || (first..last).any(|i| is_open(&i)) || runs.iter().any(is_rest);
     (owner, is_unsure)
@@ -288,7 +293,13 @@ pub(super) fn owners(
 pub(super) fn join(r: &Reader, kinds: &[Kind], raws: &mut [Raw]) -> (Vec<Option<usize>>, bool) {
     let (table, grid, fields) = (r.table, &r.grid, &r.fields);
     // Wrapped descriptions, in the order they are printed.
-    let (mut owners, mut is_name_unsure) = owners(&grid.lines, kinds, raws, table.is_pdf);
+    let (mut owners, mut is_name_unsure) = owners(
+        &grid.lines,
+        kinds,
+        raws,
+        table.is_pdf,
+        fields.get(&Description),
+    );
     // Right above the header of the next table it can be the title of that one.
     for (owner, at) in owners.iter_mut().zip(&grid.at) {
         let is_above = table

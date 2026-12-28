@@ -2,8 +2,10 @@
 
 use super::*;
 
+/// "07 Jun" is none: "Jun" isn't a currency.
 pub(super) fn is_amount(s: &str) -> bool {
-    parse_amount(s, 3, '.').is_ok() || parse_amount(s, 3, ',').is_ok()
+    (parse_amount(s, 3, '.').is_ok() || parse_amount(s, 3, ',').is_ok())
+        && !(s.contains(char::is_alphabetic) && is_date(s))
 }
 
 /// "-" and blank mean nothing was printed.
