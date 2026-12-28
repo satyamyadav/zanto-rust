@@ -23,6 +23,13 @@ pub(super) fn is_sum_only(text: &str) -> bool {
     })
 }
 
+/// Its last cell is an amount of its own.
+fn ends_with_amount(line: &Line, name: &str) -> bool {
+    let is_last = |c: &Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
+    let mut cells = line.cells.iter().filter(|c| is_last(c));
+    cells.any(|c| name != c.text && name.ends_with(c.text.trim()))
+}
+
 pub(super) fn says_balance(text: &str) -> bool {
     let text = text.to_lowercase();
     let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '/');
@@ -234,9 +241,13 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         let section = sections[grid.at[i]];
         // Of another table: its payments count only if the balances or the user say so.
         // So do those below pending ones, if nothing says where these end.
-        let is_no_payment = matches!(section, Some(Section::Other | Section::Daily));
+        let is_other = section == Some(Section::Other);
+        // Below "Interest rates", but the balance goes on.
+        let is_row = dated && has_amount && !printed(get(Balance)).is_empty();
+        let is_no_payment = section == Some(Section::Daily) || is_other && !is_row;
         let ended = after[grid.at[i]];
         let is_doubtful = grid.is_other[i]
+            || is_other
             || grid.is_again[i] && !named[grid.at[i]]
             || ended == Some(Section::NotBooked);
         let has_cents = table.typed_numbers
@@ -435,6 +446,15 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                         ((_, Some(_)), _, _) => {
                             Kind::Unreadable("more than one amount".to_string())
                         }
+                        // The columns of this page stand elsewhere: the amount is in the name, and
+                        // the balance in its place.
+                        (_, _, Ok(None))
+                            if table.is_pdf
+                                && fields.contains_key(&Balance)
+                                && ends_with_amount(line, description) =>
+                        {
+                            Kind::Unreadable("more than one amount".to_string())
+                        }
                         ((first, None), Ok(fee), Ok(balance)) => {
                             let balance_mark =
                                 mark(get(Balance)).or_else(|| only_mark(get(BalanceMark)));
@@ -588,7 +608,9 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                 "" => cell(&raw.row.cells, fields.get(&Date)),
                 name => name,
             };
-            if !name.is_empty() && is_sum_only(name)
+            // "Interest" beside a balance is a payment.
+            let is_sum = raw.row.balance.is_none() || TOTAL.is_in(&name.to_lowercase());
+            if !name.is_empty() && is_sum_only(name) && is_sum
                 || balances::is_plain(name)
                 || SUMS.starts(name)
             {

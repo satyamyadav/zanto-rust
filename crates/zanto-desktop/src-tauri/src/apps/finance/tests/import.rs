@@ -436,6 +436,12 @@ const OTHERWISE: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "blind/p20_uk_app_bank_with_pots.pdf",
+        "\"Total deposits\" is the amount of the only one: without both balances that is no proof",
+        "outcome: found not_checked",
+        "",
+    ),
+    (
         "blind/p19_us_charge_card.pdf",
         "an unknown layout is refused",
         "outcome: found refused:unknown_layout",

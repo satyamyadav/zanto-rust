@@ -1220,3 +1220,189 @@ fn a_date_whose_year_may_stand_first_is_not_guessed() {
         is("2026-12-05")
     );
 }
+
+/// Without a balance at both ends nothing shows that no payment is missing.
+#[test]
+fn a_line_is_passed_over_only_if_the_balances_prove_it_or_it_is_named() {
+    let table = "Date,Description,Amount,Balance\n2026-12-01,Pay,1000.00,1100.00\n2026-12-02,Service fee,-5.00,1095.00\n2026-12-03,Bravo,-20.00,1075.00\n";
+    let list = "Date,Description,Amount\n2026-12-01,Pay,1000.00\n2026-12-02,Service fee,-5.00\n";
+    let page = |more: &str| {
+        format!("Date          Description               Amount    Balance\n2026-12-01    Pay                       1000.00   1100.00\n2026-12-02    Alpha                     -5.00     1095.00\n2026-12-03    Bravo                     -20.00    1075.00\n~\n~\n{more}\n")
+    };
+    let csv = |more: &str| format!("{table}{more}\n");
+    let proven =
+        |more: &str| format!("Opening balance,100.00\nClosing balance,1075.00\n{table}{more}\n");
+    let (unread, named) = ("zanto didn't read 1 line", "look like a payment: \"");
+    all_are(&[
+        // The amount of another payment is no sum.
+        (
+            "the same fee again",
+            "csv",
+            "bank USD",
+            &csv(",Service fee,-5.00,"),
+            "unverified",
+            unread,
+        ),
+        (
+            "in one cell",
+            "csv",
+            "bank USD",
+            &csv("\"2026-12-31,Service fee,-5.00,\""),
+            "unverified",
+            unread,
+        ),
+        (
+            "without quotes",
+            "csv",
+            "bank USD",
+            &csv("2026-12-31 Service fee -5.00"),
+            "unreadable_rows",
+            "Service fee",
+        ),
+        (
+            "without balances",
+            "csv",
+            "bank USD",
+            &format!("{list}\"2026-12-31,Service fee,-5.00\"\n"),
+            "unverified",
+            unread,
+        ),
+        (
+            "in a PDF",
+            "pdf",
+            "bank USD",
+            &page("              Service fee               -5.00"),
+            "unverified",
+            unread,
+        ),
+        (
+            "a sum in and out",
+            "csv",
+            "bank USD",
+            &csv(",Totals,1000.00,25.00"),
+            "verified",
+            "| ",
+        ),
+        // What a rule takes for no payment is named.
+        (
+            "a rate",
+            "pdf",
+            "bank USD",
+            &page("CASHBACK 1% 25.00"),
+            "verified",
+            named,
+        ),
+        (
+            "a year",
+            "pdf",
+            "bank USD",
+            &page("FEE FOR THE CARD IN 2026 25.00"),
+            "verified",
+            named,
+        ),
+        (
+            "a limit",
+            "pdf",
+            "bank USD",
+            &page("AVAILABLE NOW LTD 25.00"),
+            "verified",
+            named,
+        ),
+        (
+            "a part of a name",
+            "csv",
+            "bank USD",
+            &csv(",ATM 25.00 HIGH STREET,,"),
+            "verified",
+            named,
+        ),
+        (
+            "a sentence",
+            "csv",
+            "bank USD",
+            &csv("Card payment to the big shop in London GB 45.00 1030.00"),
+            "verified",
+            named,
+        ),
+        (
+            "a sum of nothing",
+            "pdf",
+            "bank USD",
+            &page("REFUND 1100.00"),
+            "unverified",
+            unread,
+        ),
+        // Nothing can be missing.
+        (
+            "proven",
+            "csv",
+            "bank USD",
+            &proven("Average rate,25.00"),
+            "verified",
+            "-20.00 | ",
+        ),
+        (
+            "another table",
+            "csv",
+            "bank USD",
+            &proven("Instalment plans\n,Hotel,38.61,"),
+            "verified",
+            "\"Hotel 38.61",
+        ),
+    ]);
+}
+
+#[test]
+fn a_dated_total_is_never_left_out_in_silence() {
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}2026-12-31,Total,-45.00\n");
+    all_are(&[
+        (
+            "one payment",
+            "csv",
+            "bank USD",
+            &file("2026-12-01,Shop,-45.00\n"),
+            "ask totalRows",
+            "",
+        ),
+        (
+            "two payments",
+            "csv",
+            "bank USD",
+            &file("2026-12-01,Shop,-40.00\n2026-12-02,Bus,-5.00\n"),
+            "unverified",
+            "Left out as a sum: 2026-12-31 Total -45.00.",
+        ),
+    ]);
+}
+
+#[test]
+fn an_undated_payment_beside_a_balance_is_one() {
+    all_are(&[
+        ("interest", "pdf", "bank USD", "Date          Description               Debit    Credit    Balance\n2026-12-10    Transfer                           100.00    600.00\n2026-12-30    Interest                           3.10      603.10\n              Service fee               2.00               601.10\n", "verified +100.00 +3.10 -2.00", ""),
+        ("below rates", "csv", "bank USD", "Date,Description,Amount,Balance\n2026-12-01,Pay,1000.00,1100.00\n2026-12-02,Alpha,-5.00,1095.00\nInterest rates\n2026-12-03,Bravo,-30.00,1065.00\n", "verified +1000.00 -5.00 -30.00", ""),
+    ]);
+}
+
+#[test]
+fn a_page_that_is_there_twice_or_has_other_columns_is_told() {
+    let page = "Date          Description               Amount\n2026-12-01    Alpha                     -10.00\n2026-12-02    Bravo                     -10.00\n";
+    let other = "Date          Description               Amount    Balance\n2026-12-01    Alpha                     -10.00    990.00\n===\n2026-12-02    Bravo           -10.00    980.00\n";
+    all_are(&[
+        (
+            "twice",
+            "pdf",
+            "bank USD",
+            &format!("{page}===\n{page}"),
+            "unverified",
+            "Two pages",
+        ),
+        (
+            "elsewhere",
+            "pdf",
+            "bank USD",
+            other,
+            "unreadable_rows",
+            "more than one amount",
+        ),
+    ]);
+}

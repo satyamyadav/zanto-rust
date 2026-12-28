@@ -19,7 +19,8 @@ pub(super) enum Outcome {
     LeftOut,
     /// Name, amount and day of a payment on another page, like in a list of the largest ones.
     Repeats,
-    /// Its numbers are something else, by a rule of `is_no_payment`.
+    /// Its numbers are something else, by a rule of `is_no_payment`. Named, if the balances don't
+    /// show that no payment is missing.
     Other,
     /// Nothing that could be money.
     Words,
@@ -230,10 +231,14 @@ fn is_limit(label: &str) -> bool {
         && (words.any(|w| NO_PAYMENT.has(w)) || NO_PAYMENT_PHRASES.is_in(label))
 }
 
-/// It looks like a payment.
-pub(super) fn is_dated_amount(r: &Reader, line: &Line) -> bool {
-    line.cells.iter().any(|c| dates_begin(&c.text))
-        && line.cells.iter().any(|c| !numbers(r, &c.text).is_empty())
+/// "Total", "Balance", "Purchases". "Service fee" can be one payment.
+fn says_sum(label: &str) -> bool {
+    let sums = List(
+        "deposits|withdrawals|debits|credits|payments|purchases|charges|fees|additions|\
+         subtractions|refunds|received|spent|paid|money|opening|closing",
+    );
+    let mut words = label.split(|c: char| !c.is_alphanumeric() && c != '/');
+    words.any(|w| [TOTAL, BALANCE, CARRIED, sums].iter().any(|l| l.has(w)))
 }
 
 /// A browser prints the time of printing above or below each page.
@@ -307,6 +312,28 @@ impl Known {
     }
 }
 
+/// "Total" of what stands above it, from any payment on: what is paid in, out, and both, up to
+/// each of them.
+#[derive(Default)]
+struct Above {
+    now: [i64; 3],
+    before: HashSet<(usize, i64)>,
+}
+
+impl Above {
+    fn add(&mut self, value: i64) {
+        self.before.extend(self.now.into_iter().enumerate());
+        self.now[usize::from(value < 0)] += value.abs();
+        self.now[2] += value;
+    }
+    fn has(&self, sum: i64) -> bool {
+        let is_since = |(i, now): (usize, i64)| {
+            self.before.contains(&(i, now - sum)) || self.before.contains(&(i, now + sum))
+        };
+        self.now.into_iter().enumerate().any(is_since)
+    }
+}
+
 /// Values below each other, or beside each other, that together are all that was paid in or out:
 /// "Purchases 390.00", "Fees 29.00".
 fn add_up(values: &[(usize, i64)], known: &Known) -> HashSet<(usize, i64)> {
@@ -332,6 +359,7 @@ pub(super) struct Told<'a> {
     pub(super) claims: &'a [balances::Claim],
     pub(super) rows: &'a [Row],
     pub(super) found: &'a Check,
+    pub(super) closing: Option<i64>,
     /// The balances at both ends are printed, and prove the payments.
     pub(super) ends_proven: bool,
     /// Lines without an amount, between balances that show that nothing is missing.
@@ -342,7 +370,10 @@ pub(super) struct Told<'a> {
 pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<String>), Problem> {
     let (table, grid) = (r.table, &r.grid);
     let (raws, rows) = (&told.sorted.raws, told.rows);
+    let is_held = told.found.status == "held";
     let mut known = Known::of(rows, raws, told.found.opening);
+    // That it doesn't fit is said already.
+    known.balances.extend(told.closing.map(i64::abs));
     // "Pending charges 163.20"
     let later = raws.iter().filter(|r| r.not_booked).map(|r| r.value);
     known.sums.insert(later.sum::<i64>().abs());
@@ -373,29 +404,15 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             out[grid.at[*i]] = Some(Outcome::LeftOut);
         }
     }
-    // "Purchases", "SUB TOTAL": all that stands below one heading, or in one table.
-    // The amount of a single payment is no sum: it would hide a second one of the same amount.
-    // Only "Interest charged 4.07" may be that of the one payment below "Interest charged".
-    let (mut group, mut paid_so_far, mut title) = ([0i64; 3], 0, String::new());
-    let mut titled: HashSet<(String, i64)> = HashSet::new();
-    let mut so_far: Vec<[i64; 3]> = Vec::with_capacity(all);
-    for (i, value) in paid.iter().enumerate() {
-        if grid.is_header[i] || told.headings.at.binary_search(&i).is_ok() {
-            known.sums.extend(so_far.last().into_iter().flatten());
-            (group, paid_so_far) = ([0; 3], 0);
-            title = text_of(&table.lines[i]).to_lowercase();
+    // "Purchases 388.72" in a box: all below one heading. A single one would hide another like it.
+    let is_new = |i: usize| grid.is_header[i] || told.headings.at.binary_search(&i).is_ok();
+    let starts: Vec<usize> = (0..all).filter(|i| is_new(*i)).chain([all]).collect();
+    for part in starts.windows(2) {
+        let own: Vec<i64> = paid[part[0]..part[1]].iter().flatten().copied().collect();
+        if own.len() > 1 {
+            known.sums.insert(own.iter().sum::<i64>().abs());
         }
-        let value = value.unwrap_or(0);
-        group[usize::from(value < 0)] += value.abs();
-        group[2] += value;
-        paid_so_far += usize::from(value != 0);
-        titled.insert((title.clone(), group[2].abs()));
-        so_far.push(match paid_so_far {
-            0 | 1 => [0; 3],
-            _ => group.map(i64::abs),
-        });
     }
-    known.sums.extend(so_far.last().into_iter().flatten());
     for i in &told.sorted.pending_lines {
         out[grid.at[*i]] = Some(Outcome::Later);
     }
@@ -406,13 +423,16 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
     // Balances first: one that doesn't fit is told by its name.
     let is_known = |v: i64| known.balances.contains(&v.abs());
     let mut doubted: HashSet<(usize, i64)> = HashSet::new();
+    let mut understood: HashSet<(usize, i64)> = HashSet::new();
     let mut unclear = None;
     for claim in told.claims {
         // "Current balance" can be that of the day on which the file was made.
         let is_later = claim.role == Role::Now && told.ends_proven;
         let is_last = |v: i64| told.found.end.is_none_or(|end| end.abs() == v.abs());
         match claim.value {
-            Some((v, _)) if is_known(v) && (claim.role != Role::Now || is_last(v)) => {}
+            Some((v, _)) if is_known(v) && (claim.role != Role::Now || is_last(v)) => {
+                understood.insert((claim.value_line, v.abs()));
+            }
             Some((value, _)) => {
                 doubted.insert((claim.value_line, value.abs()));
                 if !is_later && unclear.is_none() {
@@ -440,8 +460,11 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
     let undated = (0..all).filter(|i| out[*i].is_none() && !is_dated(*i));
     let values: Vec<(usize, i64)> = undated
         .flat_map(|i| amounts[i].iter().filter_map(move |(_, v)| Some((i, (*v)?))))
+        // "Purchases 388.72   New balance 709.17"
+        .filter(|(_, value)| !known.balances.contains(value))
         .collect();
     let together = add_up(&values, &known);
+    let single: HashSet<i64> = rows.iter().map(|r| r.amount).collect();
 
     let same_as_paid = |i: usize, value: i64| {
         let text = text_of(&table.lines[i]).to_lowercase();
@@ -450,36 +473,6 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
                 && row.page != table.lines[i].page
                 && !row.description.is_empty()
                 && text.contains(&row.description.to_lowercase())
-        })
-    };
-    // "Total" of what stands above it, from any line on.
-    let above = |i: usize, value: i64| {
-        let mut sums = [0i64; 3];
-        let own = (0..i).rev().filter_map(|j| paid[j]);
-        own.into_iter().any(|v| {
-            sums[usize::from(v < 0)] += v.abs();
-            sums[2] += v;
-            sums.iter().any(|s| s.abs() == value)
-        })
-    };
-    // The sum of a column that isn't used, like the VAT in each amount.
-    let used: HashSet<usize> = r.fields.values().copied().collect();
-    let columns: Vec<Option<i64>> = (0..grid.columns.len())
-        .map(|c| {
-            let own = raws
-                .iter()
-                .filter(|r| imported.contains_key(&r.row.position));
-            let values = own.map(|raw| r.money(cell(&raw.row.cells, Some(&c))));
-            let sum = values
-                .map(|v| v.map(|v| v.unwrap_or(0).abs()))
-                .sum::<Result<i64, _>>();
-            sum.ok().filter(|_| !used.contains(&c))
-        })
-        .collect();
-    let is_column_sum = |i: usize, value: i64| {
-        grid.at.binary_search(&i).is_ok_and(|n| {
-            let mut cells = columns.iter().zip(&grid.lines[n].1);
-            cells.any(|(sum, text)| *sum == Some(value) && r.money(text) == Ok(Some(value)))
         })
     };
     let unreadable = |i: usize| {
@@ -492,9 +485,13 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
 
     // The numbers below "Opening balance", "Debits", "Closing balance" are no payment.
     let is_value = |i: usize| told.claims.iter().any(|c| c.value_line == i);
+    let mut above = Above::default();
     for i in 0..all {
         if i % 1000 == 0 {
             r.in_time()?;
+        }
+        if let Some(value) = paid[i] {
+            above.add(value);
         }
         if out[i].is_some() {
             continue;
@@ -521,6 +518,10 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             });
         let is_named = has_date && !is_listed && has_name(line);
         // Words beside a date and an amount are those of a payment, whatever else fits.
+        // "Totals 1,501.25 300.00", in and out.
+        let own = &amounts[i];
+        let is_paid_sum = |(_, v): &(_, Option<i64>)| v.is_some_and(|v| known.sums.contains(&v));
+        let is_totals = own.len() > 1 && own.iter().all(is_paid_sum);
         let is_fitting = |(label, value): &(String, Option<i64>)| {
             let Some(value) = *value else { return false };
             if value == 0 || doubted.contains(&(i, value)) {
@@ -529,17 +530,23 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             // "Debit" beside a name is the kind of a payment.
             let is_kind = !label.is_empty() && only_mark(label).is_some();
             let names_sum = !is_kind && (is_sum_only(label) || balances::is_plain(label));
-            let fits = known.balances.contains(&value) || known.sums.contains(&value);
+            let fits = known.balances.contains(&value)
+                || known.sums.contains(&value)
+                || above.has(value) && !single.contains(&value);
             if is_named {
-                return names_sum && fits;
+                return names_sum && fits && (told.ends_proven || !single.contains(&value));
             }
-            fits || so_far[i].contains(&value)
-                || titled.contains(&(label.trim().to_string(), value))
-                || together.contains(&(i, value))
-                || is_column_sum(i, value)
-                || names_sum && (above(i, value) || rows.iter().any(|row| row.amount == value))
+            if told.ends_proven {
+                let is_single = names_sum && single.contains(&value);
+                // "Closing balance 24.00 3,816.00", below a column for the tax in each amount.
+                let is_beside = understood.iter().any(|u| u.0 == i) && balances::is_plain(label);
+                return fits || is_single || is_beside || together.contains(&(i, value));
+            }
+            // Nothing shows that no payment is missing. In a statement that doesn't add up, no sum fits.
+            let is_sum = label.is_empty() || says_sum(label);
+            is_sum && (is_held || fits && (is_totals || !single.contains(&value)))
+                || understood.contains(&(i, value))
         };
-        let own = &amounts[i];
         // "ground rent 1,140.00 agreed", in the column for names and nothing beside it.
         let is_text = grid.at.binary_search(&i).is_ok_and(|n| {
             let last = r.get(&grid.lines[n].1, Description);
@@ -576,7 +583,11 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
                 && !(is_paid && !own.is_empty())
                 && !(has_date && !own.is_empty()) =>
             {
-                Outcome::Part
+                // An amount that no name shows.
+                match is_part || rest.is_empty() {
+                    true => Outcome::Part,
+                    false => Outcome::Other,
+                }
             }
             _ if rest.is_empty() && whole() => Outcome::Unread {
                 why: quoted(),

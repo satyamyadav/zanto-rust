@@ -164,19 +164,28 @@ pub(super) fn belonging<'a>(
             _ => out.asks.push("otherCurrency"),
         }
     }
-    // "Total" with the sum of what stands above it.
+    // "Total" with the sum of what stands above it. If that is one payment, it can be a second one.
     let is_payment = choices.total_rows.as_deref() == Some("import");
-    let mut above = [Debit, Credit, Amount].map(|f| (f, 0));
+    let mut above = [Debit, Credit, Amount].map(|f| (f, 0, 0));
+    let mut sums = Vec::new();
     kept.retain(|r| {
-        let Some((_, sum)) = above.iter_mut().find(|a| a.0 == r.column) else {
+        let Some((_, sum, size)) = above.iter_mut().find(|a| a.0 == r.column) else {
             return true;
         };
-        if r.is_total && !is_payment && names_sum(r) && *sum == r.value {
+        if r.is_total && !is_payment && names_sum(r) && *sum == r.value && *size > 1 {
+            sums.push(*r);
             return false;
         }
-        *sum += if r.is_total { 0 } else { r.value };
+        if !r.is_total {
+            *sum += r.value;
+            *size += 1;
+        }
         true
     });
+    if !sums.is_empty() {
+        let named = named(proof.r, &sums);
+        out.notes.push(format!("Left out as a sum: {named}."));
+    }
     let is_day_unsure = kept.iter().any(|r| r.is_day_unsure);
     if kept.iter().any(|r| r.is_total) && (is_day_unsure || !proof.needs(&kept, &|r| r.is_total)) {
         let is_sum = |r: &Raw| r.is_total && !r.elsewhere && (names_sum(r) || !r.dated);
@@ -231,17 +240,21 @@ pub(super) fn belonging<'a>(
     Ok(kept)
 }
 
-/// What the user left out is said, also after the import.
-fn leave_out(r: &Reader, rows: &[&Raw], out: &mut Statement) {
+/// The first three, with day and amount.
+fn named(r: &Reader, rows: &[&Raw]) -> String {
     let names = rows.iter().take(3).map(|raw| {
         let (row, sign) = (&raw.row, if raw.value < 0 { "-" } else { "" });
         let amount = plain_amount(row.amount, r.decimals);
         format!("{} {} {sign}{amount}", row.date, cut(&row.description, 40))
     });
     let more = if rows.len() > 3 { ", …" } else { "" };
-    let names = names.collect::<Vec<_>>().join(", ");
+    names.collect::<Vec<_>>().join(", ") + more
+}
+
+/// What the user left out is said, also after the import.
+fn leave_out(r: &Reader, rows: &[&Raw], out: &mut Statement) {
     let lines = count(rows.len(), "line");
-    out.notes
-        .push(format!("You left out {lines}: {names}{more}."));
+    let names = named(r, rows);
+    out.notes.push(format!("You left out {lines}: {names}."));
     out.left_out.push(lines);
 }

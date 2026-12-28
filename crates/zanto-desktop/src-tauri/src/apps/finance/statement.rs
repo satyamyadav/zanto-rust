@@ -301,8 +301,18 @@ pub(super) const INCOMPLETE_NAMES: &str = "Some names in this file may be incomp
 
 const PAGES_MISSING: &str = "Pages of this statement may be missing. Compare it with the one from your bank, or get it there again.";
 
+const PAGE_TWICE: &str =
+    "Two pages of this file have the same payments. If it is one page twice, remove one of them.";
+
 const ONLY_PENDING: &str =
     "This file has only pending or cancelled payments. They come with your next file.";
+
+/// The first three, as printed.
+fn some_of(lines: impl ExactSizeIterator<Item = String>) -> String {
+    let more = if lines.len() > 3 { ", …" } else { "" };
+    let first: Vec<String> = lines.take(3).map(|text| format!("\"{text}\"")).collect();
+    first.join(", ") + more
+}
 
 fn too_many_rows<T>() -> Result<T, Problem> {
     problem(
@@ -523,18 +533,6 @@ pub(super) fn read(
             return r.refuse(&unreadable);
         }
     }
-    // "Instalment plans" says itself that they are none.
-    let is_listed = |i: &usize| headings.section[*i] == Some(Section::Other);
-    let listed = (0..table.lines.len()).filter(is_listed);
-    let listed = listed
-        .filter(|i| is_dated_amount(&r, &table.lines[*i]))
-        .count();
-    if listed > 0 {
-        out.notes.push(format!(
-            "{} of a table that lists no payments left out.",
-            count(listed, "line")
-        ));
-    }
     let kept = belonging(&proof, raws, &mut out)?;
 
     r.in_time()?;
@@ -571,6 +569,7 @@ pub(super) fn read(
         claims,
         rows: &rows,
         found: &found,
+        closing: out.closing,
         ends_proven,
         harmless: if found.status == "verified" {
             &harmless
@@ -604,6 +603,28 @@ pub(super) fn read(
             count(again, "line")
         ));
     }
+    // The user can see what was taken for no payment, unless the balances prove it. "Instalment
+    // plans" can have some that belong to them.
+    let is_left_out = |i: &usize| {
+        let is_open = !ends_proven || headings.section[*i] == Some(Section::Other);
+        let mut values = table.lines[*i].cells.iter();
+        lines[*i] == Outcome::Other
+            && is_open
+            && values.any(|c| numbers(&r, &c.text).iter().any(|v| *v != Some(0)))
+    };
+    let left_out: Vec<usize> = (0..lines.len()).filter(is_left_out).collect();
+    if !left_out.is_empty() {
+        out.notes.push(format!(
+            "{} left out because {} look like a payment: {}.",
+            count(left_out.len(), "line"),
+            if left_out.len() == 1 {
+                "it doesn't"
+            } else {
+                "they don't"
+            },
+            some_of(left_out.iter().map(|i| text_of(&table.lines[*i])))
+        ));
+    }
     // It may be a payment, and nothing shows that none is missing.
     if !choices.trying && !ends_proven && unread.iter().any(|u| u.2) {
         let lines = unread.iter().filter(|u| u.2);
@@ -613,15 +634,10 @@ pub(super) fn read(
         return r.refuse(&lines);
     }
     if !unread.is_empty() {
-        let lines = unread.iter().take(3);
-        let lines: Vec<String> = lines
-            .map(|(line, ..)| format!("\"{}\"", text_of(line)))
-            .collect();
-        let more = if unread.len() > 3 { ", …" } else { "" };
         out.notes.push(format!(
-            "zanto didn't read {}: {}{more}.",
+            "zanto didn't read {}: {}.",
             count(unread.len(), "line"),
-            lines.join(", ")
+            some_of(unread.iter().map(|(line, ..)| text_of(line)))
         ));
     }
     if around.pages_missing || {
@@ -632,6 +648,10 @@ pub(super) fn read(
     } {
         out.is_doubtful = true;
         out.notes.push(PAGES_MISSING.to_string());
+    }
+    if table.is_pdf && has_page_twice(&kept) {
+        out.is_doubtful = true;
+        out.notes.push(PAGE_TWICE.to_string());
     }
     // Amounts without a sign, and one answer for all of them is wrong.
     let is_plain = |r: &&Raw| r.row.direction.is_none() && r.value > 0;
@@ -700,6 +720,17 @@ pub(super) fn read(
         out.rows = rows;
     }
     Ok(out)
+}
+
+/// One page saved twice. A single payment can be there again.
+fn has_page_twice(raws: &[&Raw]) -> bool {
+    let mut pages: BTreeMap<u32, Vec<_>> = BTreeMap::new();
+    for r in raws {
+        let own = (&r.date, &r.row.description, r.value, r.row.balance);
+        pages.entry(r.row.page).or_default().push(own);
+    }
+    let pages: Vec<_> = pages.into_values().filter(|p| p.len() > 1).collect();
+    (1..pages.len()).any(|i| pages[..i].contains(&pages[i]))
 }
 
 /// Columns that hold something zanto doesn't use are named.
