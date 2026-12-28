@@ -14,8 +14,9 @@ use crate::models::{
 };
 use crate::settings::{SettingsFile, Tuning};
 use crate::store::{Store, StoreError};
-use crate::tools::ToolSet;
-use genai::chat::{ChatMessage, ContentPart, MessageContent, ToolResponse};
+use crate::tools::{ToolSet, library};
+use genai::chat::{ChatMessage, ChatRole, ContentPart, MessageContent, ToolResponse};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout};
@@ -87,6 +88,10 @@ impl<'a> Model<'a> {
     }
 }
 
+/// Characters of one attached document.
+const MOST_ATTACHED: usize = 30_000;
+/// So many of the latest questions are sent with their pictures.
+const PICTURE_QUESTIONS: usize = 4;
 const SUMMARY_FAILED: &str =
     "Older messages could not be summarized. The assistant no longer sees them.";
 const NOT_ALLOWED: &str = "the user didn't allow it";
@@ -164,6 +169,10 @@ struct Run<'a> {
     /// The chat had seen finance data before this question, so its history holds some.
     old_finance: bool,
     declined: bool,
+    /// Said under the answer: what of the attached files wasn't sent.
+    remarks: Vec<String>,
+    /// The stored pictures of questions, by position.
+    pictures: HashMap<usize, Vec<(i64, String)>>,
 }
 
 /// What the model said to one request.
@@ -189,6 +198,8 @@ impl<'a> Run<'a> {
             used: Vec::new(),
             old_finance: false,
             declined: false,
+            remarks: Vec::new(),
+            pictures: HashMap::new(),
         }
     }
 
@@ -220,6 +231,14 @@ impl<'a> Run<'a> {
         let rows = self.store.rows(&self.turn.chat_id).map_err(unsaved)?;
         let placed = rows.into_iter().filter_map(|row| {
             let mut message = row.message?;
+            if row.role == "user"
+                && let Some(files) = row.meta.as_ref().and_then(|m| m["attachments"].as_array())
+            {
+                let pictures = files
+                    .iter()
+                    .filter_map(|a| Some((a["fileId"].as_i64()?, a["name"].as_str()?.to_string())));
+                self.pictures.insert(row.position, pictures.collect());
+            }
             let stopped = row.meta.is_some_and(|m| m["state"] == "stopped");
             let empty = !message.content.contains_tool_call()
                 && message
@@ -249,10 +268,33 @@ impl<'a> Run<'a> {
         };
         // The text the user typed stays the first part, which is what the screen shows.
         let mut parts = vec![ContentPart::from_text(input.text.clone())];
+        // The documents of one message get at most half of what is free (02 section 5).
+        let window = self.model.window;
+        let taken = instruction_tokens(self.tools, &self.turn.flags) + (window / 4).min(8192);
+        let mut left = window.saturating_sub(taken) / 2 * 4;
         for file in &input.attachments {
-            if let Some(path) = &file.path {
-                parts.push(ContentPart::from_text(format!("\n[Attached file: {path}]")));
+            if let Some(id) = file.file_id {
+                self.store
+                    .claim_picture(id, &self.turn.chat_id)
+                    .map_err(unsaved)?;
+                let at = self.messages.last().map_or(0, |(at, _)| at + 1);
+                self.pictures
+                    .entry(at)
+                    .or_default()
+                    .push((id, file.name.clone()));
             }
+            let Some(path) = &file.path else { continue };
+            parts.push(ContentPart::from_text(format!("\n[Attached file: {path}]")));
+            if file.is_image {
+                continue;
+            }
+            let shared = file.as_statement.is_some();
+            let most = left.min(MOST_ATTACHED);
+            let (text, note, used) =
+                library::attached(self.tools, self.turn, path, shared, most).await;
+            left -= used.min(left);
+            parts.push(ContentPart::from_text(format!("\n{text}")));
+            self.remarks.extend(note);
         }
         self.save(
             ChatMessage::user(MessageContent::from_parts(parts)),
@@ -282,7 +324,7 @@ impl<'a> Run<'a> {
             .map_err(unsaved)?;
         // Skill and context files get at most a quarter of the window.
         let most = self.model.window;
-        let mut remarks = Vec::new();
+        let mut remarks = std::mem::take(&mut self.remarks);
         for (what, text) in [
             ("skill", &mut input.skill),
             ("context files", &mut input.context),
@@ -528,6 +570,33 @@ impl<'a> Run<'a> {
         false
     }
 
+    /// Pictures are added only now, and only to the latest questions. Later the model sees
+    /// their names.
+    fn with_pictures(&self, mut messages: Vec<history::Placed>) -> Vec<history::Placed> {
+        let questions = messages
+            .iter_mut()
+            .filter(|(_, m)| matches!(m.role, ChatRole::User));
+        for (i, (at, message)) in questions.rev().enumerate() {
+            let Some(pictures) = self.pictures.get(at) else {
+                continue;
+            };
+            let mut parts = message.content.clone().into_parts();
+            for (id, name) in pictures {
+                let found = (i < PICTURE_QUESTIONS)
+                    .then(|| self.store.picture(*id).ok().flatten())
+                    .flatten();
+                parts.push(match found {
+                    Some((mime, data)) => {
+                        ContentPart::from_binary_base64(mime, data, Some(name.clone()))
+                    }
+                    None => ContentPart::from_text(format!("\n[picture: {name}]")),
+                });
+            }
+            message.content = MessageContent::from_parts(parts);
+        }
+        messages
+    }
+
     /// The next request, with the history fitted into the window. `Err(None)`: stopped.
     async fn request(
         &mut self,
@@ -544,7 +613,7 @@ impl<'a> Run<'a> {
         let taken = estimate(system) + tools_size(&tools) + (window / 4).min(8192);
         let (mut summary, after) = self.store.summary(&self.turn.chat_id).map_err(unsaved)?;
         let budget = window.saturating_sub(taken);
-        let tidied = history::tidy(self.messages.clone());
+        let tidied = self.with_pictures(history::tidy(self.messages.clone()));
         let left = budget.saturating_sub(summary.as_deref().map_or(0, estimate));
         let Some(fit) = history::fit(&tidied, after, left) else {
             return Ok(Err(Some(self.error(ErrorCode::TooLong, ""))));

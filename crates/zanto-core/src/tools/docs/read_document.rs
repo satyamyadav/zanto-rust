@@ -41,7 +41,7 @@ pub(in crate::tools) async fn run(set: &ToolSet, turn: &Turn, a: ReadDocument) -
     })
 }
 
-fn read(path: &Path) -> ToolResult {
+pub(in crate::tools) fn read(path: &Path) -> ToolResult {
     let name = name_of(path);
     let kind = Path::new(&name).extension().unwrap_or_default();
     let kind = kind.to_string_lossy().to_ascii_lowercase();

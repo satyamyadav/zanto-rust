@@ -304,6 +304,7 @@ async fn answer<R: Runtime>(
     };
     // A tool may have changed something.
     changed(app, Area::Finance);
+    changed(app, Area::Library);
     if let Some(local) = local.filter(|_| !info.remote) {
         let _ = local.unload_above(&model.model, MEMORY_LIMIT).await;
     }
