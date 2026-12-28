@@ -124,6 +124,31 @@ async fn a_model_that_grew_too_big_is_unloaded() {
     assert!(got.lock().unwrap()[1].contains(r#""keep_alive":0"#));
 }
 
+#[tokio::test]
+async fn what_is_meant_for_this_computer_never_goes_through_a_proxy() {
+    const AGAIN: &str = "ZANTO_TEST_PROXY";
+    if std::env::var_os(AGAIN).is_none() {
+        // The proxy is a variable of the whole process: in one of its own.
+        let name = "what_is_meant_for_this_computer_never_goes_through_a_proxy";
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--nocapture"])
+            .env(AGAIN, "1")
+            .env("http_proxy", "http://127.0.0.1:1")
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        return;
+    }
+    let (address, _) = server(vec![(200, "{}")]).await;
+    assert!(OllamaClient::new(&address).look("m").await.is_ok());
+    // Elsewhere a proxy may be the only way.
+    let away = OllamaClient::new("http://a.example").look("m").await;
+    assert_eq!(away.unwrap_err().code, ErrorCode::NotRunning);
+}
+
 /// By hand, with the Ollama of this computer: `cargo test -- --ignored real_ollama`.
 #[tokio::test]
 #[ignore]

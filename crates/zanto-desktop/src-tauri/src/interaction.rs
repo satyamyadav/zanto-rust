@@ -181,6 +181,8 @@ fn fitting(ask: &Ask, value: Value) -> Result<Answer, String> {
     if let Ask::Form { fields, .. } = ask {
         return match value {
             Value::Null => Ok(Answer::No),
+            // "Skip".
+            Value::String(no) if no == "no" => Ok(Answer::No),
             Value::Object(given) if given.keys().all(|k| fields.iter().any(|f| f.name == *k)) => {
                 for field in fields {
                     check_field(field, given.get(&field.name).unwrap_or(&Value::Null))?;
@@ -443,6 +445,7 @@ mod tests {
             place: FormPlace::Inline,
         };
         assert_eq!(fitting(&form, Value::Null), Ok(Answer::No));
+        assert_eq!(fitting(&form, json!("no")), Ok(Answer::No));
         let good = json!({"a": "Tea", "b": null, "c": 5});
         assert_eq!(fitting(&form, good.clone()), Ok(Answer::Form(good)));
         for bad in [

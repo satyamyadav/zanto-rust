@@ -15,7 +15,9 @@ use zanto_core::ask::{Answer, Ask, Field, FieldKind, FormPlace};
 use zanto_core::chat::{NextStep, Turn};
 use zanto_core::models::{
     client_for, usual_window, ChatMessage, GenaiTool, ModelClient, ModelEvent, ModelRequest,
+    OllamaClient, Provider, OLLAMA_ADDRESS,
 };
+use zanto_core::settings::Settings;
 use zanto_core::tools::{parse, tool, Group, ToolDef, ToolError, ToolResult, ToolSource};
 
 /// Finance, `ask` and `open_page`.
@@ -641,10 +643,7 @@ pub async fn suggest_categories(
     else {
         return Err("Turn on the assistant first.".into());
     };
-    // An online service sees shop names only with the user's yes.
-    if settings.is_online(provider) && !settings.finance_consent.contains(&provider) {
-        return Err("Allow this service to see finance data in Settings first.".into());
-    }
+    may_see_shops(&settings, provider, &model).await?;
     let finance = crate::apps::finance::FinanceApp::default();
     let rules = finance.query(data, "rules", json!({}))?;
     let shops: Vec<(String, i64)> = rules["shops"]
@@ -665,6 +664,23 @@ pub async fn suggest_categories(
     Ok(json!(
         suggest(client.as_ref(), &model, window, &shops, &categories).await?
     ))
+}
+
+/// An online service sees shop names only with the user's yes. So does a model that Ollama
+/// runs on its own servers.
+async fn may_see_shops(settings: &Settings, provider: Provider, model: &str) -> Result<(), String> {
+    if settings.finance_consent.contains(&provider) {
+        return Ok(());
+    }
+    let away = settings.is_online(provider) || {
+        let address = settings.options(provider).address;
+        let ollama = OllamaClient::new(address.as_deref().unwrap_or(OLLAMA_ADDRESS));
+        ollama.look(model).await.map_err(|e| e.to_string())?.remote
+    };
+    match away {
+        true => Err("Allow this service to see finance data in Settings first.".into()),
+        false => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -693,6 +709,27 @@ mod tests {
         let size: usize = money.map(|d| (d.schema)().size()).sum();
         let tokens = size / 3 + INSTRUCTIONS.len() / 4;
         assert!(tokens <= 2_800, "{tokens}");
+    }
+
+    #[tokio::test]
+    async fn shops_go_only_to_a_model_known_to_run_here() {
+        let shown = |body: &'static str| async move {
+            let (address, _) = crate::ipc::chats::testing::ollama(body);
+            let mut settings = Settings::default();
+            let options = settings.providers.entry(Provider::Ollama).or_default();
+            options.address = Some(address);
+            let asked = may_see_shops(&settings, Provider::Ollama, "m").await;
+            settings.finance_consent.push(Provider::Ollama);
+            may_see_shops(&settings, Provider::Ollama, "m")
+                .await
+                .unwrap();
+            asked
+        };
+        assert_eq!(shown("{}").await, Ok(()));
+        assert!(shown(r#"{"remote_host":"https://a.example"}"#)
+            .await
+            .is_err());
+        assert!(shown("not known").await.is_err());
     }
 
     #[tokio::test]

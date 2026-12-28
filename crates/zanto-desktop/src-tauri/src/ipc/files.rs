@@ -2,15 +2,17 @@
 //! no other file, whatever path the window sends.
 
 use super::base::Base;
-use super::not_ready;
 use crate::apps::finance::assistant::is_statement;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Runtime, State, Url, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use zanto_core::library::base64_of;
+use zanto_core::store::Store;
 use zanto_core::tools::changed::{self, ChangedFile};
+use zanto_core::tools::load_picture;
 
 const MOST_FILES: usize = 20;
 
@@ -169,7 +171,46 @@ pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
 
 // ── For the chat: 3a and 3c (spec 01, section 6.3) ───────────────────────────
 
-/// Open a document in its program; other kinds of files are shown in Finder.
+/// The kinds that only show something. Programs, scripts and links to other places aren't here.
+const DOCUMENTS: [&str; 14] = [
+    "pdf", "txt", "md", "csv", "tsv", "xlsx", "xls", "ods", "docx", "png", "jpg", "jpeg", "gif",
+    "webp",
+];
+
+/// Whether a path from the text of an answer may be looked at. Under some folders macOS asks
+/// the computer named in the path, and so a path could carry an amount out.
+fn is_here(path: &Path) -> bool {
+    let mut names = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => names.push(name.to_string_lossy().to_lowercase()),
+            Component::ParentDir => return false,
+            _ => {}
+        }
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names = names
+        .strip_prefix(&["system", "volumes", "data"])
+        .unwrap_or(&names);
+    path.is_absolute() && !matches!(names, ["net" | "network" | "home", ..])
+}
+
+/// The file behind all links, and whether it is a document: decided by the file that opens,
+/// not by the name in the text.
+fn target(path: &Path) -> Result<(PathBuf, bool), String> {
+    let gone = || "This file was not found.".to_string();
+    if !is_here(path) {
+        return Err(gone());
+    }
+    let real = path.canonicalize().map_err(|_| gone())?;
+    let kind = |p: &Path| {
+        let kind = p.extension().unwrap_or_default().to_ascii_lowercase();
+        DOCUMENTS.iter().any(|d| kind == *d)
+    };
+    let document = real.is_file() && kind(path) && kind(&real);
+    Ok((real, document))
+}
+
 /// For "@" in the ask box.
 #[tauri::command]
 pub async fn list_files(base: State<'_, Base>, typed: String) -> Result<Vec<String>, String> {
@@ -180,26 +221,53 @@ pub async fn list_files(base: State<'_, Base>, typed: String) -> Result<Vec<Stri
         .collect())
 }
 
-#[tauri::command]
-pub async fn open_path(path: PathBuf) -> Result<(), String> {
-    not_ready(path)
+/// Open a document in its program; other kinds of files are shown in Finder.
+#[tauri::command(async)]
+pub fn open_path(path: PathBuf) -> Result<(), String> {
+    match target(&path)? {
+        (real, true) => tauri_plugin_opener::open_path(real, None::<&str>)
+            .map_err(|e| format!("The file could not be opened: {e}")),
+        (real, false) => show_in_finder(real),
+    }
 }
 
 /// Those of `paths` that are full paths of existing files or folders.
 #[tauri::command]
 pub async fn which_exist(mut paths: Vec<String>) -> Result<Vec<String>, String> {
-    paths.retain(|p| Path::new(p).is_absolute() && Path::new(p).exists());
+    paths.retain(|p| is_here(Path::new(p)) && Path::new(p).exists());
     Ok(paths)
 }
 
 /// `Picture`. Refused for a chat or an item with finance data.
 #[tauri::command]
 pub async fn load_remote_image(
+    base: State<'_, Base>,
     url: String,
     chat_id: Option<String>,
     library_id: Option<i64>,
 ) -> Result<serde_json::Value, String> {
-    not_ready((url, chat_id, library_id))
+    may_load(base.chats()?, chat_id.as_deref(), library_id)?;
+    let (mime, bytes) = load_picture(&url).await?;
+    Ok(serde_json::json!({"mime": mime, "data": base64_of(&bytes)}))
+}
+
+/// The address of a picture could carry an amount out.
+fn may_load(store: &Store, chat_id: Option<&str>, library_id: Option<i64>) -> Result<(), String> {
+    let mut finance = chat_id.is_none() && library_id.is_none();
+    if let Some(id) = chat_id {
+        finance |= store.flags(id).map_err(|e| e.to_string())?.finance();
+    }
+    if let Some(id) = library_id {
+        finance |= store
+            .read_item(id)
+            .map_err(|e| e.to_string())?
+            .0
+            .has_finance;
+    }
+    match finance {
+        true => Err("Pictures from the web aren't loaded beside finance data.".into()),
+        false => Ok(()),
+    }
 }
 
 /// `FileCopy[]`, newest first: old versions of files that the assistant changed.
@@ -258,6 +326,78 @@ mod tests {
         assert!(picked
             .add(vec![mine; MOST_FILES + 1], Purpose::Attach)
             .is_err());
+    }
+
+    #[test]
+    fn only_documents_open_and_nothing_asks_another_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in ["a.PDF", "run.command", "noending", "b.svg"] {
+            std::fs::write(at(name), "x").unwrap();
+        }
+        std::fs::create_dir(at("Program.pdf")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(at("run.command"), at("link.pdf")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(at("a.PDF"), at("link.command")).unwrap();
+        let opens = |name: &str| target(&at(name)).unwrap();
+        assert_eq!(opens("a.PDF"), (at("a.PDF").canonicalize().unwrap(), true));
+        for name in ["run.command", "noending", "b.svg", "Program.pdf"] {
+            assert!(!opens(name).1, "{name}");
+        }
+        #[cfg(unix)]
+        for name in ["link.pdf", "link.command"] {
+            assert!(!opens(name).1, "{name}");
+        }
+        assert!(target(&at("gone.pdf")).is_err());
+
+        for bad in [
+            "/net/500.a.example/a.pdf",
+            "//NET/500.a.example/a.pdf",
+            "/./Network/Servers/a.example/a.pdf",
+            "/System/Volumes/Data/home/a.pdf",
+            "/tmp/../net/a.example/a.pdf",
+            "a.pdf",
+        ] {
+            assert!(!is_here(Path::new(bad)), "{bad}");
+            assert!(target(Path::new(bad)).is_err(), "{bad}");
+        }
+        let there = at("a.PDF").display().to_string();
+        let asked = vec![there.clone(), "/net/a.example".into(), "a.pdf".into()];
+        let found = tauri::async_runtime::block_on(which_exist(asked));
+        assert_eq!(found, Ok(vec![there]));
+    }
+
+    #[test]
+    fn no_picture_is_loaded_beside_finance_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&dir.path().join("zanto.db")).unwrap();
+        let chat = zanto_core::store::Session::new("", "default");
+        store.save_session(&chat).unwrap();
+        let item = |has_finance| {
+            let new = zanto_core::library::New {
+                title: "A".into(),
+                kind: "text".into(),
+                content: "a".into(),
+                has_finance,
+                chat_id: None,
+                origin: zanto_core::chat::BlockOrigin::Assistant,
+                as_of: None,
+                from_web: false,
+            };
+            Some(store.save_item(new).unwrap().id)
+        };
+        let (plain, finance) = (item(false), item(true));
+        let id = Some(chat.id.as_str());
+        assert!(may_load(&store, id, None).is_ok() && may_load(&store, None, plain).is_ok());
+        assert!(may_load(&store, None, None).is_err());
+        assert!(may_load(&store, id, finance).is_err());
+        assert!(may_load(&store, Some("other"), None).is_err());
+        let flags = store.flags(&chat.id).unwrap();
+        flags.set_finance();
+        store.save_flags(&chat.id, &flags).unwrap();
+        assert!(may_load(&store, id, None).is_err());
+        assert!(may_load(&store, id, plain).is_err());
     }
 
     #[test]

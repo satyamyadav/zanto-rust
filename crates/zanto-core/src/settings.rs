@@ -217,6 +217,16 @@ impl Default for Settings {
     }
 }
 
+/// Whether an address is on this computer.
+pub(crate) fn is_here(address: &str) -> bool {
+    match url::Url::parse(address).as_ref().map(url::Url::host) {
+        Ok(Some(url::Host::Domain(name))) => name == "localhost",
+        Ok(Some(url::Host::Ipv4(ip))) => ip.is_loopback(),
+        Ok(Some(url::Host::Ipv6(ip))) => ip.is_loopback(),
+        _ => false,
+    }
+}
+
 impl Settings {
     /// Only the look and the reminders. The rest may belong to one Mac (folders, permissions,
     /// models) or hold something secret, so it neither goes into a backup nor comes out of one.
@@ -255,13 +265,7 @@ impl Settings {
             return true;
         }
         let address = self.options(provider).address;
-        let url = url::Url::parse(address.as_deref().unwrap_or(OLLAMA_ADDRESS));
-        match url.as_ref().map(url::Url::host) {
-            Ok(Some(url::Host::Domain(name))) => name != "localhost",
-            Ok(Some(url::Host::Ipv4(ip))) => !ip.is_loopback(),
-            Ok(Some(url::Host::Ipv6(ip))) => !ip.is_loopback(),
-            _ => true,
-        }
+        !is_here(address.as_deref().unwrap_or(OLLAMA_ADDRESS))
     }
 }
 

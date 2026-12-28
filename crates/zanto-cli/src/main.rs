@@ -3,7 +3,6 @@ use clap::{Parser, Subcommand};
 use std::io::{IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use zanto_core::ask::{Answer, Ask, Interactor};
 use zanto_core::chat::history::auto_title;
 use zanto_core::chat::{
@@ -299,8 +298,8 @@ async fn main() {
     let mut info = ModelInfo::default();
     let mut window = usual_window(model.provider);
     if let Some(local) = &local {
-        let shown = tokio::time::timeout(Duration::from_secs(10), local.show(&model.model)).await;
-        info = shown.ok().and_then(Result::ok).unwrap_or_default();
+        let shown = local.look(&model.model).await;
+        info = shown.unwrap_or_else(|e| stop(&e.to_string(), 1));
         let wanted = settings.options(Provider::Ollama).window.unwrap_or(window);
         window = wanted
             .clamp(4096, 131_072)
@@ -431,7 +430,10 @@ impl Chat {
         );
         model.tuning = self.settings.with_project().tuning;
         model.remote = self.info.remote;
-        let context = load_context(&self.settings.context_folders);
+        let (context, finance) = load_context(&self.settings.context_folders, is_statement);
+        if finance {
+            turn.flags.set_finance();
+        }
         let input = UserInput {
             text: question.into(),
             context: (!context.is_empty()).then(|| outside::wrap("context files", &context)),

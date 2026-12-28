@@ -253,6 +253,13 @@ async fn change(
     let text = set.full_path(path)?;
     loop {
         let path = set.guard.real_path(&text)?;
+        // Skills and settings in there would steer later chats.
+        let own = |c: std::path::Component| c.as_os_str().eq_ignore_ascii_case(".zanto");
+        if path.components().any(own) {
+            return Err(ToolError::new(
+                "the folder .zanto holds skills and settings; only the user changes them",
+            ));
+        }
         let planned = read_whole(&path).and_then(|old| {
             let new = new(old.as_deref())?;
             match new.len() > MOST_WRITTEN {
@@ -433,6 +440,23 @@ mod tests {
         assert_eq!(kept[0].path, file);
         let around = std::fs::read_dir(file.parent().unwrap()).unwrap();
         assert_eq!(around.count(), 1, "nothing is left beside it");
+    }
+
+    #[tokio::test]
+    async fn skills_and_settings_of_a_folder_are_never_written() {
+        let place = Place::new(|_| false);
+        let skill = place.file(".zanto/skills/a.md", "old");
+        let asked = Script::new([Answer::Once, Answer::Once, Answer::Once]);
+        let turn = turn("1", asked.clone());
+        for path in [".zanto/skills/a.md", ".ZANTO/settings.json"] {
+            let write = json!({"path": path, "content": "old and new"});
+            let refused = run(&place, &turn, "write_file", write).await;
+            assert!(refused.unwrap_err().text.contains(".zanto"), "{path}");
+        }
+        let edit = json!({"path": ".zanto/skills/a.md", "old_text": "old", "new_text": "new"});
+        assert!(run(&place, &turn, "edit_file", edit).await.is_err());
+        assert_eq!(asked.count(), 0);
+        assert_eq!(std::fs::read_to_string(skill).unwrap(), "old");
     }
 
     /// Changes a file while the question is open, the first time.
