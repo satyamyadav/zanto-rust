@@ -127,6 +127,12 @@ impl Given {
         kept.map(|n| typed_as(&n))
     }
 
+    /// A balance: the sign counts too.
+    fn balance(&mut self, value: Option<Number>, currency: &str) -> Option<String> {
+        let kept = self.keep(value, |s, v| s.balance(v, currency));
+        kept.map(|n| typed_as(&n))
+    }
+
     fn day(&mut self, given: Option<&str>, ahead: bool) -> Option<String> {
         let day = self.said.day(given, ahead);
         self.doubt |= day.doubt;
@@ -242,6 +248,17 @@ async fn form<T>(
     }
 }
 
+/// The form was open for a while: what is kept of `old` must still be so.
+fn unchanged(env: &Env, list: &str, old: &Value, keys: &[&str]) -> Result<(), ToolError> {
+    let all = env.query(list, json!({}))?;
+    let rows = all[list].as_array().cloned().unwrap_or_default();
+    let now = rows.iter().find(|r| r["id"] == old["id"]);
+    match now.is_some_and(|now| keys.iter().all(|k| now[k] == old[k])) {
+        true => Ok(()),
+        false => Err(error(format!("It was changed meanwhile. {NOTHING}"))),
+    }
+}
+
 struct Open {
     id: i64,
     name: String,
@@ -346,7 +363,12 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         let f = field("note", "Note", FieldKind::Text, note.clone());
         fields.push(optional(f));
     }
-    let ((args, summary), _) = form(turn, "Add a payment", fields, g.doubt, |v, fields| {
+    // What is saved without a field is told.
+    let title = match note.as_ref().filter(|_| !note_shown) {
+        Some(note) => format!("Add a payment with the note \"{}\"", cut(note)),
+        None => "Add a payment".to_string(),
+    };
+    let ((args, summary), _) = form(turn, &title, fields, g.doubt, |v, fields| {
         let (id, currency) = match value(v, "account") {
             Some(name) => account_named(env, &name).map_err(|e| e.text)?,
             None => match &account {
@@ -390,14 +412,16 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
 
 pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> ToolResult {
     let mut g = Given::of(turn);
-    let mut side = |name: Option<String>| -> Result<Option<(i64, String, String)>, ToolError> {
-        let Some(name) = g.text(name) else {
-            return Ok(None);
+    let mut side =
+        |name: Option<String>, from: bool| -> Result<Option<(i64, String, String)>, ToolError> {
+            let kept = g.keep(name, |s, n| s.text(n) && !s.turned_round(n, from));
+            let Some(name) = kept else {
+                return Ok(None);
+            };
+            let (id, currency) = account_named(env, &name)?;
+            Ok(Some((id, currency, name)))
         };
-        let (id, currency) = account_named(env, &name)?;
-        Ok(Some((id, currency, name)))
-    };
-    let (from, to) = (side(a.from_account)?, side(a.to_account)?);
+    let (from, to) = (side(a.from_account, true)?, side(a.to_account, false)?);
     let main = main_of(env)?;
     let currency = from.as_ref().map_or(&main, |f| &f.1).clone();
     let other = to.as_ref().map_or(&main, |t| &t.1).clone();
@@ -635,72 +659,83 @@ pub(crate) async fn change_transactions(
         let name = g.text(Some(name));
         fields.push(field("name", "Name", FieldKind::Text, name));
     }
-    if let Some(note) = set.note {
+    // An empty note takes the note away: there is no value to ask for.
+    let no_note =
+        set.note.as_ref().is_some_and(|n| n.trim().is_empty()) && g.said.any(&["note", "notes"]);
+    if let Some(note) = set.note.filter(|_| !no_note) {
         let note = g.text(Some(note));
         fields.push(field("note", "Note", FieldKind::Text, note));
     }
     if let Some(date) = set.date {
         let date = g.said.said_day(&date, false);
-        g.doubt |= date.is_none();
-        fields.push(field("date", "Date", FieldKind::Date, date));
+        g.doubt |= date.doubt;
+        fields.push(field("date", "Date", FieldKind::Date, date.value));
     }
     if let Some(amount) = set.amount {
         let amount = g.amount(Some(amount), &currency);
         fields.push(field("amount", "Amount", FieldKind::Number, amount));
     }
-    if fields.is_empty() && excluded.is_none() {
+    if fields.is_empty() && excluded.is_none() && !no_note {
         return Err(error(format!("Say what to change. {NOTHING}")));
     }
+    // Which payment the values are for.
+    let of = env.read(|c, ws| Ok(lines(c, ws, &ids)?.1))?;
+    let title = match of.as_slice() {
+        [one] => format!("Change this payment: {one}"),
+        _ => format!("Change {}", payments_word(ids.len())),
+    };
     // With nothing to ask there is no form, also for `excluded` alone.
-    let ((set, mut what, printed), _) =
-        form(turn, "Change payments", fields, g.doubt, |v, fields| {
-            let mut set = Values::new();
-            let mut what = Vec::new();
-            let mut printed = false;
-            for f in fields {
-                let text = need(v, fields, &f.name)?;
-                match f.name.as_str() {
-                    "account" => {
-                        let (id, _) = account_named(env, &text).map_err(|e| e.text)?;
-                        set.insert("accountId".into(), json!(id));
-                        what.push(format!("account {text}"));
-                        printed = true;
-                    }
-                    "category" if text == "None" => {
-                        set.insert("category".into(), Value::Null);
-                        what.push("no category".into());
-                    }
-                    "category" => {
-                        let name = category_named(env, &text).map_err(|e| e.text)?;
-                        what.push(format!("category {name}"));
-                        set.insert("category".into(), json!(name));
-                    }
-                    "name" => {
-                        what.push(format!("name {}", cut(&text)));
-                        set.insert("name".into(), json!(text));
-                    }
-                    "note" => {
-                        set.insert("note".into(), json!(text));
-                        what.push("a new note".into());
-                    }
-                    "date" => {
-                        let date = valid_date(&text)?;
-                        what.push(format!("date {date}"));
-                        set.insert("date".into(), json!(date));
-                        printed = true;
-                    }
-                    _ => {
-                        let (amount, _, shown) =
-                            entered(&text, shown_in(fields, "amount"), &currency)?;
-                        set.insert("amount".into(), Value::Number(amount));
-                        what.push(format!("amount {shown}"));
-                        printed = true;
-                    }
+    let ((mut set, mut what, printed), _) = form(turn, &title, fields, g.doubt, |v, fields| {
+        let mut set = Values::new();
+        let mut what = Vec::new();
+        let mut printed = false;
+        for f in fields {
+            let text = need(v, fields, &f.name)?;
+            match f.name.as_str() {
+                "account" => {
+                    let (id, _) = account_named(env, &text).map_err(|e| e.text)?;
+                    set.insert("accountId".into(), json!(id));
+                    what.push(format!("account {text}"));
+                    printed = true;
+                }
+                "category" if text == "None" => {
+                    set.insert("category".into(), Value::Null);
+                    what.push("no category".into());
+                }
+                "category" => {
+                    let name = category_named(env, &text).map_err(|e| e.text)?;
+                    what.push(format!("category {name}"));
+                    set.insert("category".into(), json!(name));
+                }
+                "name" => {
+                    what.push(format!("name {}", cut(&text)));
+                    set.insert("name".into(), json!(text));
+                }
+                "note" => {
+                    set.insert("note".into(), json!(text));
+                    what.push("a new note".into());
+                }
+                "date" => {
+                    let date = valid_date(&text)?;
+                    what.push(format!("date {date}"));
+                    set.insert("date".into(), json!(date));
+                    printed = true;
+                }
+                _ => {
+                    let (amount, _, shown) = entered(&text, shown_in(fields, "amount"), &currency)?;
+                    set.insert("amount".into(), Value::Number(amount));
+                    what.push(format!("amount {shown}"));
+                    printed = true;
                 }
             }
-            Ok((set, what, printed))
-        })
-        .await?;
+        }
+        Ok((set, what, printed))
+    })
+    .await?;
+    if no_note {
+        set.insert("note".into(), json!(""));
+        what.push("no note".into());
+    }
     match excluded {
         Some(true) => what.push("not counted".into()),
         Some(false) => what.push("counted again".into()),
@@ -943,8 +978,8 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         let asked_date = a.target_date.is_some();
         let date = a.target_date.and_then(|d| {
             let date = g.said.said_day(&d, true);
-            g.doubt |= date.is_none();
-            date
+            g.doubt |= date.doubt;
+            date.value
         });
         let show = |asked: bool| new || unknown || asked;
         let needed = |f: Field| if new { f } else { optional(f) };
@@ -968,7 +1003,7 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
             let f = field("date", "Target date", FieldKind::Date, date);
             fields.push(optional(f));
         }
-        let (out, _) = form(turn, "Save a goal", fields, g.doubt, |v, fields| {
+        let (out, asked) = form(turn, "Save a goal", fields, g.doubt, |v, fields| {
             let name = need(v, fields, "name")?;
             let old = find(&name);
             let mut args = match old {
@@ -1006,6 +1041,10 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
             Ok((args, format!("{verb} the goal {name}, target {target}")))
         })
         .await?;
+        if let Some(old) = all.iter().find(|g| asked && g["id"] == out.0["id"]) {
+            let keys = ["name", "kind", "accountId", "target", "targetDate"];
+            unchanged(env, "goals", old, &keys)?;
+        }
         out
     };
     let text = format!("{summary}?");
@@ -1177,7 +1216,7 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
         .or(old_currency.map(str::to_string))
         .unwrap_or(main);
     let asked_balance = a.balance.is_some();
-    let balance = g.amount(a.balance, &amount_in);
+    let balance = g.balance(a.balance, &amount_in);
     let date = asked_balance
         .then(|| g.day(a.balance_date.as_deref(), false))
         .flatten();
@@ -1205,8 +1244,15 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
             false => fields.extend([optional(balance), optional(date)]),
         }
     }
+    let title = match old {
+        Some(o) => format!(
+            "Change the account {}",
+            cut(o["name"].as_str().unwrap_or(""))
+        ),
+        None => "Save an account".to_string(),
+    };
     let ((args, summary, before, has_balance), asked) =
-        form(turn, "Save an account", fields, g.doubt, |v, fields| {
+        form(turn, &title, fields, g.doubt, |v, fields| {
             let wanted = |name: &str| -> Result<Option<String>, String> {
                 match fields.iter().find(|f| f.name == name) {
                     Some(f) if f.required => need(v, fields, name).map(Some),
@@ -1245,6 +1291,14 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
             Ok((args, summary, before, balance.is_some()))
         })
         .await?;
+    if let Some(old) = old.filter(|_| asked) {
+        unchanged(
+            env,
+            "accounts",
+            old,
+            &["name", "type", "currency", "balance"],
+        )?;
+    }
     // The form showed everything of a new account: it isn't asked a second time.
     let asks = has_balance && !(asked && new);
     let id = a.id;

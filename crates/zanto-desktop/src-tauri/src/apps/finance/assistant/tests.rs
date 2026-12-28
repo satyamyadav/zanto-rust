@@ -930,3 +930,123 @@ async fn the_models_own_form_starts_only_with_what_the_user_said() {
     ];
     assert_eq!(fields(&asked), filled(&want));
 }
+
+fn title(asked: &Script) -> String {
+    match asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { title, .. }) => title.clone(),
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn accounts_turned_round_are_asked_for() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    let words = "move 40 from Everyday to my Nest egg";
+    let wrong = json!({ "from_account": "Nest egg", "to_account": "Everyday", "amount": 40 });
+    let (out, asked) = t.told(words, "add_transfer", wrong, vec![]).await;
+    assert!(out.is_err());
+    assert_eq!(
+        fields(&asked)[..2],
+        filled(&[("from", None), ("to", None)])[..]
+    );
+    let right = json!({ "from_account": "Everyday", "to_account": "Nest egg", "amount": 40 });
+    let (out, asked) = t.told(words, "add_transfer", right, vec![]).await;
+    assert!(out.is_ok() && asked.count() == 0);
+}
+
+#[tokio::test]
+async fn the_sign_of_a_balance_is_the_users() {
+    let t = setup();
+    let args = json!({ "name": "Visa", "type": "credit", "balance": 500 });
+    let words = "add my credit card Visa, I owe 500";
+    let (out, asked) = t.told(words, "save_account", args, vec![]).await;
+    assert!(out.is_err());
+    assert!(fields(&asked).contains(&("balance".into(), None)));
+}
+
+/// The form says which payment it is about, and a note can still be taken away.
+#[tokio::test]
+async fn a_form_names_its_payment_and_a_note_can_go() {
+    let t = setup();
+    let bakery = t.id("Corner Bakery");
+    let args = json!({ "ids": [bakery], "set": { "amount": 99 } });
+    let (out, asked) = t
+        .told("fix that payment", "change_transactions", args, vec![])
+        .await;
+    assert!(out.is_err());
+    let shown = title(&asked);
+    assert!(
+        shown.contains("2026-10-03") && shown.contains("Corner Bakery"),
+        "{shown}"
+    );
+
+    let args = json!({ "ids": [bakery], "set": { "note": "rye" } });
+    let words = "set the note rye";
+    let done = t.told(words, "change_transactions", args, vec![]).await;
+    assert!(done.0.is_ok() && done.1.count() == 0);
+    let args = json!({ "ids": [bakery], "set": { "note": "" } });
+    let words = "remove its note";
+    let (out, asked) = t.told(words, "change_transactions", args, vec![]).await;
+    assert!(out.unwrap().contains("no note"));
+    assert_eq!(asked.count(), 0);
+}
+
+/// Six fields are the most: a note without a field is in the title.
+#[tokio::test]
+async fn a_note_is_never_saved_unseen() {
+    let t = setup();
+    save_account(&t.f.0, &t.f.1, json!({ "name": "Card", "type": "credit" }));
+    let args = json!({ "name": "Tea", "amount": 4, "direction": "out", "category": "Groceries",
+        "note": "with milk" });
+    let words = "4 for tea with milk";
+    let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+    assert!(out.is_err());
+    assert_eq!(fields(&asked).len(), 6);
+    assert!(title(&asked).contains("with milk"), "{}", title(&asked));
+}
+
+/// A date in the message can say which payment is meant.
+#[tokio::test]
+async fn the_day_of_a_payment_is_not_taken_for_its_new_day() {
+    let t = setup();
+    let bakery = t.id("Corner Bakery");
+    let args = json!({ "ids": [bakery], "set": { "date": "2026-10-04" } });
+    let words = "the bakery payment of 2026-10-03 was a day later";
+    let (out, asked) = t.told(words, "change_transactions", args, vec![]).await;
+    assert!(out.is_err());
+    assert_eq!(asked.count(), 1);
+}
+
+/// An account that was changed while the form was open isn't set back.
+#[tokio::test]
+async fn a_change_during_the_form_is_kept() {
+    struct Slow(Arc<T>);
+    #[async_trait::async_trait]
+    impl Interactor for Slow {
+        async fn ask(&self, _: Option<&Turn>, _: Ask) -> Answer {
+            let t = &self.0;
+            save_account(
+                &t.f.0,
+                &t.f.1,
+                json!({ "id": t.account, "name": "Everyday", "type": "cash", "currency": "USD" }),
+            );
+            Answer::Form(json!({ "name": "Mine" }))
+        }
+    }
+    let t = Arc::new(setup());
+    let turn = turn("1", Arc::new(Slow(t.clone())));
+    for (tool, text) in t.listed().await {
+        turn.saw(tool, &text);
+    }
+    turn.said("rename my account");
+    let args = json!({ "id": t.account, "name": "Made up" });
+    let error = call(&t.env(), &turn, "save_account", args)
+        .await
+        .unwrap_err();
+    assert!(error.text.contains("meanwhile"), "{}", error.text);
+}

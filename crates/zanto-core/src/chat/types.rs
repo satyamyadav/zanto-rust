@@ -24,7 +24,8 @@ pub struct Turn {
     /// What the model was given: (tool, result), of the whole chat.
     seen: Mutex<Vec<(String, String)>>,
     /// The user's own words: what they typed, question by question, the current one last.
-    said: Mutex<Vec<String>>,
+    /// Each with the day it was asked; empty if that isn't known.
+    said: Mutex<Vec<(String, String)>>,
     /// What the user answered in forms, of the whole chat.
     answered: Mutex<Vec<String>>,
     /// Of those, what isn't saved yet.
@@ -70,7 +71,11 @@ impl Turn {
 
     /// A question as the user typed it. Never a tool result, a file or the model's text.
     pub fn said(&self, text: &str) {
-        self.said.lock().unwrap().push(text.into());
+        self.said_on(text, &crate::time::today());
+    }
+
+    pub(crate) fn said_on(&self, text: &str, day: &str) {
+        self.said.lock().unwrap().push((text.into(), day.into()));
     }
 
     /// The values that the user sent with a form.
@@ -94,8 +99,9 @@ impl Turn {
         std::mem::take(&mut self.unsaved.lock().unwrap())
     }
 
-    /// The questions of the user, the current one last, and the answers in forms.
-    pub fn words(&self) -> (Vec<String>, Vec<String>) {
+    /// The questions of the user with their days, the current one last, and the answers in
+    /// forms.
+    pub fn words(&self) -> (Vec<(String, String)>, Vec<String>) {
         let said = self.said.lock().unwrap().clone();
         (said, self.answered.lock().unwrap().clone())
     }
@@ -454,6 +460,9 @@ pub struct MessageMeta {
     pub thinking: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ToolUse>,
+    /// The day of a question: "yesterday" in it counts from there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
     /// What the user sent with the forms of these tools.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<String>,

@@ -800,9 +800,13 @@ async fn only_what_the_user_typed_or_sent_are_their_words() {
     )
     .await;
     let answered = vec!["4".to_string()];
+    let today = crate::time::today();
     assert_eq!(
         chat.turn.words(),
-        (vec!["add tea".to_string()], answered.clone())
+        (
+            vec![("add tea".to_string(), today.clone())],
+            answered.clone()
+        )
     );
 
     let store = Store::open_at(&chat._dir.path().join("zanto.db")).unwrap();
@@ -820,8 +824,8 @@ async fn only_what_the_user_typed_or_sent_are_their_words() {
         ..Default::default()
     };
     run_turn(&turn, &chat.model(&client), &store, &chat.tools, input).await;
-    let said = vec!["add tea".to_string(), "now".to_string()];
-    assert_eq!(turn.words(), (said, answered));
+    let said = ["add tea", "now"].map(|t| (t.to_string(), today.clone()));
+    assert_eq!(turn.words(), (said.to_vec(), answered));
 }
 
 #[tokio::test]

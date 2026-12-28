@@ -80,6 +80,11 @@ pub fn format_ts_display(secs: u64) -> String {
     format_ts_display_at_offset(secs, local_offset_secs())
 }
 
+/// The local date, as `YYYY-MM-DD`.
+pub fn today() -> String {
+    format_ts_display(unix_now())[..10].to_string()
+}
+
 /// Apply a fixed UTC offset (seconds) to a UTC epoch, then format as
 /// `YYYY-MM-DD HH:MM`. Pure (offset is supplied) — unit-testable. A pre-epoch
 /// result clamps to the epoch rather than wrapping.

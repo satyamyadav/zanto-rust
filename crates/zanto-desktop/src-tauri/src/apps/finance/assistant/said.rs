@@ -8,10 +8,12 @@ use serde_json::Number;
 /// The user's words, and today.
 pub(crate) struct Said {
     today: String,
-    /// The current question.
-    now: String,
-    /// The current question, the earlier ones, the answers in forms and the page.
-    all: Vec<String>,
+    /// The current question, and the day it was asked.
+    now: (String, String),
+    /// The current question, the earlier ones and the answers in forms, each with its day.
+    said: Vec<(String, String)>,
+    /// The page they are on. It gives names; an amount, a day or a direction has to be said.
+    page: Vec<String>,
 }
 
 /// The day for a field, and whether the user has to be asked.
@@ -65,58 +67,119 @@ fn has_words(text: &str, part: &str) -> bool {
 
 impl Said {
     pub(crate) fn of(turn: &Turn) -> Said {
-        let (mut said, answered) = turn.words();
-        let now = said.last().cloned().unwrap_or_default();
-        said.extend(answered);
+        let (typed, answered) = turn.words();
+        let mut page = Vec::new();
         turn.has_seen(|tool, text| {
             if tool == "looking_at" {
-                leaves(&serde_json::from_str(text).unwrap_or_default(), &mut said);
+                leaves(&serde_json::from_str(text).unwrap_or_default(), &mut page);
             }
             false
         });
-        Said::new(today(), now, said)
+        let mut said = Said::new(today(), String::new(), answered);
+        let mut typed = typed.iter().map(|(text, day)| (plain(text), day.clone()));
+        said.said.extend(typed.clone());
+        said.now = typed.next_back().unwrap_or_default();
+        said.page = page.iter().map(|t| plain(t)).collect();
+        said
     }
 
     pub(crate) fn new(today: String, now: String, all: Vec<String>) -> Said {
         Said {
+            now: (plain(&now), today.clone()),
+            said: all.iter().map(|t| (plain(t), today.clone())).collect(),
+            page: Vec::new(),
             today,
-            now: plain(&now),
-            all: all.iter().map(|t| plain(t)).collect(),
         }
+    }
+
+    fn texts(&self) -> impl Iterator<Item = &String> {
+        self.said.iter().map(|t| &t.0)
     }
 
     pub(crate) fn text(&self, value: &str) -> bool {
         let value = plain(value);
-        self.all.iter().any(|t| has_words(t, &value))
+        self.texts().chain(&self.page).any(|t| has_words(t, &value))
     }
 
     pub(crate) fn any(&self, words: &[&str]) -> bool {
-        words.iter().any(|w| self.text(w))
+        self.texts().any(|t| words.iter().any(|w| has_words(t, w)))
     }
 
-    /// The user used a word for money in (`true`) or out.
+    /// The user used a word for money in (`true`) or out. If the current question has one,
+    /// the earlier ones don't count.
     pub(crate) fn direction(&self, incoming: bool) -> bool {
-        self.all.iter().any(|t| {
-            // "got paid" is money in, not out.
-            let t = t
-                .replace("got paid", "received")
-                .replace("was paid", "received");
+        let used = |t: &str, incoming: bool| {
+            // "I was paid" is money in, not out.
+            let mut t = t.replace("income tax", "tax");
+            for paid in [
+                "got paid",
+                "i was paid",
+                "i've been paid",
+                "i have been paid",
+                "paid me",
+            ] {
+                t = t.replace(paid, "received");
+            }
             let words = if incoming { IN } else { OUT };
             words.iter().any(|w| has_words(&t, w))
-        })
+        };
+        let now = &self.now.0;
+        match used(now, true) || used(now, false) {
+            true => used(now, incoming),
+            false => self.texts().any(|t| used(t, incoming)),
+        }
+    }
+
+    /// The user said "to" this account where the model says "from", or the other way round.
+    pub(crate) fn turned_round(&self, account: &str, from: bool) -> bool {
+        let account = plain(account);
+        let after = |t: &str, words: &[&str]| {
+            words.iter().any(|w| {
+                ["", "my ", "the "]
+                    .iter()
+                    .any(|the| has_words(t, &format!("{w} {the}{account}")))
+            })
+        };
+        let (own, other): (&[&str], &[&str]) = match from {
+            true => (&["from", "out of"], &["to", "into"]),
+            false => (&["to", "into"], &["from", "out of"]),
+        };
+        let now = &self.now.0;
+        let texts: Vec<&String> = match has_words(now, &account) {
+            true => vec![now],
+            false => self.texts().collect(),
+        };
+        texts.iter().any(|t| after(t, other)) && !texts.iter().any(|t| after(t, own))
     }
 
     /// The same number is in the user's words: 1,000 is 1000. Below 0 also needs "-" or a
     /// word such as "owe".
     pub(crate) fn amount(&self, value: &Number, currency: &str) -> bool {
+        self.number(value, currency, false)
+    }
+
+    /// As `amount`, and a number that the user wrote as below 0 doesn't pass as one above.
+    pub(crate) fn balance(&self, value: &Number, currency: &str) -> bool {
+        self.number(value, currency, true)
+    }
+
+    fn number(&self, value: &Number, currency: &str, signed: bool) -> bool {
         let dec = decimals(currency);
         let Ok(wanted) = amount_from_json(&Value::Number(value.clone()), dec) else {
             return false;
         };
-        let owed = wanted < 0 && self.any(OWED);
-        self.all.iter().flat_map(|t| numbers(t)).any(|(minus, n)| {
-            let minor = amount_from_json(&Value::String(n), dec);
-            minor.is_ok_and(|m| m == wanted.abs()) && (wanted >= 0 || minus || owed)
+        self.texts().any(|t| {
+            let owed = OWED.iter().any(|w| has_words(t, w));
+            numbers(t).into_iter().any(|(minus, n)| {
+                let minor = amount_from_json(&Value::String(n), dec);
+                let below = minus || owed;
+                let sign = match wanted {
+                    0 => true,
+                    1.. => !signed || !below,
+                    _ => below,
+                };
+                minor.is_ok_and(|m| m == wanted.abs()) && sign
+            })
         })
     }
 
@@ -137,16 +200,21 @@ impl Said {
         };
         self.text(code)
             || self.any(names)
-            || sign.is_some_and(|s| self.all.iter().any(|t| t.contains(s)))
+            || sign.is_some_and(|s| self.texts().any(|t| t.contains(s)))
     }
 
     /// The day of the current question. `given`: what the model says, taken only if the user
     /// wrote that day. `ahead`: a day without a year is the next one, else the last one.
     /// With no day said, today.
     pub(crate) fn day(&self, given: Option<&str>, ahead: bool) -> Day {
-        let now = days_in(&self.now, &self.today, ahead);
+        let now = days_in(&self.now.0, &self.now.1, ahead);
         let given = given.map(str::trim).filter(|g| !g.is_empty());
-        let same = |found: &Days| given.filter(|g| found.days.iter().any(|d| d == g));
+        // The model may hand on the user's words, such as "yesterday".
+        let given = given.map(|g| match days_in(g, &self.today, ahead) {
+            Days { days, vague: false } if days.len() == 1 => days[0].clone(),
+            _ => g.to_string(),
+        });
+        let same = |found: &Days| given.clone().filter(|g| found.days.contains(g));
         let sure = |value: String| Day {
             value: Some(value),
             doubt: false,
@@ -156,7 +224,7 @@ impl Said {
             [] if !now.vague => {}
             _ => {
                 return match same(&now) {
-                    Some(day) => sure(day.into()),
+                    Some(day) => sure(day),
                     None => Day {
                         value: None,
                         doubt: true,
@@ -164,41 +232,88 @@ impl Said {
                 }
             }
         }
-        let Some(given) = given else {
+        let Some(given) = &given else {
             return sure(self.today.clone());
         };
-        let earlier = |t: &String| same(&days_in(t, &self.today, ahead)).is_some();
-        if self.all.iter().any(earlier) {
-            return sure(given.into());
+        let mut earlier = self.said.iter().map(|(t, day)| days_in(t, day, ahead));
+        if earlier.any(|found| same(&found).is_some()) {
+            return sure(given.clone());
         }
         Day {
             value: Some(self.today.clone()),
-            doubt: given != self.today,
+            doubt: *given != self.today,
         }
     }
 
     /// The day for a field that has no day of its own to start with: only one that the user
-    /// said.
-    pub(crate) fn said_day(&self, given: &str, ahead: bool) -> Option<String> {
-        let any = |t: &String| !days_in(t, &self.today, ahead).days.is_empty();
+    /// said. If the model means another day than the one they said, the form asks: theirs can
+    /// be about something else, such as which payment it is.
+    pub(crate) fn said_day(&self, given: &str, ahead: bool) -> Day {
+        let any = |(t, day): &(String, String)| !days_in(t, day, ahead).days.is_empty();
         let day = self.day(Some(given), ahead);
-        day.value.filter(|_| !day.doubt && self.all.iter().any(any))
+        if day.doubt || !self.said.iter().any(any) {
+            return Day {
+                value: None,
+                doubt: true,
+            };
+        }
+        let words = days_in(given, &self.today, ahead).days;
+        let same = day.value.iter().any(|d| words.contains(d));
+        Day {
+            doubt: !same,
+            ..day
+        }
     }
 }
 
-/// The numbers of a text, each with whether "-" stands before it. Parts of dates and numbers
-/// with "k", "lakh" and the like are left out.
+/// What can stand right at a number: "40usd", "Rs50".
+const UNITS: &[&str] = &[
+    "usd", "eur", "gbp", "inr", "chf", "jpy", "cad", "aud", "rs", "dollar", "dollars", "euro",
+    "euros", "pound", "pounds", "rupee", "rupees", "bucks",
+];
+
+const TIMES: &[&str] = &[
+    "k", "m", "mn", "b", "bn", "l", "cr", "lakh", "lakhs", "lac", "lacs", "crore", "crores",
+    "grand", "hundred", "thousand", "million", "billion", "dozen",
+];
+
+const PERIODS: &[&str] = &[
+    "day", "days", "week", "weeks", "month", "months", "year", "years",
+];
+
+/// The numbers of a text, each with whether "-" stands before it. Left out are parts of dates,
+/// times, account numbers, names and paths, and numbers with "k", "lakh" and the like.
 fn numbers(text: &str) -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let words: Vec<&str> = text.split_whitespace().collect();
-    for (i, word) in words.iter().enumerate() {
-        let chars: Vec<char> = word.chars().collect();
+    // The word `by` places on, without the signs around it.
+    let word = |i: usize, by: isize| {
+        let w = i.checked_add_signed(by).and_then(|i| words.get(i));
+        w.map_or("", |w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+    };
+    let month = |w: &str| month_word(w).is_some();
+    let short = |w: &str| (1..=3).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit());
+    for (i, whole) in words.iter().enumerate() {
+        let chars: Vec<char> = whole.chars().collect();
         let digit = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
-        let date = (0..chars.len()).any(|at| {
-            let year = (at..at + 4).all(digit) && chars.get(at + 4) == Some(&'-') && digit(at + 5);
-            year || (digit(at) && chars.get(at + 1) == Some(&'/') && digit(at + 2))
+        let joined = (0..chars.len()).any(|at| {
+            digit(at) && matches!(chars.get(at + 1), Some('/' | '-' | ':')) && digit(at + 2)
         });
-        if date {
+        if joined || whole.contains("://") || whole.contains('@') || whole.starts_with(['/', '~']) {
+            continue;
+        }
+        // "1 000" can be one number.
+        let next = words.get(i + 1).copied().unwrap_or("");
+        let before = i.checked_sub(1).map_or("", |i| words[i]);
+        if (short(whole)
+            && word(i, 1).len() == 3
+            && short(word(i, 1))
+            && next.starts_with(|c: char| c.is_ascii_digit()))
+            || (whole.starts_with(|c: char| c.is_ascii_digit())
+                && word(i, 0).len() == 3
+                && short(word(i, 0))
+                && short(before))
+        {
             continue;
         }
         let mut at = 0;
@@ -212,28 +327,60 @@ fn numbers(text: &str) -> Vec<(bool, String)> {
                 at += 1;
             }
             let number: String = chars[start..at].iter().collect();
-            let rest: String = chars[at..].iter().collect();
-            let next = words.get(i + 1).copied().unwrap_or("");
-            let times = |w: &str| {
-                let w = w.trim_end_matches(|c: char| !c.is_alphanumeric());
-                [
-                    "k", "m", "lakh", "lakhs", "lac", "crore", "thousand", "million", "hundred",
-                ]
-                .contains(&w)
-            };
-            if times(&rest) || (rest.is_empty() && times(next)) {
-                continue;
-            }
-            let minus = chars[..start]
+            let letters = |c: &&char| c.is_alphabetic();
+            let mut prefix: Vec<char> = chars[..start]
                 .iter()
                 .rev()
-                .find(|c| !"$€£₹".contains(**c))
-                .is_some_and(|c| *c == '-' || *c == '−');
+                .take_while(letters)
+                .copied()
+                .collect();
+            prefix.reverse();
+            let prefix: String = prefix.into_iter().collect();
+            let suffix: String = chars[at..].iter().take_while(letters).collect();
+            let unit = |w: &str| w.is_empty() || UNITS.contains(&w);
+            let sign = start
+                .checked_sub(1)
+                .is_some_and(|b| "#*•_".contains(chars[b]));
+            let name = match chars.get(at) {
+                Some('%' | '*' | '_') => true,
+                Some('.') => chars.get(at + 1).is_some_and(|c| c.is_alphanumeric()),
+                _ => false,
+            };
+            if !unit(&prefix) || !unit(&suffix) || sign || name {
+                continue;
+            }
+            if at == chars.len() && TIMES.contains(&word(i, 1)) {
+                continue;
+            }
+            if let Ok(n) = number.parse::<u32>() {
+                let next = if word(i, 1) == "of" {
+                    word(i, 2)
+                } else {
+                    word(i, 1)
+                };
+                let day = (1..=31).contains(&n) && (month(next) || month(word(i, -1)));
+                let year = number.len() == 4
+                    && YEARS.contains(&n)
+                    && (month(word(i, -1))
+                        || (day_number(word(i, -1)).is_some()
+                            && (month(word(i, -2)) || word(i, -2) == "of")));
+                if day || year || PERIODS.contains(&word(i, 1)) {
+                    continue;
+                }
+            }
+            let mut ahead = chars[..start]
+                .iter()
+                .rev()
+                .skip_while(|c| "$€£₹".contains(**c));
+            let minus = matches!(ahead.next(), Some('-' | '−'))
+                && !ahead.next().is_some_and(|c| c.is_alphanumeric());
             out.push((minus, number));
         }
     }
     out
 }
+
+const YEARS: std::ops::RangeInclusive<u32> = 1900..=2100;
 
 #[derive(Debug, Default, PartialEq)]
 struct Days {
@@ -251,6 +398,22 @@ const WEEKDAYS: [&str; 7] = [
     "saturday",
     "sunday",
 ];
+
+/// A weekday, also "Fri". "sat" and "sun" are words too: only where a day is meant.
+fn weekday_word(word: &str, before: &str) -> Option<i64> {
+    let short = match word {
+        "tues" => "tue",
+        "thur" | "thurs" => "thu",
+        _ => word,
+    };
+    if matches!(short, "sat" | "sun") && !["on", "last", "next", "this"].contains(&before) {
+        return None;
+    }
+    let at = WEEKDAYS
+        .iter()
+        .position(|d| *d == word || &d[..3] == short)?;
+    Some(at as i64)
+}
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -349,8 +512,17 @@ fn without_year(month: u32, day: u32, today: &str, ahead: bool) -> Option<String
 fn days_in(text: &str, today: &str, ahead: bool) -> Days {
     let text = text.to_lowercase();
     let words: Vec<&str> = text
-        .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '/'))
-        .map(|w| w.trim_matches(|c| c == '-' || c == '/'))
+        .split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '/' | '.')))
+        .flat_map(|w| {
+            // A dot belongs to a number, as in "4.50" and "25.12.2026".
+            let number = w.chars().all(|c| c.is_ascii_digit() || c == '.');
+            let all: Vec<&str> = match number {
+                true => vec![w],
+                false => w.split('.').collect(),
+            };
+            all
+        })
+        .map(|w| w.trim_matches(['-', '/', '.']))
         .filter(|w| !w.is_empty())
         .collect();
     let now = ordinal(today);
@@ -367,8 +539,12 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
     };
     for (i, &w) in words.iter().enumerate() {
         let numeric = w.starts_with(|c: char| c.is_ascii_digit());
-        if numeric && (w.contains('/') || w.contains('-')) {
-            let parts: Vec<&str> = w.split(['/', '-']).collect();
+        let dotted = {
+            let parts: Vec<&str> = w.split('.').collect();
+            parts.len() == 3 && parts[..2].iter().all(|p| p.len() <= 2) && parts[2].len() != 3
+        };
+        if numeric && (w.contains('/') || w.contains('-') || dotted) {
+            let parts: Vec<&str> = w.split(['/', '-', '.']).collect();
             let number = |p: &str| p.parse::<u32>().ok();
             match parts.as_slice() {
                 [y, _, _] if y.len() == 4 => add(valid_date(w).ok()),
@@ -388,8 +564,34 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
                 add(Some(date_of(now - 2)))
             }
             "yesterday" => add(Some(date_of(now - 1))),
+            "tomorrow" if back(i, 2) == "day" && back(i, 1) == "after" => {
+                add(Some(date_of(now + 2)))
+            }
             "tomorrow" => add(Some(date_of(now + 1))),
             "weekend" | "fortnight" => add(None),
+            "day" if back(i, 1) == "other" => add(None),
+            "day"
+                if matches!(word(i + 1), "before" | "after")
+                    && !matches!(word(i + 2), "yesterday" | "tomorrow") =>
+            {
+                add(None)
+            }
+            "few" | "couple"
+                if PERIODS.contains(&word(i + 1))
+                    || (word(i + 1) == "of" && PERIODS.contains(&word(i + 2))) =>
+            {
+                add(None)
+            }
+            // "3 days back", "2 weeks from now".
+            _ if PERIODS.contains(&w)
+                && count(back(i, 1)).is_some()
+                && (matches!(
+                    word(i + 1),
+                    "back" | "earlier" | "later" | "before" | "after"
+                ) || (word(i + 1) == "from" && word(i + 2) == "now")) =>
+            {
+                add(None)
+            }
             // "3 days ago", "a week ago".
             "ago" => {
                 let n = count(back(i, 2));
@@ -429,8 +631,7 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
             }
             _ => {}
         }
-        if let Some(wanted) = WEEKDAYS.iter().position(|d| *d == w) {
-            let wanted = wanted as i64;
+        if let Some(wanted) = weekday_word(w, back(i, 1)) {
             add(match back(i, 1) {
                 // Never today.
                 "last" => Some(date_of(now - 1 - (weekday(now - 1) - wanted).rem_euclid(7))),
@@ -444,13 +645,24 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
                 "of" => back(i, 2),
                 before => before,
             };
-            let found = day_number(before)
-                .map(|d| (d, i + 1))
-                .or_else(|| day_number(word(i + 1)).map(|d| (d, i + 2)));
+            let after = word(i + 1);
+            let nth = |w: &str| day_number(w).is_some() && w.ends_with(['t', 'd', 'h']);
+            let found = match (day_number(before), day_number(after)) {
+                // "20 Dec 3", "3 Dec 25": which one is the day?
+                (Some(_), Some(_)) if !nth(before) && !nth(after) => {
+                    add(None);
+                    continue;
+                }
+                (Some(d), Some(_)) if nth(before) => Some((d, i + 1)),
+                (_, Some(d)) => Some((d, i + 2)),
+                (Some(d), None) => Some((d, i + 1)),
+                (None, None) => None,
+            };
             match found {
                 Some((day, after)) => {
                     let year = word(after);
-                    add(match year.len() == 4 && year.parse::<u32>().is_ok() {
+                    let is_year = year.len() == 4 && year.parse().is_ok_and(|y| YEARS.contains(&y));
+                    add(match is_year {
                         true => valid_date(&format!("{year}-{month:02}-{day:02}")).ok(),
                         false => without_year(month, day, today, ahead),
                     });
@@ -459,14 +671,14 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
                 None => {
                     let lead = ["in", "last", "this", "next", "of", "for", "since", "during"];
                     let is_word = matches!(w, "may" | "mar" | "march" | "jan" | "jun");
-                    if lead.contains(&back(i, 1)) || (w == MONTHS[month as usize - 1] && !is_word) {
+                    if lead.contains(&back(i, 1)) || !is_word {
                         add(None);
                     }
                 }
             }
         }
-        // "on the 5th"
-        if back(i, 1) == "the"
+        // "on the 5th", "on 5th"
+        if matches!(back(i, 1), "the" | "on")
             && w.ends_with(['t', 'h', 'd'])
             && numeric
             && day_number(w).is_some()
@@ -685,5 +897,146 @@ mod tests {
         for not in ["October", "2026-10", "savings", ""] {
             assert_eq!(span(not, TODAY), None, "{not}");
         }
+    }
+    #[test]
+    fn digits_of_other_things_are_no_amount() {
+        for (words, n) in [
+            ("spent on 25-12-2026", 25.0),
+            ("spent on 25-12-2026", 2026.0),
+            ("tea on 3 Dec", 3.0),
+            ("tea on Dec 3rd, 2025", 2025.0),
+            ("tea on the 3rd of December", 3.0),
+            ("tea 3 days ago", 3.0),
+            ("tea at 10:30", 30.0),
+            ("tea at 5pm", 5.0),
+            ("card 1234-5678-9012", 9012.0),
+            ("card xx9012", 9012.0),
+            ("card *9012", 9012.0),
+            ("invoice INV500", 500.0),
+            ("file /stmt/500.csv", 500.0),
+            ("10% off", 10.0),
+            ("spent 10 000", 10.0),
+            ("5 billion", 5.0),
+            ("1.5", 15.0),
+        ] {
+            assert!(!said(words).amount(&number(n), "USD"), "{words} {n}");
+        }
+        for (words, n) in [
+            ("rs.50 for tea", 50.0),
+            ("Rs50", 50.0),
+            ("40€/month", 40.0),
+            ("(40)", 40.0),
+            ("tea 4, lunch 10.", 10.0),
+            ("1.000,50", 1000.5),
+        ] {
+            assert!(said(words).amount(&number(n), "EUR"), "{words} {n}");
+        }
+    }
+
+    #[test]
+    fn a_balance_keeps_the_sign_of_the_user() {
+        for (words, n, yes) in [
+            ("balance -100", 100.0, false),
+            ("I owe 100 on it", 100.0, false),
+            ("I owe 100 on it", -100.0, true),
+            ("balance 100", 100.0, true),
+        ] {
+            assert_eq!(said(words).balance(&number(n), "USD"), yes, "{words} {n}");
+        }
+        // Owing something else in another message.
+        let s = Said::new(
+            TODAY.into(),
+            "balance 100".into(),
+            vec!["I owe Sam".into(), "balance 100".into()],
+        );
+        assert!(!s.amount(&number(-100.0), "USD"));
+    }
+
+    #[test]
+    fn a_direction_is_not_turned_round() {
+        for (words, incoming, yes) in [
+            ("the rent was paid", true, false),
+            ("the rent was paid", false, true),
+            ("I was paid 40", true, true),
+            ("Sam paid me 40", false, false),
+            ("Sam paid me 40", true, true),
+            ("income tax 40", true, false),
+        ] {
+            assert_eq!(said(words).direction(incoming), yes, "{words} {incoming}");
+        }
+        // The current message decides.
+        let all = vec!["I spent 4".into(), "received 40".into()];
+        let s = Said::new(TODAY.into(), "received 40".into(), all);
+        assert!(s.direction(true) && !s.direction(false));
+    }
+
+    #[test]
+    fn a_day_that_is_not_understood_is_never_taken_for_today() {
+        for (words, day) in [
+            ("the day after tomorrow", "2027-01-03"),
+            ("last Fri", "2026-12-25"),
+            ("25.12.2026", "2026-12-25"),
+            ("3rd Dec 25 dollars", "2026-12-03"),
+            ("3 Dec 1500 for rent", "2026-12-03"),
+        ] {
+            let found = days_in(words, TODAY, false);
+            assert_eq!(found.days, [day], "{words}");
+            assert!(!found.vague, "{words}");
+        }
+        for unclear in [
+            "on Fri",
+            "on 5th",
+            "03.04.2026",
+            "3 days back",
+            "2 weeks from now",
+            "the other day",
+            "a couple of days ago",
+            "dec rent",
+            "spent 20 Dec 3",
+            "3 Dec 25",
+        ] {
+            let found = days_in(unclear, TODAY, false);
+            assert!(found.vague && found.days.is_empty(), "{unclear} {found:?}");
+        }
+        for none in ["1.000.000 for it", "the sun lamp", "4.50 for tea"] {
+            assert_eq!(days_in(none, TODAY, false), Days::default(), "{none}");
+        }
+    }
+
+    #[test]
+    fn a_day_in_words_counts_from_the_day_it_was_said() {
+        let mut s = said("Everyday");
+        s.said.push(("tea yesterday".into(), "2026-12-20".into()));
+        assert!(!s.day(Some("2026-12-19"), false).doubt);
+        assert!(s.day(Some("2026-12-31"), false).doubt);
+        // Of an old chat the day isn't known.
+        s.said[1].1 = String::new();
+        assert!(s.day(Some("2026-12-31"), false).doubt);
+        // The model can hand on the words.
+        let mut s = said("Everyday");
+        s.said.push(("tea yesterday".into(), TODAY.into()));
+        let day = s.day(Some("yesterday"), false);
+        assert_eq!(
+            (day.value.as_deref(), day.doubt),
+            (Some("2026-12-31"), false)
+        );
+    }
+
+    #[test]
+    fn a_new_date_is_asked_for_if_the_user_named_another_day() {
+        // The day says which payment, not its new date.
+        let s = said("the payment of yesterday was a day earlier");
+        let day = s.said_day("2026-12-30", false);
+        assert!(day.doubt);
+        assert!(!s.said_day("2026-12-31", false).doubt);
+        assert!(said("change it").said_day(TODAY, false).doubt);
+    }
+
+    #[test]
+    fn a_page_gives_names_only() {
+        let mut s = said("add that");
+        s.page = vec!["income".into(), "2026-10-01".into(), "saving".into()];
+        assert!(s.text("Income") && !s.direction(true) && !s.any(&["saving"]));
+        assert!(s.day(Some("2026-10-01"), false).doubt);
     }
 }

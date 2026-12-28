@@ -266,7 +266,8 @@ impl<'a> Run<'a> {
                 && let Some(typed) = message.content.first_text()
                 && !typed.starts_with("\n[Attached file: ")
             {
-                self.turn.said(typed);
+                let day = row.meta.as_ref().and_then(|m| m["day"].as_str());
+                self.turn.said_on(typed, day.unwrap_or(""));
             }
             let answers = row.meta.as_ref().and_then(|m| m["answers"].as_array());
             for answer in answers.into_iter().flatten().filter_map(|a| a.as_str()) {
@@ -309,6 +310,7 @@ impl<'a> Run<'a> {
         let question = MessageMeta {
             turn_id: Some(self.turn.turn_id.clone()),
             attachments: input.attachments.clone(),
+            day: Some(crate::time::today()),
             ..Default::default()
         };
         self.turn.said(&input.text);
