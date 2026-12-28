@@ -57,6 +57,9 @@ fn date_in(label: &str) -> Option<String> {
 
 /// Nothing but the words of a balance, and maybe a date.
 pub(super) fn is_plain(label: &str) -> bool {
+    if role(label).is_none() {
+        return false;
+    }
     let mut rest = label.to_string();
     if let Some(date) = date_in(label) {
         rest = rest.replace(&date, " ");
@@ -84,16 +87,20 @@ fn is_known(word: &str) -> bool {
 
 /// What the label says. `None`: it isn't about the balance of the account.
 pub(super) fn role(label: &str) -> Option<Role> {
-    let words: Vec<String> = words(label)
-        .into_iter()
-        .filter(|w| !w.contains(|c: char| c.is_ascii_digit()) && !is_month(w))
-        .collect();
+    let mut words = words(label);
+    words.retain(|w| !w.contains(|c: char| c.is_ascii_digit()));
     let any = |list: List| words.iter().any(|w| list.has(w));
     let forward = any(List("forward|fwd"));
     let brought = any(List("b/f|b/d|bf")) || (forward && any(List("brought")));
     let carried = any(List("c/f|c/d|cf")) || (forward && any(List("carried")));
     let is_due = any(List("due|dues")) && any(List("amount|total"));
-    if !(any(BALANCE) || brought || carried || is_due) || any(OTHER_BALANCE) {
+    if !(any(BALANCE) || brought || carried || is_due) {
+        return None;
+    }
+    // Only now, as it is slow. "Apr" can be a rate.
+    words.retain(|w| !is_month(w));
+    let any = |list: List| words.iter().any(|w| list.has(w));
+    if any(OTHER_BALANCE) {
         return None;
     }
     let start = any(START) || (forward && !carried && !brought);

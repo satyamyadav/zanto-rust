@@ -725,6 +725,20 @@ fn payments_that_another_account_has_already_are_asked_about() {
         .replace("-19,Milk", "-18,Milk")
         .replace("-30.00", "-31.00");
     assert_eq!(import(&f.1, third, &days, json!({}))["asks"], json!([]));
+    // Nine of ten are.
+    let file = |own: i64| {
+        let row = |i: i64| {
+            format!(
+                "2026-10-{:02},Shop,-{}.00\n",
+                i + 1,
+                if i < own { i + 200 } else { i + 100 }
+            )
+        };
+        "Date,Description,Amount\n".to_string() + &(0..10).map(row).collect::<String>()
+    };
+    import(&f.1, bank, &file(0), json!({}));
+    let asks = |own| import(&f.1, third, &file(own), json!({}))["asks"].clone();
+    assert_eq!((asks(1), asks(2)), (json!(["sameElsewhere"]), json!([])));
 }
 
 #[test]

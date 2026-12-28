@@ -530,7 +530,7 @@ pub(super) fn grid<'a>(
     let own: Vec<&Line> = (0..parts.len())
         .filter(|p| parts[*p].to.is_none() && !parts[*p].is_other)
         .flat_map(body)
-        .filter(|i| !above[*i])
+        .filter(|i| table.is_pdf && !above[*i])
         .map(|i| &table.lines[i])
         .collect();
     let mut own_spans = first_spans.clone();
@@ -552,7 +552,8 @@ pub(super) fn grid<'a>(
         } else {
             part.spans.clone()
         };
-        let below: Vec<&Line> = body(p).map(|i| &table.lines[i]).collect();
+        let below = body(p).filter(|_| table.is_pdf);
+        let below: Vec<&Line> = below.map(|i| &table.lines[i]).collect();
         if table.is_pdf && !is_own {
             // If nobody can tell, these lines stay unread, and the user hears about them.
             let _ = settle_spans(&mut spans, &part.fields, &below);

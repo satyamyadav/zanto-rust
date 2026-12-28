@@ -36,6 +36,10 @@ fn year_first(s: &str) -> Option<String> {
 
 /// A date, or one without a year read as if in 2024 (a leap year, so 29 Feb exists).
 pub(super) fn date_with_year(s: &str, day_first: bool) -> Option<(String, bool)> {
+    // Only for speed: most texts are none.
+    if !s.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
     // "Mon 14 Dec 2026"
     let is_weekday = |word: &str| {
         let word = word.to_lowercase();
@@ -54,14 +58,19 @@ pub(super) fn date_with_year(s: &str, day_first: bool) -> Option<(String, bool)>
         let date = format!("{}-{}-{}", &s[..4], &s[4..6], &s[6..]);
         return parse_date(&date, true).map(|date| (date, true));
     }
-    let has_two_parts = s.chars().filter(|c| c.is_ascii_digit()).count() <= 4;
-    parse_date(&format!("{s} 2024"), day_first)
-        .filter(|_| has_two_parts)
-        .map(|date| (date, false))
+    if s.chars().filter(|c| c.is_ascii_digit()).count() > 4 {
+        return None;
+    }
+    parse_date(&format!("{s} 2024"), day_first).map(|date| (date, false))
 }
 
 /// Every full date in a line of text, as printed.
 pub(super) fn dates_in(text: &str) -> Vec<String> {
+    // A number or a month. Only for speed: most words are neither.
+    let begins_date = |w: &str| {
+        let w = w.trim_start_matches(|c: char| !c.is_alphanumeric());
+        w.starts_with(|c: char| c.is_ascii_digit()) || month_named(&w.to_lowercase()).is_some()
+    };
     let text = text.replace(['–', '—', ':', '(', ')', ';'], " ");
     let words: Vec<String> = text
         .split_whitespace()
@@ -79,7 +88,8 @@ pub(super) fn dates_in(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < words.len() {
-        let taken = (1..=3.min(words.len() - i)).rev().find(|n| {
+        let most = if begins_date(&words[i]) { 3 } else { 0 };
+        let taken = (1..=most.min(words.len() - i)).rev().find(|n| {
             let s = words[i..i + n].join(" ");
             parse_date(&s, true)
                 .or_else(|| parse_date(&s, false))

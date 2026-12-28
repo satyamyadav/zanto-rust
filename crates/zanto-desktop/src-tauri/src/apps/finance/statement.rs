@@ -5,7 +5,7 @@
 //! printed balance (money owed) is negated while reading.
 
 use super::money::{
-    date_ordinal, decimal_separator, decimals, parse_amount, parse_date, plain_amount,
+    date_ordinal, decimal_separator, decimals, month_named, parse_amount, parse_date, plain_amount,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

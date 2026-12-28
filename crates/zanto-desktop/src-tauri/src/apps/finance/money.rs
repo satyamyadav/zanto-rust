@@ -203,10 +203,15 @@ pub(super) fn valid_date(s: &str) -> Result<String, String> {
     }
 }
 
+/// 12 for "dec" and "december".
+pub(super) fn month_named(word: &str) -> Option<u32> {
+    let at = "janfebmaraprmayjunjulaugsepoctnovdec".find(word.get(..3)?)?;
+    (at % 3 == 0).then_some(at as u32 / 3 + 1)
+}
+
 /// Parse a statement date into `YYYY-MM-DD`. A time after the date is ignored.
 /// Dates without a year are not read.
 pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
-    const MONTHS: &str = "janfebmaraprmayjunjulaugsepoctnovdec";
     let s = match s.find(':') {
         Some(i) => s[..i]
             .trim_end_matches(|c: char| c.is_ascii_digit())
@@ -222,6 +227,9 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
             match parts.last_mut() {
                 Some(p) if joins => p.push(c.to_ascii_lowercase()),
                 _ => parts.push(c.to_ascii_lowercase().to_string()),
+            }
+            if parts.len() > 3 {
+                return None;
             }
         } else if !matches!(c, '-' | '/' | '.' | ',' | ' ') {
             return None;
@@ -244,8 +252,7 @@ pub(super) fn parse_date(s: &str, day_first: bool) -> Option<String> {
         (c, b, a)
     };
     let month: u32 = if named(m) {
-        let at = MONTHS.find(m.get(..3)?).filter(|i| i % 3 == 0)?;
-        at as u32 / 3 + 1
+        month_named(m)?
     } else {
         m.parse().ok()?
     };

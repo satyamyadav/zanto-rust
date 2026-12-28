@@ -1662,3 +1662,50 @@ fn a_shop_with_the_name_of_a_balance_is_a_shop() {
     // "Fees" stands where a name goes on: it begins no section.
     assert!(told("pdf", "bank USD", &total, "{}").contains("may be incomplete"));
 }
+
+/// Rules that nothing else here would miss.
+#[test]
+fn an_excuse_never_hides_a_payment() {
+    let ends = |row: &str| {
+        format!("Opening balance,100.00\nDate,Description,Amount\n2026-12-01,Alpha,-10.00\n{row}\n2026-12-03,Bravo,-20.00\nClosing balance,58.00\n")
+    };
+    let beside = "Opening balance   100.00\nDate          Description                        Amount    Balance\n2026-12-01    Alpha                              -10.00    90.00\n              Bravo  12.00  78.00\n2026-12-03    Charlie                            -20.00    70.00\n";
+    let year_only = "Your contract of 5 January 2026\nDate,Description,Amount\n12 Aug,Alpha,-10.00\n13 Aug,Bravo,-10.00\n";
+    all_are(&[
+        (
+            "a fee for a missed minimum payment",
+            "csv",
+            "bank USD",
+            "Date,Description,Amount\n2026-12-01,Alpha,-10.00\nBelow limit fee,12.00,\n",
+            "unverified",
+            "didn't read",
+        ),
+        (
+            "a rate in the name of an unreadable payment",
+            "csv",
+            "bank USD",
+            &ends("2026-12-02,Cashback 1%,1.2.3"),
+            "unreadable_rows",
+            "1.2.3",
+        ),
+        (
+            "an amount and a balance in the place of a name",
+            "pdf",
+            "bank USD",
+            beside,
+            "unverified",
+            "didn't read",
+        ),
+    ]);
+    // The user types a year, and the file prints another one.
+    let asks = |year: i64| {
+        told(
+            "csv",
+            "bank USD",
+            year_only,
+            &format!("{{\"year\":{year}}}"),
+        )
+    };
+    assert!(asks(2031).starts_with("ask year"), "{}", asks(2031));
+    assert!(asks(2026).starts_with("unverified"), "{}", asks(2026));
+}
