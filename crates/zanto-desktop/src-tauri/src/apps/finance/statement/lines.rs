@@ -613,7 +613,10 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<Found, Problem> {
                 let is_single = names_sum && single.contains(&value);
                 // "Closing balance 24.00 3,816.00", below a column for the tax in each amount.
                 let is_beside = understood.iter().any(|u| u.0 == i) && balances::is_plain(label);
-                return fits
+                // "02/13 Kennels 12.00" is no sum of the only fee, also 12.00.
+                let is_twin =
+                    has_date && single.contains(&value) && !known.balances.contains(&value);
+                return fits && !is_twin
                     || is_single
                     || is_beside
                     || together.contains(&(i, value))

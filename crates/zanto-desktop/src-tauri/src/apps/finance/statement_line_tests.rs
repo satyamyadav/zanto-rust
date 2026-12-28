@@ -2417,3 +2417,33 @@ fn a_day_from_above_is_told_also_after_an_answer() {
         "{found}"
     );
 }
+
+#[test]
+fn a_payment_as_large_as_the_only_fee_is_told_below_the_balances() {
+    let file = "\
+Opening balance   100.00
+WITHDRAWALS
+Date          Description               Amount
+2026-12-01    Alpha                     -10.00
+2026-12-02    Bravo                     -20.00
+FEES
+Date          Description               Amount
+2026-12-04    Monthly service fee       -12.00
+Closing balance   58.00
+DAILY BALANCES
+2026-12-01                              90.00
+2026-12-04                              58.00
+";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(
+        found.starts_with("verified") && found.ends_with("| "),
+        "{found}"
+    );
+    for (line, name) in [
+        ("2026-12-04    Hotel                     12.00\n", "Hotel"),
+        ("2026-12-04 Hotel 12.00\n", "Hotel"),
+    ] {
+        let found = told("pdf", "bank USD", &format!("{file}{line}"), "{}");
+        assert!(found.contains(name), "{found}");
+    }
+}
