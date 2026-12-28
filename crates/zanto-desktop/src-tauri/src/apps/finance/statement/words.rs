@@ -123,7 +123,7 @@ pub(super) const CARD: List = List(
      credit card statement|available credit",
 );
 pub(super) const CARD_TITLES: List =
-    List("credit card|card number|card no|card ending|new purchases");
+    List("credit card|card number|card no|card ending|card account|new purchases");
 /// What a bank calls its own accounts.
 pub(super) const ACCOUNT_KINDS: List = List("current|saving|checking|deposit|pocket|account|vault");
 /// Printed balances are what is owed.

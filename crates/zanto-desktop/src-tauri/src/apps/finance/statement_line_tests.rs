@@ -1659,8 +1659,19 @@ fn a_shop_with_the_name_of_a_balance_is_a_shop() {
             "without a date",
         ),
     ]);
+    // The first line of a name below the header is no part of that.
+    let above = "Date          Details                            Amount    Balance\n              AVAILABLE NOW LTD\n2026-12-01    Alpha                              -10.00    90.00\n2026-12-03    Bravo                              -20.00    70.00\n";
+    let found = told("pdf", "bank USD", above, "{}");
+    assert!(found.contains("may be incomplete"), "{found}");
     // "Fees" stands where a name goes on: it begins no section.
     assert!(told("pdf", "bank USD", &total, "{}").contains("may be incomplete"));
+}
+
+#[test]
+fn a_card_account_in_a_bank_account_is_asked_about() {
+    let text = "Example Bank Cash Card,Account ending in 0000\nPrevious Statement Balance,150.00\nNew Balance,97.45\nDate,Description,Amount\n2026-10-29,Alpha,12.45\n2026-11-03,Online payment,-150.00\n2026-11-14,Bravo,85.00\n";
+    assert!(told("csv", "bank USD", text, "{}").starts_with("ask accountType"));
+    assert!(told("csv", "card USD", text, "{}").starts_with("verified -12.45 +150.00 -85.00"));
 }
 
 /// Rules that nothing else here would miss.

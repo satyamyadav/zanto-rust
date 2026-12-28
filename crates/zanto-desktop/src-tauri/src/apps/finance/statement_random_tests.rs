@@ -787,7 +787,12 @@ fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
                     "totalRows" => {
                         let names = || file.truth.iter().flat_map(|p| &p.name);
                         let is_payment = |r: &Row| names().any(|n| r.description.contains(n));
-                        let answer = if found.total_rows.iter().any(is_payment) {
+                        // One answer for all of them: with both kinds, none is right.
+                        let rows = &found.total_rows;
+                        if rows.iter().any(is_payment) && !rows.iter().all(is_payment) {
+                            return (None, "ask about payments and others at once".into());
+                        }
+                        let answer = if rows.iter().any(is_payment) {
                             "import"
                         } else {
                             "skip"
@@ -832,6 +837,8 @@ fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
     // no start or end balance.
     let n = file.truth.len();
     let first = file.truth.iter().position(|p| p.shows_balance).unwrap_or(0);
+    let last = file.truth.iter().rposition(|p| p.shows_balance);
+    let last = last.unwrap_or(n - 1);
     match file.harm {
         Harm::Lost(0) if file.start.is_none() => drop(wanted.remove(0)),
         Harm::Lost(i) if i == n - 1 && file.end.is_none() => drop(wanted.pop()),
@@ -840,6 +847,15 @@ fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
             if file.start.is_none() && got.len() == n && i <= first =>
         {
             wanted[..=first].clone_from_slice(&got[..=first]);
+        }
+        // With all on one day, the last can be read as the first.
+        Harm::Amount(i) | Harm::Turned(i)
+            if (&file.start, &file.end) == (&None, &None)
+                && got.len() == n
+                && file.truth[0].day == file.truth[n - 1].day
+                && i >= last =>
+        {
+            wanted[last..].clone_from_slice(&got[..n - last]);
         }
         Harm::Cut if got.len() + 1 == n => {
             let is_last = file.end.is_none() && got[..] == wanted[..n - 1];
@@ -912,7 +928,7 @@ fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
         }
     }
     (
-        (!problems.is_empty()).then(|| problems.join("\n")),
+        (!problems.is_empty()).then(|| format!("{}\n{:?}", problems.join("\n"), s.notes)),
         check.status.to_string(),
     )
 }
@@ -931,7 +947,7 @@ fn random_layouts_are_never_read_wrong_and_checked() {
     let (files, seed) = (number("ZANTO_FILES", 1500), number("ZANTO_SEED", 1));
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong = Vec::new();
-    for n in 0..files {
+    for n in number("ZANTO_FROM", 0)..files {
         let layout = seed_of(seed, n);
         let mut known = None;
         // The second one has the same layout, and is read with what the first one taught.

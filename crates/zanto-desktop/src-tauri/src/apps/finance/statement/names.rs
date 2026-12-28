@@ -132,6 +132,7 @@ pub(super) fn owners(
 
     // Between two payments, the largest gap shows where one ends and the next begins.
     let mut parts: Vec<(usize, std::ops::Range<usize>, bool)> = Vec::new();
+    let mut is_guess = false;
     let mut unclear: Vec<&Run> = Vec::new();
     for run in &runs {
         let (Some(above), Some(below)) = (run.above, run.below) else {
@@ -183,12 +184,13 @@ pub(super) fn owners(
         r.below.is_none() && u.is_some_and(|u| same_left(r.lines.start, u))
     };
     // "Please tell us within 30 days" below the last payment is a note.
-    let is_sentence = |r: &Run| {
-        let words = line(r.lines.start).cells[0].text.split_whitespace();
+    let is_sentence_at = |i: usize| {
+        let words = line(i).cells[0].text.split_whitespace();
         words.filter(|w| w.starts_with(char::is_lowercase)).count() > 1
     };
-    let text_below =
-        !is_pdf || runs.iter().any(|r| ends(r) && !is_sentence(r)) || unclear.iter().all(is_full);
+    let is_sentence = |r: &Run| is_sentence_at(r.lines.start);
+    let is_shown = !is_pdf || runs.iter().any(|r| ends(r) && !is_sentence(r));
+    let text_below = is_shown || unclear.iter().all(is_full);
     for run in &unclear {
         if !(run.lines.start..=run.lines.end).all(near) {
             continue;
@@ -197,6 +199,8 @@ pub(super) fn owners(
             parts.push((run.below.unwrap_or(0), run.lines.clone(), false));
         } else if !amount_last && !has_above && !has_text_above && all_named && text_below {
             parts.push((run.above.unwrap_or(0), run.lines.clone(), true));
+            // A single long name can be long by chance.
+            is_guess |= !is_shown && unclear.len() == 1;
         }
     }
 
@@ -220,7 +224,11 @@ pub(super) fn owners(
         let to_payment = |(i, is_below): (usize, bool)| gap(if is_below { i } else { i + 1 });
         let widest = known.iter().copied().map(to_payment).fold(0.0, f64::max);
         let alike = |i: usize| {
-            to_payment((i, is_below)) <= widest + same(i)
+            !(is_below
+                && is_last(k)
+                && is_sentence_at(i)
+                && !known.iter().any(|k| is_sentence_at(k.0)))
+                && to_payment((i, is_below)) <= widest + same(i)
                 && known.iter().any(|(j, _)| same_left(i, *j))
         };
         let lines: Vec<usize> = if is_below {
@@ -306,6 +314,7 @@ pub(super) fn owners(
             || above.is_some_and(|i| near(i + 1) && on_page(i + 1) && is_it(i))
     };
     let is_unsure = goes_on
+        || is_guess
         || (0..raws.len()).any(is_label)
         || (first..last).any(|i| is_open(&i))
         || runs.iter().any(is_rest);

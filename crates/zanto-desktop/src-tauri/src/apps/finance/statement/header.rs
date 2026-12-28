@@ -82,7 +82,7 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
             // The same again in Arabic or Hindi.
             w if w.chars().all(|c| !c.is_ascii()) => continue,
             // A currency code, like "Debit (AED)".
-            w if w.len() == 3 && cell.contains(&w.to_uppercase()) => continue,
+            w if CURRENCIES.has(&w.to_uppercase()) => continue,
             _ => return None,
         };
         found = match (found, field) {
