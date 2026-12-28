@@ -1073,3 +1073,26 @@ fn an_old_layout_with_two_amounts_is_read() {
         assert_eq!(r["moneyOut"], json!(10.0), "{amount}");
     }
 }
+
+/// Correcting the rows can't show what the file said besides.
+#[test]
+fn what_was_not_read_keeps_a_corrected_statement_from_being_checked() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let r = import(&f.1, bank, &format!("{BROKEN}Rounding,0.40\n"), json!({}));
+    assert_eq!(r["status"], "held");
+    let id = r["statementId"].clone();
+    let s = ask(&f, "statement", json!({ "id": id }));
+    assert_eq!(
+        s["notes"],
+        json!(["zanto didn't read 1 line: \"Rounding 0.40\"."])
+    );
+    let args = json!({ "id": s["rows"][1]["id"], "amount": 4.5 });
+    let s = act(&f, "fix_statement_row", args)["statement"].clone();
+    assert_eq!(
+        (&s["check"], &s["break"]),
+        (&json!("unverified"), &Value::Null)
+    );
+    let done = act(&f, "finish_statement", json!({ "id": id }));
+    assert_eq!(done["status"], "unverified");
+}

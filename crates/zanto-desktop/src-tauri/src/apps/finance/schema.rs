@@ -9,9 +9,9 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::path::Path;
 use zanto_core::store::copy_database;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
-/// Money is whole numbers in the account currency's smallest unit. `VERSION_2` follows.
+/// Money is whole numbers in the account currency's smallest unit. The other versions follow.
 const VERSION_1: &str = "
 CREATE TABLE fin_categories (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,6 +272,29 @@ UPDATE fin_profile SET monthly_income_minor = NULL WHERE monthly_income_minor <=
 DELETE FROM fin_operations;
 ";
 
+/// What the reading didn't understand stays with a held statement: correcting its rows is no
+/// reason to call it checked.
+fn version_3() -> String {
+    // Older ones didn't keep it.
+    let note = r#"["This file was read by an older zanto, which didn''t keep what it left out. To have it checked, discard it and import the file again."]"#;
+    let mut out = format!(
+        "UPDATE fin_schema SET version = 3;
+         ALTER TABLE fin_statements ADD COLUMN notes_json TEXT NOT NULL DEFAULT '[]';
+         ALTER TABLE fin_statements ADD COLUMN is_doubtful INTEGER NOT NULL DEFAULT 0;
+         UPDATE fin_statements SET notes_json = '{note}', is_doubtful = 1 WHERE status = 'held';"
+    );
+    // Undo compares whole rows, so what it keeps needs the new columns too.
+    for row in ["before_json", "after_json"] {
+        let is_held = format!("json_extract({row}, '$.status') = 'held'");
+        out += &format!(
+            "UPDATE fin_changes SET {row} = json_set({row},
+                 '$.notes_json', IIF({is_held}, '{note}', '[]'), '$.is_doubtful', {is_held})
+             WHERE table_name = 'fin_statements' AND {row} IS NOT NULL;"
+        );
+    }
+    out
+}
+
 /// `None`: there are no finance tables.
 fn version(c: &Connection) -> rusqlite::Result<Option<i64>> {
     let table = |name: &str| {
@@ -313,7 +336,7 @@ pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
     if version != Some(VERSION) {
         let copy = match version {
             Some(0) if has_old_data(c)? => Some("zanto-before-finance-v2"),
-            Some(1) => Some("before-update"),
+            Some(1 | 2) => Some("before-update"),
             _ => None,
         };
         let copy = match copy {
@@ -342,10 +365,15 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
         }
     }
+    if from == Some(2) {
+        tx.execute_batch(&version_3())?;
+        return tx.commit();
+    }
     if from != Some(1) {
         tx.execute_batch(VERSION_1)?;
     }
     tx.execute_batch(VERSION_2)?;
+    tx.execute_batch(&version_3())?;
     // As if the user had chosen them, so that no rule changes them. Except card payments:
     // they would count as refunds then.
     tx.execute_batch(&format!(

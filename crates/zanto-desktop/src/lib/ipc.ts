@@ -208,6 +208,8 @@ export type Statement = StatementInfo & {
   opening: number | null;
   closing: number | null;
   break: Break | null;
+  /** What the reading of the file said, as in `ReadFile`. */
+  notes: string[];
   rows: StatementRow[];
   /** What `remove_statement` would do. null: held, nothing is counted yet. */
   removal: { removed: number; edited: number; stay: number } | null;
@@ -234,6 +236,8 @@ export type Ask =
 export type Choices = {
   columns?: Partial<Record<ColumnUse, number>>;
   dayFirst?: boolean;
+  /** "26-03-02" is 2 March 2026. */
+  yearFirst?: boolean;
   decimal?: "." | ",";
   unsignedIs?: Direction;
   /** By `ReadFile.kinds`, in small letters. */

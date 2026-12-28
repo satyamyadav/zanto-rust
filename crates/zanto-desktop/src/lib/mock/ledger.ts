@@ -30,7 +30,7 @@ type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "tr
 type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
   anchor: { date: string; amount: number; typedToday: boolean } | null;
 };
-type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows">;
+type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows"> & Partial<Pick<Statement, "notes">>;
 type State = {
   nextId: number;
   rows: Row[];
@@ -125,7 +125,7 @@ export function reset(empty = false): void {
   });
   const held = statementFile.answer as Statement;
   state.statements = (statementsFile.answer.statements as StatementInfo[]).map(({ account: _a, currency: _c, rowCount: _r, ...s }) => {
-    if (s.id === held.id) return { ...s, opening: held.opening, closing: held.closing, rows: held.rows };
+    if (s.id === held.id) return { ...s, opening: held.opening, closing: held.closing, notes: held.notes, rows: held.rows };
     const rows = state.rows.flatMap((r) => r.statements.filter((x) => x.id === s.id).map((x) => {
       const printed = { date: r.date, description: r.name, amount: r.amount, direction: r.direction };
       return { ...printed, id: 2000 + r.id, page: x.page, line: x.line, added: false, ignored: false, changed: false, balance: null, printed };
@@ -380,7 +380,7 @@ function statement(id: number): Statement {
   // Statements from the fixtures have no printed balances, so what was found then still holds.
   const result = s.status === "held" ? check(s) : { check: s.status === "accepted" ? ("held" as const) : s.status, break: null };
   return {
-    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, rows: s.rows,
+    ...statementInfo(s), ...result, opening: s.opening, closing: s.closing, notes: s.notes ?? [], rows: s.rows,
     removal: s.status === "held" ? null : { removed: gone.length, edited: gone.filter((r) => r.edited).length, stay: mine.length - gone.length },
   };
 }

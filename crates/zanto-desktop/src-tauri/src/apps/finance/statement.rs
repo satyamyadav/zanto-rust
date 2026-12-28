@@ -283,9 +283,7 @@ impl Statement {
     /// Whether the balances prove the rows.
     pub(super) fn check(&self) -> Check {
         let mut found = check_rows(self.opening, self.closing, &self.rows);
-        if self.is_doubtful && found.status == "verified" {
-            found.status = "unverified";
-        }
+        found.doubt(self.is_doubtful);
         found
     }
 }
@@ -581,7 +579,7 @@ pub(super) fn read(
         },
     };
     let (lines, unclear) = outcomes(&r, &told)?;
-    if let Some(text) = unclear.filter(|_| found.status != "held") {
+    if let Some(text) = unclear {
         out.is_doubtful = true;
         out.notes.push(format!(
             "zanto doesn't understand this balance in the file: \"{text}\"."
@@ -614,7 +612,7 @@ pub(super) fn read(
             .collect();
         return r.refuse(&lines);
     }
-    if !unread.is_empty() && found.status != "held" {
+    if !unread.is_empty() {
         let lines = unread.iter().take(3);
         let lines: Vec<String> = lines
             .map(|(line, ..)| format!("\"{}\"", text_of(line)))

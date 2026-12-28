@@ -17,6 +17,15 @@ pub(in super::super) struct Check {
     pub(in super::super) end: Option<i64>,
 }
 
+impl Check {
+    /// Balances that fit are no proof if something in the file wasn't understood.
+    pub(in super::super) fn doubt(&mut self, is_doubtful: bool) {
+        if is_doubtful && self.status == "verified" {
+            self.status = "unverified";
+        }
+    }
+}
+
 /// `rows` holds each row's signed amount (`None`: direction unknown) and printed balance.
 pub(in super::super) fn check(
     opening: Option<i64>,

@@ -277,9 +277,10 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         }
         c.execute(
             "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end,
-                                         opening_minor, closing_minor, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64],
+                                         opening_minor, closing_minor, status, created_at, notes_json, is_doubtful)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![ws, account_id, file.name, file.sha256, start, end, s.opening, s.closing, result.status, unix_now_pub() as i64,
+                    json!(s.notes).to_string(), s.is_doubtful],
         )?;
         let id = c.last_insert_rowid();
         for (position, r) in s.rows.iter().enumerate() {
@@ -504,13 +505,18 @@ struct Head {
     closing: Option<i64>,
     checked: bool,
     row_count: i64,
+    /// What the reading said, for the user.
+    notes: String,
+    /// It didn't understand all of the file.
+    is_doubtful: bool,
 }
 
 fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec<(i64, Head)>> {
     c.prepare(
         "SELECT s.id, s.account_id, a.name, a.currency, s.file_name, s.status, s.period_start, s.period_end,
                 s.opening_minor, s.closing_minor, s.checked_at IS NOT NULL,
-                (SELECT COUNT(*) FROM fin_statement_rows r WHERE r.statement_id = s.id AND NOT r.ignored)
+                (SELECT COUNT(*) FROM fin_statement_rows r WHERE r.statement_id = s.id AND NOT r.ignored),
+                s.notes_json, s.is_doubtful
          FROM fin_statements s JOIN fin_accounts a ON a.id = s.account_id
          WHERE s.workspace = ?1 AND (?2 IS NULL OR s.id = ?2)
          ORDER BY s.status = 'held' DESC, s.period_end DESC, s.id DESC",
@@ -530,6 +536,8 @@ fn load_heads(c: &Connection, ws: &str, id: Option<i64>) -> rusqlite::Result<Vec
                 closing: r.get(9)?,
                 checked: r.get(10)?,
                 row_count: r.get(11)?,
+                notes: r.get(12)?,
+                is_doubtful: r.get(13)?,
             },
         ))
     })?
@@ -558,7 +566,9 @@ fn check_stored(h: &Head, rows: &[Stored]) -> Check {
         .filter(|r| !r.ignored)
         .map(|r| (net(r.amount, r.direction.as_deref()), r.balance))
         .collect();
-    check(h.opening, h.closing, &nets)
+    let mut found = check(h.opening, h.closing, &nets);
+    found.doubt(h.is_doubtful);
+    found
 }
 
 /// All statements, held ones first.
@@ -610,6 +620,7 @@ pub(super) fn get_statement(c: &Connection, ws: &str, args: &Value) -> Res<Value
     out["opening"] = json!(h.opening.map(|v| to_major(v, dec)));
     out["closing"] = json!(h.closing.map(|v| to_major(v, dec)));
     out["break"] = break_json(&result, dec, &active);
+    out["notes"] = serde_json::from_str(&h.notes).unwrap_or(json!([]));
     out["rows"] = json!(list);
     out["removal"] = match h.status.as_str() {
         "held" => Value::Null,
