@@ -1665,6 +1665,12 @@ fn a_shop_with_the_name_of_a_balance_is_a_shop() {
         told("pdf", "bank USD", later, "{}"),
         "verified -10.00 -20.00, 1 pending | "
     );
+    // Nor is the number of a page. The next one has its columns in another order.
+    let order = "Date          Details        Balance     Amount\nPage 1 of 2\n===\nDate          Details        Amount      Balance\n2026-12-01    Alpha          -10.00       90.00\n2026-12-03    Bravo          -20.00       70.00\n";
+    assert_eq!(
+        told("pdf", "bank USD", order, "{}"),
+        "verified -10.00 -20.00 | "
+    );
     // The first line of a name below the header is no part of that.
     let above = "Date          Details                            Amount    Balance\n              AVAILABLE NOW LTD\n2026-12-01    Alpha                              -10.00    90.00\n2026-12-03    Bravo                              -20.00    70.00\n";
     let found = told("pdf", "bank USD", above, "{}");

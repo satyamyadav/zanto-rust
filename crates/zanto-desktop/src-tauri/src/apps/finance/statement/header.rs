@@ -194,9 +194,10 @@ pub(super) const MAX_HEADER: usize = 100;
 /// Header lines below each other as one, joining the cells that share a column.
 pub(super) fn stacked(lines: &[Line]) -> Option<Line> {
     let close = |w: &[Line]| w[0].page == w[1].page && w[1].y - w[0].y <= 1.8 * w[1].size;
-    // "Opening balance 1,005.45" above or below it is no part of it.
-    let has_amount = |l: &Line| l.cells.iter().any(|c| is_amount(&c.text));
-    if !lines.windows(2).all(close) || lines.len() > 1 && lines.iter().any(has_amount) {
+    // "Opening balance 1,005.45" and "Page 1 of 2" above or below it are no part of it.
+    let is_other =
+        |l: &Line| l.cells.iter().any(|c| is_amount(&c.text)) || page_number(&text_of(l)).is_some();
+    if !lines.windows(2).all(close) || lines.len() > 1 && lines.iter().any(is_other) {
         return None;
     }
     let split =
