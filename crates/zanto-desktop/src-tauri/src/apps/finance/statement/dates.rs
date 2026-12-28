@@ -8,6 +8,32 @@ pub(super) fn is_date(s: &str) -> bool {
         .is_some()
 }
 
+/// What stands first in a date of three numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum First {
+    Day,
+    Month,
+    Year,
+}
+
+impl First {
+    pub(super) fn parse(self, s: &str) -> Option<String> {
+        let full = (self == First::Year).then(|| year_first(s)).flatten();
+        parse_date(full.as_deref().unwrap_or(s), self != First::Month)
+    }
+}
+
+/// "26-03-02" as "2026-03-02". `None`: its year can't stand first.
+fn year_first(s: &str) -> Option<String> {
+    let s = s.trim();
+    let is_place = |(i, b): (usize, u8)| match i {
+        2 | 5 => b"-/.".contains(&b) && b == s.as_bytes()[2],
+        8 => !b.is_ascii_digit(),
+        _ => b.is_ascii_digit(),
+    };
+    (s.len() >= 8 && s.bytes().take(9).enumerate().all(is_place)).then(|| format!("20{s}"))
+}
+
 /// A date, or one without a year read as if in 2024 (a leap year, so 29 Feb exists).
 pub(super) fn date_with_year(s: &str, day_first: bool) -> Option<(String, bool)> {
     // "Mon 14 Dec 2026"
@@ -206,26 +232,34 @@ pub(super) struct Reading {
 /// Read all dates one way, or `None` if one of them doesn't fit.
 pub(super) fn read_dates(
     raws: &[Raw],
-    day_first: bool,
+    first: First,
     period: Option<&(String, String)>,
     statement_date: Option<&str>,
     year: Option<i64>,
 ) -> Option<Reading> {
     let read: Vec<(String, bool)> = raws
         .iter()
-        .map(|r| date_with_year(&r.date, day_first))
+        .map(|r| match first {
+            First::Year => Some((parse_date(&year_first(&r.date)?, true)?, true)),
+            _ => date_with_year(&r.date, first == First::Day),
+        })
         .collect::<Option<_>>()?;
     let booked = |dates: &[String], fits: &dyn Fn(&String) -> bool| {
         dates.iter().zip(raws).all(|(d, r)| r.not_booked || fits(d))
     };
     let printed = period;
     let period = printed
-        .and_then(|(a, b)| Some((parse_date(a, day_first)?, parse_date(b, day_first)?)))
-        .filter(|(a, b)| a <= b);
+        .and_then(|(a, b)| Some((a, first.parse(a)?, first.parse(b)?)))
+        // "26-01-01 to 26-01-31" is a month, and not 30 years.
+        .filter(|(text, a, b)| {
+            let is_short = || span(&[a.clone(), b.clone()]) <= 366;
+            a <= b && (year_first(text).is_none() || is_short())
+        })
+        .map(|(_, a, b)| (a, b));
     let end = period
         .as_ref()
         .map(|p| p.1.clone())
-        .or_else(|| parse_date(statement_date?, day_first));
+        .or_else(|| first.parse(statement_date?));
     let has_year = read.iter().all(|(_, full)| *full);
     // shortcut: a statement without years covers less than a year.
     let with_years = |newest: &str, year: i64| -> Option<Vec<String>> {
@@ -281,6 +315,12 @@ pub(super) fn read_dates(
     })
 }
 
+/// Days from the first to the last one.
+fn span(dates: &[String]) -> i64 {
+    let days = || dates.iter().filter_map(|d| date_ordinal(d));
+    days().max().unwrap_or(0) - days().min().unwrap_or(0)
+}
+
 /// The same day a month earlier. Only for comparing: it may not be a real date.
 pub(super) fn month_before(date: &str) -> String {
     match (date[..4].parse::<i64>(), date[5..7].parse::<i64>()) {
@@ -290,26 +330,16 @@ pub(super) fn month_before(date: &str) -> String {
     }
 }
 
-/// Gives each payment its date. True: the day comes before the month.
+/// Gives each payment its date, and says what stands first in it.
 pub(super) fn settle_dates(
     r: &Reader,
     raws: &mut [Raw],
     around: &Surroundings,
     out: &mut Statement,
-) -> Result<bool, Problem> {
+) -> Result<First, Problem> {
     let (table, choices, grid) = (r.table, r.choices, &r.grid);
     let where_is = |line: &Line| r.where_is(line);
     let years = &around.years;
-    // Day or month first, and the year if none is printed.
-    let read_dates = |day_first: bool, year: Option<i64>| -> Option<Reading> {
-        read_dates(
-            raws,
-            day_first,
-            around.period.as_ref(),
-            around.date.as_deref(),
-            year,
-        )
-    };
     // An answer counts only for a year that the file doesn't print itself.
     let year = choices.year.filter(|y| {
         years
@@ -317,43 +347,68 @@ pub(super) fn settle_dates(
             .max()
             .is_none_or(|newest| newest.abs_diff(*y) <= 1)
     });
-    let reading_of = |day_first: bool| {
-        read_dates(day_first, None)
-            .filter(|r| !r.needs_year)
-            .or_else(|| read_dates(day_first, year))
+    // What stands first, and the year if none is printed.
+    let reading_of = |first: First| {
+        let read = |year| {
+            let (period, date) = (around.period.as_ref(), around.date.as_deref());
+            read_dates(raws, first, period, date, year)
+        };
+        read(None).filter(|r| !r.needs_year).or_else(|| read(year))
     };
-    let readings: Vec<(bool, Reading)> = [true, false]
+    let readings: Vec<(First, Reading)> = [First::Day, First::Month, First::Year]
         .into_iter()
-        .filter_map(|d| Some((d, reading_of(d)?)))
+        .filter_map(|first| Some((first, reading_of(first)?)))
         .collect();
-    let mut fitting: Vec<&(bool, Reading)> = readings.iter().filter(|(_, r)| r.in_period).collect();
+    let mut fitting: Vec<&(First, Reading)> =
+        readings.iter().filter(|(_, r)| r.in_period).collect();
     if fitting.is_empty() {
         fitting = readings.iter().collect();
     }
-    let reading = match fitting.as_slice() {
-        [] => {
+    // "26-03-02": only a year in four digits, or a period, shows that the year stands first.
+    if let Some(at) = fitting.iter().position(|(first, _)| *first == First::Year) {
+        let is_near = |(_, reading): &&(First, Reading)| {
+            let year = |d: &String| d[..4].parse::<i64>().unwrap_or(0);
+            let mut days = reading.dates.iter().map(year);
+            days.all(|day| years.iter().any(|y| y.abs_diff(day) <= 1))
+        };
+        if fitting.iter().any(|f| is_near(&f)) {
+            fitting.retain(is_near);
+        } else {
+            // "13/12/26" and "14/12/26" are a day apart, and no year.
+            let own = span(&fitting[at].1.dates);
+            if fitting.iter().any(|f| span(&f.1.dates) < own) {
+                fitting.remove(at);
+            }
+        }
+    }
+    let mut different = fitting.iter().filter(|f| f.1.dates != fitting[0].1.dates);
+    let reading = match (fitting.first(), different.next()) {
+        (None, _) => {
             return problem(
                 "mixed_dates",
                 "The dates in this file mix two styles: day first and month first.",
             )
         }
-        [(_, a), (_, b)] if a.dates != b.dates => choices
-            .day_first
-            .and_then(|d| {
-                fitting
-                    .iter()
-                    .find(|(day_first, _)| *day_first == d)
-                    .copied()
-            })
-            .unwrap_or_else(|| {
+        (Some(only), None) => *only,
+        (Some(first), _) => {
+            let answer = match (choices.year_first, choices.day_first) {
+                (Some(true), _) => Some(First::Year),
+                (_, Some(true)) => Some(First::Day),
+                (_, Some(false)) => Some(First::Month),
+                _ => None,
+            };
+            let found = fitting.iter().find(|(first, _)| Some(*first) == answer);
+            found.copied().unwrap_or_else(|| {
                 out.asks.push("dayFirst");
-                fitting[0]
-            }),
-        _ => fitting[0],
+                *first
+            })
+        }
     };
     if reading.1.needs_year {
-        let without =
-            |r: &&Raw| !r.not_booked && date_with_year(&r.date, reading.0).is_some_and(|d| !d.1);
+        let without = |r: &&Raw| {
+            !r.not_booked
+                && date_with_year(&r.date, reading.0 != First::Month).is_some_and(|d| !d.1)
+        };
         if raws.iter().any(|r| !r.not_booked && !without(&r)) {
             let line = raws.iter().find(without).map_or(0, |r| r.at);
             let line = where_is(grid.lines[line].0);
@@ -385,8 +440,10 @@ pub(super) fn settle_dates(
             }
         }
     }
-    if !matches!(readings.as_slice(), [(_, a), (_, b)] if a.dates == b.dates) {
-        out.used.day_first = Some(reading.0);
+    let is_open = |(_, r): &(First, Reading)| r.dates != reading.1.dates;
+    if readings.len() == 1 || readings.iter().any(is_open) {
+        out.used.day_first = (reading.0 != First::Year).then_some(reading.0 == First::Day);
+        out.used.year_first = (reading.0 == First::Year).then_some(true);
     }
     out.period = reading.1.period.clone();
     for (raw, date) in raws.iter_mut().zip(&reading.1.dates) {

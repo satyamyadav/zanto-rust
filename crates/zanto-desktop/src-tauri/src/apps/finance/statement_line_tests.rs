@@ -1174,3 +1174,49 @@ fn a_payment_that_looked_like_a_total_counts_for_the_direction() {
     let found = told("csv", "bank USD", text, r#"{"totalRows":"import"}"#);
     assert!(found.starts_with("verified"), "{found}");
 }
+
+#[test]
+fn a_date_whose_year_may_stand_first_is_not_guessed() {
+    let file = |above: &str, days: [&str; 2]| {
+        let [a, b] = days;
+        format!("{above}Date,Description,Amount,Balance\n{a},Alpha,-1.00,99.00\n{b},Bravo,-1.00,98.00\n")
+    };
+    let japanese = ["26-01-02", "26-01-03"];
+    let first = |text: &str, choices: &str| {
+        let answers: Choices = serde_json::from_str(choices).unwrap();
+        let s = read(&csv(text), &answers, false, "USD").unwrap();
+        (s.asks.join(","), s.rows.first().map(|r| r.date.clone()))
+    };
+    let is = |day: &str| (String::new(), Some(day.to_string()));
+    let asked = ("dayFirst".to_string(), None);
+    assert_eq!(first(&file("", japanese), "{}"), asked);
+    assert_eq!(
+        first(&file("", japanese), r#"{"yearFirst":true}"#),
+        is("2026-01-02")
+    );
+    assert_eq!(
+        first(&file("", japanese), r#"{"dayFirst":true}"#),
+        is("2002-01-26")
+    );
+    for above in [
+        "Statement period 2026-01-01 to 2026-01-31\n",
+        "Statement period 26-01-01 to 26-01-31\n",
+        "Printed on 2026-02-01\n",
+    ] {
+        assert_eq!(
+            first(&file(above, japanese), "{}"),
+            is("2026-01-02"),
+            "{above}"
+        );
+    }
+    // The usual dates need no new question.
+    assert_eq!(
+        first(&file("", ["13/12/26", "14/12/26"]), "{}"),
+        is("2026-12-13")
+    );
+    let above = "Statement period 01/12/2026 to 31/12/2026\n";
+    assert_eq!(
+        first(&file(above, ["05/12/26", "05/12/26"]), "{}"),
+        is("2026-12-05")
+    );
+}

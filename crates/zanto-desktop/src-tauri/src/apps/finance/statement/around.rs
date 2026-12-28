@@ -86,18 +86,16 @@ fn pages(table: &Table) -> (bool, bool) {
 pub(super) fn settle_balances(
     around: &Surroundings,
     raws: &[Raw],
-    is_day_first: bool,
+    first_of: First,
 ) -> (Option<usize>, Option<usize>) {
     let days = days(raws);
     let day = |text: &str| {
         // A day without a year is in one of the years of the payments.
         let (first, last) = days;
-        let in_year = |of: &str| parse_date(&format!("{text} {}", of.get(..4)?), is_day_first);
+        let in_year = |of: &str| first_of.parse(&format!("{text} {}", of.get(..4)?));
         let own =
             in_year(first).filter(|d| (first.min(last)..=first.max(last)).contains(&d.as_str()));
-        parse_date(text, is_day_first)
-            .or(own)
-            .or_else(|| in_year(last))
+        first_of.parse(text).or(own).or_else(|| in_year(last))
     };
     let lines = around.rows;
     balances::settle(&around.claims, &balances::Around { lines, days }, &day)
@@ -190,9 +188,10 @@ pub(super) fn surroundings(
                 false => in_sentence = in_sentence.or(found),
             }
             years.extend(dates_in(&text).iter().filter_map(|d| {
-                parse_date(d, true).or_else(|| parse_date(d, false))?[..4]
-                    .parse::<i64>()
-                    .ok()
+                let date = parse_date(d, true).or_else(|| parse_date(d, false))?;
+                // The 26 of "26-03-02" can be anything.
+                d.contains(&date[..4])
+                    .then(|| date[..4].parse::<i64>().ok())?
             }));
             statement_date = statement_date.or_else(|| closing_date(&table.lines, i, &text));
         }
@@ -255,8 +254,8 @@ pub(super) fn surroundings(
     }
     // "Transactions from 1 October 2025 to 31 December 2025" on a statement of November 2026 is
     // about something else, and nobody knows which of them.
-    let is_apart = |day_first: bool| {
-        let read = |d: &String| parse_date(d, day_first);
+    let is_apart = |first: First| {
+        let read = |d: &String| first.parse(d);
         let end = period_text.as_ref().and_then(|(_, to)| read(to));
         end.zip(statement_date.as_ref().and_then(read))
             .is_some_and(|(a, b)| {
@@ -264,7 +263,10 @@ pub(super) fn surroundings(
                     > a.as_str().min(b.as_str())
             })
     };
-    if [true, false].into_iter().all(is_apart) {
+    if [First::Day, First::Month, First::Year]
+        .into_iter()
+        .all(is_apart)
+    {
         (period_text, statement_date) = (None, None);
     }
     let (pages_missing, pages_complete) = match table.is_pdf {

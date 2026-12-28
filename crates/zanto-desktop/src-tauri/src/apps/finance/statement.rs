@@ -4,7 +4,9 @@
 //! Amounts are minor units. Balances are always "what the user owns", so a card's
 //! printed balance (money owed) is negated while reading.
 
-use super::money::{decimal_separator, decimals, parse_amount, parse_date, plain_amount};
+use super::money::{
+    date_ordinal, decimal_separator, decimals, parse_amount, parse_date, plain_amount,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -84,6 +86,9 @@ pub(super) struct Choices {
     pub(super) columns: BTreeMap<Field, usize>,
     #[serde(alias = "day_first", skip_serializing_if = "Option::is_none")]
     pub(super) day_first: Option<bool>,
+    /// "26-03-02" is 2 March 2026.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) year_first: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) decimal: Option<char>,
     /// Direction of an amount without a minus sign: `in` or `out`.
@@ -154,6 +159,9 @@ impl Choices {
             } else {
                 known.columns.into_iter().chain(self.columns).collect()
             },
+            year_first: self
+                .year_first
+                .or(known.year_first.filter(|_| self.day_first.is_none())),
             day_first: self.day_first.or(known.day_first),
             decimal: self.decimal.or(known.decimal),
             unsigned_is: self.unsigned_is.or(known.unsigned_is),
@@ -446,8 +454,8 @@ pub(super) fn read(
     let (owners, is_cut) = names::join(&r, &sorted.kinds, &mut sorted.raws);
     let is_name_unsure = is_cut || sorted.is_name_unsure || headings.is_name_unsure;
     let around = surroundings(&r, &sorted.raws, &owners, sorted.first_balance)?;
-    let is_day_first = settle_dates(&r, &mut sorted.raws, &around, &mut out)?;
-    let (start, end) = settle_balances(&around, &sorted.raws, is_day_first);
+    let first_of = settle_dates(&r, &mut sorted.raws, &around, &mut out)?;
+    let (start, end) = settle_balances(&around, &sorted.raws, first_of);
     doubt_outside(&mut sorted.raws, &r.grid, &around.claims, (start, end));
     let claims = &around.claims;
     let value = |i: Option<usize>| i.and_then(|i| claims[i].value);
