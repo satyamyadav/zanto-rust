@@ -591,3 +591,23 @@ async fn a_search_totals_all_matches_and_points_to_the_category() {
         .await;
     assert!(none.contains("category Utilities has 1 payments"), "{none}");
 }
+
+#[tokio::test]
+async fn a_payment_without_an_account_asks_with_the_accounts_to_choose() {
+    let t = setup();
+    save_account(&t.f.0, &t.f.1, json!({ "name": "Card", "type": "credit" }));
+    let args = json!({ "name": "coffee", "amount": 4.5, "direction": "out" });
+    let picked = Answer::Form(json!({ "account": "Card" }));
+    let (out, asked) = t
+        .run_as("add_transaction", args.clone(), vec![picked], false)
+        .await;
+    assert!(out.unwrap().contains("Added: coffee"));
+    let form = format!("{:?}", asked.asked.lock().unwrap());
+    assert!(form.contains("Everyday") && form.contains("Card"), "{form}");
+    let before = t.count();
+    let (out, _) = t
+        .run_as("add_transaction", args, vec![Answer::No], false)
+        .await;
+    assert!(out.unwrap_err().text.contains("Nothing was changed"));
+    assert_eq!(t.count(), before);
+}

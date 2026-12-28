@@ -110,24 +110,48 @@ fn date_or_today(given: &Option<String>) -> Result<String, ToolError> {
     }
 }
 
-pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransaction) -> ToolResult {
-    let (account, currency) = match &a.account {
-        Some(name) => account_named(env, name)?,
-        None => {
-            let mut open = env.read(|c, ws| Ok(load_accounts(c, ws)?))?;
-            open.retain(|a| !a.closed);
-            match open.as_slice() {
-                [one] => (one.id, one.currency.clone()),
-                _ => {
-                    let names: Vec<&str> = open.iter().map(|a| a.name.as_str()).collect();
-                    return Err(error(format!(
-                        "Say which account: {}. {NOTHING}",
-                        names.join(", ")
-                    )));
-                }
-            }
-        }
+/// The named account, or the only one. Otherwise the user chooses in a form: a question in
+/// words would make them type the name.
+async fn pick_account(
+    env: &Env<'_>,
+    turn: &Turn,
+    given: Option<&str>,
+) -> Result<(i64, String), ToolError> {
+    let named = given.map(|name| account_named(env, name));
+    if let Some(Ok(found)) = named {
+        return Ok(found);
+    }
+    let mut open = env.read(|c, ws| Ok(load_accounts(c, ws)?))?;
+    open.retain(|a| !a.closed);
+    match (open.as_slice(), named) {
+        ([one], None) => return Ok((one.id, one.currency.clone())),
+        ([] | [_], Some(Err(unknown))) => return Err(unknown),
+        ([], _) => return Err(error(format!("There is no account yet. {NOTHING}"))),
+        _ => {}
+    }
+    let ask = Ask::Form {
+        title: "Which account?".into(),
+        fields: vec![Field {
+            name: "account".into(),
+            label: "Account".into(),
+            kind: FieldKind::Choice,
+            required: true,
+            options: open.iter().map(|a| a.name.clone()).collect(),
+        }],
+        place: Default::default(),
     };
+    if let Answer::Form(values) = turn.interactor.ask(Some(turn), ask).await {
+        if let Some(a) = open.iter().find(|a| values["account"] == a.name.as_str()) {
+            return Ok((a.id, a.currency.clone()));
+        }
+    }
+    Err(error(format!(
+        "The user didn't choose an account. {NOTHING} Don't ask again."
+    )))
+}
+
+pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransaction) -> ToolResult {
+    let (account, currency) = pick_account(env, turn, a.account.as_deref()).await?;
     let category = a.category.as_deref().map(|c| category_named(env, c));
     let category = category.transpose()?;
     let (amount, shown) = number(&a.amount, &currency)?;

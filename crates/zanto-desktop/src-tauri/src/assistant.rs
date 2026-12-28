@@ -319,7 +319,7 @@ pub struct AddTransaction {
     pub direction: Direction,
     /// Default today
     pub date: Option<String>,
-    /// Needed if there are several
+    /// Only if the user named it: zanto asks them otherwise
     pub account: Option<String>,
     pub category: Option<String>,
     pub note: Option<String>,
