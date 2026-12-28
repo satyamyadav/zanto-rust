@@ -33,6 +33,7 @@ pub fn run() {
             // The window asks `start_state` whether it worked.
             base.start();
             app.manage(base);
+            assistant::connect(app.handle().clone());
             Ok(())
         });
     with_commands(builder)

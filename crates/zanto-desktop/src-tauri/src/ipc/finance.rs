@@ -54,7 +54,7 @@ fn within<T: Send + 'static>(
 }
 
 /// The password is used once and never stored or logged.
-async fn read_file(
+pub(crate) async fn read_file(
     picked: &Picked,
     path: PathBuf,
     password: Option<String>,
