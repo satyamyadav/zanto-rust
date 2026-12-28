@@ -115,7 +115,8 @@ pub(super) const CARD: List = List(
     "minimum payment|minimum amount due|payment due|total dues|total amount due|credit limit|\
      credit card statement|available credit",
 );
-pub(super) const CARD_TITLES: List = List("credit card|card number|card no|card ending");
+pub(super) const CARD_TITLES: List =
+    List("credit card|card number|card no|card ending|new purchases");
 /// What a bank calls its own accounts.
 pub(super) const ACCOUNT_KINDS: List = List("current|saving|checking|deposit|pocket|account|vault");
 /// Printed balances are what is owed.

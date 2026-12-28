@@ -931,6 +931,31 @@ fn a_last_name_above_a_balance_is_not_cut_in_silence() {
 }
 
 #[test]
+fn a_title_that_ends_in_card_is_that_of_a_card() {
+    let text = |title: &str| {
+        format!(
+            "{title}\nPrevious balance,50.00\nDate,Shop,Amount\n2026-08-02,Alpha,10.00\n\
+                 2026-08-10,Bravo,-50.00\nNew balance,10.00\n"
+        )
+    };
+    for title in [
+        "Aoyama Sample Card",
+        "Billing month August\nNew purchases,10.00",
+    ] {
+        let found = told("csv", "bank USD", &text(title), "{}");
+        assert!(found.starts_with("ask accountType"), "{title}: {found}");
+    }
+    for title in [
+        "Sample Bank",
+        "Your debit card",
+        "Debit card purchases,10.00",
+    ] {
+        let found = told("csv", "bank USD", &text(title), "{}");
+        assert!(!found.starts_with("ask accountType"), "{title}: {found}");
+    }
+}
+
+#[test]
 fn a_full_date_in_front_of_a_name_is_not_replaced_by_that_of_the_line_above() {
     let row = |y: f64, a, b, amount| [(30.0, y, a), (230.0, y, b), (500.0, y, amount)];
     let mut first = vec![(30.0, 20.0, "Old balance $100.00")];

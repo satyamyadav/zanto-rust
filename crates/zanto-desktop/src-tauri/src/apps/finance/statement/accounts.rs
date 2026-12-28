@@ -161,7 +161,10 @@ pub(super) fn words_around<'a>(
     let thanks =
         |n: &str| n.to_lowercase().contains("payment") && n.to_lowercase().contains("thank you");
     let has_limit = any(CARD);
-    let card = has_limit || text.iter().any(is_card) || names.into_iter().any(thanks);
+    // "Aoyama Sample Card", as the first line of the file.
+    let first = text.first().map(|(_, t)| t.trim()).unwrap_or_default();
+    let is_title = first.ends_with(" card") && !first.contains("debit");
+    let card = has_limit || is_title || text.iter().any(is_card) || names.into_iter().any(thanks);
     Words {
         owed: has_limit || any(OWED),
         card,
