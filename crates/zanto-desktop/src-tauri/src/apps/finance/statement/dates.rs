@@ -100,6 +100,10 @@ pub(super) fn dates_in(text: &str) -> Vec<String> {
 /// Two dates with nothing but "to" between them: the period of a statement. "Earn 5% from 1
 /// December to 31 December" is none.
 pub(super) fn period_in(text: &str) -> Option<(String, String)> {
+    // "December 9, 2025 - January 8, 2026 Account number: 0000009999 ORSON BLYTHE"
+    let label = text.to_lowercase().find(" account n");
+    let before = label.and_then(|at| text.get(..at));
+    let text = before.filter(|b| dates_in(b).len() == 2).unwrap_or(text);
     let mut dates = dates_in(text);
     let mut with_year = None;
     if let [to] = dates.as_slice() {
@@ -181,7 +185,8 @@ pub(super) fn day_before(text: &str, to: &str) -> Option<(String, String)> {
 
 /// The date of the statement itself, after or below its label. Not one from a sentence.
 pub(super) fn closing_date(lines: &[Line], i: usize, text: &str) -> Option<String> {
-    const LABELS: [&str; 10] = [
+    const LABELS: [&str; 11] = [
+        "statement balance as of",
         "statement date",
         "date of statement",
         "statement closing date",
@@ -363,6 +368,9 @@ pub(super) fn settle_dates(
         readings.iter().filter(|(_, r)| r.in_period).collect();
     if fitting.is_empty() {
         fitting = readings.iter().collect();
+    }
+    if fitting.iter().any(|(_, r)| !r.needs_year) {
+        fitting.retain(|(_, r)| !r.needs_year);
     }
     // "26-03-02": only a year in four digits, or a period, shows that the year stands first.
     if let Some(at) = fitting.iter().position(|(first, _)| *first == First::Year) {

@@ -544,12 +544,6 @@ const OTHERWISE: &[(&str, &str, &str, &str)] = &[
         "{\"unsignedIs\":\"out\"}",
     ),
     (
-        "blind3/p22-card-two-columns.pdf",
-        "two payments on a line: more questions, then it is held",
-        "outcome: found ask:date_order,year,direction",
-        "",
-    ),
-    (
         "blind3/p23-categories-repeat-payments.pdf",
         "a second table is never left out without a question",
         "outcome: found ask:total_row,direction",

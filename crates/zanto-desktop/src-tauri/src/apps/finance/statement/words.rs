@@ -75,7 +75,7 @@ pub(super) const SUMS: List = List(
 /// Payments that didn't happen, or not yet.
 pub(super) const NOT_BOOKED: List = List(
     "pending|scheduled|upcoming|on hold|in progress|not posted|processing|authorised|\
-     authorized",
+     authorized|umsatz vorgemerkt|vorgemerkt",
 );
 /// Never paid.
 pub(super) const CANCELLED: List = List(
@@ -87,7 +87,7 @@ pub(super) const TAKEN_BACK: List =
     List("reversed|refunded|partially refunded|returned|charged back|chargeback|disputed");
 pub(super) const BOOKED: List = List(
     "booked|posted|completed|complete|settled|cleared|success|successful|processed|executed|\
-     paid|done|ok",
+     paid|done|ok|umsatz gebucht|gebucht",
 );
 /// Words for an amount that is no payment and no balance.
 pub(super) const NO_PAYMENT: List = List(
@@ -146,7 +146,7 @@ pub(super) const OUT_HEADINGS: List = List(
      purchase|money out|paid out",
 );
 pub(super) const LATER_HEADINGS: List = List(
-    "pending|upcoming|scheduled|pending transactions|pending payments|pending purchases|pending charges|\
+    "pending|reverted|upcoming|scheduled|pending transactions|pending payments|pending purchases|pending charges|\
      pending authorisations|pending authorizations|upcoming payments|upcoming transactions|\
      scheduled payments|scheduled transactions|future payments|future instalments|\
      upcoming instalments|transactions not yet posted",
@@ -163,7 +163,7 @@ pub(super) const DAILY_HEADINGS: List = List(
 );
 /// Booked payments follow: any section before ends here.
 pub(super) const BOOKED_HEADINGS: List = List(
-    "posted transactions|posted|completed transactions|completed|transactions|\
+    "posted transactions|account transactions|posted|completed transactions|completed|transactions|\
      booked transactions|cleared transactions|recent transactions|account activity|\
      transaction history|transaction details|your transactions",
 );

@@ -32,6 +32,13 @@ pub(super) fn settle_signs(
             .map_or("held", |(_, rows)| status(&rows))
     };
     let fits = |raws: &[Raw], opening, closing| status(raws, opening, closing) == "verified";
+    // "34.00 DR" in the column for money out is no refund.
+    for raw in raws.iter_mut().filter(|r| r.value < 0) {
+        let own = mark(r.get(&raw.row.cells, raw.column));
+        if raw.column != Amount && own.is_some() && own == raw.row.direction {
+            raw.value = -raw.value;
+        }
+    }
     for (column, usual, back) in [(Debit, "out", "in"), (Credit, "in", "out")] {
         let count = |minus: bool| {
             let same = raws.iter().filter(|r| r.column == column && !r.is_total);
@@ -50,7 +57,22 @@ pub(super) fn settle_signs(
         };
         // A payment that came back, or a bank that prints money out with a minus.
         set(raws, true);
-        if !fits(raws, out.opening, out.closing) {
+        if fits(raws, out.opening, out.closing) {
+            // Above the first balance, a minus can be both.
+            let mut same = raws.clone();
+            for raw in same.iter_mut().filter(|r| r.column == column) {
+                raw.row.direction = Some(usual);
+            }
+            if fits(&same, out.opening, out.closing) {
+                let is_it = |r: &&Raw| r.column == column && r.value < 0;
+                let line = raws.iter().find(is_it).map_or(0, |r| r.at);
+                out.is_doubtful = true;
+                out.notes.push(format!(
+                    "The file doesn't show if a minus is money in or out: \"{}\".",
+                    text_of(grid.lines[line].0)
+                ));
+            }
+        } else {
             set(raws, false);
             if !fits(raws, out.opening, out.closing) {
                 if minus >= plain {
@@ -82,8 +104,13 @@ pub(super) fn settle_signs(
         raws.iter().map(|r| r.row.description.as_str()),
     );
     let is_marked = |p: Option<Printed>| p.is_some_and(|p| p.1.is_some());
+    // A bank that prints what is owed with a minus has only those. Then nobody knows.
+    let own = raws.iter().filter_map(|r| r.row.balance).map(|b| -b);
+    let ends = [opening, closing].into_iter().flatten().map(|p| p.0);
+    let mut balances = own.chain(ends).filter(|b| *b != 0).peekable();
+    let is_plus = balances.peek().is_none() || balances.any(|b| b > 0);
     let is_owed = !is_card
-        || words.owed
+        || words.owed && is_plus
         || raws.iter().any(|r| r.balance_marked)
         || is_marked(opening)
         || is_marked(closing);
@@ -107,9 +134,9 @@ pub(super) fn settle_signs(
                 out.closing = out.closing.map(|b| -b);
             }
         };
-        let is_said = choices.unsigned_is.is_some() && !is_owed
-            // "CR" on some of them says what the others are.
-            || raws.iter().any(|r| r.row.direction.is_some());
+        // "CR" on some of them says what the others are.
+        let is_marked = raws.iter().any(|r| r.row.direction.is_some());
+        let is_said = !is_owed && (choices.unsigned_is.is_some() || is_marked);
         let owed = status(raws, out.opening, out.closing);
         if is_said && owed != "verified" {
             flip(raws, out);

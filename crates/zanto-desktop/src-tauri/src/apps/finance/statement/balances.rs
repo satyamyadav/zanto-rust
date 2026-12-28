@@ -328,9 +328,19 @@ pub(super) fn settle(
         false => with(Role::Carried).rfind(below),
     }
     .or_else(|| only(Role::Carried));
+    // "01/09 Balance carried forward" above all payments is from the statement before.
+    let is_before = |i: &usize| {
+        let day = claims[*i].date.as_deref().and_then(day);
+        (turned && below(i) || !turned && above(i)) && day.is_some_and(|d| d.as_str() <= oldest)
+    };
+    let (before, carried) = match carried {
+        Some(i) if is_before(&i) => (Some(i), None),
+        found => (None, found),
+    };
     let start = with(Role::Start)
         .find(readable)
         .or(brought)
+        .or(before)
         .or_else(|| dated(true));
     let end = with(Role::End)
         .rfind(readable)

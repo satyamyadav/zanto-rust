@@ -2,6 +2,7 @@
 //! much as its header.
 
 use super::{cell, header_field, is_amount, is_date, mark, only_mark, Field, Line, Raw};
+use super::{BOOKED, NOT_BOOKED};
 use std::collections::BTreeMap;
 
 /// A cell that says only in or out: "CR", "D", "+".
@@ -38,6 +39,16 @@ pub(super) fn settle(
             .filter(|c| !c.is_empty())
     };
     let all = |i: usize, is: &dyn Fn(&str) -> bool| column(i).next().is_some() && column(i).all(is);
+
+    // "Info", with "Umsatz vorgemerkt" beside a payment that isn't booked yet.
+    let is_status = |c: &str| NOT_BOOKED.has(&c.to_lowercase()) || BOOKED.has(&c.to_lowercase());
+    let status = (0..columns.len()).find(|i| {
+        let is_free = !fields.values().any(|f| f == i);
+        is_free && all(*i, &is_status) && column(*i).any(|c| NOT_BOOKED.has(&c.to_lowercase()))
+    });
+    if let Some(i) = status {
+        fields.entry(Status).or_insert(i);
+    }
 
     // "Debit/Credit" can hold the amount itself.
     if let Some(&at) = fields.get(&Mark) {
@@ -115,6 +126,22 @@ pub(super) fn settle(
             fields.remove(&Amount);
         }
     }
+}
+
+/// The direction that a column behind the balance says, if it says the same in each line. It can
+/// be about the balance as well.
+pub(super) fn open_mark(
+    fields: &BTreeMap<Field, usize>,
+    lines: &[(&Line, Vec<String>)],
+) -> Option<&'static str> {
+    let at = fields.get(&Field::Mark)?;
+    if fields.get(&Field::Balance)? + 1 != *at {
+        return None;
+    }
+    let marks = lines.iter().map(|(_, cells)| cell(cells, Some(at)));
+    let mut marks = marks.filter(|c| !c.is_empty()).map(only_mark);
+    let first = marks.next()??;
+    marks.all(|m| m == Some(first)).then_some(first)
 }
 
 /// Words of a header whose numbers are no money of this account.

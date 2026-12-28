@@ -550,8 +550,9 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
         // "ground rent 1,140.00 agreed", in the column for names and nothing beside it.
         let is_text = grid.at.binary_search(&i).is_ok_and(|n| {
             let last = r.get(&grid.lines[n].1, Description);
+            let is_known = told.ends_proven && line.cells.len() == 1;
             matches!(told.sorted.kinds[n], Kind::Text)
-                && !last.split_whitespace().last().is_some_and(is_amount)
+                && (is_known || !last.split_whitespace().last().is_some_and(is_amount))
         });
         // An amount and a balance beside each other are no words of a name.
         let has_money = |c: &&Cell| !numbers(r, &c.text).is_empty();
@@ -575,6 +576,13 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
             *value == Some(0) || is_no_payment(r, i, label, told.headings)
         };
         out[i] = Some(match unreadable(i) {
+            // "Pending" above the first table that zanto knows.
+            _ if section == Some(Section::NotBooked)
+                && !own.is_empty()
+                && grid.at.binary_search(&i).is_err() =>
+            {
+                Outcome::Later
+            }
             Some(why) if !is_value(i) && (dated || !own.iter().all(is_excused)) => {
                 Outcome::Unread { why, dated: true }
             }

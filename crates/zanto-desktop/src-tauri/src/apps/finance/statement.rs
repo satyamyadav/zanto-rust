@@ -369,6 +369,13 @@ pub(super) fn read(
         }
     }
     let choices = &choices;
+    // "DR" in each line, behind the balance: money out, or the balance is overdrawn.
+    let open_mark = columns::open_mark(&fields, &grid.lines);
+    let is_other = |own| choices.unsigned_is.as_deref().is_some_and(|is| is != own);
+    if open_mark.is_some_and(is_other) {
+        let mark = fields.remove(&Mark);
+        fields.extend(mark.map(|i| (BalanceMark, i)));
+    }
     if table.is_pdf {
         join_dates(&mut grid.lines, &fields);
     }
@@ -542,6 +549,12 @@ pub(super) fn read(
     };
     out.used.unsigned_is = side.or(out.used.unsigned_is);
     let found = check_rows(out.opening, out.closing, &rows);
+    if open_mark.is_some() && choices.unsigned_is.is_none() && found.status == "verified" {
+        out.unsigned_row = rows.first().cloned();
+        out.used.unsigned_is = open_mark.map(String::from);
+        out.asks.push("unsignedIs");
+        return Ok(out);
+    }
     if let Some(line) = unsure_direction.filter(|_| found.status != "verified") {
         return unclear_direction(&line);
     }
@@ -590,6 +603,10 @@ pub(super) fn read(
             unread.push((line, why, *dated));
         }
     }
+    let later = (0..lines.len()).filter(|i| lines[*i] == Outcome::Later);
+    out.pending += later
+        .filter(|i| r.grid.at.binary_search(i).is_err())
+        .count();
     out.is_doubtful |= !unread.is_empty();
     let again = lines.iter().filter(|l| **l == Outcome::Repeats).count();
     if again > 0 {
@@ -640,11 +657,16 @@ pub(super) fn read(
             some_of(unread.iter().map(|(line, ..)| text_of(line)))
         ));
     }
+    // On the first day of the period it is that of the whole statement.
+    let day = start.and_then(|i| first_of.parse(claims[i].date.as_deref()?));
+    let from = around.period.as_ref().and_then(|p| first_of.parse(&p.0));
+    let is_first_day = day.is_some() && day == from;
     if around.pages_missing || {
         let is = |i: Option<usize>, role| i.is_some_and(|i| claims[i].role == role);
         table.is_pdf
             && !around.pages_complete
-            && (is(start, Role::Brought) || is(end, Role::Carried))
+            && ((is(start, Role::Brought) || is(start, Role::Carried)) && !is_first_day
+                || is(end, Role::Carried))
     } {
         out.is_doubtful = true;
         out.notes.push(PAGES_MISSING.to_string());
@@ -858,6 +880,17 @@ fn ask_direction(r: &Reader, kept: &[&Raw], out: &mut Statement) {
     let asked = oldest.filter(|_| is_hidden);
     let asked = asked.or(plain.max_by_key(|r| r.value));
     out.unsigned_row = asked.map(|r| r.row.clone());
+    // Only a suggestion.
+    let name = asked.map_or(String::new(), |r| r.row.description.to_lowercase());
+    let says = |list: List| list.is_in(&name);
+    out.used.unsigned_is = match (
+        says(List("payment received|thank you")),
+        says(List("purchase")),
+    ) {
+        (true, false) => Some("in".to_string()),
+        (false, true) => Some("out".to_string()),
+        _ => None,
+    };
     for raw in kept
         .iter()
         .filter(|r| r.row.direction.is_none() && r.unclear_type)

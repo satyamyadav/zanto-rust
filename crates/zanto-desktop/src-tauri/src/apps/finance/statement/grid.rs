@@ -329,6 +329,22 @@ pub(super) fn settle_spans(
     Ok(())
 }
 
+/// "Date  Check  Amount  Date  Check  Amount"
+fn side_by_side(table: &Table, header: &Line) -> Result<(), Problem> {
+    let twice = |field: Field| {
+        let own = header.cells.iter().map(|c| c.text.as_str());
+        let mut own = own.filter(|t| header_field(t) == Some(field));
+        own.next().is_some_and(|first| own.any(|t| t == first))
+    };
+    if !table.is_pdf || !twice(Date) || !twice(Amount) {
+        return Ok(());
+    }
+    problem(
+        "side_by_side",
+        format!("Page {} prints payments beside each other, and zanto can't read that yet. Try the CSV or Excel file.", header.page),
+    )
+}
+
 pub(super) fn grid<'a>(
     table: &'a Table,
     chosen: &BTreeMap<Field, usize>,
@@ -354,6 +370,7 @@ pub(super) fn grid<'a>(
 
     let (start, columns, found, fingerprint, first_spans) = match &header {
         Some((i, n, line, fields)) => {
+            side_by_side(table, line)?;
             let columns: Vec<String> = line.cells.iter().map(|c| c.text.clone()).collect();
             let fingerprint = format!("{kind}|{}", columns.join("|").to_lowercase());
             (i + n, columns, fields.clone(), fingerprint, spans(line))
@@ -450,6 +467,7 @@ pub(super) fn grid<'a>(
                 i += 1;
                 continue;
             };
+            side_by_side(table, &line)?;
             is_header[i..i + height].fill(true);
             let is_same = same_header(&line, first);
             let to = if is_same {

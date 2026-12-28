@@ -1439,3 +1439,121 @@ fn a_missing_page_is_noticed_however_its_number_is_written() {
     let s = read(&drawn(&table), &Choices::default(), false, "USD").unwrap();
     assert_eq!(s.rows[0].description, "Alpha Boiler 1 of 2");
 }
+
+/// If both directions fit and nothing printed decides, the user does.
+#[test]
+fn a_direction_that_only_the_user_knows_is_asked_for() {
+    let card = "Previous balance      -150.00\nNew balance           -97.45\nMinimum payment       25.00\nDate          Description               Amount\n2026-12-02    Ski rental                -85.00\n2026-12-10    Payment received          150.00\n2026-12-15    Comics                    -12.45\n";
+    let odd = "Previous balance,150.00\nPurchases,97.45\nNew balance,97.45\nDate,Description,Amount\n2026-12-02,Ski rental,85.00 CR\n2026-12-10,Payment,-150.00\n2026-12-15,Comics,12.45\n";
+    let behind = "Date,Description,Amount,Balance,Type\n2026-12-01,Alpha,10.00,90.00,DR\n2026-12-02,Bravo,10.00,80.00,DR\n2026-12-03,Charlie,5.00,75.00,DR\n";
+    all_are(&[
+        (
+            "debt as minus",
+            "pdf",
+            "card USD",
+            card,
+            "ask unsignedIs",
+            "",
+        ),
+        ("one odd mark", "csv", "card USD", odd, "held", ""),
+        (
+            "DR behind the balance",
+            "csv",
+            "bank USD",
+            behind,
+            "ask unsignedIs",
+            "",
+        ),
+        (
+            "two marks",
+            "csv",
+            "bank USD",
+            &behind.replace("5.00,75.00,DR", "5.00,85.00,CR"),
+            "verified -10.00 -10.00 +5.00",
+            "",
+        ),
+        (
+            "DR in the column for it",
+            "csv",
+            "bank USD",
+            &CSV.replace("10.00,,990.00", "10.00 DR,,990.00"),
+            "verified -10.00 -10.00",
+            "",
+        ),
+        (
+            "a minus above the first balance",
+            "csv",
+            "bank USD",
+            &CSV.replace("10.00,,990.00", "10.00-,,990.00"),
+            "unverified",
+            "if a minus is money in or out",
+        ),
+    ]);
+    let answer = |text: &str, side: &str| {
+        told(
+            "csv",
+            "bank USD",
+            text,
+            &format!("{{\"unsignedIs\":\"{side}\"}}"),
+        )
+    };
+    assert!(answer(behind, "out").starts_with("verified -10.00 -10.00 -5.00"));
+    assert!(answer(behind, "in").starts_with("verified +10.00 +10.00 +5.00"));
+    let card = |side: &str| {
+        told(
+            "pdf",
+            "card USD",
+            card,
+            &format!("{{\"unsignedIs\":\"{side}\"}}"),
+        )
+    };
+    assert!(
+        card("in").starts_with("verified -85.00 +150.00 -12.45"),
+        "{}",
+        card("in")
+    );
+}
+
+#[test]
+fn the_booked_balance_is_the_balance() {
+    let file = |columns: &str, swap: bool| {
+        let row = |name: &str, amount: &str, booked: &str, free: &str| match swap {
+            true => format!("2026-12-01,{name},{amount},{free},{booked}\n"),
+            false => format!("2026-12-01,{name},{amount},{booked},{free}\n"),
+        };
+        let rows = row("Alpha", "-20.00", "480.00", "1480.00")
+            + &row("Bravo", "-45.00", "435.00", "1435.00");
+        format!("Date,Description,Amount,{columns}\n{rows}")
+    };
+    for (columns, swap) in [
+        ("Ledger Balance,Available Balance", false),
+        ("Available Balance,Ledger Balance", true),
+        ("Booked balance,Available balance", false),
+    ] {
+        let s = read(
+            &csv(&file(columns, swap)),
+            &Choices::default(),
+            false,
+            "USD",
+        )
+        .unwrap();
+        assert_eq!(s.rows[0].balance, Some(48000), "{columns}");
+    }
+}
+
+#[test]
+fn what_a_file_prints_needs_no_question() {
+    let dated = "Date          Description               Amount\n12/15         Alpha                     -10.00\n01/02         Bravo                     -10.00\n";
+    let pending = "Opening balance   100.00\nClosing balance   90.00\nPending from 1 December 2026 to 31 December 2026\nStart         What                      Sum\n2026-12-30    Hotel                     50.00\nAccount transactions from 1 December 2026 to 31 December 2026\nDate          Description               Amount    Balance\n2026-12-01    Alpha                     -10.00    90.00\n";
+    let table = "Date          Description               Debit    Credit    Balance\n";
+    let checks = "Date          Check       Amount    Date          Check       Amount\n2026-12-01    101         -10.00    2026-12-03    103         -30.00\n";
+    all_are(&[
+        ("a period and an account", "pdf", "bank USD", &format!("December 9, 2025 - January 8, 2026 Account number: 00099 ORSON\n{dated}"), "unverified -10.00 -10.00", ""),
+        ("a day of the balance", "pdf", "bank USD", &format!("Statement Balance as of 01/20/2026\n{dated}"), "unverified -10.00 -10.00", ""),
+        ("pending from … to …", "pdf", "bank USD", pending, "verified -10.00", ""),
+        ("carried forward on the first day", "pdf", "bank USD", &format!("Period: 2026-12-01 - 2026-12-31\n{table}2026-12-01    Balance carried forward                      1000.00\n2026-12-01    Alpha                     10.00              990.00\n"), "verified -10.00", ""),
+        ("carried forward on another day", "pdf", "bank USD", &format!("Period: 2026-11-01 - 2026-12-31\n{table}2026-12-01    Balance carried forward                      1000.00\n2026-12-01    Alpha                     10.00              990.00\n"), "unverified -10.00", "Pages"),
+        ("beside each other", "pdf", "bank USD", checks, "side_by_side", "beside each other"),
+        ("a column with statuses", "csv", "bank USD", "Date,Partner Name,Amount,Info\n2026-12-01,Alpha,-10.00,Umsatz gebucht\n2026-12-02,Bravo,-20.00,Umsatz vorgemerkt\n", "unverified -10.00, 1 pending", ""),
+    ]);
+}

@@ -49,7 +49,7 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
             "date" | "dt" => Date,
             "description" | "desc" | "details" | "detail" | "narration" | "narrative"
             | "particulars" | "merchant" | "payee" | "remarks" | "memo" | "name"
-            | "counterparty" | "beneficiary" | "text" | "shop" | "store" => Description,
+            | "counterparty" | "partner" | "beneficiary" | "text" | "shop" | "store" => Description,
             "reference" | "ref" | "cheque" | "chq" | "check" | "instrument" => Reference,
             "category" => Category,
             "debit" | "debits" | "withdrawal" | "withdrawals" | "dr" | "subtractions"
@@ -74,7 +74,11 @@ pub(super) fn header_field(cell: &str) -> Option<Field> {
             | "and" | "payment" | "type" | "rs" | "billing" | "billed" | "ending" | "daily" => {
                 continue
             }
-            "new" | "account" if lower.contains("bal") => continue,
+            "new" | "account" | "ledger" | "book" | "booked" | "cleared"
+                if lower.contains("bal") =>
+            {
+                continue
+            }
             // The same again in Arabic or Hindi.
             w if w.chars().all(|c| !c.is_ascii()) => continue,
             // A currency code, like "Debit (AED)".

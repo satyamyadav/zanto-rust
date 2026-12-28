@@ -41,6 +41,11 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
     let text = text
         .split_once(" (")
         .map_or(text.as_str(), |(title, _)| title);
+    // "Pending from 1 April 2026 to 30 April 2026"
+    let text = match text.split_once(" from ") {
+        Some((title, rest)) if period_in(rest).is_some() => title,
+        _ => text,
+    };
     let text = text
         .trim_end_matches(|c: char| !c.is_alphabetic())
         .trim_start();
