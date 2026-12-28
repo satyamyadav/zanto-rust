@@ -614,7 +614,9 @@ fn a_backup_without_data_to_save_is_an_error() {
 fn with_more_files() -> (Home, Base) {
     let (home, base) = Home::with_data();
     fs::create_dir(home.path("artifacts")).unwrap();
+    fs::create_dir(home.path("changed-files")).unwrap();
     for name in [
+        "changed-files/2026-12-01-090000-plan.txt",
         "before-update-2026-12-01-090000.db",
         "zanto-damaged-2026-12-01-090000.db",
         "zanto-damaged-2026-12-01-090000.db-wal",

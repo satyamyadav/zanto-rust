@@ -12,10 +12,12 @@ use zanto_core::ask::{Answer, Ask, Field, FieldKind, Interactor};
 use zanto_core::chat::{Cancel, Turn};
 use zanto_core::permissions::Access;
 
+type SendEvent = Box<dyn Fn(&str, Value) + Send + Sync>;
+
 /// One queue for the whole program: `Arc<Questions>` in the state of the app.
 pub struct Questions {
     /// Sends an event to the window.
-    send: Box<dyn Fn(&str, Value) + Send + Sync>,
+    send: SendEvent,
     queue: Mutex<Queue>,
 }
 

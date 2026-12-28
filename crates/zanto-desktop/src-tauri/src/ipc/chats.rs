@@ -30,7 +30,7 @@ use zanto_core::models::{
 use zanto_core::permissions::PermissionGuard;
 use zanto_core::settings::Settings;
 use zanto_core::store::{Row, Store, StoreError};
-use zanto_core::tools::{ToolSet, ToolSource};
+use zanto_core::tools::{outside, ToolSet, ToolSource};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -280,7 +280,7 @@ async fn answer<R: Runtime>(
     let tools = ToolSet::for_chat(guard(&base), &info, vec![tools], finance::is_statement);
     input.skill = skill(&settings, chosen.as_deref());
     let context = load_context(&settings.context_folders);
-    input.context = (!context.is_empty()).then_some(context);
+    input.context = (!context.is_empty()).then(|| outside::wrap("context files", &context));
     let name = model.model.clone();
     let mut with = Model::new(
         client.as_ref(),
@@ -317,9 +317,9 @@ pub async fn send_message<R: Runtime>(
         .iter()
         .filter_map(|a| a.path.clone().map(PathBuf::from))
         .collect();
-    // Only files that the user picked or dropped.
+    // Only files that the user picked or dropped for the assistant, not those for the import.
     for path in &paths {
-        picked.check(path)?;
+        picked.check_attached(path)?;
     }
     let chat_id = match chat_id {
         Some(id) => id,

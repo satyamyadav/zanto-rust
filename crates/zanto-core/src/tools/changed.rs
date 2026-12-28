@@ -6,7 +6,7 @@ use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const FOLDER: &str = "changed-files";
+pub const FOLDER: &str = "changed-files";
 const LIST: &str = "list.json";
 const KEPT: usize = 50;
 

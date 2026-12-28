@@ -10,7 +10,6 @@ mod run_command;
 pub mod shapes;
 mod web;
 
-use crate::ask::{Answer, Ask};
 use crate::chat::{ChatFlags, NextStep, Turn};
 use crate::models::{GenaiTool, ModelInfo};
 use crate::permissions::PermissionGuard;
@@ -223,30 +222,6 @@ async fn blocking<T: Send + 'static>(
             Ok(Err(_)) => Err(ToolError::new("the file could not be read")),
             Err(_) => Err(ToolError::new("this took too long")),
         },
-    }
-}
-
-/// Ask before a change that isn't about a file. `question` says what would happen, from the
-/// data as it is now. If that is no longer the same after the yes, the user is asked again:
-/// a yes is only for what was shown.
-pub async fn confirm(
-    turn: &Turn,
-    question: impl Fn() -> Result<Ask, ToolError>,
-) -> Result<(), ToolError> {
-    let mut shown = question()?;
-    loop {
-        let answer = turn.interactor.ask(Some(turn), shown.clone()).await;
-        if turn.cancel.stopped() {
-            return Err(ToolError::new(STOPPED));
-        }
-        if answer != Answer::Yes {
-            return Err(ToolError::new("the user said no"));
-        }
-        let now = question()?;
-        if now == shown {
-            return Ok(());
-        }
-        shown = now;
     }
 }
 
@@ -525,45 +500,6 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(asked.count(), 0);
-    }
-
-    /// Only what the user was shown is done: a yes to old data asks again.
-    #[tokio::test]
-    async fn a_yes_counts_only_while_the_data_is_the_same() {
-        use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
-        /// Someone else changes the amount while the first question is open.
-        struct Edited(Arc<AtomicU32>, Arc<Script>);
-        #[async_trait]
-        impl crate::ask::Interactor for Edited {
-            async fn ask(&self, turn: Option<&Turn>, ask: Ask) -> Answer {
-                self.0.store(900, SeqCst);
-                self.1.ask(turn, ask).await
-            }
-        }
-        for (answers, good, questions) in [
-            (vec![Answer::No], false, 1),
-            (vec![Answer::Once], false, 1),
-            (vec![Answer::Yes, Answer::No], false, 2),
-            (vec![Answer::Yes, Answer::Yes], true, 2),
-        ] {
-            let amount = Arc::new(AtomicU32::new(5));
-            let asked = Script::new(answers);
-            let turn = turn("1", Arc::new(Edited(amount.clone(), asked.clone())));
-            let question = || {
-                Ok(Ask::Confirm {
-                    text: format!("Delete Tea, {}?", amount.load(SeqCst)),
-                    yes: "Delete".into(),
-                    no: "Keep".into(),
-                })
-            };
-            assert_eq!(confirm(&turn, question).await.is_ok(), good);
-            assert_eq!(asked.count(), questions);
-        }
-        // Gone in the meantime.
-        let asked = Script::new([Answer::Yes]);
-        let gone = || Err(ToolError::new("it was deleted"));
-        assert!(confirm(&turn("1", asked.clone()), gone).await.is_err());
         assert_eq!(asked.count(), 0);
     }
 

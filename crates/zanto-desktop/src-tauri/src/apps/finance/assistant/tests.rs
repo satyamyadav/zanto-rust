@@ -301,7 +301,9 @@ async fn import_needs_a_picked_file_and_asks() {
         .err("import_statement", args.clone())
         .await
         .contains("picked"));
-    t.picked.add(vec![file.clone()]).unwrap();
+    t.picked
+        .add(vec![file.clone()], crate::ipc::files::Purpose::Attach)
+        .unwrap();
     let (out, asked) = t
         .run_as("import_statement", args.clone(), vec![Answer::No], false)
         .await;

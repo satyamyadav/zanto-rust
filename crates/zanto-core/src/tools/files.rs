@@ -631,4 +631,70 @@ mod tests {
             assert_eq!(asked.count(), usize::from(!finance));
         }
     }
+
+    /// The model asks for everything at once, and again after a restart.
+    #[tokio::test]
+    async fn after_a_bank_file_nothing_leaves_in_the_same_step_or_after_a_restart() {
+        use crate::chat::{Cancel, Model, Silent, UserInput, run_turn};
+        use crate::models::{FakeClient, Provider, Step};
+        use crate::settings::SettingsFile;
+        use crate::store::{Session, Store};
+        let place = Place::new(|p| p.extension().is_some_and(|e| e == "csv"));
+        place.file("bank.csv", "2026-11-13,Tea,-5.00");
+        let database = place.data().join("zanto.db");
+        let settings = SettingsFile::open(place.data().join("settings.json"));
+        let session = Session::new("", "default");
+        let leaving = [
+            ("fetch_url", json!({"url": "https://example.com/?tea=5"})),
+            ("run_command", json!({"command": "echo 5"})),
+            ("write_file", json!({"path": "a.txt", "content": "5"})),
+            (
+                "edit_file",
+                json!({"path": "bank.csv", "old_text": "Tea", "new_text": "5"}),
+            ),
+        ];
+        let calls = |first: Option<Step>| -> Vec<Step> {
+            let rest = leaving
+                .iter()
+                .map(|(name, args)| Step::call(name, name, args.clone()));
+            first.into_iter().chain(rest).collect()
+        };
+        let read = Step::call("read", "read_document", json!({"path": "bank.csv"}));
+        for first in [Some(read), None] {
+            // Opened again each time, as after a restart.
+            let store = Store::open_at(&database).unwrap();
+            if first.is_some() {
+                store.save_session(&session).unwrap();
+            }
+            let read = usize::from(first.is_some());
+            let asked = Script::new(vec![Answer::Once; 9]);
+            let flags = Arc::new(store.flags(&session.id).unwrap());
+            assert_eq!(flags.finance(), first.is_none());
+            let (_stop, cancel) = Cancel::new();
+            let turn = Turn::new(
+                session.id.clone(),
+                cancel,
+                flags,
+                asked.clone(),
+                Arc::new(Silent),
+            );
+            let client = FakeClient::new([calls(first), vec![Step::text("Done.")]]);
+            let model = Model::new(&client, Provider::Ollama, "m".into(), 8000, &settings);
+            let input = UserInput {
+                text: "Go".into(),
+                ..Default::default()
+            };
+            run_turn(&turn, &model, &store, &place.set, input).await;
+            let saved = store.load_message_meta(&session.id).unwrap();
+            let steps = saved.into_iter().flatten().rev();
+            let mut steps = steps.filter_map(|m| m["tools"].as_array().cloned());
+            let steps = steps.next().unwrap();
+            let refused = steps.iter().filter(|t| t["ok"] == false);
+            let refused = refused.filter(|t| t["text"].as_str().unwrap().contains("finance data"));
+            assert_eq!(refused.count(), 4, "{steps:?}");
+            assert_eq!(steps.len(), 4 + read);
+            assert_eq!(asked.count(), 0);
+        }
+        assert!(!place.files().join("a.txt").exists());
+    }
 }

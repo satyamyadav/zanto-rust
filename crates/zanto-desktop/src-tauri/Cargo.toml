@@ -27,8 +27,7 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["sync", "time", "macros"] }
 futures-util = "0.3"
 schemars = "1"
-# Questions to the user: waiting for an answer or Stop, and their ids.
-tokio = { version = "1", features = ["macros", "sync"] }
+# The ids of questions to the user.
 uuid = { version = "1", features = ["v4"] }
 # Recognises a statement file that was already imported.
 sha2 = "0.10"

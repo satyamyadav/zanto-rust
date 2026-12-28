@@ -58,9 +58,11 @@ impl Picked {
     }
 
     /// For `send_message`: only such a file may be allowed for a chat.
-    #[allow(dead_code)] // for `ipc/chats.rs`: 2c
-    pub fn is_attached(&self, path: &Path) -> bool {
-        self.attached.lock().unwrap().contains(path)
+    pub fn check_attached(&self, path: &Path) -> Result<(), String> {
+        if self.attached.lock().unwrap().contains(path) {
+            return Ok(());
+        }
+        Err(NOT_PICKED.into())
     }
 
     pub fn check(&self, path: &Path) -> Result<(), String> {
@@ -204,7 +206,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let [mine, other] = ["mine.csv", "other.csv"].map(|n| dir.path().join(n));
         std::fs::write(&mine, "1234").unwrap();
-        std::fs::write(&other, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+        std::fs::write(
+            &other,
+            "Date,Description,Amount\n2026-11-13,Tea,-5.00\n2026-11-14,Rent,-900.00\n",
+        )
+        .unwrap();
         let picked = Picked::default();
         assert!(picked
             .accept(vec![mine.clone()], Purpose::Statement)
@@ -224,7 +230,10 @@ mod tests {
         assert_eq!((files[0].name.as_str(), files[0].size), ("mine.csv", 4));
         assert!(picked.check(&mine).is_ok());
         assert!(picked.check(&other).is_err());
-        assert!(!picked.is_attached(&mine), "not for the assistant");
+        assert!(
+            picked.check_attached(&mine).is_err(),
+            "not for the assistant"
+        );
 
         let picture = dir.path().join("a.PNG");
         std::fs::write(&picture, "1").unwrap();
@@ -234,7 +243,7 @@ mod tests {
             .into_iter()
             .map(|f| (f.is_image, f.statement));
         assert_eq!(found.collect::<Vec<_>>(), [(false, true), (true, false)]);
-        assert!(picked.is_attached(&other) && !picked.is_attached(&mine));
+        assert!(picked.check_attached(&other).is_ok() && picked.check_attached(&mine).is_err());
         assert!(picked
             .add(vec![mine; MOST_FILES + 1], Purpose::Attach)
             .is_err());

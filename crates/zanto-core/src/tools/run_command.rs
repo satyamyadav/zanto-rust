@@ -111,8 +111,15 @@ impl Drop for Started<'_> {
 fn end(group: u32) {
     #[cfg(unix)]
     if let Some(group) = i32::try_from(group).ok().filter(|g| *g > 0) {
-        // SAFETY: only sends a signal, and to a group that zanto made.
-        unsafe { libc::killpg(group, libc::SIGKILL) };
+        // A program that is just starting another one can leave it behind: the signal misses the
+        // new one. So again, until nobody is left.
+        for _ in 0..50 {
+            // SAFETY: only sends a signal, and to a group that zanto made.
+            if unsafe { libc::killpg(group, libc::SIGKILL) } != 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
     // On Windows `kill_on_drop` ends the program itself.
     #[cfg(not(unix))]
@@ -417,6 +424,33 @@ mod tests {
         let result = execute(&running, command, dir.path(), &cancel, time).await;
         assert_eq!(result.unwrap(), "exit 0\n(no output)");
         assert!(gone(dir.path()).await);
+    }
+
+    /// The signal can come while the shell starts the next program.
+    #[tokio::test]
+    async fn nothing_escapes_while_it_is_being_started() {
+        let running = Running::new();
+        for i in 0..150u64 {
+            let mut program = Command::new("/bin/sh");
+            // A few, and each ends by itself soon.
+            program.args(["-c", "for i in 1 2 3 4 5 6 7 8; do sleep 5 & done; wait"]);
+            program.process_group(0).kill_on_drop(true);
+            program.stdout(Stdio::null()).stderr(Stdio::null());
+            let (child, group) = running.start(&mut program).unwrap();
+            let id = i32::try_from(group.1).unwrap();
+            tokio::time::sleep(Duration::from_micros(2000 + i * 60)).await;
+            drop((group, child));
+            let mut left = true;
+            for _ in 0..50 {
+                // SAFETY: signal 0 only asks whether anyone is there.
+                left = unsafe { libc::killpg(id, 0) } == 0;
+                if !left {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(!left, "{i}");
+        }
     }
 
     #[tokio::test]
