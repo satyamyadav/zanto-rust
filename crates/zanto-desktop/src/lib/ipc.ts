@@ -647,6 +647,8 @@ export type Field = {
   required: boolean;
   /** Only for "choice". */
   options: string[];
+  /** What the field starts with. */
+  value?: string;
 };
 /** `chatId`: null if no chat caused it. `waiting`: how many more wait behind it. */
 export type ChatQuestion = { id: string; chatId: string | null; turnId: string | null; waiting: number } & (

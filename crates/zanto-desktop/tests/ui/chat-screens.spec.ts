@@ -127,6 +127,21 @@ for (const [text, place] of [["a form", "above the box"], ["an inline form", "in
   });
 }
 
+test("a form starts with its values, keeps what was typed and sends numbers as typed", async ({ page }) => {
+  await open(page);
+  await send(page, "a form");
+  const most = question(page).getByLabel("At most");
+  await expect(most).toHaveValue("25");
+  await most.fill("1,000.50");
+  await button(menu(page), "Budgets").click();
+  await chats(page).getByRole("button", { name: /^a form/ }).first().click();
+  await expect(most).toHaveValue("1,000.50");
+  await question(page).getByLabel("Account").selectOption("Savings");
+  await question(page).getByLabel("From").fill("2026-12-01");
+  await button(question(page), "Send").click();
+  await expect(chatColumn(page)).toContainText("At most: 1,000.50");
+});
+
 test("next steps: zanto's send or open, the assistant's only fill the box", async ({ page }) => {
   await open(page);
   await send(page, "what next");

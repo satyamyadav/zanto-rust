@@ -11,7 +11,8 @@
 
   // One question, one component: the caller uses `{#key ask.id}`.
   const q = untrack(() => ask);
-  const form = draft(`ask:${q.id}`, { values: {} as Record<string, string> });
+  const start = q.kind === "form" ? q.fields.flatMap((f) => (f.value ? [[f.name, f.value]] : [])) : [];
+  const form = draft(`ask:${q.id}`, { values: Object.fromEntries(start) as Record<string, string> });
   const name = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
   const title = q.kind === "form" ? q.title
     : q.kind === "confirm" ? q.text
@@ -50,7 +51,8 @@
     if (empty) return void (missing = `Fill in "${empty.label}".`);
     const values = q.fields.map((f) => {
       const v = String(form.value.values[f.name] ?? "");
-      return [f.name, v === "" ? null : f.kind === "number" ? Number(v) : v] as const;
+      // A number goes as typed: zanto reads it exactly.
+      return [f.name, v === "" ? null : v] as const;
     });
     void answer(Object.fromEntries(values));
   }

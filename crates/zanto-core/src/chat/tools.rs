@@ -74,6 +74,7 @@ pub(super) async fn run_calls(
             });
         }
         meta.blocks.extend(turn.take_shown());
+        meta.answers.extend(turn.take_unsaved());
     }
     Ok(())
 }

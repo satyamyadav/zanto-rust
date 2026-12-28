@@ -6,13 +6,15 @@ use super::*;
 use crate::assistant::*;
 use crate::ipc::files::Picked;
 use std::sync::Mutex;
-use zanto_core::ask::{Answer, Ask, Field, FieldKind};
+use zanto_core::ask::{fill, Answer, Ask, Field, FieldKind};
 use zanto_core::chat::{Block, BlockKind, BlockOrigin, NextStep, Turn};
 use zanto_core::tools::{ToolError, ToolResult};
 
 mod read;
+mod said;
 mod write;
 pub(crate) use read::*;
+pub(crate) use said::Said;
 pub(crate) use write::*;
 
 /// What the tools work on.

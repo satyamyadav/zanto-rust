@@ -434,6 +434,7 @@ mod tests {
             kind,
             required,
             options: vec!["x".into(), "y".into()],
+            value: None,
         };
         let form = Ask::Form {
             title: "?".into(),

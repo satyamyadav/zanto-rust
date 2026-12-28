@@ -261,6 +261,17 @@ impl<'a> Run<'a> {
                     .filter_map(|a| Some((a["fileId"].as_i64()?, a["name"].as_str()?.to_string())));
                 self.pictures.insert(row.position, pictures.collect());
             }
+            // The first part is what the user typed; the others are attached files.
+            if row.role == "user"
+                && let Some(typed) = message.content.first_text()
+                && !typed.starts_with("\n[Attached file: ")
+            {
+                self.turn.said(typed);
+            }
+            let answers = row.meta.as_ref().and_then(|m| m["answers"].as_array());
+            for answer in answers.into_iter().flatten().filter_map(|a| a.as_str()) {
+                self.turn.heard_before(answer);
+            }
             let tools = row.meta.as_ref().and_then(|m| m["tools"].as_array());
             for tool in tools.into_iter().flatten() {
                 if let (Some(name), Some(text), Some(true)) = (
@@ -300,6 +311,7 @@ impl<'a> Run<'a> {
             attachments: input.attachments.clone(),
             ..Default::default()
         };
+        self.turn.said(&input.text);
         // The text the user typed stays the first part, which is what the screen shows.
         let mut parts = vec![ContentPart::from_text(input.text.clone())];
         // The documents of one message get at most half of what is free (02 section 5).

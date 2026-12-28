@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use clap::{Parser, Subcommand};
+use serde_json::Value;
 use std::io::{IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use zanto_core::ask::{Answer, Ask, Interactor};
+use zanto_core::ask::{Answer, Ask, Field, FieldKind, Interactor};
 use zanto_core::chat::history::auto_title;
 use zanto_core::chat::{
     Cancel, Model, NoticeKind, Stop, Turn, TurnEnd, TurnEvent, TurnEvents, UserInput, run_turn,
@@ -154,8 +155,16 @@ impl Interactor for Terminal {
                 text.clone(),
                 &[('y', yes.as_str(), Yes), ('n', no.as_str(), No)],
             ),
-            // Only finance tools ask with a form, and they aren't here.
-            Ask::Form { .. } => return No,
+            Ask::Form { title, fields, .. } => {
+                eprintln!("\n[zanto] {title}\n  Enter keeps what is shown, /skip leaves the form.");
+                let Some(turn) = from else {
+                    return fill_in(fields).await;
+                };
+                return tokio::select! {
+                    () = turn.cancel.wait() => No,
+                    answer = fill_in(fields) => answer,
+                };
+            }
         };
         eprintln!("\n[zanto] {text}");
         let Some(turn) = from else {
@@ -191,6 +200,57 @@ async fn choose(answers: &[(char, &str, Answer)]) -> Answer {
             None => eprintln!("  please enter one of the letters"),
         }
     }
+}
+
+/// What one line of the terminal means for a field. None: it doesn't fit, ask again.
+fn typed(field: &Field, line: &str) -> Option<Value> {
+    let line = line.trim();
+    let line = match line.is_empty() {
+        true => field.value.as_deref().unwrap_or(""),
+        false => line,
+    };
+    if line.is_empty() {
+        return (!field.required).then_some(Value::Null);
+    }
+    if field.kind != FieldKind::Choice {
+        return Some(line.into());
+    }
+    let option = field.options.iter().find(|o| o.eq_ignore_ascii_case(line));
+    option.map(|o| o.as_str().into())
+}
+
+/// A form, field by field.
+async fn fill_in(fields: &[Field]) -> Answer {
+    use tokio::io::AsyncBufReadExt;
+    let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
+    let mut values = serde_json::Map::new();
+    for field in fields {
+        let options = match field.options.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", field.options.join(", ")),
+        };
+        let shown = field.value.as_ref().map(|v| format!(" [{v}]"));
+        loop {
+            eprint!(
+                "  {}{options}{}: ",
+                field.label,
+                shown.as_deref().unwrap_or("")
+            );
+            std::io::stderr().flush().ok();
+            let mut line = String::new();
+            // No one there is a no.
+            if !matches!(reader.read_line(&mut line).await, Ok(n) if n > 0)
+                || line.trim() == "/skip"
+            {
+                return Answer::No;
+            }
+            if let Some(value) = typed(field, &line) {
+                values.insert(field.name.clone(), value);
+                break;
+            }
+        }
+    }
+    Answer::Form(values.into())
 }
 
 // ---- Output ----
@@ -587,5 +647,27 @@ fn truncate(s: &str, max: usize) -> String {
         s.to_string()
     } else {
         format!("{}…", s.chars().take(max - 1).collect::<String>())
+    }
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    #[test]
+    fn enter_keeps_what_the_field_shows() {
+        let field = |required, value: Option<&str>| Field {
+            name: "a".into(),
+            label: "A".into(),
+            kind: FieldKind::Choice,
+            required,
+            options: vec!["Out".into(), "In".into()],
+            value: value.map(str::to_string),
+        };
+        assert_eq!(typed(&field(true, Some("Out")), "\n"), Some("Out".into()));
+        assert_eq!(typed(&field(true, Some("Out")), "in\n"), Some("In".into()));
+        assert_eq!(typed(&field(true, None), "\n"), None);
+        assert_eq!(typed(&field(false, None), "\n"), Some(Value::Null));
+        assert_eq!(typed(&field(true, None), "maybe"), None);
     }
 }

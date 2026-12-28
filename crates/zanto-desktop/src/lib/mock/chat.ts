@@ -171,7 +171,7 @@ const QUESTIONS: Record<string, Question> = {
 const FIELDS: Field[] = [
   { name: "account", label: "Account", kind: "choice", required: true, options: ["Everyday", "Savings"] },
   { name: "from", label: "From", kind: "date", required: true, options: [] },
-  { name: "most", label: "At most", kind: "number", required: false, options: [] },
+  { name: "most", label: "At most", kind: "number", required: false, options: [], value: "25" },
   { name: "note", label: "Note", kind: "text", required: false, options: [] },
 ];
 const STEPS: NextStep[] = [

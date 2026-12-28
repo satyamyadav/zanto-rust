@@ -5,7 +5,7 @@ use crate::chat::Turn;
 use crate::permissions::Access;
 use async_trait::async_trait;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
@@ -75,6 +75,48 @@ pub struct Field {
     pub required: bool,
     /// Only for `FieldKind::Choice`.
     pub options: Vec<String>,
+    /// What the field starts with. Only a value that the user gave, or a default of zanto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// The values of a form.
+#[derive(Debug, PartialEq)]
+pub struct Filled {
+    /// By name. Empty fields are missing or null.
+    pub values: Map<String, Value>,
+    /// The user saw the form and sent it.
+    pub asked: bool,
+}
+
+/// Shows the form if there is a `doubt`, or a required field has no value. None: skipped or
+/// stopped.
+pub async fn fill(turn: &Turn, title: &str, fields: Vec<Field>, doubt: bool) -> Option<Filled> {
+    if !doubt && fields.iter().all(|f| !f.required || f.value.is_some()) {
+        let values = fields
+            .into_iter()
+            .filter_map(|f| Some((f.name, Value::String(f.value?))))
+            .collect();
+        return Some(Filled {
+            values,
+            asked: false,
+        });
+    }
+    let ask = Ask::Form {
+        title: title.into(),
+        fields,
+        place: FormPlace::default(),
+    };
+    match turn.interactor.ask(Some(turn), ask).await {
+        Answer::Form(Value::Object(values)) => {
+            turn.heard(&values);
+            Some(Filled {
+                values,
+                asked: true,
+            })
+        }
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]

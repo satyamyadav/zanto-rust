@@ -12,8 +12,9 @@ zanto-core = { path = "../zanto-core" }
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
+# A form's answer. Already part of the build.
+serde_json = "1"
 
 [dev-dependencies]
 assert_cmd = "2"
 tempfile = "3"
-serde_json = "1"

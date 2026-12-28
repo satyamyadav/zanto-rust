@@ -3,7 +3,7 @@
 use crate::ask::Interactor;
 use crate::models::Provider;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -23,6 +23,12 @@ pub struct Turn {
     shown: Mutex<Vec<Block>>,
     /// What the model was given: (tool, result), of the whole chat.
     seen: Mutex<Vec<(String, String)>>,
+    /// The user's own words: what they typed, question by question, the current one last.
+    said: Mutex<Vec<String>>,
+    /// What the user answered in forms, of the whole chat.
+    answered: Mutex<Vec<String>>,
+    /// Of those, what isn't saved yet.
+    unsaved: Mutex<Vec<String>>,
 }
 
 impl Turn {
@@ -42,6 +48,9 @@ impl Turn {
             events,
             shown: Mutex::default(),
             seen: Mutex::default(),
+            said: Mutex::default(),
+            answered: Mutex::default(),
+            unsaved: Mutex::default(),
         }
     }
 
@@ -57,6 +66,38 @@ impl Turn {
             .unwrap()
             .iter()
             .any(|(t, text)| found(t, text))
+    }
+
+    /// A question as the user typed it. Never a tool result, a file or the model's text.
+    pub fn said(&self, text: &str) {
+        self.said.lock().unwrap().push(text.into());
+    }
+
+    /// The values that the user sent with a form.
+    pub fn heard(&self, values: &Map<String, Value>) {
+        let texts = values.values().filter_map(|v| match v {
+            Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        });
+        let texts: Vec<String> = texts.collect();
+        self.unsaved.lock().unwrap().extend(texts.clone());
+        self.answered.lock().unwrap().extend(texts);
+    }
+
+    /// An answer of an earlier question, as it was saved.
+    pub(crate) fn heard_before(&self, text: &str) {
+        self.answered.lock().unwrap().push(text.into());
+    }
+
+    pub(crate) fn take_unsaved(&self) -> Vec<String> {
+        std::mem::take(&mut self.unsaved.lock().unwrap())
+    }
+
+    /// The questions of the user, the current one last, and the answers in forms.
+    pub fn words(&self) -> (Vec<String>, Vec<String>) {
+        let said = self.said.lock().unwrap().clone();
+        (said, self.answered.lock().unwrap().clone())
     }
 
     pub fn send(&self, event: TurnEvent) {
@@ -413,6 +454,9 @@ pub struct MessageMeta {
     pub thinking: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ToolUse>,
+    /// What the user sent with the forms of these tools.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
