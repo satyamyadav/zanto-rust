@@ -265,6 +265,65 @@ impl Settings {
     }
 }
 
+/// What a project folder may bring: nothing else in its file is used (01 section 3.1b).
+#[derive(Debug, Default)]
+pub struct FromFolder {
+    pub model: Option<ModelRef>,
+    pub tuning: Option<Tuning>,
+    pub skill: Option<String>,
+}
+
+/// `<folder>/.zanto/settings.json`, and how many of its entries are ignored for safety.
+pub fn project_settings(folder: &Path) -> (FromFolder, usize) {
+    let path = folder.join(".zanto/settings.json");
+    // A plain file only: a link could lead anywhere.
+    let plain = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() < 65_536);
+    let text = plain.then(|| std::fs::read(&path).ok()).flatten();
+    let file: Option<Map<String, Value>> = text.and_then(|t| serde_json::from_slice(&t).ok());
+    let mut used = FromFolder::default();
+    let mut ignored = 0;
+    for (key, value) in file.unwrap_or_default() {
+        match key.as_str() {
+            "version" => {}
+            "assistant" => {
+                let provider = serde_json::from_value(value["provider"].clone()).ok();
+                let model = value["model"].as_str().filter(|m| !m.is_empty());
+                used.model = provider.zip(model).map(|(provider, model)| ModelRef {
+                    provider,
+                    model: model.into(),
+                });
+            }
+            "tuning" => used.tuning = serde_json::from_value(value).ok(),
+            "last_skill" => used.skill = value.as_str().map(Into::into),
+            _ => ignored += 1,
+        }
+    }
+    (used, ignored)
+}
+
+impl Settings {
+    /// These settings with what a trusted project folder lays over them. Never saved.
+    pub fn with_project(&self) -> Settings {
+        let mut all = self.clone();
+        let folder = self.project_folder.as_ref();
+        let Some(folder) = folder.filter(|f| f.trusted == Some(true)) else {
+            return all;
+        };
+        let (used, _) = project_settings(&folder.path);
+        // Only a provider that the user has set up.
+        let set_up = |m: &ModelRef| {
+            self.assistant.provider == Some(m.provider) || self.options(m.provider).key_saved
+        };
+        if let Some(model) = used.model.filter(set_up) {
+            all.assistant.provider = Some(model.provider);
+            all.assistant.model = Some(model.model);
+        }
+        all.tuning = used.tuning.unwrap_or(all.tuning);
+        all.last_skill = used.skill.or(all.last_skill);
+        all
+    }
+}
+
 /// Whether the file can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -521,6 +580,34 @@ mod tests {
                 .unwrap()
                 .starts_with(&dir)
         );
+    }
+
+    #[test]
+    fn a_project_folder_brings_only_model_tuning_and_skill_and_only_after_a_yes() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir(dir.path().join(".zanto")).unwrap();
+        let file = json!({"assistant": {"provider": "openai", "model": "m"},
+            "tuning": {"temperature": 1.0}, "last_skill": "folder:x", "folders": ["/"],
+            "commands_enabled": true, "finance_consent": ["openai"], "providers": {}});
+        std::fs::write(dir.path().join(".zanto/settings.json"), file.to_string()).unwrap();
+        assert_eq!(project_settings(dir.path()).1, 4);
+        let mut s = Settings {
+            project_folder: Some(ProjectFolder {
+                path: dir.path().into(),
+                trusted: None,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(s.with_project(), s);
+        s.project_folder.as_mut().unwrap().trusted = Some(true);
+        let now = s.with_project();
+        assert_eq!(now.tuning.temperature, Some(1.0));
+        assert_eq!(now.last_skill.as_deref(), Some("folder:x"));
+        // Not set up by the user: not used.
+        assert_eq!(now.assistant, s.assistant);
+        assert!(now.folders.is_empty() && !now.commands_enabled && now.finance_consent.is_empty());
+        s.providers.entry(Provider::OpenAI).or_default().key_saved = true;
+        assert_eq!(s.with_project().assistant.model.as_deref(), Some("m"));
     }
 
     #[test]

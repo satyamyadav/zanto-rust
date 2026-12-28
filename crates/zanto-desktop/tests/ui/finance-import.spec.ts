@@ -634,6 +634,7 @@ test("from the first start to sorted payments, without help", async ({ page }) =
   await page.setViewportSize({ width: 900, height: 400 });
   await expect(button(bar(page), "See your overview")).toBeInViewport({ ratio: 1 });
   await button(page, "See your overview").click();
+  await button(page, "Not now").click();
   await expect(title(page)).toHaveText("Overview");
   await expect(button(page, /^Spent/).first()).toContainText("96.20");
   await expect(button(page, /^Health/)).toContainText("60.00");

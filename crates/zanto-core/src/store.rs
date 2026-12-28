@@ -539,6 +539,16 @@ impl Store {
         self.change(sql, params![id, skill])
     }
 
+    /// The chats that use a skill, after it got a new name.
+    pub fn rename_skill(&self, old: &str, new: &str) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE sessions SET skill = ?2 WHERE skill = ?1",
+            params![old, new],
+        )?;
+        Ok(())
+    }
+
     pub fn trash_chat(&self, id: &str) -> Result<(), StoreError> {
         let sql = "UPDATE sessions SET deleted_at = ?2 WHERE id = ?1";
         self.change(sql, params![id, unix_now() as i64])

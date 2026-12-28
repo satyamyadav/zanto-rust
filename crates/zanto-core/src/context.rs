@@ -173,7 +173,11 @@ pub enum SkillScope {
 /// (project scope with no project dir, or no platform data dir for global).
 pub fn skill_dir(scope: SkillScope, project_dir: Option<&Path>) -> Option<PathBuf> {
     match scope {
-        SkillScope::Project => project_dir.map(|p| p.join(".zanto").join("skills")),
+        // Not through a link: a folder someone sent could point anywhere.
+        SkillScope::Project => project_dir
+            .map(|p| [p.join(".zanto"), p.join(".zanto").join("skills")])
+            .filter(|dirs| !dirs.iter().any(|d| d.is_symlink()))
+            .map(|[_, skills]| skills),
         SkillScope::Global => global_skills_dir(),
     }
 }
@@ -233,7 +237,10 @@ pub fn list_skills_in(scope: SkillScope, project_dir: Option<&Path>) -> Vec<Skil
     };
     for entry in entries.filter_map(|e| e.ok()) {
         let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("md") {
+        // Plain files only: a link in a folder someone sent could lead anywhere.
+        if !entry.file_type().is_ok_and(|t| t.is_file())
+            || path.extension().and_then(|e| e.to_str()) != Some("md")
+        {
             continue;
         }
         let name = match path.file_stem().and_then(|s| s.to_str()) {
@@ -254,7 +261,7 @@ pub fn list_skills_in(scope: SkillScope, project_dir: Option<&Path>) -> Vec<Skil
 /// when the file doesn't exist in that scope's dir.
 pub fn read_skill_in(scope: SkillScope, project_dir: Option<&Path>, name: &str) -> Option<Skill> {
     let path = skill_path(scope, project_dir, name).ok()?;
-    if !path.is_file() {
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
         return None;
     }
     match std::fs::read_to_string(&path) {
