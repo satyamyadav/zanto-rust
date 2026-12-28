@@ -53,7 +53,9 @@
   const slash = $derived(message.value.text.startsWith("/"));
   // Read again each time the menu opens: skills are files.
   $effect(() => {
-    if (slash || skill) ipc.listSkills().then((found) => (skills = found), () => {});
+    slash;
+    skill;
+    ipc.listSkills().then((found) => (skills = found), () => {});
   });
   let closed = $state(false);
   let at = $state(0);
@@ -79,6 +81,25 @@
   function pick(s: Skill) {
     message.value.text = "";
     void choose(s.id);
+    field?.focus();
+  }
+
+  // ── Files: "@" after a space ──
+  // shortcut: only at the end of the text; follow the cursor if someone needs it in the middle.
+  const AT = /(?<= )@([^\s@]*)$/;
+  const typed = $derived(message.value.text.match(AT)?.[1]);
+  let listed = $state.raw<{ typed: string; paths: string[] }>({ typed: "", paths: [] });
+  let shut = $state(false);
+  let on = $state(0);
+  $effect(() => {
+    const now = typed;
+    on = 0;
+    if (now === undefined) return void (shut = false);
+    ipc.listFiles(now).then((paths) => now === typed && (listed = { typed: now, paths }), () => {});
+  });
+  const found = $derived(!shut && typed !== undefined && listed.typed === typed ? listed.paths : []);
+  function insert(path: string) {
+    message.value.text = message.value.text.replace(AT, () => `${path} `);
     field?.focus();
   }
 
@@ -108,11 +129,14 @@
     if (!sent && !value.text) Object.assign(value, { text, pasted, attachments, skill });
   }
   function onkeydown(e: KeyboardEvent) {
-    if (matches.length && !e.isComposing) {
+    // One menu at a time: "/" wins.
+    const count = matches.length || found.length;
+    if (count && !e.isComposing) {
       const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (move) at = (at + move + matches.length) % matches.length;
-      else if (e.key === "Escape") closed = true;
-      else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") pick(matches[at]);
+      if (move && matches.length) at = (at + move + count) % count;
+      else if (move) on = (on + move + count) % count;
+      else if (e.key === "Escape") matches.length ? (closed = true) : (shut = true);
+      else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") matches.length ? pick(matches[at]) : insert(found[on]);
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -148,6 +172,8 @@
     {seesPictures}
     {onmodel}
     drops={nav.page.kind !== "import" && nav.side?.page.kind !== "import"}
+    {skills}
+    onskill={(s) => choose(s.id)}
   />
   {#if skill}
     {@const found = skills.find((s) => s.id === skill)}
@@ -162,6 +188,16 @@
         <button type="button" role="option" aria-selected={i === at} class={["flex w-full gap-3 rounded-md px-2 py-1 text-left", i === at && "bg-secondary"]} onclick={() => pick(s)}>
           <span class="flex-1 truncate">{s.name}</span>
           <span class="text-muted-foreground">{s.place === "own" ? "Yours" : "House"}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if found.length && !matches.length}
+    <div role="listbox" aria-label="Files" class="max-h-40 overflow-y-auto rounded-lg border bg-card p-1">
+      {#each found as path, i (path)}
+        <button type="button" role="option" aria-selected={i === on} class={["flex w-full gap-3 rounded-md px-2 py-1 text-left", i === on && "bg-secondary"]} onclick={() => insert(path)}>
+          <span class="truncate">{path.slice(path.lastIndexOf("/") + 1)}</span>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground">{path.slice(0, path.lastIndexOf("/"))}</span>
         </button>
       {/each}
     </div>

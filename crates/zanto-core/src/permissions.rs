@@ -5,7 +5,7 @@ use crate::chat::Turn;
 use crate::settings::{Settings, SettingsFile};
 use crate::tools::ToolError;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -127,6 +127,59 @@ impl PermissionGuard {
             _ => return Err(ToolError::new(NOT_ALLOWED)),
         }
         Ok(path)
+    }
+
+    /// For "@" in the ask box: files whose name holds `typed`, in the folders that are allowed
+    /// for good and the project folder. Names only: nothing is opened. The nearest come first.
+    // shortcut: at most 5,000 names or 200 ms per search, so a file deep in a big folder can be
+    // missed; keep an index if that happens.
+    pub fn find_files(&self, typed: &str) -> Vec<PathBuf> {
+        const MOST: usize = 20;
+        let started = std::time::Instant::now();
+        let typed = typed.to_lowercase();
+        let s = self.settings();
+        let project = s.project_folder.iter().map(|p| &p.path);
+        let context = s.context_folders.iter().filter(|c| c.on).map(|c| &c.path);
+        let mut folders: VecDeque<PathBuf> = s
+            .folders
+            .iter()
+            .chain(project)
+            .chain(context)
+            .filter_map(|f| self.real_path(&f.to_string_lossy()).ok())
+            .collect();
+        let (mut found, mut seen) = (Vec::new(), 0);
+        while let Some(folder) = folders.pop_front() {
+            let Ok(entries) = std::fs::read_dir(folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                seen += 1;
+                if seen > 5000 || started.elapsed().as_millis() > 200 {
+                    return found;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                // A link could lead out of the folder, so none is followed.
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                if kind.is_dir() && !self.is_data_folder(&path) {
+                    folders.push_back(path);
+                } else if kind.is_file()
+                    && name.to_lowercase().contains(&typed)
+                    && !found.contains(&path)
+                {
+                    found.push(path);
+                    if found.len() == MOST {
+                        return found;
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// Asks once for each site and chat.
@@ -308,6 +361,34 @@ mod tests {
         guard
             .check(turn, "read_file", path, Access::Read, None)
             .await
+    }
+
+    #[test]
+    fn files_are_listed_only_from_allowed_folders_and_never_through_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for f in [
+            "in/sub/Note.txt",
+            "in/.hidden-note",
+            "out/note2.txt",
+            "data/note3.txt",
+        ] {
+            let path = root.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("out"), root.join("in/link")).unwrap();
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let settings = Arc::new(SettingsFile::open(root.join("data/settings.json")));
+        let guard = PermissionGuard::new(settings);
+        assert!(guard.find_files("note").is_empty());
+        guard.change(|s| s.folders = vec![root.join("in"), root.join("data")]);
+        assert_eq!(guard.find_files("note"), [root.join("in/sub/Note.txt")]);
+        for n in 0..30 {
+            std::fs::write(root.join(format!("in/{n}.md")), "x").unwrap();
+        }
+        assert_eq!(guard.find_files(".md").len(), 20);
     }
 
     #[test]

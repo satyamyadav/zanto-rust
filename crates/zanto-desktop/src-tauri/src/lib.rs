@@ -79,6 +79,7 @@ fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             ipc::finance::import_statement,
             ipc::finance::cancel_scan,
             ipc::finance::finance_export,
+            ipc::files::list_files,
             ipc::files::open_path,
             ipc::files::which_exist,
             ipc::files::load_remote_image,

@@ -176,6 +176,9 @@ pub struct Usage {
     pub output_tokens: u32,
     /// Counted by zanto, because the provider said nothing.
     pub estimated: bool,
+    /// How full the window was with the last request, in percent.
+    #[serde(default)]
+    pub context: u8,
 }
 
 // ── Events ───────────────────────────────────────────────────────────────────
@@ -537,7 +540,7 @@ mod tests {
             (
                 "turn_ended".into(),
                 json!({"state": "failed", "error": {"code": "bad_key", "provider": "openai", "detail": "401"},
-                       "usage": {"inputTokens": 0, "outputTokens": 0, "estimated": false}})
+                       "usage": {"inputTokens": 0, "outputTokens": 0, "estimated": false, "context": 0}})
             )
         );
     }

@@ -170,6 +170,16 @@ pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
 // ── For the chat: 3a and 3c (spec 01, section 6.3) ───────────────────────────
 
 /// Open a document in its program; other kinds of files are shown in Finder.
+/// For "@" in the ask box.
+#[tauri::command]
+pub async fn list_files(base: State<'_, Base>, typed: String) -> Result<Vec<String>, String> {
+    let found = super::chats::guard(&base).find_files(&typed);
+    Ok(found
+        .into_iter()
+        .filter_map(|p| p.into_os_string().into_string().ok())
+        .collect())
+}
+
 #[tauri::command]
 pub async fn open_path(path: PathBuf) -> Result<(), String> {
     not_ready(path)

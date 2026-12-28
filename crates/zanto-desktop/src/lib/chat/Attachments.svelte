@@ -30,13 +30,14 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
-  import { ipc, type PickedFile } from "$lib/ipc";
+  import * as Menu from "$lib/components/ui/dropdown-menu";
+  import { ipc, type PickedFile, type Skill } from "$lib/ipc";
   import { nav } from "$lib/stores/nav.svelte";
   import { say } from "$lib/stores/toast.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
 
-  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel, drops = true }: {
+  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel, drops = true, skills = [], onskill }: {
     items?: Chip[];
     /** False while the message can't be sent. */
     ready?: boolean;
@@ -48,6 +49,9 @@
     onmodel?: () => void;
     /** false: a dropped file belongs to the page, not to the message. */
     drops?: boolean;
+    /** Offered by "+" too. */
+    skills?: Skill[];
+    onskill?: (skill: Skill) => void;
   } = $props();
 
   let adding = $state(0);
@@ -145,7 +149,23 @@
 
 <div class="flex flex-wrap items-start gap-2">
   {#if !sent}
-    <Button variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file" onclick={pick}><Plus /></Button>
+    {#if skills.length}
+      <Menu.Root>
+        <Menu.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file or choose a skill"><Plus /></Button>
+          {/snippet}
+        </Menu.Trigger>
+        <Menu.Content align="start" class="max-h-72 w-auto min-w-52">
+          <Menu.Item onSelect={pick}>Attach a file…</Menu.Item>
+          {#each skills as s (s.id)}
+            <Menu.Item onSelect={() => onskill?.(s)}>Skill: {s.name}{s.place === "folder" ? " (House)" : ""}</Menu.Item>
+          {/each}
+        </Menu.Content>
+      </Menu.Root>
+    {:else}
+      <Button variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file" onclick={pick}><Plus /></Button>
+    {/if}
   {/if}
   {#each shownItems as chip, at (chip.fileId ?? chip.path)}
     {@const gone = !!chip.path && missing.includes(chip.path)}
