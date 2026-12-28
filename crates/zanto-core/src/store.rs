@@ -1,7 +1,9 @@
 //! The database file: opening it safely, its versions, and the saved chats in it.
 //! Finance has its own tables in the same file (`data::DataStore`).
 
-use crate::chat::{ChatFlags, MessageMeta};
+use crate::chat::history::auto_title;
+use crate::chat::{ChatFlags, ChatInfo, ChatState, MessageMeta, Msg, MsgRole};
+use crate::models::{ModelRef, Provider};
 use crate::time::{new_id, unix_now};
 use genai::chat::{ChatMessage, ChatRole};
 use rusqlite::config::DbConfig;
@@ -273,6 +275,68 @@ impl From<serde_json::Error> for StoreError {
     }
 }
 
+/// A saved message.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub id: i64,
+    pub position: usize,
+    pub role: String,
+    /// None: it can't be read.
+    pub message: Option<ChatMessage>,
+    pub meta: Option<serde_json::Value>,
+}
+
+impl From<Row> for Msg {
+    fn from(row: Row) -> Msg {
+        // Rows of a beta have other things beside the text, or nothing.
+        let meta: MessageMeta = row
+            .meta
+            .and_then(|m| serde_json::from_value(m).ok())
+            .unwrap_or_default();
+        let text = row.message.as_ref().and_then(|m| m.content.first_text());
+        Msg {
+            id: row.id,
+            role: match row.role.as_str() {
+                "user" => MsgRole::User,
+                _ => MsgRole::Assistant,
+            },
+            text: text.unwrap_or_default().to_string(),
+            broken: row.message.is_none(),
+            turn_id: meta.turn_id,
+            state: meta.state,
+            error: meta.error,
+            attachments: meta.attachments,
+            thinking: meta.thinking,
+            tools: meta.tools,
+            blocks: meta.blocks,
+            notices: meta.notices,
+            next_steps: meta.next_steps,
+        }
+    }
+}
+
+const CHAT: &str = "id, title, updated_at, archived, provider, model, skill, saw_finance,
+    (SELECT json_extract(metadata, '$.state') FROM messages
+     WHERE session_id = sessions.id ORDER BY position DESC LIMIT 1)";
+
+fn chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatInfo> {
+    let provider: Option<String> = r.get(4)?;
+    Ok(ChatInfo {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        updated_at: r.get::<_, i64>(2)? as u64,
+        archived: r.get(3)?,
+        state: match r.get::<_, Option<String>>(8)?.as_deref() {
+            Some("failed") => ChatState::Failed,
+            _ => ChatState::Idle,
+        },
+        provider: provider.as_deref().and_then(Provider::from_id),
+        model: r.get(5)?,
+        skill: r.get(6)?,
+        saw_finance: r.get(7)?,
+    })
+}
+
 pub struct Session {
     pub id: String,
     pub title: String,
@@ -339,43 +403,202 @@ impl Store {
         conn.execute(
             "INSERT INTO sessions (id, title, workspace, app_id, created_at, updated_at, archived, summary, made_by)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, iif(?3 = 'default', 'app', 'cli'))
-             ON CONFLICT(id) DO UPDATE SET
-                 title = excluded.title, app_id = excluded.app_id, updated_at = excluded.updated_at,
-                 archived = excluded.archived, summary = excluded.summary",
+             ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at",
             params![session.id, session.title, session.workspace, session.app_id, session.created_at as i64, session.updated_at as i64, session.archived as i64, session.summary],
         )?;
         Ok(())
     }
 
-    /// Append a single message at the given position. Ignores duplicate (session_id, position).
-    pub fn append_message(
+    /// Add a message behind the others, and give its position. Refused for a deleted chat. The
+    /// first question also becomes the title.
+    pub fn append(
         &self,
         session_id: &str,
-        pos: usize,
-        msg: &ChatMessage,
-    ) -> Result<(), StoreError> {
-        self.append_message_meta(session_id, pos, msg, None)
-    }
-
-    /// Append a single message with optional metadata JSON. Ignores duplicate (session_id, position).
-    pub fn append_message_meta(
-        &self,
-        session_id: &str,
-        pos: usize,
         msg: &ChatMessage,
         metadata: Option<&serde_json::Value>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<usize, StoreError> {
         let content = serde_json::to_string(msg)?;
-        let role = role_str(&msg.role);
-        let metadata = match metadata {
-            Some(v) => Some(serde_json::to_string(v)?),
-            None => None,
+        let metadata = metadata.map(serde_json::to_string).transpose()?;
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let title = match msg.role {
+            ChatRole::User => auto_title(std::slice::from_ref(msg)),
+            _ => String::new(),
         };
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR IGNORE INTO messages (session_id, position, role, content, metadata) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![session_id, pos as i64, role, content, metadata],
+        let found = tx.execute(
+            "UPDATE sessions SET updated_at = ?2, title = iif(title = '', ?3, title)
+             WHERE id = ?1 AND deleted_at IS NULL",
+            params![session_id, unix_now() as i64, title],
         )?;
+        if found == 0 {
+            return Err(StoreError::NotFound(session_id.into()));
+        }
+        let at: i64 = tx.query_row(
+            "SELECT coalesce(max(position) + 1, 0) FROM messages WHERE session_id = ?1",
+            params![session_id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO messages (session_id, position, role, content, metadata) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![session_id, at, role_str(&msg.role), content, metadata],
+        )?;
+        tx.commit()?;
+        Ok(at as usize)
+    }
+
+    /// All messages in order. One that can't be read has no `message`; the rest opens.
+    pub fn rows(&self, session_id: &str) -> Result<Vec<Row>, StoreError> {
+        self.rows_where(session_id, i64::MAX, -1)
+    }
+
+    /// The newest `limit` before the row `before`, oldest first.
+    fn rows_where(&self, id: &str, before: i64, limit: i64) -> Result<Vec<Row>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, position, role, content, metadata FROM messages
+             WHERE session_id = ?1 AND id < ?2 ORDER BY position DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![id, before, limit], |r| {
+            let content: String = r.get(3)?;
+            let meta: Option<String> = r.get(4)?;
+            Ok(Row {
+                id: r.get(0)?,
+                position: r.get::<_, i64>(1)? as usize,
+                role: r.get(2)?,
+                message: serde_json::from_str(&content).ok(),
+                meta: meta.and_then(|m| serde_json::from_str(&m).ok()),
+            })
+        })?;
+        let mut rows = rows.collect::<Result<Vec<_>, _>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// A page of a chat for the window, and whether there is more. Reading changes nothing.
+    pub fn read_chat(
+        &self,
+        id: &str,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<(Vec<Msg>, bool), StoreError> {
+        let mut rows = self.rows_where(id, before.unwrap_or(i64::MAX), -1)?;
+        // Results of tools are shown with the call.
+        rows.retain(|r| r.role != "tool" && r.role != "system");
+        let more = rows.len() > limit;
+        let rows = rows.split_off(rows.len().saturating_sub(limit));
+        Ok((rows.into_iter().map(Msg::from).collect(), more))
+    }
+
+    /// The summary of the older messages, and the last position it covers.
+    pub fn summary(&self, id: &str) -> Result<(Option<String>, Option<usize>), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let found = conn.query_row(
+            "SELECT summary, summary_upto FROM sessions WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.map(|n| n as usize))),
+        );
+        found
+            .optional()?
+            .ok_or_else(|| StoreError::NotFound(id.into()))
+    }
+
+    pub fn set_summary_upto(
+        &self,
+        id: &str,
+        summary: Option<&str>,
+        upto: usize,
+    ) -> Result<(), StoreError> {
+        self.change(
+            "UPDATE sessions SET summary = ?2, summary_upto = ?3 WHERE id = ?1",
+            params![id, summary, upto as i64],
+        )
+    }
+
+    fn change(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        match conn.execute(sql, params)? {
+            0 => Err(StoreError::NotFound("chat".into())),
+            _ => Ok(()),
+        }
+    }
+
+    /// Each part by its own change, never the whole row.
+    pub fn set_title(&self, id: &str, title: &str) -> Result<(), StoreError> {
+        let sql = "UPDATE sessions SET title = ?2 WHERE id = ?1";
+        self.change(sql, params![id, title])
+    }
+
+    pub fn set_model(&self, id: &str, model: &ModelRef) -> Result<(), StoreError> {
+        let sql = "UPDATE sessions SET provider = ?2, model = ?3 WHERE id = ?1";
+        self.change(sql, params![id, model.provider.id(), model.model])
+    }
+
+    /// An empty one takes it away.
+    pub fn set_skill(&self, id: &str, skill: &str) -> Result<(), StoreError> {
+        let sql = "UPDATE sessions SET skill = nullif(?2, '') WHERE id = ?1";
+        self.change(sql, params![id, skill])
+    }
+
+    pub fn trash_chat(&self, id: &str) -> Result<(), StoreError> {
+        let sql = "UPDATE sessions SET deleted_at = ?2 WHERE id = ?1";
+        self.change(sql, params![id, unix_now() as i64])
+    }
+
+    pub fn restore_chat(&self, id: &str) -> Result<(), StoreError> {
+        let sql = "UPDATE sessions SET deleted_at = NULL WHERE id = ?1";
+        self.change(sql, params![id])
+    }
+
+    pub fn chat_info(&self, id: &str) -> Result<ChatInfo, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let sql = format!("SELECT {CHAT} FROM sessions WHERE id = ?1");
+        let found = conn.query_row(&sql, params![id], chat_row);
+        found
+            .optional()?
+            .ok_or_else(|| StoreError::NotFound(id.into()))
+    }
+
+    /// The chats of the app, newest first, and how many there are.
+    pub fn list_chats(
+        &self,
+        archived: bool,
+        search: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<ChatInfo>, usize), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let filter = "FROM sessions WHERE made_by = 'app' AND deleted_at IS NULL
+                      AND archived = ?1 AND instr(lower(title), lower(?2)) >= iif(?2 = '', 0, 1)";
+        let search = search.unwrap_or_default().trim();
+        let total: i64 = conn.query_row(
+            &format!("SELECT count(*) {filter}"),
+            params![archived, search],
+            |r| r.get(0),
+        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {CHAT} {filter} ORDER BY updated_at DESC, rowid DESC LIMIT ?3 OFFSET ?4"
+        ))?;
+        let chats = stmt.query_map(
+            params![archived, search, limit as i64, offset as i64],
+            chat_row,
+        )?;
+        Ok((chats.collect::<Result<_, _>>()?, total as usize))
+    }
+
+    /// For "Try again": delete everything after the last question, in one transaction.
+    pub fn delete_after(&self, id: &str, position: usize) -> Result<(), StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM messages WHERE session_id = ?1 AND position > ?2",
+            params![id, position as i64],
+        )?;
+        tx.execute(
+            "UPDATE sessions SET summary = NULL, summary_upto = NULL
+             WHERE id = ?1 AND summary_upto >= ?2",
+            params![id, position as i64],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -711,6 +934,42 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn a_chat_is_added_to_renamed_read_and_trashed_without_loss() {
+        let (store, _dir) = temp_store();
+        let s = Session::new("", "default");
+        store.save_session(&s).unwrap();
+        store.append(&s.id, &ChatMessage::user("hi"), None).unwrap();
+        store.set_title(&s.id, "Mine").unwrap();
+        store.save_session(&s).unwrap();
+        assert_eq!(
+            store
+                .append(&s.id, &ChatMessage::assistant("yo"), None)
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.chat_info(&s.id).unwrap().title, "Mine");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE messages SET content = '{' WHERE position = 0", [])
+            .unwrap();
+        let (page, more) = store.read_chat(&s.id, None, 1).unwrap();
+        assert!(more && page[0].text == "yo");
+        let (older, more) = store.read_chat(&s.id, Some(page[0].id), 9).unwrap();
+        assert!(!more && older[0].broken);
+        store.delete_after(&s.id, 0).unwrap();
+        assert_eq!(store.rows(&s.id).unwrap().len(), 1);
+
+        store.trash_chat(&s.id).unwrap();
+        assert!(store.append(&s.id, &ChatMessage::user("x"), None).is_err());
+        assert_eq!(store.list_chats(false, None, 0, 9).unwrap().1, 0);
+        store.restore_chat(&s.id).unwrap();
+        assert_eq!(store.list_chats(false, Some("min"), 0, 9).unwrap().1, 1);
+        assert_eq!(store.list_chats(false, Some("other"), 0, 9).unwrap().1, 0);
+    }
+
     /// A database as version 5 left it, with one chat.
     fn version_5(path: &Path) {
         let mut conn = Connection::open(path).unwrap();
@@ -797,6 +1056,29 @@ mod tests {
         open_database(&dir.path().join("new/zanto.db")).unwrap();
         assert_eq!(migrations().validate(), Ok(()));
         assert!(files(&dir, "before").is_empty());
+    }
+
+    #[test]
+    fn the_chats_of_the_app_show_after_the_update_and_those_of_the_command_line_dont() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("zanto.db");
+        version_5(&path);
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "UPDATE sessions SET workspace = 'default';
+             INSERT INTO sessions (id, title, workspace, created_at, updated_at) VALUES ('b', 'x', '/p', 1, 1);",
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO messages (session_id, position, role, content) VALUES ('a', 0, 'user', ?1)",
+            params![serde_json::to_string(&ChatMessage::user("hello")).unwrap()],
+        )
+        .unwrap();
+        drop(old);
+        let store = Store::open_at(&path).unwrap();
+        let (chats, total) = store.list_chats(false, None, 0, 9).unwrap();
+        assert_eq!((total, chats[0].title.as_str()), (1, "Old chat"));
+        assert_eq!(store.read_chat("a", None, 9).unwrap().0[0].text, "hello");
     }
 
     #[test]
@@ -986,8 +1268,8 @@ mod tests {
         store.save_session(&s).unwrap();
         let m0 = ChatMessage::user("hello");
         let m1 = ChatMessage::assistant("hi there");
-        store.append_message(&s.id, 0, &m0).unwrap();
-        store.append_message(&s.id, 1, &m1).unwrap();
+        store.append(&s.id, &m0, None).unwrap();
+        store.append(&s.id, &m1, None).unwrap();
         let loaded = store.load_session(&s.id).unwrap();
         assert_eq!(loaded.messages.len(), 2);
         assert_eq!(loaded.messages[0].content.first_text().unwrap(), "hello");
@@ -1064,9 +1346,7 @@ mod tests {
         let (store, _dir) = temp_store();
         let s = make_session("/ws");
         store.save_session(&s).unwrap();
-        store
-            .append_message(&s.id, 0, &ChatMessage::user("hi"))
-            .unwrap();
+        store.append(&s.id, &ChatMessage::user("hi"), None).unwrap();
         store.delete_session(&s.id).unwrap();
         assert!(matches!(
             store.load_session(&s.id),
@@ -1107,11 +1387,9 @@ mod tests {
         let s = make_session("/ws");
         store.save_session(&s).unwrap();
         let meta = serde_json::json!({ "kind": "artifact", "n": 7 });
+        store.append(&s.id, &ChatMessage::user("hi"), None).unwrap();
         store
-            .append_message(&s.id, 0, &ChatMessage::user("hi"))
-            .unwrap();
-        store
-            .append_message_meta(&s.id, 1, &ChatMessage::assistant("yo"), Some(&meta))
+            .append(&s.id, &ChatMessage::assistant("yo"), Some(&meta))
             .unwrap();
         let loaded = store.load_message_meta(&s.id).unwrap();
         assert_eq!(loaded.len(), 2);

@@ -1,0 +1,580 @@
+use super::*;
+use crate::ask::{Interactor, Nobody};
+use crate::chat::{AsStatement, Attachment};
+use crate::chat::{Block, BlockKind, BlockOrigin, Cancel, Stop, TurnEvents};
+use crate::models::{FakeClient, ModelInfo, Step};
+use crate::permissions::PermissionGuard;
+use crate::settings::SettingsFile;
+use crate::store::Session;
+use crate::tools::testing::Script;
+use crate::tools::{Group, ToolDef, ToolError, ToolResult, ToolSource, tool};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct Heard(Mutex<Vec<String>>);
+impl TurnEvents for Heard {
+    fn send(&self, turn: &Turn, event: TurnEvent) {
+        let (name, data) = event.message(turn);
+        let what = ["text", "name", "ok", "state"].map(|k| match &data[k] {
+            Value::Null => String::new(),
+            Value::String(s) => format!(" {s}"),
+            other => format!(" {other}"),
+        });
+        self.0.lock().unwrap().push(name + &what.concat());
+    }
+}
+
+/// `look` shows a card and has seen finance data, `fail` fails.
+struct Money;
+#[async_trait::async_trait]
+impl ToolSource for Money {
+    fn defs(&self) -> Vec<ToolDef> {
+        #[derive(schemars::JsonSchema)]
+        #[allow(dead_code)]
+        struct None {}
+        [
+            (
+                "look",
+                (|| tool::<None>("look", "Look.")) as fn() -> GenaiTool,
+            ),
+            ("fail", || tool::<None>("fail", "Fail.")),
+        ]
+        .map(|(name, schema)| ToolDef {
+            name,
+            group: Group::App,
+            read_only: true,
+            schema,
+        })
+        .into()
+    }
+    async fn run(&self, turn: &Turn, name: &str, _: Value) -> ToolResult {
+        if name == "fail" {
+            return Err(ToolError::new("no such month"));
+        }
+        turn.flags.set_finance();
+        turn.show(Block {
+            kind: BlockKind::Transactions,
+            title: "October".into(),
+            data: json!({}),
+            origin: BlockOrigin::App,
+            as_of: None,
+            has_finance: true,
+            side: false,
+        });
+        Ok("42".into())
+    }
+    fn instructions(&self) -> String {
+        "Say the currency.".into()
+    }
+    fn remark(&self, _: &Turn, _: &str, used: &[(String, bool)]) -> Option<String> {
+        used.is_empty().then(|| "zanto didn't look this up.".into())
+    }
+}
+
+struct Chat {
+    store: Store,
+    file: Arc<SettingsFile>,
+    tools: ToolSet,
+    heard: Arc<Heard>,
+    turn: Turn,
+    stop: Stop,
+    _dir: TempDir,
+}
+
+fn chat() -> Chat {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open_at(&dir.path().join("zanto.db")).unwrap();
+    let session = Session::new("", "default");
+    store.save_session(&session).unwrap();
+    let file = Arc::new(SettingsFile::open(dir.path().join("settings.json")));
+    let tools = ToolSet::for_chat(
+        Arc::new(PermissionGuard::new(file.clone())),
+        &ModelInfo::default(),
+        vec![Arc::new(Money)],
+        |_| false,
+    );
+    let heard = Arc::new(Heard::default());
+    let (stop, cancel) = Cancel::new();
+    let flags = Arc::new(store.flags(&session.id).unwrap());
+    let turn = Turn::new(session.id, cancel, flags, Arc::new(Nobody), heard.clone());
+    Chat {
+        store,
+        file,
+        tools,
+        heard,
+        turn,
+        stop,
+        _dir: dir,
+    }
+}
+
+impl Chat {
+    fn model<'a>(&'a self, client: &'a FakeClient) -> Model<'a> {
+        let provider = Provider::Ollama;
+        Model::new(client, provider, "m".into(), 8000, &self.file)
+    }
+    async fn ask(&self, client: &FakeClient, text: &str) -> TurnResult {
+        let model = self.model(client);
+        let input = UserInput {
+            text: text.into(),
+            ..Default::default()
+        };
+        run_turn(&self.turn, &model, &self.store, &self.tools, input).await
+    }
+    fn saved(&self) -> Vec<Option<Value>> {
+        self.store.load_message_meta(&self.turn.chat_id).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_answer_with_steps_is_shown_and_saved() {
+    let chat = chat();
+    let client = FakeClient::new([
+        vec![
+            Step::text("Let me look."),
+            Step::call("1", "look", json!({})),
+            Step::call("2", "fail", json!({})),
+        ],
+        vec![Step::text("It was "), Step::text("42.")],
+    ]);
+    let result = chat.ask(&client, "How much?").await;
+    assert_eq!(
+        (result.end, result.text.as_str()),
+        (TurnEnd::Done, "It was 42.")
+    );
+    assert!(result.usage.estimated && result.usage.input_tokens > 0);
+    assert_eq!(
+        *chat.heard.0.lock().unwrap(),
+        [
+            "turn_started",
+            "turn_text Let me look.",
+            "turn_tool look",
+            "turn_tool fail",
+            "turn_block",
+            "turn_tool_done 42 true",
+            "turn_tool_done no such month false",
+            "turn_text It was ",
+            "turn_text 42.",
+            "turn_ended done",
+        ]
+    );
+    let saved = chat.saved();
+    assert_eq!(saved.len(), 5, "question, calls, two results, answer");
+    let steps = saved[1].as_ref().unwrap();
+    assert_eq!(steps["tools"][1]["ok"], false);
+    assert_eq!(steps["blocks"][0]["title"], "October");
+    assert!(chat.store.flags(&chat.turn.chat_id).unwrap().finance());
+
+    let sent = client.requests();
+    assert!(sent[0].system.contains("Say the currency."));
+    let names =
+        |i: usize| -> Vec<String> { sent[i].tools.iter().map(|t| t.name.to_string()).collect() };
+    assert_eq!(names(0), ["look", "fail", "fetch_url", "suggest_next"]);
+    assert_eq!(
+        names(1),
+        ["look", "fail", "suggest_next"],
+        "no web after finance data"
+    );
+    let last = &sent[1].messages;
+    assert_eq!(last[1].content.first_text(), Some("Let me look."));
+    assert_eq!(
+        last[3].content.tool_responses()[0].content,
+        json!("error: no such month")
+    );
+}
+
+#[tokio::test]
+async fn a_failure_keeps_the_text_so_far_and_the_question() {
+    let chat = chat();
+    let busy = ChatError::new(ErrorCode::Other, None, "HTTP 503");
+    let client = FakeClient::new([vec![Step::text("It w"), Step::Fail(busy.clone())]])
+        .then_refuse(busy.clone());
+    for text in ["It w", ""] {
+        let result = chat.ask(&client, "How much?").await;
+        assert_eq!(result.end, TurnEnd::Failed(busy.clone()));
+        assert_eq!(result.text, text);
+        let saved = chat.saved().pop().flatten().unwrap();
+        assert_eq!(saved["state"], "failed");
+        assert_eq!(saved["error"]["code"], "other");
+    }
+    // The empty answer isn't sent, and an amount nobody looked up is marked.
+    let client = FakeClient::new([vec![Step::text("5 EUR")]]);
+    chat.ask(&client, "And now?").await;
+    assert_eq!(client.requests()[0].messages.len(), 4);
+    let saved = chat.saved().pop().flatten().unwrap();
+    assert_eq!(saved["notices"][0]["text"], "zanto didn't look this up.");
+}
+
+#[tokio::test]
+async fn stop_ends_the_wait_for_the_model() {
+    let long = Duration::from_secs(60);
+    let mut connecting = FakeClient::new([vec![]]);
+    connecting.connecting = long;
+    let answering = FakeClient::new([vec![Step::text("It w"), Step::Wait(long)]]);
+    for (client, text) in [(connecting, ""), (answering, "It w")] {
+        let chat = chat();
+        let stopped = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            chat.stop.stop();
+        };
+        let both = async { tokio::join!(chat.ask(&client, "How much?"), stopped).0 };
+        let result = tokio::time::timeout(Duration::from_secs(1), both).await;
+        let result = result.expect("within a second");
+        assert_eq!((result.end, result.text.as_str()), (TurnEnd::Stopped, text));
+        let saved = chat.saved().pop().flatten().unwrap();
+        assert_eq!(saved["state"], "stopped");
+    }
+}
+
+/// Answers "yes" or "no" as scripted.
+fn answering(chat: &mut Chat, answers: impl IntoIterator<Item = Answer>) -> Arc<Script> {
+    let script = Script::new(answers);
+    chat.turn.interactor = script.clone();
+    script
+}
+
+fn looking(id: &str) -> Vec<Step> {
+    vec![Step::call(id, "look", json!({ "n": id }))]
+}
+
+#[tokio::test]
+async fn after_25_rounds_the_user_is_asked_and_the_same_call_three_times_too() {
+    let mut chat = chat();
+    let asked = answering(&mut chat, [Answer::No]);
+    let client = FakeClient::new((0..25).map(|i| looking(&i.to_string())));
+    let mut model = chat.model(&client);
+    model.provider = Provider::Anthropic;
+    model.limits = Limits::of(model.provider);
+    chat.file
+        .update(|s| s.finance_consent.push(Provider::Anthropic))
+        .unwrap();
+    let input = UserInput {
+        text: "?".into(),
+        ..Default::default()
+    };
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    assert_eq!((result.end, asked.count()), (TurnEnd::Done, 1));
+    assert_eq!(client.requests().len(), 25);
+
+    let client = FakeClient::new([looking("1"), looking("1"), looking("1")]);
+    let asked = answering(&mut chat, [Answer::No]);
+    assert_eq!(chat.ask(&client, "?").await.end, TurnEnd::Done);
+    assert_eq!((asked.count(), client.requests().len()), (1, 3));
+}
+
+#[tokio::test]
+async fn a_local_model_gets_no_tools_in_its_tenth_round() {
+    let chat = chat();
+    let mut script: Vec<Vec<Step>> = (0..9).map(|i| looking(&i.to_string())).collect();
+    script.push(vec![Step::text("That's all.")]);
+    let client = FakeClient::new(script);
+    assert_eq!(chat.ask(&client, "?").await.end, TurnEnd::Done);
+    let sent = client.requests();
+    assert!(sent.len() == 10 && sent[9].tools.is_empty() && !sent[8].tools.is_empty());
+}
+
+#[tokio::test]
+async fn busy_is_tried_twice_more_an_empty_answer_once_and_silence_ends() {
+    let chat = chat();
+    let busy = ChatError::new(ErrorCode::Busy, None, "");
+    let client = FakeClient::new([])
+        .then_refuse(busy.clone())
+        .then_refuse(busy.clone())
+        .then_refuse(busy.clone());
+    let mut model = chat.model(&client);
+    model.limits.retries = [Duration::ZERO, Duration::from_millis(1)];
+    let input = || UserInput {
+        text: "?".into(),
+        ..Default::default()
+    };
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input()).await;
+    assert_eq!(
+        (result.end, client.requests().len()),
+        (TurnEnd::Failed(busy), 3)
+    );
+
+    let client = FakeClient::new([vec![], vec![]]);
+    let result = chat.ask(&client, "?").await;
+    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::Empty));
+    assert_eq!(client.requests().len(), 2);
+
+    let client = FakeClient::new([vec![Step::Wait(Duration::from_secs(60))]]);
+    let mut model = chat.model(&client);
+    model.limits.first_word = Duration::from_millis(30);
+    model.limits.loading = Duration::from_millis(5);
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input()).await;
+    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::Timeout));
+    let saved = chat.saved().pop().flatten().unwrap();
+    assert_eq!(saved["notices"][0]["kind"], "loading_model");
+}
+
+#[tokio::test]
+async fn a_call_written_as_text_runs_only_if_it_is_the_whole_answer() {
+    let chat = chat();
+    let call = r#"{"name":"look","arguments":{}}"#;
+    let client = FakeClient::new([vec![Step::text(&format!("Like this: {call}"))]]);
+    chat.ask(&client, "?").await;
+    assert_eq!(client.requests().len(), 1);
+    let client = FakeClient::new([vec![Step::text(call)], vec![Step::text("42")]]);
+    chat.ask(&client, "?").await;
+    assert_eq!(client.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn suggest_next_ends_the_answer_with_buttons_unless_a_web_page_was_seen() {
+    for outside in [false, true] {
+        let chat = chat();
+        if outside {
+            chat.turn.flags.set_outside();
+        }
+        let steps = json!({"texts": ["Compare with November", "b", "c", "d"]});
+        let mut script = vec![vec![
+            Step::text("42."),
+            Step::call("1", "suggest_next", steps),
+        ]];
+        if outside {
+            script.push(vec![Step::text("Done.")]);
+        }
+        let client = FakeClient::new(script);
+        assert_eq!(chat.ask(&client, "?").await.end, TurnEnd::Done);
+        let all = chat.saved();
+        let buttons: usize = all
+            .iter()
+            .flatten()
+            .filter_map(|m| m["next_steps"].as_array().map(Vec::len))
+            .sum();
+        assert_eq!(buttons, if outside { 0 } else { 3 });
+    }
+}
+
+#[tokio::test]
+async fn finance_data_reaches_an_online_model_only_after_allow() {
+    // A tool finds it, the user says no: the model hears that, and nothing else.
+    let mut chat = chat();
+    let asked = answering(&mut chat, [Answer::No]);
+    let client = FakeClient::new([looking("1"), vec![Step::text("Not allowed.")]]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::OpenAI;
+    let input = |text: &str| UserInput {
+        text: text.into(),
+        ..Default::default()
+    };
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input("?")).await;
+    assert_eq!((result.end, asked.count()), (TurnEnd::Done, 1));
+    let sent = client.requests();
+    let found = &sent[1].messages[2].content.tool_responses()[0].content;
+    assert!(!found.contains("42") && found.contains("didn't allow"));
+
+    // Now the chat has seen it: nothing is sent without a yes, also after a switch of model
+    // or withdrawn consent.
+    let client = FakeClient::new([]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::Gemini;
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input("?")).await;
+    assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::NeedsConsent));
+    assert!(client.requests().is_empty());
+
+    answering(&mut chat, [Answer::Yes]);
+    let client = FakeClient::new([vec![Step::text("ok")]]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::Gemini;
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input("?")).await;
+    assert_eq!(result.end, TurnEnd::Done);
+    assert_eq!(chat.file.get().finance_consent, [Provider::Gemini]);
+}
+
+#[tokio::test]
+async fn an_attached_statement_needs_consent_before_anything_is_sent() {
+    let chat = chat();
+    let client = FakeClient::new([]);
+    let mut model = chat.model(&client);
+    model.provider = Provider::OpenAI;
+    let input = UserInput {
+        text: "?".into(),
+        attachments: vec![Attachment {
+            path: Some("/x/bank.csv".into()),
+            file_id: None,
+            name: "bank.csv".into(),
+            size: 1,
+            is_image: false,
+            as_statement: Some(AsStatement::Read),
+        }],
+        ..Default::default()
+    };
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    assert!(matches!(result.end, TurnEnd::Failed(_)) && client.requests().is_empty());
+}
+
+#[tokio::test]
+async fn old_messages_are_summarized_once_and_a_failure_is_shown() {
+    let chat = chat();
+    for i in 0..40 {
+        let text = format!("question {i} {}", "word ".repeat(300));
+        let id = &chat.turn.chat_id;
+        chat.store
+            .append(id, &ChatMessage::user(text), None)
+            .unwrap();
+        let answer = ChatMessage::assistant(format!("answer {i}"));
+        chat.store.append(id, &answer, None).unwrap();
+    }
+    let client = FakeClient::new([vec![Step::text("SUM")], vec![Step::text("a")]]);
+    chat.ask(&client, "next").await;
+    let sent = client.requests();
+    assert!(sent[1].system.contains("SUM") && sent[1].messages.len() < 40);
+    let (summary, upto) = chat.store.summary(&chat.turn.chat_id).unwrap();
+    assert_eq!(summary.as_deref(), Some("SUM"));
+
+    // The next summary continues the old one and holds nothing twice.
+    let client = FakeClient::new([])
+        .then_refuse(ChatError::new(ErrorCode::Other, None, ""))
+        .then_answer(vec![Step::text("b")]);
+    let big = "word ".repeat(2500);
+    chat.ask(&client, &big).await;
+    let asked = &client.requests()[0].messages[0];
+    let asked = asked.content.first_text().unwrap();
+    assert!(asked.starts_with("Summary so far:\nSUM") && !asked.contains("question 0 "));
+    assert!(chat.store.summary(&chat.turn.chat_id).unwrap().1 > upto);
+    let shown = chat.saved().pop().flatten().unwrap();
+    assert_eq!(shown["notices"][0]["kind"], "summary_failed");
+}
+
+#[tokio::test]
+async fn stop_ends_a_tool_a_question_and_the_pause_before_a_retry() {
+    let long = Duration::from_secs(60);
+    let mut chat = chat();
+    chat.turn.interactor = Arc::new(Never);
+    let busy = ChatError::new(ErrorCode::Busy, None, "");
+    let asking = FakeClient::new([looking("1"), looking("1"), looking("1")]);
+    let waiting = FakeClient::new([]).then_refuse(busy);
+    for client in [asking, waiting] {
+        let (stop, cancel) = Cancel::new();
+        chat.turn.cancel = cancel;
+        let mut model = chat.model(&client);
+        model.limits.retries = [long, long];
+        let input = UserInput {
+            text: "?".into(),
+            ..Default::default()
+        };
+        let stopped = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.stop();
+        };
+        let both = async {
+            let run = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input);
+            tokio::join!(run, stopped).0
+        };
+        let result = tokio::time::timeout(Duration::from_secs(1), both).await;
+        assert_eq!(result.expect("within a second").end, TurnEnd::Stopped);
+    }
+}
+
+/// A question that nobody answers.
+struct Never;
+#[async_trait::async_trait]
+impl Interactor for Never {
+    async fn ask(&self, _: Option<&Turn>, _: Ask) -> Answer {
+        std::future::pending().await
+    }
+}
+
+/// `save` changes data: it takes a while, and someone renames or deletes the chat meanwhile.
+struct Saving {
+    store: Arc<Store>,
+    delete: bool,
+    saved: Arc<Mutex<usize>>,
+}
+#[async_trait::async_trait]
+impl ToolSource for Saving {
+    fn defs(&self) -> Vec<ToolDef> {
+        vec![ToolDef {
+            name: "save",
+            group: Group::App,
+            read_only: false,
+            schema: || GenaiTool::new("save"),
+        }]
+    }
+    async fn run(&self, turn: &Turn, _: &str, _: Value) -> ToolResult {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        // Reading a page meanwhile loses nothing.
+        let (page, _) = self.store.read_chat(&turn.chat_id, None, 1).unwrap();
+        assert_eq!(page.len(), 1);
+        match self.delete {
+            true => self.store.trash_chat(&turn.chat_id).unwrap(),
+            false => self.store.set_title(&turn.chat_id, "Renamed").unwrap(),
+        }
+        *self.saved.lock().unwrap() += 1;
+        Ok("saved".into())
+    }
+}
+
+#[tokio::test]
+async fn a_change_is_finished_despite_stop_and_rename_or_delete_holds() {
+    for delete in [false, true] {
+        let chat = chat();
+        let store = Arc::new(Store::open_at(&chat._dir.path().join("zanto.db")).unwrap());
+        let saved = Arc::new(Mutex::new(0));
+        let tools = ToolSet::for_chat(
+            Arc::new(PermissionGuard::new(chat.file.clone())),
+            &ModelInfo::default(),
+            vec![Arc::new(Saving {
+                store,
+                delete,
+                saved: saved.clone(),
+            })],
+            |_| false,
+        );
+        let client = FakeClient::new([
+            vec![Step::call("1", "save", json!({}))],
+            vec![Step::text("x")],
+        ]);
+        let model = chat.model(&client);
+        let input = UserInput {
+            text: "?".into(),
+            ..Default::default()
+        };
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            if !delete {
+                chat.stop.stop();
+            }
+        };
+        let run = run_turn(&chat.turn, &model, &chat.store, &tools, input);
+        let result = tokio::join!(run, stop).0;
+        assert_eq!(*saved.lock().unwrap(), 1);
+        let info = chat.store.chat_info(&chat.turn.chat_id).unwrap();
+        if delete {
+            assert!(matches!(result.end, TurnEnd::Failed(_)));
+            assert_eq!(chat.saved().len(), 2, "nothing comes back");
+        } else {
+            assert_eq!(
+                (result.end, info.title.as_str()),
+                (TurnEnd::Stopped, "Renamed")
+            );
+            let step = chat.saved()[1].clone().unwrap();
+            assert_eq!(step["tools"][0]["text"], "saved");
+        }
+    }
+}
+
+#[tokio::test]
+async fn after_a_failure_try_again_has_the_question_once() {
+    let chat = chat();
+    let failed = ChatError::new(ErrorCode::Other, None, "");
+    let client = FakeClient::new([])
+        .then_refuse(failed)
+        .then_answer(vec![Step::text("42")]);
+    chat.ask(&client, "How much?").await;
+    chat.store.delete_after(&chat.turn.chat_id, 0).unwrap();
+    let model = chat.model(&client);
+    let input = UserInput {
+        text: "How much?".into(),
+        ..Default::default()
+    };
+    let result = run_again(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    assert_eq!(result.end, TurnEnd::Done);
+    assert_eq!(chat.store.rows(&chat.turn.chat_id).unwrap().len(), 2);
+    assert_eq!(client.requests()[1].messages.len(), 1);
+}

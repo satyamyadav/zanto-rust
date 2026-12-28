@@ -7,5 +7,5 @@ mod tools;
 mod turn;
 mod types;
 
-pub use turn::{Model, run_turn};
+pub use turn::{Limits, Model, consent_question, instruction_tokens, run_again, run_turn};
 pub use types::*;

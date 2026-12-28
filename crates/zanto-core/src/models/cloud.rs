@@ -19,6 +19,8 @@ pub struct CloudClient {
     client: Client,
     key: Option<AuthData>,
     address: Option<Endpoint>,
+    /// To keep it out of error messages.
+    secret: Option<String>,
 }
 
 impl CloudClient {
@@ -26,14 +28,19 @@ impl CloudClient {
         Self::with(provider, Some(AuthData::from_single(key)), None)
     }
 
-    /// `address`: for Ollama, until it has a client of its own.
+    /// `address`: for tests.
     pub(super) fn with(provider: Provider, key: Option<AuthData>, address: Option<&str>) -> Self {
+        let secret = key.as_ref().and_then(|k| k.single_key_value().ok());
         // The library appends its paths, so the address must end with one "/".
         let address =
             address.map(|a| Endpoint::from_owned(format!("{}/", a.trim().trim_end_matches('/'))));
         let auth = key.clone();
         let to = address.clone();
         let client = Client::builder()
+            .with_web_config(
+                genai::WebConfig::default()
+                    .with_connect_timeout(std::time::Duration::from_secs(10)),
+            )
             .with_auth_resolver(AuthResolver::from_resolver_fn(
                 move |_: ModelIden| -> Result<Option<AuthData>, genai::resolver::Error> {
                     Ok(auth.clone())
@@ -53,6 +60,7 @@ impl CloudClient {
             client,
             key,
             address,
+            secret,
         }
     }
 
@@ -85,7 +93,7 @@ impl CloudClient {
     }
 
     fn error(&self, e: genai::Error) -> ChatError {
-        let (code, detail) = explain(&e, self.provider);
+        let (code, detail) = explain(&e, self.secret.as_deref());
         ChatError::new(code, Some(self.provider), detail)
     }
 }
@@ -111,16 +119,22 @@ impl ModelClient for CloudClient {
     }
 
     async fn stream(&self, req: ModelRequest) -> Result<ModelStream, ChatError> {
+        let mut tuning = req.options.clone();
+        // The "Responses" service refuses these two.
+        if self.kind(&req.model) == AdapterKind::OpenAIResp {
+            (tuning.seed, tuning.stop) = (None, Vec::new());
+        }
         let model = ModelIden::new(self.kind(&req.model), req.model);
         let mut messages = vec![ChatMessage::system(req.system)];
         messages.extend(req.messages);
         let chat = ChatRequest::new(messages).with_tools(req.tools);
         let answer = self
             .client
-            .exec_chat_stream(model, chat, Some(&self.options(&req.options)))
+            .exec_chat_stream(model, chat, Some(&self.options(&tuning)))
             .await
             .map_err(|e| self.error(e))?;
         let provider = self.provider;
+        let secret = self.secret.clone();
         let events = answer.stream.flat_map(move |event| {
             futures::stream::iter(match event {
                 Ok(ChatStreamEvent::Chunk(c)) => vec![Ok(ModelEvent::Text(c.content))],
@@ -128,7 +142,7 @@ impl ModelClient for CloudClient {
                 Ok(ChatStreamEvent::End(end)) => ended(end).into_iter().map(Ok).collect(),
                 Ok(_) => vec![],
                 Err(e) => {
-                    let (code, detail) = explain(&e, provider);
+                    let (code, detail) = explain(&e, secret.as_deref());
                     vec![Err(ChatError::new(code, Some(provider), detail))]
                 }
             })
@@ -147,43 +161,104 @@ fn ended(end: StreamEnd) -> Vec<ModelEvent> {
         .collect()
 }
 
-/// The code, and a detail without anything that was sent.
-// shortcut: only the HTTP status is looked at, "no credit" and "too long" need the body: 2c.
-fn explain(e: &genai::Error, provider: Provider) -> (ErrorCode, String) {
+/// The code, and a detail without anything that was sent: the status and the provider's short
+/// message.
+fn explain(e: &genai::Error, secret: Option<&str>) -> (ErrorCode, String) {
     use genai::webc::Error as Web;
     let web = match e {
         genai::Error::WebModelCall { webc_error, .. }
         | genai::Error::WebAdapterCall { webc_error, .. } => Some(webc_error),
         _ => None,
     };
-    let status = match (e, web) {
-        (genai::Error::HttpError { status, .. }, _)
-        | (_, Some(Web::ResponseFailedStatus { status, .. })) => status.as_u16(),
+    let lost = (ErrorCode::Offline, "no connection".to_string());
+    let (status, body) = match (e, web) {
+        (genai::Error::HttpError { status, body, .. }, _)
+        | (_, Some(Web::ResponseFailedStatus { status, body, .. })) => {
+            (status.as_u16(), body.as_str())
+        }
         (_, Some(Web::Reqwest(e))) if e.is_timeout() => {
             return (ErrorCode::Timeout, "no answer in time".into());
         }
-        (_, Some(Web::Reqwest(e))) if e.is_connect() => {
-            let code = match provider {
-                Provider::Ollama => ErrorCode::NotRunning,
-                _ => ErrorCode::Offline,
-            };
-            return (code, "no connection".into());
-        }
-        (genai::Error::RequiresApiKey { .. } | genai::Error::NoAuthData { .. }, _) => 401,
+        (_, Some(Web::Reqwest(_))) => return lost,
+        (genai::Error::WebStream { .. }, _) => return lost,
+        (genai::Error::RequiresApiKey { .. } | genai::Error::NoAuthData { .. }, _) => (401, ""),
         _ => return (ErrorCode::Other, "the answer could not be read".into()),
     };
-    let code = match status {
-        401 | 403 => ErrorCode::BadKey,
-        404 => ErrorCode::NoModel,
-        429 | 500.. => ErrorCode::Busy,
-        _ => ErrorCode::Other,
+    refused(status, body, secret)
+}
+
+fn refused(status: u16, body: &str, secret: Option<&str>) -> (ErrorCode, String) {
+    let body: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let body = body.get(0).unwrap_or(&body);
+    let error = &body["error"];
+    let message = error["message"].as_str().unwrap_or_default();
+    let all = format!("{} {} {message}", error["code"], error["type"]).to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|w| all.contains(w));
+    let code = if says(&["insufficient_quota", "credit balance", "billing"]) {
+        ErrorCode::NoCredit
+    } else if says(&[
+        "context_length_exceeded",
+        "prompt is too long",
+        "maximum context",
+        "input token count",
+    ]) {
+        ErrorCode::TooLong
+    } else if says(&["content_filter", "content_policy", "safety"]) {
+        ErrorCode::Refused
+    } else if says(&["api key not valid", "api_key_invalid"]) {
+        ErrorCode::BadKey
+    } else {
+        match status {
+            401 | 403 => ErrorCode::BadKey,
+            402 => ErrorCode::NoCredit,
+            404 => ErrorCode::NoModel,
+            413 => ErrorCode::TooLong,
+            429 | 500.. => ErrorCode::Busy,
+            _ => ErrorCode::Other,
+        }
     };
-    (code, format!("HTTP {status}"))
+    // Some providers repeat a part of the key.
+    let mut words: Vec<&str> = message.split_whitespace().collect();
+    words.retain(|w| {
+        !w.contains("sk-")
+            && !w.contains('*')
+            && !w.starts_with("AIza")
+            && secret.is_none_or(|s| s.is_empty() || !w.contains(s))
+    });
+    let message = words.join(" ");
+    let detail = format!("HTTP {status}: {message}");
+    (code, detail.chars().take(300).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_refusal_has_its_code_and_no_key_is_told() {
+        let code = |status, body: &str| refused(status, body, Some("secret-1")).0;
+        let body = |m: &str| format!(r#"{{"error":{{"message":"{m}"}}}}"#);
+        for (status, message, wanted) in [
+            (401, "no", ErrorCode::BadKey),
+            (404, "no", ErrorCode::NoModel),
+            (429, "slow down", ErrorCode::Busy),
+            (503, "no", ErrorCode::Busy),
+            (429, "insufficient_quota", ErrorCode::NoCredit),
+            (400, "Your credit balance is too low", ErrorCode::NoCredit),
+            (400, "prompt is too long: 9 tokens", ErrorCode::TooLong),
+            (400, "rejected by content_filter", ErrorCode::Refused),
+            (400, "API key not valid", ErrorCode::BadKey),
+            (418, "no", ErrorCode::Other),
+        ] {
+            assert_eq!(code(status, &body(message)), wanted, "{status} {message}");
+        }
+        let told = refused(
+            401,
+            &body("Wrong key secret-1 sk-abc****xyz given"),
+            Some("secret-1"),
+        );
+        assert_eq!(told.1, "HTTP 401: Wrong key given");
+    }
 
     /// A name must never decide where data goes: this one would be sent to DeepSeek.
     #[test]

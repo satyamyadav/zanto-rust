@@ -32,6 +32,7 @@ pub fn run() {
             // The window asks `start_state` whether it worked.
             base.start();
             app.manage(base);
+            assistant::connect(app.handle().clone());
             Ok(())
         });
     with_commands(builder)
@@ -180,7 +181,7 @@ mod tests {
             assert_eq!(&look[key], value, "{key}");
         }
         assert_eq!(look["providers"]["openai"]["online"], json!(true));
-        let not_yet = call("stop_turn", json!({"chatId": "1"}));
+        let not_yet = call("answer", json!({"id": "1", "value": "no"}));
         assert_eq!(not_yet, Err(json!("This isn't ready yet.")));
         let closed = call("answer", json!({"id": "1", "value": "yes"}));
         assert_eq!(closed, Err(json!("This question is closed.")));

@@ -23,6 +23,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The tools of the assistant: their trait, and the arguments as the model sees them.
 async-trait = "0.1"
+# Answers run beside each other. Both are already part of the build.
+tokio = { version = "1", features = ["sync", "time", "macros"] }
+futures-util = "0.3"
 schemars = "1"
 # Questions to the user: waiting for an answer or Stop, and their ids.
 tokio = { version = "1", features = ["macros", "sync"] }

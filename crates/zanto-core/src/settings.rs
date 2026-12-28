@@ -249,7 +249,7 @@ impl Settings {
     }
 
     /// Whether what is sent to this provider leaves this computer.
-    // shortcut: a model that Ollama runs on its own servers isn't seen here; 2c asks `ModelInfo::remote`.
+    /// A model that Ollama runs on its own servers isn't seen here: see `ModelInfo::remote`.
     pub fn is_online(&self, provider: Provider) -> bool {
         if provider != Provider::Ollama {
             return true;

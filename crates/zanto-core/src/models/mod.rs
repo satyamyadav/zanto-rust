@@ -6,7 +6,7 @@ mod ollama;
 
 pub use cloud::CloudClient;
 pub use fake::{FakeClient, Step};
-pub use ollama::OllamaClient;
+pub use ollama::{MEMORY_LIMIT, OllamaClient};
 
 use crate::chat::{ChatError, ErrorCode};
 use crate::keys;

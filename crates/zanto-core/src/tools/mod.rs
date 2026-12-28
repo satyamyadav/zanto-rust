@@ -166,10 +166,8 @@ impl ToolSet {
             "save_document" => library::save_document(self, turn, parse(args)?).await,
             "list_saved" => library::list_saved(self, turn, parse(args)?).await,
             "read_saved" => library::read_saved(self, turn, parse(args)?).await,
-            // shortcut: nothing shows them yet; 2c sends and saves them.
-            "suggest_next" => {
-                parse::<shapes::SuggestNext>(args).and(Err(ToolError::new("this isn't ready yet")))
-            }
+            // The turn takes the texts from the call, and ends the answer.
+            "suggest_next" => parse::<shapes::SuggestNext>(args).map(|_| "shown".into()),
             _ => unreachable!("{name} is in the table"),
         }
     }
