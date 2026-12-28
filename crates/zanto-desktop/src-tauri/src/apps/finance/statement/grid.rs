@@ -473,8 +473,9 @@ pub(super) fn grid<'a>(
                 }),
                 to,
             });
-            // Whatever a later page prints above its own header. If payments go on there, it is
-            // the table of the page before, and the header that of another one.
+            // Whatever a later page prints above its own header. If payments go on there, or a
+            // heading says that the header is that of another table, it is still the table of the
+            // page before.
             if line.page != page {
                 page = line.page;
                 let is_payment = |l: &Line| {
@@ -483,7 +484,13 @@ pub(super) fn grid<'a>(
                 };
                 let top = (0..i).rev().take_while(|j| table.lines[*j].page == page);
                 let top = top.last().unwrap_or(i);
-                let goes_on = table.lines[top..i].iter().any(is_payment);
+                let is_other = |l: &Line| {
+                    use Section::*;
+                    matches!(heading(l, false), Some(Some(NotBooked | Daily | Other)))
+                };
+                let goes_on = table.lines[top..i]
+                    .iter()
+                    .any(|l| is_payment(l) || is_other(l));
                 above[top..i].fill(!goes_on);
             }
             i += height;

@@ -670,7 +670,7 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
     } else if harm == Harm::None && dice.percent(10) {
         // A second sheet without a header, with the payments of something else.
         let rows = lines.iter().filter(|(l, _)| l.len() == columns.len());
-        let rows = rows.filter(|(l, _)| !l.contains(&"WRONGLATER".to_string()));
+        let rows = rows.filter(|(l, _)| *l != header && !l.contains(&"WRONGLATER".to_string()));
         let mut row = rows.map(|(l, _)| l.clone()).nth(1 + dice.below(2)).unwrap();
         for (cell, c) in row.iter_mut().zip(&columns) {
             if [Col::Name, Col::Date].contains(c) {

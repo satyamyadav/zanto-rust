@@ -727,6 +727,53 @@ Date          Description               Amount    Balance
 }
 
 #[test]
+fn the_rest_of_a_name_on_a_page_with_only_another_table_is_not_lost_in_silence() {
+    let page_one = "\
+Date          Description               Amount    Balance
+2026-12-01    Alpha                     -10.00    90.00
+              Street
+
+2026-12-02    Bravo                     -10.00    80.00
+===
+";
+    let pending = "\
+Pending
+Date          Description               Amount    Balance
+2026-12-03    Echo                      -5.00
+";
+    for top in [
+        "              Road\n\n",
+        "              Charlie                   -10.00    70.00\n              Road\n\n",
+    ] {
+        let table = drawn(&format!("{page_one}{top}{pending}"));
+        let found = read(&table, &Choices::default(), false, "USD")
+            .ok()
+            .unwrap();
+        let is_whole = found.rows.iter().any(|r| r.description.ends_with(" Road"));
+        let is_told = found.notes.iter().any(|n| n == INCOMPLETE_NAMES);
+        assert!(is_whole || is_told, "{top}: {:?}", found.notes);
+    }
+}
+
+#[test]
+fn a_balance_right_below_a_header_is_no_part_of_it() {
+    let text = "\
+Pending
+Transaction Details         Txn Date      Value Date    Paid out   Credit    Closing Balance
+Charlie                     04/15/2026    04/15/2026    5.00
+Booked transactions
+Transaction Details         Txn Date      Value Date    Paid out   Credit    Closing Balance
+Balance as on 04/07/2026                                                              $100.00
+Alpha                       04/07/2026    04/07/2026    10.00      0.00                 90.00
+Bravo                       04/15/2026    04/15/2026    10.00      0.00                 80.00
+";
+    let found = read(&drawn(text), &Choices::default(), false, "USD")
+        .ok()
+        .unwrap();
+    assert_eq!(found.opening, Some(10000));
+}
+
+#[test]
 fn the_day_of_a_pending_payment_is_not_that_of_the_next_one() {
     let text = "Pending transactions\nDate,Description,Amount,Balance\n2026-12-14,Echo,-5.00,\n\
                 Booked transactions\nDate,Description,Amount,Balance\n,Alpha,-10.00,90.00\n\

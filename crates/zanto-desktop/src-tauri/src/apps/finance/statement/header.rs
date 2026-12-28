@@ -190,7 +190,9 @@ pub(super) const MAX_HEADER: usize = 100;
 /// Header lines below each other as one, joining the cells that share a column.
 pub(super) fn stacked(lines: &[Line]) -> Option<Line> {
     let close = |w: &[Line]| w[0].page == w[1].page && w[1].y - w[0].y <= 1.5 * w[1].size;
-    if !lines.windows(2).all(close) {
+    // "Opening balance 1,005.45" above or below it is no part of it.
+    let has_amount = |l: &Line| l.cells.iter().any(|c| is_amount(&c.text));
+    if !lines.windows(2).all(close) || lines.len() > 1 && lines.iter().any(has_amount) {
         return None;
     }
     let split =
