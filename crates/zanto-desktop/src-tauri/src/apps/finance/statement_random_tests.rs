@@ -327,12 +327,6 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
         p.fee = [0, 125][dice.below(2)];
     }
     let mut printed = truth.clone();
-    // Never paid: it stands in the file, and its balance is the one before.
-    if has_status && !has_balances {
-        let mut never = truth[0].clone();
-        (never.name, never.lines, never.net) = (vec!["NEVER PAID".to_string()], 1, -777);
-        printed.insert(dice.below(count), never);
-    }
     match harm {
         Harm::Lost(i) => drop(printed.remove(i)),
         Harm::Twice(i) => printed.insert(i, printed[i].clone()),
@@ -346,6 +340,12 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
         Harm::Turned(i) => printed[i].net = -printed[i].net,
         Harm::Balance(i) => printed[i].balance += wrong,
         _ => {}
+    }
+    // After the harm, which counts the payments. Never paid: it stands in the file, and its balance is the one before.
+    if has_status && !has_balances {
+        let mut never = truth[0].clone();
+        (never.name, never.lines, never.net) = (vec!["NEVER PAID".to_string()], 1, -777);
+        printed.insert(dice.below(count).min(printed.len()), never);
     }
 
     // ---- the lines: cells of the table, or text of its own ----
@@ -970,9 +970,9 @@ const HURTS: [Hurt; 11] = [
     MoreOnNextPage,
 ];
 
-/// "11.06" is an amount here.
+/// "11.06" and "10.10-" are amounts here.
 fn is_day(text: &str) -> bool {
-    text.len() > 5 && is_date(text)
+    text.len() > 5 && is_date(text) && !is_amount(text)
 }
 
 fn hurt(table: &Table, at: usize, how: Hurt) -> Table {

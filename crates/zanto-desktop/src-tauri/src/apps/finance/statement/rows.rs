@@ -407,6 +407,10 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                 _ if !dated && !date.is_empty() && !is_total && !is_label => {
                     Kind::Unreadable(format!("\"{}\" is not a readable date", cut(date, 40)))
                 }
+                // "10 Oct 2026 Charlie -35.36" in one piece: the day of the line above is another.
+                _ if !dated && line.cells.len() == 1 && dates_begin(description) => {
+                    Kind::Unreadable("its date isn't in a column of its own".to_string())
+                }
                 _ if !dated && previous_date.is_none() && (is_total || grid.header.is_none()) => {
                     Kind::Other
                 }

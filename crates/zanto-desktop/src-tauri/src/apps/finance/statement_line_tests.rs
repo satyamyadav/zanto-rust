@@ -882,6 +882,75 @@ Charlie          9.00 DR 2026-07-10
 }
 
 #[test]
+fn a_payment_that_another_sheet_repeats_is_not_imported_twice() {
+    // 80.00 + 10.00 is 90.00 as well, if nothing says which way it went.
+    let mut table = csv(
+        "Previous balance,120.00\nDate,Name,Amount,Balance\n2026-05-05,Alpha,20.00,100.00\n\
+         2026-05-06,Bravo,10.00,90.00\n2026-05-07,Charlie,10.00,80.00\n\
+         2026-05-06,Bravo,10.00,90.00\n",
+    );
+    table.lines.last_mut().unwrap().page += 1;
+    let found = said(&table, "bank USD", "{}");
+    assert!(!found.starts_with("verified"), "{found}");
+}
+
+#[test]
+fn the_balance_of_today_has_to_be_the_last_one() {
+    let text = "Opening balance,100.00\nDate,Name,Amount,Balance\n2026-05-05,Alpha,-20.00,80.00\n\
+                2026-05-06,Bravo,-1.00,79.00\nCurrent balance,80.00\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(found.contains("doesn't understand this balance"), "{found}");
+}
+
+#[test]
+fn a_last_name_above_a_balance_is_not_cut_in_silence() {
+    let mut page = Vec::new();
+    let mut row = |y: f64, cells: [&'static str; 5]| {
+        let x = [156.0, 170.0, 254.0, 338.0, 583.0];
+        let cells = x.into_iter().zip(cells).filter(|c| !c.1.is_empty());
+        page.extend(cells.map(|(x, t)| (x, y, t)));
+    };
+    let title = [
+        ">Transaction Amount",
+        "Cheque No.",
+        "Date",
+        "Payee",
+        ">Running Balance",
+    ];
+    row(40.0, title);
+    row(60.0, [">-10.00", "1000", "28/06/2026", "Alpha", ">90.00"]);
+    row(71.0, ["", "", "", "Upcoming payments", ""]);
+    row(91.0, [">-10.00", "1037", "29/06/2026", "Bravo", ">80.00"]);
+    row(102.0, ["", "", "", "Fees", ""]);
+    page.push((30.0, 122.0, "Your balance at the start"));
+    page.push((290.0, 122.0, "3.10"));
+    let found = read(&pdf(&[page]), &Choices::default(), false, "USD");
+    let rows = found.map_err(|p| p.text).unwrap().rows;
+    let names: Vec<&str> = rows.iter().map(|r| r.description.as_str()).collect();
+    assert_eq!(names, ["Alpha Upcoming payments", "Bravo Fees"]);
+}
+
+#[test]
+fn a_full_date_in_front_of_a_name_is_not_replaced_by_that_of_the_line_above() {
+    let row = |y: f64, a, b, amount| [(30.0, y, a), (230.0, y, b), (500.0, y, amount)];
+    let mut first = vec![(30.0, 20.0, "Old balance $100.00")];
+    first.extend(row(40.0, "Date of posting", "Particulars", ">Amount"));
+    first.extend(row(60.0, "09 Oct 2026", "ALPHA ALPHA", ">-$10.00"));
+    first.extend(row(80.0, "17 Oct 2026", "BRAVO BRAVO", ">-$20.00"));
+    // The next page has its columns in another order.
+    let mut second = row(40.0, "Particulars", "Date of posting", ">Amount").to_vec();
+    second.extend(row(60.0, "CHARLIE CHARLIE", "17 Oct 2026", ">$6.58"));
+    second.push((30.0, 80.0, "Balance at the end of the period $41.22"));
+    second.push((30.0, 120.0, "10 Oct 2026 PLONKB GLUGB -$35.36"));
+    let mut table = pdf(&[first, second]);
+    // As wide as the table.
+    let last = &mut table.lines.last_mut().unwrap().cells[0];
+    (last.x0, last.x1) = (30.0, 500.0);
+    let found = said(&table, "bank USD", "{}");
+    assert!(found.starts_with("unreadable_rows"), "{found}");
+}
+
+#[test]
 fn a_day_that_is_cut_off_in_its_year_is_noticed() {
     let text = "Amount,Payee,Date\n-10.00,Alpha,15 Aug 2026\n-20.00,Bravo,11 Aug 2026\n\
                 -30.00,Charlie,03 Aug 20\n";

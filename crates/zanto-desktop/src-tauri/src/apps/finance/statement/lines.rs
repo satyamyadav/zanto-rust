@@ -410,8 +410,9 @@ pub(super) fn outcomes(r: &Reader, told: &Told) -> Result<(Vec<Outcome>, Option<
     for claim in told.claims {
         // "Current balance" can be that of the day on which the file was made.
         let is_later = claim.role == Role::Now && told.ends_proven;
+        let is_last = |v: i64| told.found.end.is_none_or(|end| end.abs() == v.abs());
         match claim.value {
-            Some((value, _)) if is_known(value) => {}
+            Some((v, _)) if is_known(v) && (claim.role != Role::Now || is_last(v)) => {}
             Some((value, _)) => {
                 doubted.insert((claim.value_line, value.abs()));
                 if !is_later && unclear.is_none() {

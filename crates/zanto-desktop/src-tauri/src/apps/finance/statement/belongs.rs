@@ -101,7 +101,17 @@ pub(super) fn belonging<'a>(
     // whether they count.
     let first = kept.iter().map(|r| r.row.page).min();
     let is_next = |r: &Raw| Some(r.row.page) != first;
-    if !table.is_pdf && kept.iter().any(|r| is_next(r)) && proof.adds_up(&kept).is_none() {
+    // One with the same balance as before goes on nowhere: it is the same payment once more.
+    let is_again = |r: &&Raw| {
+        let is_it = |o: &&Raw| !is_next(o) && (&o.date, o.value) == (&r.date, r.value);
+        let mut same = kept.iter().filter(|o| is_it(o));
+        is_next(r) && r.row.balance.is_some() && same.any(|o| o.row.balance == r.row.balance)
+    };
+    let is_repeated = kept.iter().any(|r| is_again(r));
+    if !table.is_pdf
+        && kept.iter().any(|r| is_next(r))
+        && (is_repeated || proof.adds_up(&kept).is_none())
+    {
         let main = without(&kept, &is_next);
         let has_balance = kept.iter().any(|r| is_next(r) && r.row.balance.is_some());
         if has_balance || proof.adds_up(&main).is_none() {

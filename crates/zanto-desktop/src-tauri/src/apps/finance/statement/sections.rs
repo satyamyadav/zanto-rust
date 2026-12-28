@@ -115,7 +115,10 @@ pub(super) fn headings(r: &Reader) -> Headings {
         };
         // Below a name stands no payment without one.
         let is_nameless = grid.lines.get(n + 1).is_some_and(|(_, cells)| {
-            is_date(r.get(cells, Date)) && r.get(cells, Description).is_empty()
+            let has_amount = [Debit, Credit, Amount]
+                .iter()
+                .any(|f| is_amount(r.get(cells, *f)));
+            has_amount && is_date(r.get(cells, Date)) && r.get(cells, Description).is_empty()
         });
         if name == Some(&0) || is_nameless || !is_only_name(n) {
             return false;
