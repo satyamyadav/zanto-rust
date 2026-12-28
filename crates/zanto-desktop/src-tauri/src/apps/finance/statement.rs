@@ -76,7 +76,8 @@ fn is_choice(field: &Field) -> bool {
 const MONEY: [Field; 4] = [Debit, Credit, Amount, Balance];
 
 /// What the file may not settle by itself. Filled by the user or a remembered layout;
-/// what the file does settle wins, except for `columns` and `unsigned_is`.
+/// what the file does settle wins, except for `columns` and `unsigned_is`. In a layout,
+/// `unsigned_is` and `kinds` are always empty: such an answer is about one file, see `files`.
 /// Layouts stored by the first version have names with a "_".
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -113,6 +114,9 @@ pub(super) struct Choices {
     /// Direction of each kind of payment, like "refund", where amounts have no sign.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) kinds: BTreeMap<String, String>,
+    /// Only in a layout: the answers about directions, by the SHA-256 of the file they were given for.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, Directions>,
     /// `card` or `bank`: what the statement is, if it isn't what the account is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) statement_is: Option<String>,
@@ -136,6 +140,17 @@ pub(super) struct Choices {
     started: Option<Instant>,
 }
 
+/// What the user said about the directions in one file. In the next one, a payment of the same
+/// kind can go the other way.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Directions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unsigned_is: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    kinds: BTreeMap<String, String>,
+}
+
 /// Many times what the largest real file needs. The caller can't stop a thread, so it stops itself.
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
@@ -147,9 +162,10 @@ fn in_time(started: Option<Instant>) -> Result<(), Problem> {
 }
 
 impl Choices {
-    /// What the user said, else what is remembered. The year, the sums, another currency and the
-    /// payments after the balance are about one file only.
-    pub(super) fn or(self, known: Choices) -> Choices {
+    /// What the user said, else what is remembered; `file` is the SHA-256. The year, the sums,
+    /// another currency and the payments after the balance are not remembered.
+    pub(super) fn or(self, mut known: Choices, file: &str) -> Choices {
+        let own = known.files.remove(file).unwrap_or_default();
         let is_new = self.columns.contains_key(&Date);
         Choices {
             is_remembered: !is_new && !known.columns.is_empty(),
@@ -164,8 +180,8 @@ impl Choices {
                 .or(known.year_first.filter(|_| self.day_first.is_none())),
             day_first: self.day_first.or(known.day_first),
             decimal: self.decimal.or(known.decimal),
-            unsigned_is: self.unsigned_is.or(known.unsigned_is),
-            kinds: known.kinds.into_iter().chain(self.kinds).collect(),
+            unsigned_is: self.unsigned_is.or(own.unsigned_is),
+            kinds: own.kinds.into_iter().chain(self.kinds).collect(),
             fee_inside: self.fee_inside.or(known.fee_inside),
             statement_is: self.statement_is.or(known.statement_is),
             ..self
@@ -267,24 +283,22 @@ pub(super) struct Statement {
 }
 
 impl Statement {
-    /// What to remember for the next file with this layout. `known` is what was remembered so far.
-    pub(super) fn learned(&self, known: Option<Choices>) -> Choices {
-        // Amounts that all go one way don't show what one without a sign is in the next file.
-        let is_one_way = self
-            .rows
-            .windows(2)
-            .all(|w| w[0].direction == w[1].direction);
-        let mut learned = self.used.clone();
-        learned.columns = self.answered.clone();
-        let known = known.unwrap_or_default();
-        if is_one_way {
-            learned.unsigned_is = known.unsigned_is;
+    /// What to remember for the next file with this layout. `known` is what was remembered so far,
+    /// `user` what the user said about this file.
+    pub(super) fn learned(&self, known: Option<Choices>, user: &Choices, file: &str) -> Choices {
+        let mut files = known.unwrap_or_default().files;
+        if user.unsigned_is.is_some() || !user.kinds.is_empty() {
+            let own = files.entry(file.to_string()).or_default();
+            own.unsigned_is = user.unsigned_is.clone().or(own.unsigned_is.take());
+            own.kinds.extend(user.kinds.clone());
         }
-        // Without balances nothing shows that all payments of a kind go the same way.
-        if self.check().status != "verified" {
-            learned.kinds = known.kinds;
+        Choices {
+            columns: self.answered.clone(),
+            unsigned_is: None,
+            kinds: BTreeMap::new(),
+            files,
+            ..self.used.clone()
         }
-        learned
     }
 
     /// Whether the balances prove the rows.
@@ -778,11 +792,13 @@ pub(super) fn read(
         ("date of the line above", &sorted.day_from_above),
         ("last day of the statement", &sorted.day_from_end),
     ] {
+        let is_kept = |at: &&usize| kept.iter().any(|r| r.at == **at);
+        let lines: Vec<&usize> = lines.iter().filter(is_kept).collect();
         if !lines.is_empty() {
             out.notes.push(format!(
                 "{} without a date got the {from}: {}.",
                 count(lines.len(), "payment"),
-                some_of(lines.iter().map(|i| text_of(r.grid.lines[*i].0)))
+                some_of(lines.iter().map(|i| text_of(r.grid.lines[**i].0)))
             ));
         }
     }

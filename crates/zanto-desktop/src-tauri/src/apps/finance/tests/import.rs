@@ -1312,34 +1312,113 @@ fn a_column_that_was_empty_so_far_is_asked_about() {
 }
 
 #[test]
-fn a_direction_is_remembered_only_if_the_file_showed_both() {
+fn an_answer_about_a_direction_counts_for_its_own_file() {
     let f = app_and_store();
     let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let card = save_account(&f.0, &f.1, json!({ "name": "Card", "type": "credit" }));
     let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    let first = file("2026-11-01,Refund,-30.00\n2026-11-02,Transfer Zorba,5.00\n");
+    let next = file("2026-12-01,Refund,-7.00\n2026-12-02,Transfer Zorba,9.00\n");
     let out = json!({ "unsignedIs": "out" });
-    let only_out = file("2026-10-01,Shop,10.00\n2026-10-02,Bus,5.00\n");
+    // On a card both directions fit.
     assert_eq!(
-        import(&f.1, bank, &only_out, out.clone())["added"],
-        json!(2)
+        import(&f.1, card, &first, out.clone())["moneyOut"],
+        json!(5.0)
     );
-    let pay = file("2026-11-01,Salary,3000.00\n2026-11-02,Bus,5.00\n");
+    let r = import(&f.1, card, &next, json!({}));
     assert_eq!(
-        import(&f.1, bank, &pay, json!({}))["asks"],
-        json!(["unsignedIs"])
+        (&r["asks"], &r["choices"]["unsignedIs"], &r["imported"]),
+        (&json!(["unsignedIs"]), &Value::Null, &Value::Null),
+        "and the old answer isn't chosen for the user"
     );
-    // Money in has a minus here, so an amount without one is money out.
-    let both = file("2026-11-01,Salary,-3000.00\n2026-11-02,Bus,5.00\n");
-    assert_eq!(import(&f.1, bank, &both, out)["added"], json!(2));
-    let next = file("2026-12-01,Shop,7.00\n2026-12-02,Bus,5.00\n");
+    let r = import(&f.1, card, &next, json!({ "unsignedIs": "in" }));
+    assert_eq!(r["moneyIn"], json!(9.0));
+
+    // In a bank the minus shows it.
+    let (first, next) = (first.replace("2026", "2025"), next.replace("2026", "2025"));
+    import(&f.1, bank, &first, out);
+    assert_eq!(import(&f.1, bank, &next, json!({}))["moneyIn"], json!(9.0));
+}
+
+#[test]
+fn a_kind_of_payment_can_go_the_other_way_in_the_next_file() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let head = "Date,Type,Description,Amount";
+    let spent = json!({ "kinds": { "transfer": "out" } });
+    let first = format!("{head}\n2026-11-02,Transfer,Zorba,5.00\n");
     assert_eq!(
-        import(&f.1, bank, &next, json!({}))["moneyOut"],
-        json!(12.0)
+        import(&f.1, bank, &first, json!({}))["asks"],
+        json!(["kinds"])
     );
-    // Nor is it lost by a file with one direction.
-    let next = file("2027-01-01,Shop,8.00\n2027-01-02,Bus,5.00\n");
     assert_eq!(
-        import(&f.1, bank, &next, json!({}))["moneyOut"],
-        json!(13.0)
+        import(&f.1, bank, &first, spent.clone())["moneyOut"],
+        json!(5.0)
+    );
+    let received = format!("{head}\n2026-12-02,Transfer,Plonk,9.00\n");
+    let r = import(&f.1, bank, &received, json!({}));
+    assert_eq!(
+        (&r["asks"], &r["imported"]),
+        (&json!(["kinds"]), &Value::Null)
+    );
+    let r = import(
+        &f.1,
+        bank,
+        &received,
+        json!({ "kinds": { "transfer": "in" } }),
+    );
+    assert_eq!(r["moneyIn"], json!(9.0));
+
+    // With balances that prove it there is no question, whatever was said before.
+    let with_balance = |rows: &str| format!("Opening balance,,,,100.00\n{head},Balance\n{rows}");
+    let first = with_balance("2026-11-02,Transfer,Zorba,5.00,\n");
+    let r = import(&f.1, bank, &first, spent);
+    assert_eq!(r["moneyOut"], json!(5.0));
+    let next = with_balance("2026-12-02,Transfer,Plonk,9.00,109.00\n");
+    let r = import(&f.1, bank, &next, json!({}));
+    assert_eq!(
+        (&r["status"], &r["moneyIn"], &r["layoutId"].is_i64()),
+        (&json!("verified"), &json!(9.0), &true)
+    );
+
+    // Nor does a file whose balances add up speak for the next one.
+    let ends = format!("Opening balance,,,100.00\nClosing balance,,,95.00\n{head}\n2025-11-02,Transfer,Zorba,5.00\n");
+    let r = import(&f.1, bank, &ends, json!({ "kinds": { "transfer": "out" } }));
+    assert_eq!(r["status"], "verified");
+    let next = format!("{head}\n2025-12-02,Transfer,Plonk,9.00\n");
+    assert_eq!(
+        import(&f.1, bank, &next, json!({}))["asks"],
+        json!(["kinds"])
+    );
+}
+
+#[test]
+fn a_held_file_that_is_read_again_keeps_its_answer() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32| {
+        format!("Opening balance,,,100.00\nClosing balance,,,50.00\nDate,Type,Description,Amount\n2026-{month}-02,Transfer,Zorba,5.00\n2026-{month}-03,Refund,Bus,2.00\n")
+    };
+    let answer = json!({ "kinds": { "transfer": "out", "refund": "in" } });
+    assert_eq!(
+        import(&f.1, bank, &file(11), json!({}))["asks"],
+        json!(["kinds"])
+    );
+    assert_eq!(import(&f.1, bank, &file(11), answer)["status"], "held");
+    let open = &f.0.query(&f.1, "statements", json!({})).unwrap()["statements"];
+    let id = find(open, "status", "held")["id"].clone();
+    act(&f, "discard_statement", json!({ "id": id }));
+    // Another file of the same layout doesn't take it, and doesn't lose it.
+    assert_eq!(
+        import(&f.1, bank, &file(12), json!({}))["asks"],
+        json!(["kinds"])
+    );
+    let other = json!({ "kinds": { "transfer": "in", "refund": "in" } });
+    assert_eq!(import(&f.1, bank, &file(12), other)["status"], "held");
+    let r = import(&f.1, bank, &file(11), json!({}));
+    assert_eq!(
+        (&r["status"], &r["moneyOut"]),
+        (&json!("held"), &json!(5.0))
     );
 }
 

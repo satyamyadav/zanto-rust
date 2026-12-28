@@ -907,7 +907,9 @@ fn doubt_days(r: &Reader, out: &mut Sorted) {
             return true;
         }
         raw.is_day_unsure = is_unsure;
-        // One that may be a sum is asked about.
+        // One that may be a sum is asked about, or the balances need it: then the day is told.
+        out.day_from_above
+            .extend((is_unsure && raw.is_total).then_some(raw.at));
         let is_lost = raw.is_day_unsure && !raw.is_total;
         if is_lost {
             kinds[raw.at] = Kind::Unreadable("no date".to_string());

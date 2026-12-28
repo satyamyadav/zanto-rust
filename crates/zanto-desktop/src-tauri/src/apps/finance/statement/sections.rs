@@ -89,10 +89,8 @@ pub(super) fn heading(line: &Line, is_card: bool) -> Option<Option<Section>> {
         Section::Daily
     } else if BOOKED_HEADINGS.has(&text) {
         return Some(None);
-    } else if let Some(direction) = direction_of(&text) {
-        Section::Money(direction)
     } else {
-        return None;
+        Section::Money(direction_of(&text)?)
     };
     Some(Some(section))
 }

@@ -745,7 +745,7 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
 fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
     let mut choices = Choices::default();
     if let Some(known) = known.clone() {
-        choices = choices.or(known);
+        choices = choices.or(known, "this file");
     }
     let mut s = None;
     for _ in 0..5 {
@@ -808,7 +808,7 @@ fn judge(file: &File, known: &mut Option<Choices>) -> (Option<String>, String) {
         return (None, "ask again".into());
     };
     let check = s.check();
-    *known = Some(s.learned(known.take()));
+    *known = Some(s.learned(known.take(), &choices, "an earlier file"));
     let mut got: Vec<(String, i64)> = s
         .rows
         .iter()
@@ -1115,6 +1115,11 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
         // Notes that name no line: it can be one of those behind the first three.
         let is_about = |n: &str| {
             amounts.iter().any(|a| n.contains(a))
+                || row
+                    .description
+                    .split(' ')
+                    .next()
+                    .is_some_and(|name| n.contains(name))
                 || n.contains("a payment on another page")
                 || n.contains(", …")
         };

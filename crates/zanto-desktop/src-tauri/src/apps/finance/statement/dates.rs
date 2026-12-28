@@ -456,7 +456,7 @@ pub(super) fn settle_dates(
         let is_near = |f: &&(First, Reading)| is_near(f) || is_shorter(f);
         if fitting.iter().any(|f| is_near(f) && !is_shorter(f)) {
             fitting.retain(is_near);
-        } else if fitting.iter().any(|f| is_shorter(f)) {
+        } else if fitting.iter().any(is_shorter) {
             fitting.remove(at);
         }
     }

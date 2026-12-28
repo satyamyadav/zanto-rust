@@ -1228,10 +1228,10 @@ fn another_currency_is_asked_about_each_time_and_counted() {
     // An answer about pounds says nothing about the euros of the next file.
     let known: Choices =
         serde_json::from_str(r#"{"otherCurrency":"skip","unsignedIs":"in"}"#).unwrap();
-    let next = Choices::default().or(known);
+    let next = Choices::default().or(known, "");
     assert_eq!(
         (next.other_currency, next.unsigned_is.as_deref()),
-        (None, Some("in"))
+        (None, None)
     );
 
     let rows = "13/12/2026,A,-1.00\n14/12/2026,B,2.00\n";

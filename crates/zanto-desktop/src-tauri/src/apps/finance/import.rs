@@ -52,6 +52,7 @@ pub(crate) struct StatementFile {
 impl StatementFile {
     /// Slow for a large PDF: run it off the async threads.
     pub(crate) fn read(name: &str, bytes: &[u8], password: Option<&str>, known: &Known) -> Self {
+        let sha256 = format!("{:x}", Sha256::digest(bytes));
         let found = read_table(name, bytes, password)
             .map_err(|e| Problem {
                 code: e.code(),
@@ -63,7 +64,7 @@ impl StatementFile {
                 // A remembered layout answers what the user didn't.
                 match known.layouts.get(&first.fingerprint) {
                     Some((id, layout)) => {
-                        let choices = user.clone().or(layout.clone());
+                        let choices = user.clone().or(layout.clone(), &sha256);
                         Ok((
                             read_for(target, &table, &choices)?,
                             Some((*id, layout.clone())),
@@ -74,7 +75,7 @@ impl StatementFile {
             });
         Self {
             name: name.to_string(),
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256,
             found,
         }
     }
@@ -288,7 +289,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         }
         // A remembered layout learns what this file shows, like a day after the 12th.
         let is_known = layout.is_some() && result.status != "held";
-        let learned = s.learned(layout.map(|l| l.1));
+        let learned = s.learned(layout.map(|l| l.1), &user, &file.sha256);
         if result.status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)

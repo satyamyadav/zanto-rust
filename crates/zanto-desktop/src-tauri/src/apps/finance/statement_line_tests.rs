@@ -2231,18 +2231,6 @@ fn only_orders_that_fit_are_offered() {
 }
 
 #[test]
-fn kinds_are_remembered_only_if_balances_prove_them() {
-    let known = r#"{"kinds": {"fee": "out", "refund": "in"}}"#;
-    let kinds = |text: &str| {
-        let choices: Choices = serde_json::from_str(known).unwrap();
-        let s = read(&csv(text), &choices, false, "USD").unwrap();
-        s.learned(None).kinds.len()
-    };
-    assert_eq!(kinds("Date,Type,Description,Amount\n2026-12-13,Fee,Alpha,1.00\n2026-12-14,Refund,Bravo,2.00\n"), 0);
-    assert_eq!(kinds("Date,Type,Description,Amount,Balance\n2026-12-13,Fee,Alpha,1.00,9.00\n2026-12-14,Refund,Bravo,2.00,11.00\n"), 2);
-}
-
-#[test]
 fn a_sum_as_large_as_one_payment_proves_nothing() {
     let file = |last: &str| {
         format!("Date          Description               Debit    Credit    Balance\n2026-12-01    Alpha                     10.00              990.00\n2026-12-02    Bravo                              30.00     1020.00\n{last}")
@@ -2310,7 +2298,7 @@ fn a_short_date_around_the_payments_is_no_year() {
             "short",
             "csv",
             "bank USD",
-            &file("26-03-04"),
+            &file("26-03-03"),
             "ask dayFirst",
             "",
         ),
@@ -2413,4 +2401,19 @@ fn a_payment_below_the_table_is_told_wherever_its_date_stands() {
         "{}",
     );
     assert!(found.contains("didn't read 1 line"), "{found}");
+    // Told, even if "6.01 08" is taken for its date.
+    let file = "Old balance   55.37\nBalance at the end of the period   -669.92\nWithdrawals   Date of posting   Credit Amount   Description\n              14 Jun 2026       69.26           Alpha\n1.64          10 Jun 2026                       Bravo\n1.64          10 Jun 2026                       Charlie\n6.01          08 Jun 2026                       Delta\n785.26        08 Jun 2026                       Echo\nPlease look at this statement and tell us within 30 days\n6.01 08 Jun 2026 Delta\n";
+    let found = told("pdf", "bank USD", file, "{}");
+    assert!(found.contains("left out: Jun 2026 Delta"), "{found}");
+}
+
+#[test]
+fn a_day_from_above_is_told_also_after_an_answer() {
+    let file = "Opening balance,596.12\nAmount,Description,Date\n59.80 CR,Alpha,01/14/2026\n59.80 CR,Bravo,01/14/2026\n2.01 DR,Charlie,\nClosing balance,713.71\n";
+    let found = told("csv", "bank USD", file, r#"{"totalRows":"import"}"#);
+    assert!(
+        found.starts_with("verified +59.80 +59.80 -2.01")
+            && found.contains("got the date of the line above"),
+        "{found}"
+    );
 }
