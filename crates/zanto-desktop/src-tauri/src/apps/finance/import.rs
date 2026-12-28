@@ -44,8 +44,8 @@ fn user_choices(args: &Value) -> Result<Choices, String> {
 pub(crate) struct StatementFile {
     name: String,
     sha256: String,
-    /// With the id of the remembered layout that was used.
-    found: Result<(Statement, Option<i64>), Problem>,
+    /// With the remembered layout that was used.
+    found: Result<(Statement, Option<(i64, Choices)>), Problem>,
 }
 
 impl StatementFile {
@@ -63,7 +63,10 @@ impl StatementFile {
                 match known.layouts.get(&first.fingerprint) {
                     Some((id, layout)) => {
                         let choices = user.clone().or(layout.clone());
-                        Ok((read_for(target, &table, &choices)?, Some(*id)))
+                        Ok((
+                            read_for(target, &table, &choices)?,
+                            Some((*id, layout.clone())),
+                        ))
                     }
                     None => Ok((first, None)),
                 }
@@ -154,7 +157,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
     if let Some(text) = sql(data, |c| already_imported(c, &ws, &file.sha256))? {
         return Ok(problem("already_imported", text));
     }
-    let (mut s, layout_id) = match &file.found {
+    let (mut s, layout) = match &file.found {
         Ok(found) => found.clone(),
         Err(p) => return Ok(problem(p.code, &p.text)),
     };
@@ -215,7 +218,7 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
         "problem": null, "file": file.name, "account": account.map(|a| &a.name),
         "currency": account.map(|a| &a.currency), "suggestedAccountId": suggested,
         "columns": s.columns, "unusedColumns": s.unused_columns, "sample": s.sample,
-        "choices": s.used, "layoutId": layout_id, "asks": s.asks,
+        "choices": s.used, "layoutId": layout.as_ref().map(|l| l.0), "asks": s.asks,
         "amountColumns": s.amount_columns, "otherCurrencies": s.other_currencies,
         "totalRows": s.total_rows.iter().map(printed).collect::<Vec<_>>(), "sameDay": same_day, "result": null,
         "takenBackRows": s.taken_back.iter().map(printed).collect::<Vec<_>>(),
@@ -282,12 +285,19 @@ fn run(data: &DataStore, file: &StatementFile, args: &Value, store: bool) -> Res
             insert_row(c, id, position as i64, r)?;
         }
         // A remembered layout learns what this file shows, like a day after the 12th.
-        let is_known = layout_id.is_some() && result.status != "held";
+        let is_known = layout.is_some() && result.status != "held";
+        // Amounts that all go one way don't show what one without a sign is in the next file.
+        let is_one_way = s.rows.windows(2).all(|w| w[0].direction == w[1].direction);
+        let mut learned = s.used.clone();
+        learned.columns = s.answered.clone();
+        if is_one_way {
+            learned.unsigned_is = layout.and_then(|l| l.1.unsigned_is);
+        }
         if result.status == "verified" || user != Choices::default() || is_known {
             c.execute(
                 "INSERT INTO fin_layouts (account_id, fingerprint, choices_json) VALUES (?1, ?2, ?3)
                  ON CONFLICT(account_id, fingerprint) DO UPDATE SET choices_json = excluded.choices_json",
-                params![account_id, s.fingerprint, json!(s.used).to_string()],
+                params![account_id, s.fingerprint, json!(learned).to_string()],
             )?;
         }
         let after = s.rows.iter().map(|r| after.contains(&r.position)).collect();
@@ -361,7 +371,8 @@ fn suggested_account(c: &Connection, ws: &str, fingerprint: &str) -> rusqlite::R
     Ok(found.pop().filter(|_| found.is_empty()))
 }
 
-/// Another account that has nearly all of these payments already.
+/// Another account that has nearly all of these payments already: the same amounts on the same
+/// days. A PDF and a CSV of one bank can name them differently.
 fn account_with_these(
     c: &Connection,
     ws: &str,
@@ -372,22 +383,22 @@ fn account_with_these(
     let (Some(first), Some(last)) = (days().min(), days().max()) else {
         return Ok(None);
     };
-    type Payment = (String, i64, String, String);
+    type Payment = (String, i64, String);
     let mut there: HashMap<String, HashMap<Payment, usize>> = HashMap::new();
     let mut found = c.prepare(
-        "SELECT a.name, t.transaction_date, t.amount_minor, t.direction, t.merchant
+        "SELECT a.name, t.transaction_date, t.amount_minor, t.direction
          FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
          WHERE t.workspace = ?1 AND t.transaction_date BETWEEN ?2 AND ?3 AND t.account_id != ?4",
     )?;
     let mut found = found.query(params![ws, first, last, account_id])?;
     while let Some(r) = found.next()? {
-        let key: Payment = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let key: Payment = (r.get(1)?, r.get(2)?, r.get(3)?);
         *there.entry(r.get(0)?).or_default().entry(key).or_default() += 1;
     }
     for (name, mut payments) in there {
         let same = rows.iter().filter(|r| {
             let direction = r.direction.unwrap_or_default().to_string();
-            let key = (r.date.clone(), r.amount, direction, r.description.clone());
+            let key = (r.date.clone(), r.amount, direction);
             let left = payments.get_mut(&key).filter(|n| **n > 0);
             left.map(|n| *n -= 1).is_some()
         });

@@ -715,10 +715,16 @@ fn payments_that_another_account_has_already_are_asked_about() {
     );
     let r = import(&f.1, other, &text, json!({ "alsoHere": true }));
     assert_eq!(r["status"], "unverified");
-    // Two of the same amounts are no proof.
-    let less = PLAIN.replace("Tea", "Milk").replace("Gas", "Oil");
+    // The PDF and the CSV of a bank name the same payments differently.
+    let names = PLAIN.replace("Tea", "Milk").replace("Gas", "Oil");
     let third = save_account(&f.0, &f.1, json!({ "name": "Third" }));
-    assert_eq!(import(&f.1, third, &less, json!({}))["asks"], json!([]));
+    let r = import(&f.1, third, &names, json!({}));
+    assert_eq!(r["asks"], json!(["sameElsewhere"]));
+    // Two of the same days and amounts are no proof.
+    let days = names
+        .replace("-19,Milk", "-18,Milk")
+        .replace("-30.00", "-31.00");
+    assert_eq!(import(&f.1, third, &days, json!({}))["asks"], json!([]));
 }
 
 #[test]
@@ -952,4 +958,106 @@ fn two_files_of_one_month_that_end_alike_are_named() {
     // The next month may end with the same balance too.
     let next = "Date,Description,Amount,Balance\n2027-01-02,Bread,-5.00,110.00\n2027-01-15,Wages,5.00,115.00\n";
     assert_eq!(import_with(&f.1, next, args)["sameEndAs"], Value::Null);
+}
+
+const DR_CR: &str = "Date,Description,Debit,Credit,Balance,Dr/Cr\n";
+
+#[test]
+fn a_remembered_layout_reads_the_next_file_like_a_first_one() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let in_credit =
+        format!("{DR_CR}2026-12-01,Pay,,50.00,50.00,CR\n2026-12-02,Shop,10.00,,40.00,CR\n");
+    let overdrawn =
+        format!("{DR_CR}2027-01-02,Rent,60.00,,20.00,DR\n2027-01-03,Shop,10.00,,30.00,DR\n");
+    assert_eq!(
+        import(&f.1, bank, &in_credit, json!({}))["status"],
+        "verified"
+    );
+    let r = import(&f.1, bank, &overdrawn, json!({}));
+    assert_eq!(
+        (&r["layoutId"].is_i64(), &r["status"]),
+        (&true, &json!("verified"))
+    );
+    // Stored by an earlier version, with every column.
+    let old = r#"{"columns":{"date":0,"description":1,"debit":2,"credit":3,"balance":4}}"#;
+    f.1.with_conn(|c| c.execute("UPDATE fin_layouts SET choices_json = ?1", [old]))
+        .unwrap();
+    let next = overdrawn.replace("2027-01", "2027-02");
+    assert_eq!(import(&f.1, bank, &next, json!({}))["status"], "verified");
+}
+
+#[test]
+fn a_column_that_was_empty_so_far_is_asked_about() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32, adjusted: &str| {
+        format!("Date,Description,Amount,Adjustment\n01/{month}/2026,Shop,-10.00,0.00\n02/{month}/2026,Pay,50.00,{adjusted}\n")
+    };
+    let columns = json!({ "date": 0, "description": 1, "amount": 2 });
+    let first = json!({ "dayFirst": true, "columns": columns });
+    assert_eq!(
+        import(&f.1, bank, &file(9, "0.00"), first)["asks"],
+        json!([])
+    );
+    let r = import(&f.1, bank, &file(10, "3.00"), json!({}));
+    assert_eq!(r["asks"], json!(["columns"]));
+    // Once the user has seen it, it isn't asked again.
+    let r = import(&f.1, bank, &file(10, "3.00"), json!({ "columns": columns }));
+    assert_eq!(r["asks"], json!([]));
+    let r = import(&f.1, bank, &file(11, "4.00"), json!({}));
+    assert_eq!((&r["asks"], &r["added"]), (&json!([]), &json!(2)));
+}
+
+#[test]
+fn a_direction_is_remembered_only_if_the_file_showed_both() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |rows: &str| format!("Date,Description,Amount\n{rows}");
+    let out = json!({ "unsignedIs": "out" });
+    let only_out = file("2026-10-01,Shop,10.00\n2026-10-02,Bus,5.00\n");
+    assert_eq!(
+        import(&f.1, bank, &only_out, out.clone())["added"],
+        json!(2)
+    );
+    let pay = file("2026-11-01,Salary,3000.00\n2026-11-02,Bus,5.00\n");
+    assert_eq!(
+        import(&f.1, bank, &pay, json!({}))["asks"],
+        json!(["unsignedIs"])
+    );
+    // Money in has a minus here, so an amount without one is money out.
+    let both = file("2026-11-01,Salary,-3000.00\n2026-11-02,Bus,5.00\n");
+    assert_eq!(import(&f.1, bank, &both, out)["added"], json!(2));
+    let next = file("2026-12-01,Shop,7.00\n2026-12-02,Bus,5.00\n");
+    assert_eq!(
+        import(&f.1, bank, &next, json!({}))["moneyOut"],
+        json!(12.0)
+    );
+    // Nor is it lost by a file with one direction.
+    let next = file("2027-01-01,Shop,8.00\n2027-01-02,Bus,5.00\n");
+    assert_eq!(
+        import(&f.1, bank, &next, json!({}))["moneyOut"],
+        json!(13.0)
+    );
+}
+
+#[test]
+fn an_old_layout_with_two_amounts_is_read() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let file = |month: u32| {
+        format!("Date,Description,Amount,Amount (USD)\n2026-{month}-13,Tea,-5.00,-6.00\n2026-{month}-14,Pub,-3.00,-4.00\n")
+    };
+    let first = json!({ "columns": { "amount": 3 } });
+    assert_eq!(
+        import(&f.1, bank, &file(10), first)["moneyOut"],
+        json!(10.0)
+    );
+    for amount in [2, 3] {
+        let old = format!(r#"{{"columns":{{"date":0,"description":1,"amount":{amount}}}}}"#);
+        f.1.with_conn(|c| c.execute("UPDATE fin_layouts SET choices_json = ?1", [&old]))
+            .unwrap();
+        let r = import(&f.1, bank, &file(9 + amount), json!({}));
+        assert_eq!(r["moneyOut"], json!(10.0), "{amount}");
+    }
 }

@@ -117,6 +117,12 @@ pub(super) struct Choices {
     /// `Row::position` of the rows that came after the account's typed balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) after_balance: Option<Vec<usize>>,
+    /// Columns that nothing explains, and that the user has seen and not used.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) ignored: Vec<usize>,
+    /// `columns` are what the user said about an earlier file.
+    #[serde(skip)]
+    is_remembered: bool,
     /// Only to see if the balances fit: nothing else is tried.
     #[serde(skip)]
     trying: bool,
@@ -139,8 +145,11 @@ impl Choices {
     /// What the user said, else what is remembered. The year, the sums, another currency and the
     /// payments after the balance are about one file only.
     pub(super) fn or(self, known: Choices) -> Choices {
+        let is_new = self.columns.contains_key(&Date);
         Choices {
-            columns: if self.columns.contains_key(&Date) {
+            is_remembered: !is_new && !known.columns.is_empty(),
+            ignored: if is_new { vec![] } else { known.ignored },
+            columns: if is_new {
                 self.columns
             } else {
                 known.columns.into_iter().chain(self.columns).collect()
@@ -238,6 +247,8 @@ pub(super) struct Statement {
     pub(super) pending: usize,
     /// The choices this reading used.
     pub(super) used: Choices,
+    /// Those of its columns that the header didn't say.
+    pub(super) answered: BTreeMap<Field, usize>,
     /// Oldest first.
     pub(super) rows: Vec<Row>,
     pub(super) period: Option<(String, String)>,
@@ -291,7 +302,7 @@ pub(super) fn read(
 ) -> Result<Statement, Problem> {
     let started = choices.started.or_else(|| Some(Instant::now()));
     in_time(started)?;
-    let choices = &Choices {
+    let mut choices = Choices {
         started,
         ..choices.clone()
     };
@@ -307,12 +318,26 @@ pub(super) fn read(
     }
 
     let decimals = decimals(currency);
-    let mut grid = grid(table, &choices.columns, started)?;
-    let mut fields = grid.fields.clone();
-    if !choices.columns.contains_key(&Date) {
-        columns::settle(&mut fields, &grid.columns, &grid.lines);
-        fields.extend(&choices.columns);
+    let columns = |given: &BTreeMap<Field, usize>| -> Result<_, Problem> {
+        let grid = grid(table, given, started)?;
+        let mut fields = grid.fields.clone();
+        if !given.contains_key(&Date) {
+            columns::settle(&mut fields, &grid.columns, &grid.lines);
+            fields.extend(given);
+        }
+        Ok((grid, fields))
+    };
+    let (mut grid, mut fields) = columns(&choices.columns)?;
+    // What the header says as well is no answer: it is read anew for each file.
+    if choices.is_remembered {
+        let own = columns(&BTreeMap::new())?;
+        let is_own = |(f, i): (&Field, &usize)| own.1.get(f) == Some(i);
+        if choices.columns.iter().all(is_own) {
+            (grid, fields) = own;
+            (choices.columns, choices.is_remembered) = (BTreeMap::new(), false);
+        }
     }
+    let choices = &choices;
     if table.is_pdf {
         join_dates(&mut grid.lines, &fields);
     }
@@ -352,6 +377,7 @@ pub(super) fn read(
                 .collect(),
             ..choices.clone()
         },
+        answered: choices.columns.clone(),
         rows: Vec::new(),
         period: None,
         opening: None,
@@ -594,14 +620,13 @@ pub(super) fn read(
         let mut start = start.filter_map(|c| Some(owned(c.value?, is_card)));
         out.opening = start.find(|v| found.opening == Some(*v));
     }
-    if found.status != "verified"
-        && !choices.trying
-        && out.asks.is_empty()
-        && !choices.columns.contains_key(&Date)
-    {
+    let is_answered = choices.columns.contains_key(&Date) && !choices.is_remembered;
+    if !choices.trying && (is_answered || found.status != "verified") {
         let money = |text: &str| r.money(text);
         let unclear = columns::unclear(&r.grid.columns, &out.unused_columns, &kept, &money);
-        if !unclear.is_empty() {
+        if is_answered {
+            out.used.ignored = unclear;
+        } else if out.asks.is_empty() && !unclear.iter().all(|i| choices.ignored.contains(i)) {
             out.asks.push("columns");
         }
     }
