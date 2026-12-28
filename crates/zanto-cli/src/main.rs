@@ -286,9 +286,14 @@ fn dated_amount<'a>(words: impl Iterator<Item = &'a str>) -> bool {
     ];
     let (mut day, mut amount) = (false, false);
     for word in words {
-        let word = word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        let word = word
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
         let digits = word.chars().filter(char::is_ascii_digit).count();
-        let marks = word.chars().filter(|c| matches!(c, '-' | '/' | '.')).count();
+        let marks = word
+            .chars()
+            .filter(|c| matches!(c, '-' | '/' | '.'))
+            .count();
         let date = (marks == 2 && digits >= 4)
             || (marks == 1 && word.contains('/') && digits >= 2)
             || MONTHS.iter().any(|m| word.starts_with(m));
@@ -643,8 +648,14 @@ mod tests {
             std::fs::write(dir.join(name), text).unwrap();
             is_statement(&dir.join(name))
         };
-        assert!(file("a.csv", "Date,Name,Amount\n2026-10-03,Tea,-4.50\n09/10/2026,Bus,20.00\n"));
-        assert!(file("b.csv", "Day;Text;Out\n3 Oct;Tea;4,50\n9 Oct;Bus;20,00\n"));
+        assert!(file(
+            "a.csv",
+            "Date,Name,Amount\n2026-10-03,Tea,-4.50\n09/10/2026,Bus,20.00\n"
+        ));
+        assert!(file(
+            "b.csv",
+            "Day;Text;Out\n3 Oct;Tea;4,50\n9 Oct;Bus;20,00\n"
+        ));
         assert!(!file("c.txt", "Shopping list\nTea 2.50\nCake, 3 May\n"));
         std::fs::remove_dir_all(dir).unwrap();
     }

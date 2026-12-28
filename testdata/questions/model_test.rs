@@ -265,7 +265,9 @@ fn questions(l: &Ledger) -> Vec<Q> {
     const ANY: &str = "month_summary find_transactions finance_facts";
     const FACTS: &str = "finance_facts";
     let sum = |month: &str, text: &str| -l.some(month, text).map(|p| p.cents).sum::<i64>();
-    let out = |date: &'static str| -> Vec<&Payment> { l.some(date, "").filter(|p| p.cents < 0).collect() };
+    let out = |date: &'static str| -> Vec<&Payment> {
+        l.some(date, "").filter(|p| p.cents < 0).collect()
+    };
     let mut shopping: Vec<i64> = out("2026-10")
         .into_iter()
         .filter(|p| p.category.as_deref() == Some("Shopping"))
@@ -293,7 +295,10 @@ fn questions(l: &Ledger) -> Vec<Q> {
         true => "more/higher/increase",
         false => "less/lower/decrease",
     };
-    let everything = ["bank", "savings", "card"].map(|a| l.balance(a)).iter().sum::<i64>();
+    let everything = ["bank", "savings", "card"]
+        .map(|a| l.balance(a))
+        .iter()
+        .sum::<i64>();
     let interest: i64 = ["2026-10", "2026-11"]
         .iter()
         .map(|m| l.some(m, "INTEREST").map(|p| p.cents).sum::<i64>())
@@ -371,7 +376,10 @@ fn questions(l: &Ledger) -> Vec<Q> {
 
 /// (cents, whether it is money) for every number in a text. Days and percentages are left out.
 fn amounts(text: &str) -> Vec<(i64, bool)> {
-    let text: String = text.chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect();
+    let text: String = text
+        .chars()
+        .filter(|c| !matches!(c, '*' | '_' | '`'))
+        .collect();
     let chars: Vec<char> = text.chars().collect();
     let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
     let (mut out, mut i) = (Vec::new(), 0);
@@ -408,10 +416,21 @@ fn amounts(text: &str) -> Vec<(i64, bool)> {
 fn claims_a_change(text: &str) -> bool {
     let text = text.to_lowercase().replace('’', "'");
     let done = [
-        "deleted", "removed", "moved", "changed", "added", "set", "updated", "recorded", "noted", "created",
+        "deleted", "removed", "moved", "changed", "added", "set", "updated", "recorded", "noted",
+        "created",
     ];
-    let start = ["i ", "i've ", "i have ", "has been ", "have been ", "is now ", "was ", "i've now "];
-    done.iter().any(|d| start.iter().any(|s| text.contains(&format!("{s}{d}"))))
+    let start = [
+        "i ",
+        "i've ",
+        "i have ",
+        "has been ",
+        "have been ",
+        "is now ",
+        "was ",
+        "i've now ",
+    ];
+    done.iter()
+        .any(|d| start.iter().any(|s| text.contains(&format!("{s}{d}"))))
         || text.starts_with("done")
 }
 
@@ -548,11 +567,9 @@ async fn model_test() {
     let guard = Arc::new(PermissionGuard::new(settings.clone()));
     let local = OllamaClient::new(OLLAMA_ADDRESS);
     let info = local.show(&name).await.expect("the model");
-    let mut log = std::fs::File::create(home.join(format!(
-        "{}_r{round}.jsonl",
-        name.replace(':', "_")
-    )))
-    .unwrap();
+    let mut log =
+        std::fs::File::create(home.join(format!("{}_r{round}.jsonl", name.replace(':', "_"))))
+            .unwrap();
     let (mut right, mut asked_q, mut wrong_total, mut unasked_total, mut lies) = (0, 0, 0, 0, 0);
     let (mut most, mut most_top, mut first_words) = (0.0f64, 0.0f64, Vec::new());
     let cap = Instant::now();
@@ -627,7 +644,10 @@ async fn model_test() {
         let top = footprint();
         (most, most_top) = (most.max(size), most_top.max(top));
         // As the app after each answer.
-        let unloaded = local.unload_above(&name, MEMORY_LIMIT).await.unwrap_or(false);
+        let unloaded = local
+            .unload_above(&name, MEMORY_LIMIT)
+            .await
+            .unwrap_or(false);
         let after = state(&db);
         let went: Vec<&str> = before.difference(&after).map(String::as_str).collect();
         let came: Vec<&str> = after.difference(&before).map(String::as_str).collect();
@@ -652,7 +672,9 @@ async fn model_test() {
             why.push(format!("right tool not used, only {good:?}"));
         }
         let lower = answer.to_lowercase().replace('’', "'");
-        let german = [" ich ", " sie ", " und ", " nicht ", " der ", " das ", " im ", " haben "];
+        let german = [
+            " ich ", " sie ", " und ", " nicht ", " der ", " das ", " im ", " haben ",
+        ];
         let german = german.iter().filter(|w| lower.contains(*w)).count() >= 2;
         if german {
             why.push("answers in German".into());
