@@ -1,0 +1,32 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask; must be told: pending 41.03 mentioned or marked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-06-05",
+   "description": "GREENLEAF GROCERY DENVER CO",
+   "cents": -1844,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-08",
+   "description": "HOTEL MARISOL LISBOA PRT",
+   "cents": -31266,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-06-11",
+   "description": "ONLINE PAYMENT, THANK YOU",
+   "cents": 22000,
+   "currency": "USD"
+  }
+ ]
+}

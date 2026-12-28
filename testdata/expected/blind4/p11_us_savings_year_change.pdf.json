@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 825000,
+ "closing_cents": 834638,
+ "rows": [
+  {
+   "date": "2025-12-15",
+   "description": "Online Transfer From Blythe O Everyday Checking xxxxxx1111 Ref #Ib0A on 12/15/25",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "Online Transfer to Blythe O Ref #Ib0B Car Repair",
+   "cents": -30000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Online Transfer From Blythe O Everyday Checking xxxxxx1111 Ref #Ib0C on 01/02/26",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Excess Activity Fee",
+   "cents": -500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "Interest Payment",
+   "cents": 138,
+   "currency": "USD"
+  }
+ ]
+}

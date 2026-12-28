@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: 236.54 printed, 263.54 real",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "MESA VERDE UTILITIES",
+   "cents": -8871,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-05",
+   "description": "PAYROLL DUSTY TRAIL FREIGHT",
+   "cents": 151240,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-09",
+   "description": "CANYON TIRE & AUTO",
+   "cents": -23654,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-17",
+   "description": "TRADER HOLLOW #55",
+   "cents": -4200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-26",
+   "description": "MOBILE DEPOSIT",
+   "cents": 7500,
+   "currency": "USD"
+  }
+ ]
+}

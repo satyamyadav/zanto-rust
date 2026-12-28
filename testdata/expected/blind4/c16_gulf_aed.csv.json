@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 1226503,
+ "rows": [
+  {
+   "date": "2026-03-01",
+   "description": "SALARY MIRDIF CONTRACTING LLC",
+   "cents": 1450000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-03-02",
+   "description": "CARD NO.000000XXXXXX2222 LONDON BOOK CO GBP 31.50 27-02-2026 4.7213",
+   "cents": -14872,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-03-02",
+   "description": "FOREIGN TRANSACTION FEE VAT 5% INCL 0.15",
+   "cents": -312,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-03-07",
+   "description": "DEWA 2009876543 AED 612.40",
+   "cents": -61240,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-03-15",
+   "description": "INWARD REMITTANCE USD 200.00 @ 3.6725",
+   "cents": 73450,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-03-28",
+   "description": "CHEQUE 000031 RENT Q2/2026",
+   "cents": -1125000,
+   "currency": "AED"
+  }
+ ]
+}

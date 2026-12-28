@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 104919,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "CINDERFORD BROADBAND",
+   "cents": -3400,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-05",
+   "description": "THE OLD PRESS CAFE",
+   "cents": -960,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-13",
+   "description": "ESME LOCKHART",
+   "cents": 12000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-20",
+   "description": "SAVANNA LODGE NAIROBI KES 4,300.00 at 165.38",
+   "cents": -2600,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-20",
+   "description": "NON-STERLING TRANSACTION FEE",
+   "cents": -77,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "SAVINGS 8890",
+   "cents": -20000,
+   "currency": "GBP"
+  }
+ ]
+}

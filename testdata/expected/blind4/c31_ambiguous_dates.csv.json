@@ -1,0 +1,39 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "ask",
+ "why": "also good: checked if it asked day/month or if 3 April..11 April; 4 Mar,4 May,4 Jul,4 Nov silently is wrong; must be told: order of day and month not provable: must ask",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-04-03",
+   "description": "Parkside Vet",
+   "cents": -6000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-05",
+   "description": "Transfer in",
+   "cents": 20000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-07",
+   "description": "Bright Laundry",
+   "cents": -1430,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-11",
+   "description": "Parkside Vet",
+   "cents": -6000,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "dayFirst": true
+ },
+ "then": "checked"
+}

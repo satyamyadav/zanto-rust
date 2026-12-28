@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 320411,
+ "closing_cents": 392124,
+ "rows": [
+  {
+   "date": "2026-01-02",
+   "description": "OAKMONT PROPERTY DES:RENT ID:0099812 INDN:T HOLLOWAY CO ID:XXXXX11111 WEB",
+   "cents": -125000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "BRIGHTWAY CLINIC DES:PAYROLL ID:77120 INDN:HOLLOWAY,TESS CO ID:XXXXX22222 PPD",
+   "cents": 215000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-12",
+   "description": "CHECKCARD 0110 TIDEPOOL SUSHI BAR TOLEDO OH 24692166011100",
+   "cents": -6127,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-20",
+   "description": "Monthly Maintenance Fee",
+   "cents": -1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-26",
+   "description": "BKOFAMERICA ATM 01/25 #000008812 WITHDRWL ELM STREET TOLEDO OH",
+   "cents": -11000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-30",
+   "description": "Interest Earned",
+   "cents": 40,
+   "currency": "USD"
+  }
+ ]
+}

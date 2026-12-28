@@ -1,0 +1,47 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "ANNUAL MEMBERSHIP FEE",
+   "cents": -15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-11",
+   "description": "JUNIPER HARDWARE AUSTIN TX",
+   "cents": 1999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-19",
+   "description": "LAGOON DIVE SHOP COZUMEL MX",
+   "cents": -5730,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-22",
+   "description": "AUTOPAY PAYMENT - THANK YOU",
+   "cents": 124055,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-28",
+   "description": "JUNIPER HARDWARE AUSTIN TX",
+   "cents": -8412,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ }
+}

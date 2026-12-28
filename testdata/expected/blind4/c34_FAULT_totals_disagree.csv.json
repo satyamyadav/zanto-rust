@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: 5,000.00 payment missing",
+ "spaces_count": false,
+ "opening_cents": 12000000,
+ "closing_cents": 31072000,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-06-04",
+   "description": "UPI ANAND BOOK DEPOT",
+   "cents": -74000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-09",
+   "description": "RTGS SAHYADRI AGRO",
+   "cents": 20000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-06-23",
+   "description": "LOCKER RENT",
+   "cents": -354000,
+   "currency": "INR"
+  }
+ ]
+}

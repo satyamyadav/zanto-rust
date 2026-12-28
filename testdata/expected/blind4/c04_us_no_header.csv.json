@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "ask",
+  "refused"
+ ],
+ "why": "also good: ask, refused",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-02-14",
+   "description": "RECURRING PAYMENT AUTHORIZED ON 02/13 STREAMBOX 888-555-0100 CA",
+   "cents": -1899,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-20",
+   "description": "CHECK",
+   "cents": -60000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-25",
+   "description": "LARKSPUR DENTAL DIR DEP 260225 00012 DANA WICKLOW",
+   "cents": 184000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "PURCHASE AUTHORIZED ON 02/25 COPPER KETTLE CAFE BOISE ID S306055 CARD 0000",
+   "cents": -4510,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "amount": 1,
+   "description": 4
+  }
+ }
+}

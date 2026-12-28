@@ -1,0 +1,58 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 110466,
+ "closing_cents": 177095,
+ "rows": [
+  {
+   "date": "2025-12-15",
+   "description": "Card Payment to Hazel & Hobbs On 13 Dec",
+   "cents": -2345,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-15",
+   "description": "Direct Debit to Avon Vale Water Ref: 7712345-01",
+   "cents": -3120,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-22",
+   "description": "Received From Thistle Arts Trust Ref: Payroll 22Dec",
+   "cents": 124000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-27",
+   "description": "Cash Withdrawal at Tesmo Express Bath On 26 Dec",
+   "cents": -4000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-27",
+   "description": "Card Payment to Snowdrop Cinema 18.50 On 26 Dec",
+   "cents": -1850,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Standing Order to J Elderton Ref: Rent Jan",
+   "cents": -52000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Received From M Okafor Ref: Tickets",
+   "cents": 7500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-09",
+   "description": "Card Payment to Kayak Hire Lisboa EUR 17.80 On 07 Jan at VISA Exchange Rate 1.15 The Final GBP Amount Includes A Non-Sterling Transaction Fee of £0.45",
+   "cents": -1556,
+   "currency": "GBP"
+  }
+ ]
+}

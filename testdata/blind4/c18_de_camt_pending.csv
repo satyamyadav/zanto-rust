@@ -1,0 +1,5 @@
+"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE00500000000001234567";"31.03.26";"01.04.26";"KARTENZAHLUNG";"2026-03-31T10:02 Debitk.1 2029-12";"";"";"";"";"";"";"BÄCKEREI SONNTAG//MAINZ/DE";"";"";"-7,85";"EUR";"Umsatz vorgemerkt"
+"DE00500000000001234567";"30.03.26";"30.03.26";"LOHN  GEHALT";"GEHALT 03/2026";"";"";"";"";"";"";"Weidenhof Technik GmbH";"DE00";"";"2.410,33";"EUR";"Umsatz gebucht"
+"DE00500000000001234567";"16.03.26";"16.03.26";"FOLGELASTSCHRIFT";"Beitrag 12,50 EUR Maerz";"DE98ZZZ";"M-1";"NOTPROVIDED";"";"";"";"Turnverein Grünau e.V.";"DE00";"";"-12,50";"EUR";"Umsatz gebucht"
+"DE00500000000001234567";"02.03.26";"02.03.26";"DAUERAUFTRAG";"Miete";"";"";"";"";"";"";"Familie Oehlschläger";"DE00";"";"-780,00";"EUR";"Umsatz gebucht"

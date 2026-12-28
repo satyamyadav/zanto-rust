@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 61209,
+ "closing_cents": 43324,
+ "rows": [
+  {
+   "date": "2026-01-15",
+   "description": "Contactless payment BRAMBLE & CO",
+   "cents": -680,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-15",
+   "description": "Direct debit PIPER MOBILE",
+   "cents": -1400,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-23",
+   "description": "Visa purchase ROOFTOP BAR BRNO CZK 510.00 at 27.64 Effective Date 21 Jan 2026",
+   "cents": -1845,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-23",
+   "description": "Non-Sterling Transaction Fee",
+   "cents": -55,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-02",
+   "description": "Cheque deposit 000912",
+   "cents": 11095,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-02-13",
+   "description": "Transfer to H BROCKWAY",
+   "cents": -25000,
+   "currency": "GBP"
+  }
+ ]
+}

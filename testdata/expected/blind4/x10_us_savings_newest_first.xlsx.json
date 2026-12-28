@@ -1,0 +1,38 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask; must be told: pending 500.00 left out with a note",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 697634,
+ "rows": [
+  {
+   "date": "2026-11-03",
+   "description": "Transfer from checking 4410",
+   "cents": 100000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-16",
+   "description": "To Kitchen Vault",
+   "cents": -7500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "Interest earned",
+   "cents": 1822,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "balance": 4
+  }
+ },
+ "then": "checked"
+}

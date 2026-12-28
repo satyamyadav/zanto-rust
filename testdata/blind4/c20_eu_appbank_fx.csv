@@ -1,0 +1,5 @@
+"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"
+2026-05-04,2026-05-02,"BUDA THERMAL SPA",,"Presentment","","Main Account",-21.94,-8500.00,HUF,0.002581176
+2026-05-06,2026-05-06,"Lena Vogt",DE00,"Credit Transfer","Konzert 45,00","Main Account",45.00,,,
+2026-05-11,2026-05-09,"BUDA THERMAL SPA",,"Presentment Refund","","Main Account",10.97,4250.00,HUF,0.002581176
+2026-05-29,2026-05-29,"Alte Mühle GmbH",DE00,"Direct Debit","RE 2026-0512","Main Account",-89.90,-89.90,EUR,1.0

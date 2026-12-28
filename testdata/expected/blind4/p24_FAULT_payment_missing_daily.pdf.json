@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: 43.15 missing on 14 Oct",
+ "spaces_count": false,
+ "opening_cents": 45075,
+ "closing_cents": 104880,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-10-05",
+   "description": "BUNTING FABRICS",
+   "cents": -2200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "PENROSE CHILDCARE",
+   "cents": -18000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "WAGES COPPICE FARM",
+   "cents": 103320,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "LOTTERY SYNDICATE",
+   "cents": -1000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-30",
+   "description": "PENROSE CHILDCARE",
+   "cents": -18000,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: 45,900 printed, 49,500 real",
+ "spaces_count": false,
+ "opening_cents": 2500000,
+ "closing_cents": 6390500,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-09-03",
+   "description": "UPI/OMKAR DAIRY/6091",
+   "cents": -132000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-09-11",
+   "description": "NEFT/TEJAS PRINTERS",
+   "cents": 4590000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-09-19",
+   "description": "CASH WITHDRAWAL",
+   "cents": -800000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-09-27",
+   "description": "UPI/OMKAR DAIRY/6187",
+   "cents": -127500,
+   "currency": "INR"
+  }
+ ]
+}

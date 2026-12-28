@@ -1,0 +1,28 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 181207,
+ "rows": [
+  {
+   "date": "2026-02-03",
+   "description": "KIOSK AM TOR/SEEBURG/DE",
+   "cents": -320,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-25",
+   "description": "Optik Brandt KG",
+   "cents": 195510,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-02-27",
+   "description": "Stadtwerke Seeburg",
+   "cents": -6300,
+   "currency": "EUR"
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 4120910,
+ "closing_cents": 7831510,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "UPI/P2M/606112345678/DOSA CORNER",
+   "cents": -14000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-03-09",
+   "description": "CLG SARASWATI PRESS",
+   "cents": -1860000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-03-16",
+   "description": "IMPS/P2A/607512345678/ARAVALLI TOURS/INV 26-0316",
+   "cents": 5620000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-03-31",
+   "description": "Consolidated Charges for A/c 354.00 incl GST",
+   "cents": -35400,
+   "currency": "INR"
+  }
+ ]
+}

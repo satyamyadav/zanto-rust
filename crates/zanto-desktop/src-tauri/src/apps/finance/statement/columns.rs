@@ -2,12 +2,32 @@
 //! much as its header.
 
 use super::{cell, header_field, is_amount, is_date, mark, only_mark, Field, Line, Raw};
-use super::{BOOKED, NOT_BOOKED};
+use super::{List, BOOKED, NOT_BOOKED};
 use std::collections::BTreeMap;
 
 /// A cell that says only in or out: "CR", "D", "+".
 fn is_mark(text: &str) -> bool {
     ["+", "-"].contains(&text.trim()) || only_mark(text).is_some()
+}
+
+/// "Info", with "Umsatz vorgemerkt" beside a payment that isn't booked yet.
+pub(super) fn find_status(fields: &mut BTreeMap<Field, usize>, lines: &[(&Line, Vec<String>)]) {
+    let is = |list: List, c: &str| list.has(&c.to_lowercase());
+    let has_date = |cells: &&Vec<String>| is_date(cell(cells, fields.get(&Field::Date)));
+    let rows: Vec<_> = lines.iter().map(|(_, c)| c).filter(has_date).collect();
+    let status = (0..rows.first().map_or(0, |r| r.len())).find(|i| {
+        let filled = || {
+            rows.iter()
+                .map(|r| cell(r, Some(i)))
+                .filter(|c| !c.is_empty())
+        };
+        !fields.values().any(|f| f == i)
+            && filled().all(|c| is(NOT_BOOKED, c) || is(BOOKED, c))
+            && filled().any(|c| is(NOT_BOOKED, c))
+    });
+    if let Some(i) = status {
+        fields.entry(Field::Status).or_insert(i);
+    }
 }
 
 /// Corrects what the header said, from what stands below it.
@@ -39,16 +59,6 @@ pub(super) fn settle(
             .filter(|c| !c.is_empty())
     };
     let all = |i: usize, is: &dyn Fn(&str) -> bool| column(i).next().is_some() && column(i).all(is);
-
-    // "Info", with "Umsatz vorgemerkt" beside a payment that isn't booked yet.
-    let is_status = |c: &str| NOT_BOOKED.has(&c.to_lowercase()) || BOOKED.has(&c.to_lowercase());
-    let status = (0..columns.len()).find(|i| {
-        let is_free = !fields.values().any(|f| f == i);
-        is_free && all(*i, &is_status) && column(*i).any(|c| NOT_BOOKED.has(&c.to_lowercase()))
-    });
-    if let Some(i) = status {
-        fields.entry(Status).or_insert(i);
-    }
 
     // "Debit/Credit" can hold the amount itself.
     if let Some(&at) = fields.get(&Mark) {

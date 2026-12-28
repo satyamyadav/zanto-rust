@@ -1,0 +1,51 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "not_checked"
+ ],
+ "why": "also good: ask, not checked; must be told: pot section (2 payments) must be named or asked about; 0.00 refunded row may be left out",
+ "spaces_count": false,
+ "opening_cents": 9000,
+ "closing_cents": 22017,
+ "rows": [
+  {
+   "date": "2026-07-02",
+   "description": "Dov Ashkenazy (P2P Payment) pizza",
+   "cents": 4200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-05",
+   "description": "ROOKERY HOMES LTD (Direct Debit) Reference: 0045",
+   "cents": -16405,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-07",
+   "description": "Dov Ashkenazy (Faster Payments) Reference: gig 250",
+   "cents": 25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-19",
+   "description": "BRASSERIE KANAL GENT BEL Amount: EUR -42.50. Conversion rate: 1.156462.",
+   "cents": -3675,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-28",
+   "description": "Transfer from Pot",
+   "cents": 5000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-30",
+   "description": "SPROUT & SONS BRIGHTON GBR",
+   "cents": -1103,
+   "currency": "GBP"
+  }
+ ]
+}

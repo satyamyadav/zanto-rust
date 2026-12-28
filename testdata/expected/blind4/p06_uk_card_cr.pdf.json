@@ -1,0 +1,46 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": -31240,
+ "closing_cents": -16388,
+ "rows": [
+  {
+   "date": "2026-09-14",
+   "description": "PADDOCK & PLOUGH NORWICH",
+   "cents": -4600,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-19",
+   "description": "DIRECT DEBIT PAYMENT - THANK YOU",
+   "cents": 31240,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-22",
+   "description": "RYOKAN HANAMI KYOTO JAPAN 18,700 YEN @ 187.35",
+   "cents": -9981,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-22",
+   "description": "NON-STERLING TRANS FEE 2.99%",
+   "cents": -298,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-28",
+   "description": "PADDOCK & PLOUGH NORWICH",
+   "cents": 1250,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-10-05",
+   "description": "QUILL & NIB STATIONERS",
+   "cents": -2759,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -1,0 +1,52 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-06-02",
+   "description": "OVERDRAFT INTEREST",
+   "cents": -318,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-12",
+   "description": "LNK HIGH ST CD 7711",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-12",
+   "description": "LNK HIGH ST CD 7711",
+   "cents": -10000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-26",
+   "description": "PETROL 4 U 26JUN26",
+   "cents": -4177,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-26",
+   "description": "ALDERMERE FOODS LTD",
+   "cents": 198812,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-29",
+   "description": "SILAS DUNMORE",
+   "cents": 6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-06-30",
+   "description": "BRAEBURN MORTGAGES",
+   "cents": -84500,
+   "currency": "GBP"
+  }
+ ]
+}

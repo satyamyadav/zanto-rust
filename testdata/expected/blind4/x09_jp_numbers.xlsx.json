@@ -1,0 +1,54 @@
+{
+ "account_type": "checking",
+ "account_currency": "JPY",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-12-26",
+   "description": "給与 シラカバ物産",
+   "cents": 287400,
+   "currency": "JPY"
+  },
+  {
+   "date": "2025-12-29",
+   "description": "カード デンキヤ本店",
+   "cents": -19800,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "振込 モリノ タケル",
+   "cents": -30000,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "振込手数料",
+   "cents": -220,
+   "currency": "JPY"
+  },
+  {
+   "date": "2026-02-15",
+   "description": "利息",
+   "cents": 14,
+   "currency": "JPY"
+  }
+ ],
+ "answer": {
+  "columns": {
+   "date": 0,
+   "description": 1,
+   "debit": 2,
+   "credit": 3,
+   "balance": 4
+  }
+ },
+ "then": "checked"
+}

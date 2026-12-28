@@ -1,0 +1,37 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "refused",
+ "or": [
+  "ask",
+  "not_checked"
+ ],
+ "why": "also good: ask, not checked; USD only checked if the euro rows are named as left out; must be told: euro rows, pending row",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 12710,
+ "rows": [
+  {
+   "date": "2026-02-03",
+   "description": "Pixel Orchard Studio",
+   "cents": -1400,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-08",
+   "description": "General Currency Conversion",
+   "cents": 4110,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-19",
+   "description": "General Withdrawal",
+   "cents": -10000,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "otherCurrency": "skip"
+ },
+ "then": "checked"
+}

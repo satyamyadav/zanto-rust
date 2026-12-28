@@ -1,0 +1,39 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: 45.50 purchase missing",
+ "spaces_count": false,
+ "opening_cents": -8800,
+ "closing_cents": -30170,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-07-19",
+   "description": "ACORN & OAK FURNISHINGS",
+   "cents": -21000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-07-30",
+   "description": "ONLINE PAYMENT THANK YOU",
+   "cents": 8800,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "DRIFTWOOD KAYAKS",
+   "cents": -4620,
+   "currency": "USD"
+  }
+ ],
+ "answer": {
+  "unsignedIs": "out"
+ },
+ "then": "held"
+}

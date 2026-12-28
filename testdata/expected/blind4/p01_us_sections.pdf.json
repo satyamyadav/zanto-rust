@@ -1,0 +1,64 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 241790,
+ "closing_cents": 426040,
+ "rows": [
+  {
+   "date": "2026-01-23",
+   "description": "Cedar Ridge Schools Payroll PPD ID: 5550001111",
+   "cents": 152500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-06",
+   "description": "Cedar Ridge Schools Payroll PPD ID: 5550001111",
+   "cents": 152500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-20",
+   "description": "CHECK 2051",
+   "cents": -80000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-03",
+   "description": "CHECK 2053",
+   "cents": -8500,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-20",
+   "description": "Card Purchase 01/17 Bluff City Records Memphis TN Card 0000",
+   "cents": -3436,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-01-29",
+   "description": "ATM Withdrawal 01/29 400 Beale Ave Memphis TN Card 0000",
+   "cents": -10000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-11",
+   "description": "Card Purchase With Pin 02/11 Marsh Hardware Memphis TN Card 0000",
+   "cents": -8000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-04",
+   "description": "Delta Light & Gas Web Pymt PPD ID: 7770002222",
+   "cents": -9614,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-02-13",
+   "description": "Monthly Service Fee",
+   "cents": -1200,
+   "currency": "USD"
+  }
+ ]
+}

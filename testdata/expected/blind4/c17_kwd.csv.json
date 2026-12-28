@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 1592970,
+ "rows": [
+  {
+   "date": "2026-01-03",
+   "description": "POS SALMIYA GROCERY",
+   "cents": -12750,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "K-NET ATM AVENUES",
+   "cents": -50000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-25",
+   "description": "SALARY AL NOOR TRADING",
+   "cents": 1150000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-27",
+   "description": "TRANSFER CHARGE",
+   "cents": -500,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-01-29",
+   "description": "SWIFT TT TO LISBON EUR 300.00",
+   "cents": -106125,
+   "currency": "KWD"
+  }
+ ]
+}

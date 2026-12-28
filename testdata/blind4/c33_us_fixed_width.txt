@@ -1,0 +1,18 @@
+                          PRAIRIE COMMUNITY CREDIT UNION
+                              STATEMENT OF ACCOUNT
+
+MEMBER  00-55512                             STATEMENT PERIOD 10/01/26 TO 10/31/26
+
+  SHARE SAVINGS  ID 0001
+  DATE   TRANSACTION DESCRIPTION                      AMOUNT        BALANCE
+  10/01  BALANCE FORWARD                                             1,904.22
+  10/03  DEPOSIT - PAYROLL SUNFLOWER SEED CO          310.00         2,214.22
+  10/09  WITHDRAWAL - HOME BANKING TO SHARE 0009      125.50-        2,088.72
+  10/14  WITHDRAWAL - ATM 00412 500 W MAIN ST          40.00-        2,048.72
+  10/14  WITHDRAWAL - ATM FEE                           1.50-        2,047.22
+  10/31  DIVIDEND 0.750% ANNUAL PERCENTAGE YIELD        1.21         2,048.43
+         EARNED FROM 10/01/26 THROUGH 10/31/26
+  10/31  ENDING BALANCE                                              2,048.43
+
+  TOTAL DEPOSITS 311.21       TOTAL WITHDRAWALS 167.00
+  YEAR TO DATE DIVIDENDS 11.87

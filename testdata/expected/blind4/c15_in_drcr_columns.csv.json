@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 5231040,
+ "closing_cents": 4873865,
+ "rows": [
+  {
+   "date": "2026-01-03",
+   "description": "IMPS-600312345678-LOTUS PRINTS-KKBK",
+   "cents": -980000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-08",
+   "description": "CASH DEPOSIT BY SELF - INDIRANAGAR",
+   "cents": 4000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-15",
+   "description": "CHQ PAID 000198 GANESH STEELS",
+   "cents": -9500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-16",
+   "description": "OD INTEREST 10.50%",
+   "cents": -2175,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-01-20",
+   "description": "NEFT ORCHID EVENTS 0098",
+   "cents": 6125000,
+   "currency": "INR"
+  }
+ ]
+}

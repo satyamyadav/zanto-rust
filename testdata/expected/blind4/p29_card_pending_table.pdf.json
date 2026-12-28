@@ -1,0 +1,29 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "why": "must be told: two pending rows (30.00, 100.00) must be named or marked",
+ "spaces_count": false,
+ "opening_cents": -15000,
+ "closing_cents": -9745,
+ "rows": [
+  {
+   "date": "2026-10-30",
+   "description": "MAGPIE COMICS LLC",
+   "cents": -1245,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-03",
+   "description": "CREDIT-ONLINE PAYMENT",
+   "cents": 15000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-16",
+   "description": "TUNDRA SKI RENTAL",
+   "cents": -8500,
+   "currency": "USD"
+  }
+ ]
+}

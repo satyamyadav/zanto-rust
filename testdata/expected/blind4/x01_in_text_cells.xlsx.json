@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 18366660,
+ "rows": [
+  {
+   "date": "2026-07-02",
+   "description": "UPI/618312345678/Payment from Ph/pooja.kirana@ybl/State Bank",
+   "cents": -118400,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-07",
+   "description": "NEFT-CITIN26000123-BANYAN ANALYTICS-SAL JUL",
+   "cents": 13245000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-07",
+   "description": "ACH/SURAKSHA LIFE INS/00098877",
+   "cents": -525000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-15",
+   "description": "SELF CASH WDL",
+   "cents": -2500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-07-31",
+   "description": "UPI/621212345678/Refund 250.00/railbook@icici/HDFC",
+   "cents": 25000,
+   "currency": "INR"
+  }
+ ]
+}

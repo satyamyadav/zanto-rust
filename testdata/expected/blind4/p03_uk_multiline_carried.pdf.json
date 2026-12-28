@@ -1,0 +1,64 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 80512,
+ "closing_cents": 249247,
+ "rows": [
+  {
+   "date": "2026-03-03",
+   "description": "LARCHWOOD COUNCIL",
+   "cents": -14200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-03",
+   "description": "INT'L 0087654321 GIARDINO ROSA MILANO EUR 60.00 @ 1.1494",
+   "cents": -5220,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-03",
+   "description": "Non-Sterling Transaction Fee",
+   "cents": -143,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-05",
+   "description": "ELMSTEAD SURGERY SALARY",
+   "cents": 234010,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-11",
+   "description": "BEANSTALK GRANARY LEEDS",
+   "cents": -375,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-11",
+   "description": "BEANSTALK GRANARY LEEDS",
+   "cents": -375,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-18",
+   "description": "T Wrigglesworth Boiler 1 of 2",
+   "cents": -39000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-18",
+   "description": "CASH NOTEMAC MAR18 PARK ROW LEEDS@14:22",
+   "cents": -6000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-31",
+   "description": "GROSS INTEREST TO 30MAR2026",
+   "cents": 38,
+   "currency": "GBP"
+  }
+ ]
+}

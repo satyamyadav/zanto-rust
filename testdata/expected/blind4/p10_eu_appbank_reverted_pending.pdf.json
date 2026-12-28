@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "checked",
+ "why": "must be told: pending 14.20 and reverted 22.00 left out; 0.00 row either way",
+ "spaces_count": false,
+ "opening_cents": 4012,
+ "closing_cents": 27472,
+ "rows": [
+  {
+   "date": "2026-04-03",
+   "description": "Payment from Aurore Petitjean Reference: loyer 04",
+   "cents": 50000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-04-09",
+   "description": "Vélo Atelier Nantes To: Velo Atelier, Nantes Card: 000000******0000",
+   "cents": -8540,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-04-18",
+   "description": "To Lou Garnier Reference: weekend",
+   "cents": -18000,
+   "currency": "EUR"
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 1823415,
+ "closing_cents": 4918165,
+ "rows": [
+  {
+   "date": "2026-05-02",
+   "description": "TO TRANSFER-UPI/DR/612212345678/SAGAR KI/YESB/q0001/UPI--",
+   "cents": -18500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-04",
+   "description": "BY TRANSFER-NEFT*HDFC0000001*N12426*COROMANDEL PAPER--",
+   "cents": 4678000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-11",
+   "description": "CHEQUE WDL-CHEQUE TRANSFER TO 000032--",
+   "cents": -1200000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-19",
+   "description": "ATM WDL-ATM CASH 6138 MG ROAD MYSURU--",
+   "cents": -350000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-05-25",
+   "description": "DEBIT-ATM ANNUAL FEE 2026-27--",
+   "cents": -14750,
+   "currency": "INR"
+  }
+ ]
+}

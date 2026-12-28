@@ -1,0 +1,34 @@
+{
+ "account_type": "checking",
+ "account_currency": "KWD",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 208940,
+ "closing_cents": 870210,
+ "rows": [
+  {
+   "date": "2026-06-02",
+   "description": "KNET PURCHASE FAHAHEEL FISH MARKET",
+   "cents": -7250,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-06-14",
+   "description": "PURCHASE GBP 40.000 CAMDEN VINYL",
+   "cents": -16480,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-06-24",
+   "description": "SALARY JUNE 2026",
+   "cents": 985000,
+   "currency": "KWD"
+  },
+  {
+   "date": "2026-06-25",
+   "description": "TRANSFER TO SAVINGS 445",
+   "cents": -300000,
+   "currency": "KWD"
+  }
+ ]
+}

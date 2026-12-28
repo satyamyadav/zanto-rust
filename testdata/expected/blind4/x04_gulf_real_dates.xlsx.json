@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 219930,
+ "closing_cents": 811455,
+ "rows": [
+  {
+   "date": "2026-05-03",
+   "description": "POS-000000XXXXXX3333-02MAY26-SPICE SOUK CAFE:AE",
+   "cents": -4625,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-10",
+   "description": "SAL-CORAL REEF TOURISM LLC",
+   "cents": 920000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-11",
+   "description": "TT-REF 0098 USD 1,000.00 RATE 3.6860",
+   "cents": -368600,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-11",
+   "description": "CHARGES + VAT 5%",
+   "cents": -5250,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-05-24",
+   "description": "ATM-CDM DEPOSIT DEIRA",
+   "cents": 50000,
+   "currency": "AED"
+  }
+ ]
+}

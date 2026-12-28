@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: April missing",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-03-06",
+   "description": "Moorside Gym",
+   "cents": -2999,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-14",
+   "description": "Kestrel Bikes",
+   "cents": -21000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-27",
+   "description": "Salary Tanfield Dairy",
+   "cents": 161050,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-05",
+   "description": "Moorside Gym",
+   "cents": -2999,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-05-19",
+   "description": "Kestrel Bikes refund",
+   "cents": 3500,
+   "currency": "GBP"
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2025-12-28",
+   "description": "Pemberton Gas DD 5512",
+   "cents": -7200,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-30",
+   "description": "Glenholm Grocers GLENHOLM 118 YORK",
+   "cents": -1905,
+   "currency": "GBP"
+  },
+  {
+   "date": "2025-12-31",
+   "description": "Starling Interest Interest Earned",
+   "cents": 87,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-01",
+   "description": "Ivo Tarrant Happy New Year 2026",
+   "cents": 2026,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-02",
+   "description": "Glenholm Grocers GLENHOLM 118 YORK",
+   "cents": -1905,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-01-05",
+   "description": "Glenholm Grocers GLENHOLM 118 YORK",
+   "cents": 500,
+   "currency": "GBP"
+  }
+ ]
+}

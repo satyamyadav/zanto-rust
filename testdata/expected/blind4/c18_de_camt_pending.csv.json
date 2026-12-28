@@ -1,0 +1,29 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "why": "must be told: pending 7,85 must be left out with a note, or marked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-03-02",
+   "description": "Familie Oehlschläger",
+   "cents": -78000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-03-16",
+   "description": "Turnverein Grünau e.V.",
+   "cents": -1250,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-03-30",
+   "description": "Weidenhof Technik GmbH",
+   "cents": 241033,
+   "currency": "EUR"
+  }
+ ]
+}

@@ -1697,6 +1697,13 @@ fn an_excuse_never_hides_a_payment() {
             "didn't read",
         ),
     ]);
+    // Also where the user says what the columns are.
+    let german = "Tag;Name;Betrag;Info\n2026-12-01;Alpha;-10,00;Umsatz gebucht\n2026-12-02;Bravo;-20,00;Umsatz vorgemerkt\n";
+    let columns = r#"{"columns":{"date":0,"description":1,"amount":2}}"#;
+    assert_eq!(
+        told("csv", "bank EUR", german, columns),
+        "unverified -10.00, 1 pending | "
+    );
     // The user types a year, and the file prints another one.
     let asks = |year: i64| {
         told(

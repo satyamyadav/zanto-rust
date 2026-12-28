@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "EUR",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: cut; also good: refused, ask; last row may be left out with a note and the rest checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-07-01",
+   "description": "Miete Juli",
+   "cents": -89000,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-02",
+   "description": "Gehalt Kranich AG",
+   "cents": 267540,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-06",
+   "description": "Supermarkt Linde",
+   "cents": -5417,
+   "currency": "EUR"
+  },
+  {
+   "date": "2026-07-09",
+   "description": "Zahnarzt Dr. Amsel",
+   "cents": -12000,
+   "currency": "EUR"
+  }
+ ]
+}

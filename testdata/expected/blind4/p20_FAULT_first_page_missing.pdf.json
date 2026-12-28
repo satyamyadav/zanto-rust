@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: page 1 of 3 missing; also good: checked only if it says page 1 is missing",
+ "spaces_count": false,
+ "opening_cents": 60540,
+ "closing_cents": 183742,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-12",
+   "description": "SALARY RAVENSTONE LTD",
+   "cents": 170544,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "DENTIST BAND 2",
+   "cents": -7530,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-24",
+   "description": "MEADOW NURSERY FEES",
+   "cents": -31000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-11-30",
+   "description": "LUMEN ENERGY",
+   "cents": -8812,
+   "currency": "GBP"
+  }
+ ]
+}

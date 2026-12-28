@@ -1,0 +1,45 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "refused"
+ ],
+ "why": "also good: refused, ask",
+ "spaces_count": false,
+ "opening_cents": 190422,
+ "closing_cents": 204843,
+ "rows": [
+  {
+   "date": "2026-10-03",
+   "description": "DEPOSIT - PAYROLL SUNFLOWER SEED CO",
+   "cents": 31000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-09",
+   "description": "WITHDRAWAL - HOME BANKING TO SHARE 0009",
+   "cents": -12550,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "WITHDRAWAL - ATM 00412 500 W MAIN ST",
+   "cents": -4000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "WITHDRAWAL - ATM FEE",
+   "cents": -150,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "DIVIDEND 0.750% ANNUAL PERCENTAGE YIELD EARNED FROM 10/01/26 THROUGH 10/31/26",
+   "cents": 121,
+   "currency": "USD"
+  }
+ ]
+}

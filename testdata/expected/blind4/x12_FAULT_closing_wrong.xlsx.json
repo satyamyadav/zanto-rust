@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: closing 90.00 too high",
+ "spaces_count": false,
+ "opening_cents": 415000,
+ "closing_cents": 440613,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-09-07",
+   "description": "STANDING ORDER FROM 11223344",
+   "cents": 25000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-18",
+   "description": "WITHDRAWAL TO 11223344",
+   "cents": -9000,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-09-30",
+   "description": "GROSS INTEREST",
+   "cents": 613,
+   "currency": "GBP"
+  }
+ ]
+}

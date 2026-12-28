@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: printed closing 10.00 too high",
+ "spaces_count": false,
+ "opening_cents": 88040,
+ "closing_cents": 131805,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-07-02",
+   "description": "SAGEBRUSH VETERINARY",
+   "cents": -13100,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-07-10",
+   "description": "DEPOSIT AT TELLER",
+   "cents": 64000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-07-19",
+   "description": "CIVIC PARKING GARAGE",
+   "cents": -1200,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-07-28",
+   "description": "SAGEBRUSH VETERINARY",
+   "cents": -6935,
+   "currency": "USD"
+  }
+ ]
+}

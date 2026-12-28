@@ -1,0 +1,47 @@
+{
+ "account_type": "checking",
+ "account_currency": "USD",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: two amounts wrong by 10, ends agree, running balances do not",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-11-02",
+   "description": "ELMWOOD PHARMACY",
+   "cents": -1240,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-06",
+   "description": "PAYROLL COBALT RIVER LLC",
+   "cents": 98000,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-13",
+   "description": "BASIN ELECTRIC COOP",
+   "cents": -10490,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-16",
+   "description": "TACO GARDEN",
+   "cents": -1725,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-11-27",
+   "description": "ELMWOOD PHARMACY",
+   "cents": -2240,
+   "currency": "USD"
+  }
+ ]
+}

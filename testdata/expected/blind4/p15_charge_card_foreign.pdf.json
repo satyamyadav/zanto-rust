@@ -1,0 +1,45 @@
+{
+ "account_type": "credit",
+ "account_currency": "GBP",
+ "outcome": "checked",
+ "or": [
+  "ask",
+  "not_checked"
+ ],
+ "why": "also good: ask, not checked",
+ "spaces_count": false,
+ "opening_cents": -52140,
+ "closing_cents": -31789,
+ "rows": [
+  {
+   "date": "2026-07-22",
+   "description": "WISTERIA HOUSE HOTEL BATH",
+   "cents": -18900,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-07-24",
+   "description": "PAYMENT RECEIVED - THANK YOU",
+   "cents": 52140,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-03",
+   "description": "SMORREBROD KAELDER COPENHAGEN",
+   "cents": -4789,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-06",
+   "description": "WISTERIA HOUSE HOTEL BATH",
+   "cents": 2500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-08-12",
+   "description": "TERRAPIN ART SUPPLIES BRISTOL",
+   "cents": -10600,
+   "currency": "GBP"
+  }
+ ]
+}

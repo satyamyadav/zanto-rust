@@ -1,0 +1,40 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": 43738825,
+ "rows": [
+  {
+   "date": "2026-02-02",
+   "description": "BIL/ONL/000812345678/NILGIRI PO/EB BILL",
+   "cents": -234000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-02-06",
+   "description": "CLG/SHARADA BUILDERS/HDF",
+   "cents": -15000000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-02-10",
+   "description": "NEFT-AXISN00012345-MARIGOLD STUDIO LLP",
+   "cents": 27550050,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-02-22",
+   "description": "UPI/605212345678/Rent Feb 26/tara.b@okaxis/Axis Bank",
+   "cents": -3200000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-02-28",
+   "description": "000401999999:Int.Pd:01-01-2026 to 28-02-2026",
+   "cents": 110700,
+   "currency": "INR"
+  }
+ ]
+}

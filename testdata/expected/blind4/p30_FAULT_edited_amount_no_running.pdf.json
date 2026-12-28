@@ -1,0 +1,41 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "not_checked",
+ "or": [
+  "held",
+  "ask",
+  "refused"
+ ],
+ "why": "fault: closing should be 9,770.00",
+ "spaces_count": false,
+ "opening_cents": 602000,
+ "closing_cents": 970700,
+ "any_balance": true,
+ "rows": [
+  {
+   "date": "2026-04-02",
+   "description": "RENT CHQ 000112",
+   "cents": -450000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-17",
+   "description": "TRANSFER FROM NABIL SAROUFIM",
+   "cents": 90000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-23",
+   "description": "SALIK TOPUP",
+   "cents": -10000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-04-29",
+   "description": "SALARY DUNE LOGISTICS",
+   "cents": 745000,
+   "currency": "AED"
+  }
+ ]
+}

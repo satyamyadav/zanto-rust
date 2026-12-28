@@ -1,0 +1,35 @@
+{
+ "account_type": "checking",
+ "account_currency": "GBP",
+ "outcome": "not_checked",
+ "why": "must be told: 0.00 card check may be listed or left out",
+ "spaces_count": false,
+ "opening_cents": null,
+ "closing_cents": null,
+ "rows": [
+  {
+   "date": "2026-03-01",
+   "description": "Tiny Bakehouse",
+   "cents": -420,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-02",
+   "description": "Orla Quince",
+   "cents": 3500,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-02",
+   "description": "Café Lumière",
+   "cents": -1187,
+   "currency": "GBP"
+  },
+  {
+   "date": "2026-03-15",
+   "description": "Holiday Pot",
+   "cents": -10000,
+   "currency": "GBP"
+  }
+ ]
+}

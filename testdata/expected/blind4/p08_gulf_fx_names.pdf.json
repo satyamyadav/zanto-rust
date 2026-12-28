@@ -1,0 +1,46 @@
+{
+ "account_type": "checking",
+ "account_currency": "AED",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 310050,
+ "closing_cents": 1118474,
+ "rows": [
+  {
+   "date": "2026-10-04",
+   "description": "POS SETTLEMENT CAFFE MIRAMARE NAPOLI EUR 23.00,02/10/2026 000000XXXXXX4444",
+   "cents": -9941,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-04",
+   "description": "VAT ON FX FEE 5.00%",
+   "cents": -10,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-12",
+   "description": "CHQ DEP 000871 UNCLEARED UNTIL 14OCT26",
+   "cents": 730000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-14",
+   "description": "CHQ RETURNED 000871 REASON: SIGNATURE",
+   "cents": -730000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-25",
+   "description": "SALARY TRANSFER ZAATAR HOSPITALITY FZE AED 11,000.00",
+   "cents": 1100000,
+   "currency": "AED"
+  },
+  {
+   "date": "2026-10-31",
+   "description": "LOAN INSTALMENT 14/48",
+   "cents": -281625,
+   "currency": "AED"
+  }
+ ]
+}

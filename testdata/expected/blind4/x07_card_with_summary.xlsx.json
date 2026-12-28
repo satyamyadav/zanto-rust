@@ -1,0 +1,44 @@
+{
+ "account_type": "credit",
+ "account_currency": "USD",
+ "outcome": "checked",
+ "or": [
+  "ask"
+ ],
+ "why": "also good: ask",
+ "spaces_count": false,
+ "opening_cents": -64025,
+ "closing_cents": -22148,
+ "rows": [
+  {
+   "date": "2026-04-15",
+   "description": "RED CLAY POTTERY SANTA FE NM",
+   "cents": -11840,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-20",
+   "description": "PAYMENT RECEIVED THANK YOU",
+   "cents": 64025,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-04-27",
+   "description": "JETTY BAIT & TACKLE",
+   "cents": -11320,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-02",
+   "description": "JETTY BAIT & TACKLE RETURN",
+   "cents": 1999,
+   "currency": "USD"
+  },
+  {
+   "date": "2026-05-10",
+   "description": "INTEREST CHARGE ON PURCHASES",
+   "cents": -987,
+   "currency": "USD"
+  }
+ ]
+}

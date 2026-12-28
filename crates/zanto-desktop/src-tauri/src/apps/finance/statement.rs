@@ -356,6 +356,7 @@ pub(super) fn read(
             columns::settle(&mut fields, &grid.columns, &grid.lines);
             fields.extend(given);
         }
+        columns::find_status(&mut fields, &grid.lines);
         Ok((grid, fields))
     };
     let (mut grid, mut fields) = columns(&choices.columns)?;

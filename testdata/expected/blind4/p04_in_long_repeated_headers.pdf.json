@@ -1,0 +1,358 @@
+{
+ "account_type": "checking",
+ "account_currency": "INR",
+ "outcome": "checked",
+ "spaces_count": false,
+ "opening_cents": 9845015,
+ "closing_cents": 14885015,
+ "rows": [
+  {
+   "date": "2026-08-01",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600000112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-01",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600001445566-MEDICINE 500MG",
+   "cents": -41350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-02",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-02",
+   "description": "IMPS-600003778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-03",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP004000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-03",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600005112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-04",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600006445566-MEDICINE 500MG",
+   "cents": -41850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-04",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-05",
+   "description": "IMPS-600008778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-05",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP009000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-06",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600010112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-06",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600011445566-MEDICINE 500MG",
+   "cents": -42350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-07",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-07",
+   "description": "IMPS-600013778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-08",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP014000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-08",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600015112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-09",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600016445566-MEDICINE 500MG",
+   "cents": -42850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-09",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "IMPS-600018778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-10",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP019000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-11",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600020112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-11",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600021445566-MEDICINE 500MG",
+   "cents": -43350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-12",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-12",
+   "description": "IMPS-600023778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-13",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP024000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-13",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600025112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-14",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600026445566-MEDICINE 500MG",
+   "cents": -43850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-14",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-15",
+   "description": "IMPS-600028778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-15",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP029000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-16",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600030112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-16",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600031445566-MEDICINE 500MG",
+   "cents": -44350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-17",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-17",
+   "description": "IMPS-600033778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-18",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP034000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-18",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600035112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-19",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600036445566-MEDICINE 500MG",
+   "cents": -44850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-19",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-20",
+   "description": "IMPS-600038778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-20",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP039000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-21",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600040112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-21",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600041445566-MEDICINE 500MG",
+   "cents": -45350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-22",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-22",
+   "description": "IMPS-600043778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-23",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP044000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-23",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600045112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-24",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600046445566-MEDICINE 500MG",
+   "cents": -45850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-24",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-25",
+   "description": "IMPS-600048778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-25",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP049000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-26",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600050112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-26",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600051445566-MEDICINE 500MG",
+   "cents": -46350,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-27",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-27",
+   "description": "IMPS-600053778899-ADITI RANE-XXXX-RENT SHARE",
+   "cents": 1250000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-28",
+   "description": "ACH D- MANTHAN MUTUAL FUND-SIP054000",
+   "cents": -500000,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-28",
+   "description": "UPI-CHAI ADDA-CHAIADDA@OKPAY-600055112233-TEA",
+   "cents": -3500,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-29",
+   "description": "UPI-SURYA MEDICALS-SURYA.MED@YPAY-600056445566-MEDICINE 500MG",
+   "cents": -46850,
+   "currency": "INR"
+  },
+  {
+   "date": "2026-08-29",
+   "description": "POS 000000XXXXXX9999 NAVRANG CLOTHS",
+   "cents": -219900,
+   "currency": "INR"
+  }
+ ]
+}
