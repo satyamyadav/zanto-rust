@@ -156,7 +156,7 @@ pub(super) fn in_order(
     let fees = raws.iter().any(|r| r.fee.is_some());
     let mut best = None;
     let mut proven: Option<(Option<String>, Rows)> = None;
-    for order in [usual, other] {
+    for (is_turned, order) in [(false, usual), (true, other)] {
         // The amount can already contain the fee.
         let tried = match (fees, choices.fee_inside) {
             (true, None) => vec![true, false],
@@ -179,6 +179,13 @@ pub(super) fn in_order(
                     (Some(a), Some(b)) if ways(&a.1) != ways(&b.1) => return None,
                     (Some(_), _) => return proven,
                     _ => {}
+                }
+                // The other way round than the file, and no direction printed: a wrong amount
+                // can look like this as well.
+                let is_guessed = order.iter().any(|r| r.row.direction.is_none())
+                    && found.as_ref().is_some_and(|f| f.0.is_none());
+                if first != last && is_turned && is_guessed {
+                    return None;
                 }
                 if first != last {
                     return found;

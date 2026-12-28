@@ -997,6 +997,16 @@ fn a_name_that_goes_on_alone_below_another_header_is_not_cut_in_silence() {
 }
 
 #[test]
+fn a_day_the_other_way_round_does_not_prove_a_direction_nobody_printed() {
+    // 5.54 is a misprint of 2.77, and 2.77 back in explains it as well.
+    let text =
+        "Opening balance,535.84\nDate,Name,Amount,Balance\n2026-02-11,Alpha,810.00,-274.16\n\
+                2026-02-12,Bravo,2.77,-276.93\n2026-02-12,Charlie,5.54,-279.70\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(!found.starts_with("verified"), "{found}");
+}
+
+#[test]
 fn a_title_that_ends_in_card_is_that_of_a_card() {
     let text = |title: &str| {
         format!(
