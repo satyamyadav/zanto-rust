@@ -722,3 +722,41 @@ async fn attached_documents_go_into_the_message_cut_and_marked_but_statements_do
         "zanto sent only the start of long.txt."
     );
 }
+
+#[tokio::test]
+async fn a_reopened_chat_still_knows_what_its_tools_showed() {
+    let chat = chat();
+    let client = FakeClient::new([
+        vec![
+            Step::call("1", "look", json!({})),
+            Step::call("2", "fail", json!({})),
+        ],
+        vec![Step::text("x")],
+        vec![Step::text("y")],
+    ]);
+    chat.ask(&client, "?").await;
+    // As after a restart: a new turn, nothing in memory.
+    let store = Store::open_at(&chat._dir.path().join("zanto.db")).unwrap();
+    let (_stop, cancel) = Cancel::new();
+    let flags = Arc::new(store.flags(&chat.turn.chat_id).unwrap());
+    let heard = chat.heard.clone();
+    let turn = Turn::new(
+        chat.turn.chat_id.clone(),
+        cancel,
+        flags,
+        Arc::new(Nobody),
+        heard,
+    );
+    let input = UserInput {
+        text: "?".into(),
+        looking_at: Some(json!({ "page": "budgets" })),
+        ..Default::default()
+    };
+    run_turn(&turn, &chat.model(&client), &store, &chat.tools, input).await;
+    assert!(turn.has_seen(|tool, text| tool == "look" && text == "42"));
+    assert!(turn.has_seen(|tool, text| tool == "looking_at" && text.contains("budgets")));
+    assert!(
+        !turn.has_seen(|tool, _| tool == "fail"),
+        "an error shows nothing"
+    );
+}

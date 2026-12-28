@@ -19,7 +19,14 @@ fn month_of(given: &str, months: &[String]) -> Result<String, ToolError> {
         .iter()
         .find(|m| m.ends_with(&tail))
         .cloned()
-        .unwrap_or_else(|| format!("{}{tail}", &today()[..4])))
+        .unwrap_or_else(|| latest(&tail, &today())))
+}
+
+/// The last month with this ending ("-09") that has begun.
+fn latest(tail: &str, today: &str) -> String {
+    let year: u32 = today[..4].parse().unwrap_or(0);
+    let begun = *tail <= today[4..7];
+    format!("{}{tail}", if begun { year } else { year - 1 })
 }
 
 /// The months with payments, the newest first.
@@ -432,6 +439,13 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     if total == 0 {
         let mut out = format!("No payments found.{note} {}", period(&months));
         out += &without_filters(env, &filter)?;
+        if let Some(hint) = category_hint(env, &filter)? {
+            out = format!(
+                "No payment text matches \"{}\". {hint} {}",
+                args.text.as_deref().unwrap_or(""),
+                period(&months)
+            );
+        }
         return Ok(out);
     }
     let asked = match (filter["from"].as_str(), filter["to"].as_str()) {
@@ -459,6 +473,24 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
                 money(&s["in"], cur)
             ),
         };
+    }
+    out += &env.read(|c, ws| {
+        let found = Found::new(c, ws, &filter_arg(&json!({ "filter": filter }))?)?;
+        let accounts = load_accounts(c, ws)?;
+        let account = |id: &Option<String>| {
+            let found = accounts.iter().find(|a| Some(a.id.to_string()) == *id);
+            found.map_or_else(String::new, |a| cut(&a.name))
+        };
+        let categories = totals(c, &found, "category", |name| {
+            name.clone().unwrap_or_else(|| "no category".into())
+        })?;
+        let by_account = totals(c, &found, "CAST(account_id AS TEXT)", account)?;
+        Ok(format!(
+            "\nBy category: {categories}.\nBy account: {by_account}."
+        ))
+    })?;
+    if let Some(hint) = category_hint(env, &filter)? {
+        out += &format!("\nOnly names and notes were searched. {hint}");
     }
     out += &format!("\nShown: {} from number {}.", rows.len(), offset + 1);
     let mut seen = HashSet::new();
@@ -494,6 +526,91 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         *searched = Some((turn.turn_id.clone(), total, link));
     }
     Ok(format!("{}\n{}", outside(out), doubts(&quality)))
+}
+
+/// "Eating out (20) 25.00 USD out; ..." over everything that was found, not only the rows shown.
+fn totals(
+    c: &Connection,
+    found: &Found,
+    by: &str,
+    name: impl Fn(&Option<String>) -> String,
+) -> Res<String> {
+    let mut rows: Vec<(Option<String>, String, i64, i64, i64)> = found.read(
+        c,
+        &format!(
+            "{by}, currency, COUNT(*), SUM(CASE direction WHEN 'out' THEN amount ELSE 0 END),
+             SUM(CASE direction WHEN 'out' THEN 0 ELSE amount END)"
+        ),
+        "GROUP BY 1, 2",
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
+    // By name, what has none last.
+    rows.sort_by_cached_key(|r| (r.0.is_none(), name(&r.0), r.1.clone()));
+    let parts: Vec<String> = rows
+        .iter()
+        .map(|(key, currency, count, out, back)| {
+            let dec = decimals(currency);
+            let sums: Vec<String> = [(*out, "out"), (*back, "in")]
+                .iter()
+                .filter(|(minor, _)| *minor != 0)
+                .map(|(minor, way)| format!("{} {currency} {way}", signed(*minor, dec)))
+                .collect();
+            format!("{} ({count}) {}", name(key), sums.join(", "))
+        })
+        .collect();
+    Ok(parts.join("; "))
+}
+
+/// The words people use for a category, beside its name.
+const ALSO_CALLED: [(&str, &[&str]); 2] = [
+    ("eating out", &["restaurant", "cafe", "café", "dining"]),
+    ("salary", &["employer", "paycheck", "wages"]),
+];
+
+/// Models search the names for a category. Says what that category holds in the same period.
+fn category_hint(env: &Env, filter: &Value) -> Result<Option<String>, ToolError> {
+    let text = filter["text"].as_str().unwrap_or("").trim().to_lowercase();
+    if text.is_empty() || filter.get("categories").is_some() {
+        return Ok(None);
+    }
+    let one = |word: &str| word.trim_end_matches('s').to_string();
+    let wanted = one(&text);
+    let all = env.read(|c, ws| Ok(load_categories(c, ws)?))?;
+    let meant = all.into_iter().find(|category| {
+        let name = category.name.to_lowercase();
+        one(&name) == wanted
+            || ALSO_CALLED
+                .iter()
+                .any(|(of, words)| *of == name && words.iter().any(|w| one(w) == wanted))
+    });
+    let Some(category) = meant else {
+        return Ok(None);
+    };
+    let mut wider = filter.clone();
+    if let Some(map) = wider.as_object_mut() {
+        map.remove("text");
+        map.insert("categories".into(), json!([category.name]));
+    }
+    let found = env.read(|c, ws| {
+        let found = Found::new(c, ws, &filter_arg(&json!({ "filter": wider }))?)?;
+        let count: Vec<i64> = found.read(c, "COUNT(*)", "", |r| r.get(0))?;
+        let sums = totals(c, &found, "NULL", |_| String::new())?;
+        Ok((count[0], sums))
+    })?;
+    Ok((found.0 > 0).then(|| {
+        // The sums without the count that `totals` puts before them.
+        let sums: Vec<&str> = found
+            .1
+            .split("; ")
+            .filter_map(|part| part.split_once(") ").map(|p| p.1))
+            .collect();
+        format!(
+            "The category {} has {} payments: {}. Search with category, not text, to list them.",
+            category.name,
+            found.0,
+            sums.join("; ")
+        )
+    }))
 }
 
 /// A search often finds nothing only because of a filter that the model filled in.
@@ -708,4 +825,13 @@ pub(crate) fn remark(turn: &Turn, answer: &str, used: &[(String, bool)]) -> Opti
         out.push("zanto didn't look this up.");
     }
     (!out.is_empty()).then(|| out.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_month_without_a_year_is_never_in_the_future() {
+        assert_eq!(super::latest("-09", "2027-02-01"), "2026-09");
+        assert_eq!(super::latest("-02", "2027-02-01"), "2027-02");
+    }
 }
