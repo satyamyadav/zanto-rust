@@ -56,6 +56,13 @@ fn page_numbers(table: &Table) -> Vec<(u32, Option<u32>)> {
 fn pages(table: &Table) -> (bool, bool) {
     let numbers = page_numbers(table);
     let in_file = table.lines.last().map_or(0, |l| l.page) as usize;
+    // All of them in any order: some save the last page first.
+    let mut sorted: Vec<u32> = numbers.iter().map(|n| n.0).collect();
+    sorted.sort_unstable();
+    let whole = numbers.len() as u32;
+    if whole > 0 && numbers.iter().all(|n| n.1 == Some(whole)) && sorted.into_iter().eq(1..=whole) {
+        return (false, true);
+    }
     // Pages that print no number of their own.
     let silent = in_file.saturating_sub(numbers.len());
     let mut gone = 0;

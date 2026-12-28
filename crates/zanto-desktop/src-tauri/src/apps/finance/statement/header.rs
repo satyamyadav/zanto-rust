@@ -190,9 +190,7 @@ pub(super) const MAX_HEADER: usize = 100;
 /// Header lines below each other as one, joining the cells that share a column.
 pub(super) fn stacked(lines: &[Line]) -> Option<Line> {
     let close = |w: &[Line]| w[0].page == w[1].page && w[1].y - w[0].y <= 1.5 * w[1].size;
-    // "Opening balance 1,005.45" right above it is no part of it.
-    let has_amount = |l: &Line| l.cells.iter().any(|c| is_amount(&c.text));
-    if !lines.windows(2).all(close) || lines.len() > 1 && lines.iter().any(has_amount) {
+    if !lines.windows(2).all(close) {
         return None;
     }
     let split =
@@ -252,16 +250,21 @@ pub(super) fn header_line(table: &Table, i: usize, n: usize) -> Option<Line> {
 /// The header starting at line `i`, and how many lines it takes.
 pub(super) fn header_at(table: &Table, i: usize) -> Option<(usize, Line, BTreeMap<Field, usize>)> {
     let most = if table.is_pdf { HEADER_LINES } else { 1 };
+    let known = |line: &Line| {
+        let cells = line.cells.iter();
+        cells.filter(|c| header_field(&c.text).is_some()).count() as i64
+    };
     (1..=most)
         .filter_map(|n| {
             let line = header_line(table, i, n)?;
             let fields = header_fields(&line)?;
-            let known = line
-                .cells
-                .iter()
-                .filter(|c| header_field(&c.text).is_some())
-                .count() as i64;
-            Some((2 * known - line.cells.len() as i64, n, line, fields))
+            let known_here = known(&line);
+            // A name or a balance right above it, that only makes it harder to read, is no part.
+            let below = (n > 1).then(|| header_line(table, i + 1, n - 1)).flatten();
+            if below.is_some_and(|below| known(&below) > known_here) {
+                return None;
+            }
+            Some((2 * known_here - line.cells.len() as i64, n, line, fields))
         })
         .max_by_key(|(score, n, _, _)| (*score, *n))
         .map(|(_, n, line, fields)| (n, line, fields))

@@ -508,8 +508,8 @@ fn make_with(dice: &mut Dice, layout: &mut Dice) -> File {
     let page_break = has_pages.then(|| dice.below(rows.len()));
     // The balance at the end of a page, and once more on the next one.
     let is_carried = has_balances && !newest_first && dice.percent(30);
-    // The second page has its columns in another order.
-    let is_mixed = dice.percent(12);
+    // The second page has its columns in another order. One without a heading nobody could find.
+    let is_mixed = dice.percent(12) && header.iter().all(|h| !h.is_empty());
     let mut breaks = Vec::new();
     for (i, mut row) in rows.into_iter().enumerate() {
         if page_break == Some(i) {
@@ -951,11 +951,12 @@ enum Hurt {
     MoreBelowStarred,
     MoreAbove,
     MoreAboveStarred,
+    MoreAboveAsItIs,
     MoreOnNextPage,
 }
 use Hurt::*;
 
-const HURTS: [Hurt; 10] = [
+const HURTS: [Hurt; 11] = [
     Glued,
     Starred,
     NoDate,
@@ -965,8 +966,14 @@ const HURTS: [Hurt; 10] = [
     MoreBelowStarred,
     MoreAbove,
     MoreAboveStarred,
+    MoreAboveAsItIs,
     MoreOnNextPage,
 ];
+
+/// "11.06" is an amount here.
+fn is_day(text: &str) -> bool {
+    text.len() > 5 && is_date(text)
+}
 
 fn hurt(table: &Table, at: usize, how: Hurt) -> Table {
     let mut t = table.clone();
@@ -980,9 +987,10 @@ fn hurt(table: &Table, at: usize, how: Hurt) -> Table {
             line.cells = vec![Cell { text, x0, x1 }];
         }
         NoDate => {
-            let dates = line.cells.iter_mut().filter(|c| is_date(&c.text));
+            let dates = line.cells.iter_mut().filter(|c| is_day(&c.text));
             dates.for_each(|c| c.text.clear());
         }
+        MoreAboveAsItIs => {}
         _ => {
             let is = |c: &&mut Cell| c.text.contains(['.', ',']) && is_amount(&c.text);
             let amounts = line.cells.iter_mut().filter(is);
@@ -992,7 +1000,7 @@ fn hurt(table: &Table, at: usize, how: Hurt) -> Table {
     let (first, last) = (t.lines[0].clone(), t.lines[t.lines.len() - 1].clone());
     match how {
         Glued | Starred | NoDate => t.lines[at] = line,
-        MoreAbove | MoreAboveStarred => {
+        MoreAbove | MoreAboveStarred | MoreAboveAsItIs => {
             for l in t.lines.iter_mut().filter(|l| l.page == first.page) {
                 l.y += 24.0;
                 l.number += 1;
@@ -1064,12 +1072,12 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
             let table = hurt(&file.table, at, how);
             // A file that prints no day twice may leave the second one out.
             let is_twin = |w: &[Row]| {
-                let dates = |r: &Row| {
-                    let is_day = |c: &&String| c.len() > 5 && is_date(c);
-                    r.cells.iter().filter(is_day).count()
-                };
+                let dates = |r: &Row| r.cells.iter().filter(|c| is_day(c)).count();
                 let is_other = |r: &Row| r.position != row.position && dates(r) == dates(row);
-                w[0].date == w[1].date && w[0].page == w[1].page && w.iter().all(is_other)
+                w[0].date == w[1].date
+                    && w[0].page == w[1].page
+                    && w[0].line != w[1].line
+                    && w.iter().all(is_other)
             };
             if how == NoDate && !whole.rows.windows(2).any(is_twin) {
                 continue;
@@ -1081,10 +1089,13 @@ fn a_hurt_line_is_never_passed_over_in_silence() {
                     MoreBelowStarred,
                     MoreAbove,
                     MoreAboveStarred,
+                    MoreAboveAsItIs,
                     MoreOnNextPage,
                 ];
                 (is_more.contains(&how) || rows(s) != rows(&whole))
                     && !s.notes.iter().any(|n| n != INCOMPLETE_NAMES)
+                    // Below "Pending" it is one of those, and the window counts them.
+                    && s.pending == whole.pending
             };
             let found = found.filter(is_silent);
             let what = if found.is_some() { "silent" } else { "said" };

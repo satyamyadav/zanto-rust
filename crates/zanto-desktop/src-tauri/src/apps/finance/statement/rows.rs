@@ -464,7 +464,10 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
                             // Only the value date is printed on each line.
                             let mut has_date = dated
                                 || cells.iter().enumerate().any(|(c, text)| {
-                                    fields.get(&Description) != Some(&c) && is_date(text)
+                                    // "11.06" is an amount as well.
+                                    let own = [Description, Reference, Fee];
+                                    let mut own = own.iter().chain(&MONEY);
+                                    !own.any(|f| fields.get(f) == Some(&c)) && is_date(text)
                                 });
                             let mut first_line = i;
                             if !dated && !is_total {
@@ -627,7 +630,7 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
 
     // A file that prints the same date twice prints it on each line. Between two days nobody knows
     // the date of a line without one.
-    let printed: Vec<&Raw> = raws.iter().filter(|r| r.dated).collect();
+    let printed: Vec<&Raw> = raws.iter().filter(|r| r.dated && !r.not_booked).collect();
     let is_same = |w: &&[&Raw]| {
         let between = &kinds[w[0].at + 1..w[1].at];
         between.iter().all(|k| matches!(k, Kind::Text))
@@ -642,11 +645,9 @@ pub(super) fn sort(r: &Reader, headings: &Headings) -> Result<Sorted, Problem> {
         let mut below = None;
         for (i, raw) in raws.iter().enumerate().rev() {
             next[i] = below.clone();
-            below = if raw.dated {
-                Some(raw.date.clone())
-            } else {
-                below
-            };
+            if raw.dated && !raw.not_booked {
+                below = Some(raw.date.clone());
+            }
         }
         let mut next = next.into_iter();
         raws.retain_mut(|raw| {

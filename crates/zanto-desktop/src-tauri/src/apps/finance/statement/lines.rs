@@ -58,7 +58,6 @@ pub(super) fn numbers(r: &Reader, text: &str) -> Vec<Option<i64>> {
     for date in dates_in(text) {
         // "3 3.00-" and "1,10" are no dates.
         let last = date.split_whitespace().last().unwrap_or_default();
-        let last = last.trim_matches(|c: char| !c.is_ascii_digit());
         if decimals == 0 || fraction_len(last, r.separator) != decimals {
             rest = rest.replacen(&date, " ", 1);
         }

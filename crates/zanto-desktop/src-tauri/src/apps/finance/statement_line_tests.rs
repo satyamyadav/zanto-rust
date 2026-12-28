@@ -171,6 +171,18 @@ fn a_missing_page_is_noticed() {
             "",
         ),
         (
+            "all of it, the last page first",
+            "pdf",
+            "bank USD",
+            &format!(
+                "{}===\n{}",
+                page(2, "", next, "", "2"),
+                page(1, &open, first, "", "2")
+            ),
+            "verified -10.00 -10.00 | ",
+            "",
+        ),
+        (
             "no last page, by its number",
             "pdf",
             "bank USD",
@@ -661,6 +673,21 @@ fn what_is_left_on_a_card_is_seen_also_without_a_balance_at_the_start() {
 }
 
 #[test]
+fn a_name_right_above_a_second_header_is_no_part_of_it() {
+    let text = "\
+Date          Description               Amount    Balance
+2026-12-01    Alpha                     -10.00    90.00
+2026-12-02    Bravo                     -10.00    80.00
+              Street 42
+Pending transactions
+Date          Description               Amount    Balance
+2026-12-03    Charlie                   -5.00
+";
+    let found = told("pdf", "bank USD", text, "{}");
+    assert!(found.contains(INCOMPLETE_NAMES), "{found}");
+}
+
+#[test]
 fn a_balance_right_above_a_second_header_is_no_part_of_it() {
     let text = "\
 Date          Description               Amount    Balance
@@ -706,6 +733,14 @@ fn the_day_of_a_pending_payment_is_not_that_of_the_next_one() {
                 2026-12-02,Bravo,-10.00,80.00\n";
     let found = told("csv", "bank USD", text, "{}");
     assert!(found.contains("line 6: no date"), "{found}");
+}
+
+#[test]
+fn an_amount_that_could_be_a_date_is_seen_outside_the_table() {
+    let text = "2026-12-01,Alpha,3.21-\nDate,Description,Amount,Balance\n\
+                2026-12-01,Bravo,-10.00,90.00\n2026-12-02,Charlie,-10.00,80.00\n";
+    let found = told("csv", "bank USD", text, "{}");
+    assert!(!found.starts_with("verified"), "{found}");
 }
 
 #[test]

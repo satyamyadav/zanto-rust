@@ -203,8 +203,9 @@ pub(super) fn full_text(line: &Line) -> String {
     cells.join(" ").trim().to_string()
 }
 
-/// 2 in "6.11", which is a date in other places.
+/// 2 in "6.11" or "6.11-", which is a date in other places.
 pub(super) fn fraction_len(text: &str, separator: char) -> usize {
+    let text = text.trim_matches(|c: char| !c.is_ascii_digit());
     let fraction = text.rsplit_once(separator).map_or("", |(_, f)| f);
     if text.matches(['.', ',', '/', '-']).count() == 1 {
         fraction.len()
