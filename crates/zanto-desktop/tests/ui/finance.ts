@@ -2,6 +2,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { load } from "./app";
 
 export const title = (page: Page) => page.getByRole("heading", { level: 1 });
+/** The chat column. */
+export const chatColumn = (page: Page) => page.getByRole("region", { name: "Chat", exact: true });
 export const button = (at: Page | Locator, name: string | RegExp) => at.getByRole("button", { name, exact: typeof name === "string" });
 /** The line at the bottom, with Undo. */
 export const toast = (page: Page) => page.getByRole("group", { name: "Last change" });

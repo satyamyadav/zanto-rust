@@ -1,10 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
-import { button, start } from "./finance";
+import { button, chatColumn, start } from "./finance";
 
 const ON = { assistant: { on: true, provider: "ollama", model: "mock-small" }, folders: ["/mock/Documents"] };
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const files = (page: Page) => page.getByRole("listbox", { name: "Files" });
-const side = (page: Page) => page.getByRole("complementary");
+const beside = (page: Page) => page.locator("main");
 
 async function open(page: Page, set: object = {}) {
   await start(page, { __mockDelay: 0, __mockSettings: { ...ON, ...set } });
@@ -29,13 +29,13 @@ test('"@" without a space or without a match opens nothing, and Enter sends', as
   await box(page).fill("mail@not");
   await expect(files(page)).toHaveCount(0);
   await send(page, "see @john");
-  await expect(page.locator("main")).toContainText("You bought groceries.");
+  await expect(chatColumn(page)).toContainText("You bought groceries.");
 });
 
-test("the header menu says how full the context is, only if switched on", async ({ page }) => {
+test("the model menu says how full the context is, only if switched on", async ({ page }) => {
   await open(page, { showContext: true });
   await send(page, "hello");
-  await expect(page.locator("main")).toContainText("You bought groceries.");
+  await expect(chatColumn(page)).toContainText("You bought groceries.");
   await button(page, "mock-small · On this Mac").click();
   await expect(page.getByRole("menu")).toContainText("Context 43 % full");
 });
@@ -43,11 +43,11 @@ test("the header menu says how full the context is, only if switched on", async 
 test("a card marked for the side opens beside the chat", async ({ page }) => {
   await open(page);
   await send(page, "aside please");
-  await expect(side(page).getByRole("figure", { name: "Letter" })).toContainText("Dear landlord");
-  await expect(button(side(page), "Open as page")).toHaveCount(0);
-  await button(side(page), "Close the side panel").click();
+  await expect(beside(page).getByRole("figure", { name: "Letter" })).toContainText("Dear landlord");
+  await button(page, "Previous page").click();
+  await expect(beside(page).getByRole("figure", { name: "Letter" })).toHaveCount(0);
   await button(page, "Open Letter beside the chat").click();
-  await expect(side(page).getByRole("figure", { name: "Letter" })).toBeVisible();
+  await expect(beside(page).getByRole("figure", { name: "Letter" })).toBeVisible();
 });
 
 test('"+" offers to attach a file, and the skills', async ({ page }) => {

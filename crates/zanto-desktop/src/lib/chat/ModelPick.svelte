@@ -8,11 +8,11 @@
   import { live } from "$lib/stores/live.svelte";
   import { say } from "$lib/stores/toast.svelte";
 
-  /** The model of this chat. */
-  let { chat, open = $bindable(false) }: { chat: Chat; open?: boolean } = $props();
+  /** The model of this chat; without one, of new chats. */
+  let { chat, open = $bindable(false) }: { chat: Chat | null; open?: boolean } = $props();
 
-  const provider = $derived(chat.info?.provider ?? assistant.provider);
-  const model = $derived(chat.info?.model ?? assistant.model);
+  const provider = $derived(chat?.info?.provider ?? assistant.provider);
+  const model = $derived(chat?.info?.model ?? assistant.model);
   let found = $state.raw<{ provider: Provider; name: string }[] | null>(null);
 
   $effect(() => {
@@ -25,6 +25,8 @@
   const settings = live(ipc.getSettings, "settings");
   async function choose(provider: Provider, model: string) {
     try {
+      // A new chat takes the model used last.
+      if (!chat) return void (await ipc.setAssistant(true, provider, model));
       chat.info = await ipc.updateChat(chat.id, { provider, model });
       await chats.reload();
     } catch (e) {
@@ -36,13 +38,14 @@
 <Menu.Root bind:open>
   <Menu.Trigger>
     {#snippet child({ props })}
-      <Button {...props} variant="outline" size="sm" class="max-w-full">
-        <span class="truncate">{model ?? "No model"} · {where(provider)}</span>
+      <Button {...props} variant="ghost" size="sm" class="min-w-0 shrink gap-1 font-normal text-muted-foreground">
+        <span class="truncate">{model ?? "No model"}</span>
+        <span class="whitespace-nowrap">· {where(provider)}</span>
       </Button>
     {/snippet}
   </Menu.Trigger>
   <Menu.Content align="end" class="max-h-72 w-auto min-w-52">
-    {#if settings.data?.showContext && chat.context !== null}
+    {#if settings.data?.showContext && chat && chat.context !== null}
       <p class="px-2 py-1 text-xs text-muted-foreground">Context {chat.context} % full</p>
     {/if}
     {#each found ?? [] as m (`${m.provider} ${m.name}`)}

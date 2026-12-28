@@ -28,6 +28,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Menu from "$lib/components/ui/dropdown-menu";
@@ -37,11 +38,11 @@
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
 
-  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel, drops = true, skills = [], onskill }: {
+  let { items = $bindable([]), ready = $bindable(true), sent, seesPictures = null, onmodel, drops = true, skills = [], onskill, field, actions }: {
     items?: Chip[];
     /** False while the message can't be sent. */
     ready?: boolean;
-    /** The files of a sent message, only to look at. Then there is no "+". */
+    /** The files of a sent message, only to look at. Else this is the box to write in. */
     sent?: Attachment[];
     /** false: the model can't see pictures. */
     seesPictures?: boolean | null;
@@ -52,6 +53,10 @@
     /** Offered by "+" too. */
     skills?: Skill[];
     onskill?: (skill: Skill) => void;
+    /** Where the message is typed, below the files. */
+    field?: Snippet;
+    /** At the end of the row of "+". */
+    actions?: Snippet;
   } = $props();
 
   let adding = $state(0);
@@ -147,26 +152,7 @@
   }
 </script>
 
-<div class="flex flex-wrap items-start gap-2">
-  {#if !sent}
-    {#if skills.length}
-      <Menu.Root>
-        <Menu.Trigger>
-          {#snippet child({ props })}
-            <Button {...props} variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file or choose a skill"><Plus /></Button>
-          {/snippet}
-        </Menu.Trigger>
-        <Menu.Content align="start" class="max-h-72 w-auto min-w-52">
-          <Menu.Item onSelect={pick}>Attach a file…</Menu.Item>
-          {#each skills as s (s.id)}
-            <Menu.Item onSelect={() => onskill?.(s)}>Skill: {s.name}{s.place === "folder" ? " (House)" : ""}</Menu.Item>
-          {/each}
-        </Menu.Content>
-      </Menu.Root>
-    {:else}
-      <Button variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file" onclick={pick}><Plus /></Button>
-    {/if}
-  {/if}
+{#snippet chips()}
   {#each shownItems as chip, at (chip.fileId ?? chip.path)}
     {@const gone = !!chip.path && missing.includes(chip.path)}
     <div class={["max-w-full rounded-lg border bg-card px-2 py-1 text-xs", gone && "text-muted-foreground"]}>
@@ -199,7 +185,36 @@
     </div>
   {/each}
   {#if adding}<span role="status" class="text-xs text-muted-foreground">Adding…</span>{/if}
-</div>
+{/snippet}
+
+{#if sent}
+  <div class="flex flex-wrap items-start gap-2">{@render chips()}</div>
+{:else}
+  <div class="rounded-xl border border-input bg-card p-2 focus-within:ring-2 focus-within:ring-ring">
+    {#if items.length || adding}<div class="mb-2 flex flex-wrap items-start gap-2">{@render chips()}</div>{/if}
+    {@render field?.()}
+    <div class="mt-1 flex items-center gap-2">
+      {#if skills.length}
+        <Menu.Root>
+          <Menu.Trigger>
+            {#snippet child({ props })}
+              <Button {...props} variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file or choose a skill"><Plus /></Button>
+            {/snippet}
+          </Menu.Trigger>
+          <Menu.Content align="start" class="max-h-72 w-auto min-w-52">
+            <Menu.Item onSelect={pick}>Attach a file…</Menu.Item>
+            {#each skills as s (s.id)}
+              <Menu.Item onSelect={() => onskill?.(s)}>Skill: {s.name}{s.place === "folder" ? " (House)" : ""}</Menu.Item>
+            {/each}
+          </Menu.Content>
+        </Menu.Root>
+      {:else}
+        <Button variant="ghost" size="icon" aria-label="Attach a file" title="Attach a file" onclick={pick}><Plus /></Button>
+      {/if}
+      {@render actions?.()}
+    </div>
+  </div>
+{/if}
 
 <Dialog.Root open={viewing !== null} onOpenChange={(open) => !open && (viewing = null)}>
   <Dialog.Content class="max-h-[90vh] overflow-auto sm:max-w-3xl">

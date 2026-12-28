@@ -468,7 +468,7 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
             to.unwrap_or("today")
         ),
     };
-    let mut out = format!("{total} payments found. {asked}{note}");
+    let mut out = format!("{} found. {asked}{note}", payments_word(total));
     for s in sums.as_array().into_iter().flatten() {
         let cur = s["currency"].as_str().unwrap_or("");
         // Each transfer has two sides.
@@ -530,7 +530,7 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     card(
         turn,
         BlockKind::Transactions,
-        format!("{total} payments"),
+        payments_word(total),
         data,
     );
     if let (true, Ok(mut searched)) = (fits_page, SEARCHED.lock()) {
@@ -538,6 +538,10 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         *searched = Some((turn.turn_id.clone(), total, link));
     }
     Ok(format!("{}\n{}", outside(out), doubts(&quality)))
+}
+
+fn payments_word(n: i64) -> String {
+    format!("{n} {}", if n == 1 { "payment" } else { "payments" })
 }
 
 /// "Eating out (20) 25.00 USD out; ..." over everything that was found, not only the rows shown.

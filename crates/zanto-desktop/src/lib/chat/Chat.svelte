@@ -18,7 +18,6 @@
   import Answer from "./Answer.svelte";
   import Attachments from "./Attachments.svelte";
   import AskBox from "./AskBox.svelte";
-  import ModelPick from "./ModelPick.svelte";
   import Question from "./Question.svelte";
 
   let { page }: { page: Extract<Page, { kind: "chat" }> } = $props();
@@ -31,10 +30,12 @@
     untrack(() => {
       chat = id === null ? null : chatOf(id);
       renaming = null;
-      if (!chat) return;
-      chats.unseen.delete(chat.id);
-      void chat.load();
+      if (chat) void chat.load();
     });
+  });
+
+  $effect(() => {
+    if (chat && nav.shows("chat") && chats.unseen.has(chat.id)) chats.unseen.delete(chat.id);
   });
 
   const info = $derived(chat && (chats.list.find((c) => c.id === chat!.id) ?? chat.info));
@@ -72,9 +73,13 @@
   let atEnd = $state(true);
   let opening = false;
   const area = () => root?.closest<HTMLElement>("[data-area]");
+  /** Where the view was last: only the user takes it up from there. */
+  let top = 0;
   const toEnd = () => {
     const box = area();
-    if (box) box.scrollTop = box.scrollHeight;
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+    top = box.scrollTop;
   };
   $effect.pre(() => {
     page.chatId;
@@ -92,7 +97,7 @@
     });
     grown.observe(root);
     grown.observe(box);
-    let top = box.scrollTop;
+    top = box.scrollTop;
     const scrolled = async () => {
       // Only going up leaves the end: an event can arrive after the answer has grown.
       const up = box.scrollTop < top;
@@ -117,6 +122,14 @@
     };
   });
   let older = false;
+  // Also at once: what goes and comes within one frame (next steps, then the new message) moves
+  // the view up with no one scrolling, and the late scroll event would leave the end.
+  $effect(() => {
+    turns;
+    steps;
+    waiting;
+    if (page.chatId !== null && untrack(() => atEnd)) toEnd();
+  });
 
   /** A form in the answer that is out of view. */
   let card = $state<HTMLElement>();
@@ -134,8 +147,8 @@
     atEnd = true;
     if (chat) return chat.send(text, attachments);
     try {
-      const made = await startChat(text, attachments, null, skill);
-      if (nav.page.kind === "chat" && nav.page.chatId === null) nav.replace({ kind: "chat", chatId: made.id });
+      const made = await startChat(text, attachments, nav.lookingAt(), skill);
+      if (nav.chatId === null) nav.replace({ kind: "chat", chatId: made.id });
       void chats.reload();
       return true;
     } catch (e) {
@@ -148,12 +161,11 @@
       askBox?.fill(step.text);
     } else if (step.page) {
       const found = await toPage(step.page);
-      if (found) nav.openSide(page.chatId, found);
+      if (found) nav.openBeside(page.chatId, found);
     } else void send(step.text);
   }
 
   // ── Header ──
-  let models = $state(false);
   async function rename() {
     const title = renaming?.trim();
     if (!title || !chat) return;
@@ -184,14 +196,11 @@
   <div class="mx-auto flex w-full max-w-[760px] justify-center"><Button onclick={off}>Turn on the assistant</Button></div>
 {/snippet}
 
-<div bind:this={root} class="pb-2">
+<div bind:this={root} class="mx-auto max-w-[760px]">
   <PageHeader {title}>
     {#snippet action()}
       {#if chat?.info && assistant.on}
-        <div class="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon-sm" aria-label="Rename this chat" title="Rename" onclick={() => (renaming = title)}><Pencil /></Button>
-          <ModelPick {chat} bind:open={models} />
-        </div>
+        <Button variant="ghost" size="icon-sm" aria-label="Rename this chat" title="Rename" onclick={() => (renaming = title)}><Pencil /></Button>
       {/if}
     {/snippet}
     {#if renaming !== null}
@@ -214,10 +223,10 @@
   </PageHeader>
 
   {#if page.chatId === null}
-    <div class="mx-auto flex max-w-[760px] flex-col gap-4 pt-[8vh]">
+    <div class="flex flex-col gap-3 pt-[6vh]">
       {#if assistant.on}
         <h2 class="text-center text-xl font-semibold">What would you like to know?</h2>
-        <AskBox chatId={null} chat={null} onsend={send} />
+        <AskBox bind:this={askBox} chatId={null} chat={null} onsend={send} />
         <div class="flex flex-wrap justify-center gap-2">
           {#if overview.data && !overview.data.accounts.length}
             <Button variant="outline" onclick={() => nav.go({ kind: "first_start" })}>Set up my finances</Button>
@@ -233,15 +242,15 @@
   {:else if chat && !chat.loaded && !chat.messages.length}
     <Loading />
   {:else if chat}
-    <div class="space-y-5">
+    <div class="space-y-4">
       {#each turns as turn (turn.user ? turn.user.id : `answer ${turn.parts[0].turnId ?? turn.parts[0].id}`)}
         {#if turn.user}
           <div class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1">
             {#if turn.user.attachments.length}<Attachments sent={turn.user.attachments} />{/if}
-            <p class="rounded-xl bg-secondary px-4 py-2 break-words whitespace-pre-wrap">{turn.user.text}</p>
+            <p class="rounded-xl border bg-card px-4 py-2 break-words whitespace-pre-wrap">{turn.user.text}</p>
           </div>
         {:else}
-          <Answer parts={turn.parts!} {chat} last={turn.parts === lastAnswer} onmodel={() => (models = true)} />
+          <Answer parts={turn.parts!} {chat} last={turn.parts === lastAnswer} onmodel={() => askBox?.chooseModel()} />
         {/if}
       {/each}
       {#if waiting}<p role="status" class="animate-pulse text-muted-foreground">{slow ? "Loading the model…" : "Thinking…"}</p>{/if}
@@ -270,12 +279,14 @@
       {/if}
       {#if !assistant.on}
         {@render turnOn()}
-      {:else if boxed}
-        <div class="max-h-[60vh] w-full max-w-[760px] overflow-y-auto">
-          {#key boxed.id}<Question ask={boxed} />{/key}
-        </div>
       {:else}
-        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} {chat} onsend={send} onmodel={() => (models = true)} />{/key}
+        <!-- A question opens above the box, which stays. -->
+        {#if boxed}
+          <div class="max-h-[45vh] w-full max-w-[760px] overflow-y-auto">
+            {#key boxed.id}<Question ask={boxed} />{/key}
+          </div>
+        {/if}
+        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} {chat} onsend={send} />{/key}
       {/if}
     </div>
   </PageBar>

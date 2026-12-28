@@ -18,8 +18,12 @@
   } = $props();
   const data = $derived(card.data);
   /** For "Hide amounts": the cards of zanto hold real ones. */
-  const hidden = (t: BlockData["table"]) =>
-    assistant.hideAmounts ? { ...t, rows: t.rows.map((r) => ({ ...r, amount: "•••", before: "•••" })) } : t;
+  /** As amounts are written, with the decimals of the currency; "•••" while they are hidden. */
+  const money = (t: BlockData["table"], currency: (row: BlockData["table"]["rows"][number]) => string) => {
+    const write = (value: string | number | null, row: (typeof t.rows)[number]) =>
+      assistant.hideAmounts ? "•••" : typeof value === "number" ? amount(value, currency(row)) : value;
+    return { ...t, rows: t.rows.map((r) => ({ ...r, amount: write(r.amount, r), before: write(r.before, r) })) };
+  };
 </script>
 
 {#if empty(card)}
@@ -50,9 +54,9 @@
   <ul class="list-disc space-y-1 pl-5">{#each data.items as item, i (i)}<li class="break-words">{item}</li>{/each}</ul>
 {:else if card.kind === "month_summary"}
   <p class="mb-2 text-muted-foreground">{month(data.month)}: left over {assistant.hideAmounts ? "•••" : amount(data.net, data.currency, { code: true })}</p>
-  <Table data={hidden(appTable(card))} label={title} />
+  <Table data={money(appTable(card), () => data.currency)} label={title} />
 {:else if card.kind === "transactions"}
-  <Table data={hidden(appTable({ kind: card.kind, data: { ...data, rows: data.rows.map((t: { date: string }) => ({ ...t, date: day(t.date) })) } }))} label={title} />
+  <Table data={money(appTable({ kind: card.kind, data: { ...data, rows: data.rows.map((t: { date: string }) => ({ ...t, date: day(t.date) })) } }), (r) => String(r.currency))} label={title} />
   {#if data.total > data.rows.length}<p class="mt-2 text-xs text-muted-foreground">The first {data.rows.length} of {data.total}</p>{/if}
 {:else if card.kind === "change"}
   <p>{data.text}</p>

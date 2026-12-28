@@ -17,6 +17,8 @@
   } = $props();
 
   const place = usePlace();
+  /** In the chat column: less space, and not the heading of the window. */
+  const chat = place.id === "chat";
 
   // The header stays in view while the page scrolls, unless it takes more than a third of the window.
   let header = $state<HTMLElement>();
@@ -34,14 +36,20 @@
   bind:this={header}
   bind:offsetHeight={height}
   style:top="{shown - height}px"
-  class="sticky z-20 -mx-6 mb-2 bg-background px-6 pt-6"
+  class={["sticky z-20 bg-background", chat ? "-mx-4 px-4 pt-3" : "-mx-6 mb-2 px-6 pt-6"]}
 >
-  <div class="space-y-4 pb-4">
+  <div class={chat ? "space-y-2 pb-2" : "space-y-4 pb-4"}>
     <div>
       {#if back}<Button variant="ghost" size="sm" class="mb-2 -ml-2" onclick={back.go}><ArrowLeft /> {back.name}</Button>{/if}
       <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <!-- The window moves the focus here when the page changes. -->
-        <h1 id="{place.id}-title" tabindex="-1" class="max-w-full text-[1.375rem] leading-tight font-semibold break-words outline-none">{title}</h1>
+        <svelte:element
+          this={chat ? "h2" : "h1"}
+          id="{place.id}-title"
+          data-title
+          tabindex="-1"
+          class={["font-display max-w-full leading-tight font-semibold break-words outline-none", chat ? "min-w-0 flex-1 text-base" : "text-[1.375rem]"]}
+        >{title}</svelte:element>
         {@render action?.()}
       </div>
     </div>

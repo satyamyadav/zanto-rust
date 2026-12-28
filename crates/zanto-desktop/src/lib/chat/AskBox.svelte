@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import { ipc, type Attachment, type Skill } from "$lib/ipc";
-  import { assistant, where } from "$lib/stores/assistant.svelte";
+  import { assistant } from "$lib/stores/assistant.svelte";
   import type { Chat } from "$lib/stores/chat.svelte";
   import { draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
@@ -12,25 +12,25 @@
   import Square from "@lucide/svelte/icons/square";
   import X from "@lucide/svelte/icons/x";
   import Attachments, { type Chip } from "./Attachments.svelte";
+  import ModelPick from "./ModelPick.svelte";
   import QueueList from "./QueueList.svelte";
 
   /** `onsend` answers false if it didn't work: then the text comes back. */
-  /** `focus`: whether a new page puts the cursor here. */
-  let { chatId, chat, onsend, onmodel, focus = true }: {
+  let { chatId, chat, onsend }: {
     chatId: string | null;
     chat: Chat | null;
     /** `skill`: only for a new chat. */
     onsend: (text: string, attachments: Attachment[], skill?: string) => Promise<boolean>;
-    /** "Choose another model". */
-    onmodel?: () => void;
-    focus?: boolean;
   } = $props();
+
+  let models = $state(false);
+  /** "Choose another model". */
+  export const chooseModel = () => void (models = true);
 
   const LONG = 2000;
   const message = $derived(draft(`composer:${chatId ?? "new"}`, { text: "", pasted: [] as string[], attachments: [] as Chip[], skill: undefined as string | undefined }));
   const empty = $derived(!message.value.text.trim() && !message.value.pasted.length);
-  const label = $derived(where(chat?.info?.provider ?? assistant.provider));
-  let field = $state<HTMLTextAreaElement>();
+  let input = $state<HTMLTextAreaElement>();
   let opened = $state<number | null>(null);
 
   // ── Files ──
@@ -81,7 +81,7 @@
   function pick(s: Skill) {
     message.value.text = "";
     void choose(s.id);
-    field?.focus();
+    input?.focus();
   }
 
   // ── Files: "@" after a space ──
@@ -100,23 +100,23 @@
   const found = $derived(!shut && typed !== undefined && listed.typed === typed ? listed.paths : []);
   function insert(path: string) {
     message.value.text = message.value.text.replace(AT, () => `${path} `);
-    field?.focus();
+    input?.focus();
   }
 
   /** A next step of the assistant only fills the box. */
   export async function fill(text: string) {
     message.value.text = text;
     await tick();
-    field?.focus();
+    input?.focus();
   }
 
   $effect(() => {
     message.value.text;
-    if (!field) return;
-    field.style.height = "auto";
-    const line = parseFloat(getComputedStyle(field).lineHeight);
+    if (!input) return;
+    input.style.height = "auto";
+    const line = parseFloat(getComputedStyle(input).lineHeight);
     // Ten lines, then it scrolls. 0: not in the window yet.
-    if (field.scrollHeight) field.style.height = `${Math.min(field.scrollHeight, line * 10 + 24)}px`;
+    if (input.scrollHeight) input.style.height = `${Math.min(input.scrollHeight, line * 10 + 8)}px`;
   });
 
   async function send() {
@@ -159,22 +159,12 @@
     message.value.text = [message.value.text, waiting.text].filter(Boolean).join("\n");
     message.value.attachments.push(...waiting.attachments);
     await tick();
-    field?.focus();
+    input?.focus();
   }
 </script>
 
 <div class="mx-auto flex w-full max-w-[760px] flex-col gap-2">
   {#if chat}<QueueList {chat} onedit={edit} />{/if}
-  <Attachments
-    bind:this={files}
-    bind:items={message.value.attachments}
-    bind:ready
-    {seesPictures}
-    {onmodel}
-    drops={nav.page.kind !== "import" && nav.side?.page.kind !== "import"}
-    {skills}
-    onskill={(s) => choose(s.id)}
-  />
   {#if skill}
     {@const found = skills.find((s) => s.id === skill)}
     <div class="flex w-fit items-center gap-1 rounded-lg border bg-card py-1 pr-1 pl-2 text-xs">
@@ -218,24 +208,39 @@
       {/if}
     </div>
   {/each}
-  <div class="flex items-end gap-2 rounded-xl border border-input bg-card py-2 pr-2 pl-4 focus-within:ring-2 focus-within:ring-ring">
-    <textarea
-      bind:this={field}
-      data-focus={focus ? "" : undefined}
-      rows="1"
-      aria-label="Message"
-      placeholder="Ask about your money…"
-      class="block min-w-0 flex-1 resize-none self-center bg-transparent py-1 leading-6 outline-none placeholder:text-muted-foreground"
-      bind:value={message.value.text}
-      {onkeydown}
-      {onpaste}
-    ></textarea>
-    {#if chat?.running}
-      <!-- What is typed waits; Enter adds it to the list. -->
-      <Button size="icon" variant="secondary" aria-label="Stop" title="Stop" onclick={() => chat.stop()}><Square /></Button>
-    {:else}
-      <Button size="icon" aria-label="Send" title="Send" disabled={empty || !ready} onclick={send}><ArrowUp /></Button>
-    {/if}
-  </div>
-  {#if label}<p class="px-1 text-xs text-muted-foreground">{label}</p>{/if}
+  <Attachments
+    bind:this={files}
+    bind:items={message.value.attachments}
+    bind:ready
+    {seesPictures}
+    onmodel={chooseModel}
+    drops={nav.page.kind !== "import" && nav.shows("chat")}
+    {skills}
+    onskill={(s) => choose(s.id)}
+  >
+    {#snippet field()}
+      <textarea
+        bind:this={input}
+        data-focus
+        rows="1"
+        aria-label="Message"
+        placeholder="Ask about your money…"
+        class="block w-full resize-none bg-transparent px-2 py-1 leading-6 outline-none placeholder:text-muted-foreground"
+        bind:value={message.value.text}
+        {onkeydown}
+        {onpaste}
+      ></textarea>
+    {/snippet}
+    {#snippet actions()}
+      <div class="ml-auto flex min-w-0 items-center gap-1">
+        <ModelPick {chat} bind:open={models} />
+        {#if chat?.running}
+          <!-- What is typed waits; Enter adds it to the list. -->
+          <Button size="icon" variant="secondary" aria-label="Stop" title="Stop" onclick={() => chat.stop()}><Square /></Button>
+        {:else}
+          <Button size="icon" aria-label="Send" title="Send" disabled={empty || !ready} onclick={send}><ArrowUp /></Button>
+        {/if}
+      </div>
+    {/snippet}
+  </Attachments>
 </div>

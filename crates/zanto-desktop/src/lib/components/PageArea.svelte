@@ -1,14 +1,15 @@
 <script lang="ts" module>
   /** To the title of the page, or to the field it is there for. */
   export const focusPage = (area: ParentNode | null | undefined) =>
-    (area?.querySelector<HTMLElement>("[data-focus]") ?? area?.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: true });
+    (area?.querySelector<HTMLElement>("[data-focus]") ?? area?.querySelector<HTMLElement>("[data-title]"))?.focus({ preventScroll: true });
 </script>
 
 <script lang="ts">
   import { onDestroy, tick, untrack, type Component, type Snippet } from "svelte";
-  import { setPlace, type Page, type Place } from "$lib/stores/nav.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import { nav, setPlace, type Page, type Place } from "$lib/stores/nav.svelte";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ErrorState from "./ErrorState.svelte";
-  import AskBox from "$lib/finance/parts/AskBox.svelte";
   import Chat from "$lib/chat/Chat.svelte";
   import Overview from "$lib/finance/Overview.svelte";
   import Transactions from "$lib/finance/Transactions.svelte";
@@ -22,9 +23,9 @@
   import Settings from "$lib/pages/settings/Settings.svelte";
   import Setup from "$lib/pages/Setup.svelte";
 
-  /** One page that scrolls, with its bar below: in the main area, or in the side panel (`{#key place}`). */
+  /** One column: a page that scrolls, with its bar below. */
   let { place: given, above }: { place: Place; above?: Snippet } = $props();
-  // One area, one place. When the panel closes, the prop is empty before this is gone.
+  // One area, one place.
   // svelte-ignore state_referenced_locally
   const place = given;
   setPlace(place);
@@ -53,10 +54,10 @@
   place.scrollFrom(() => target ?? scroller()?.scrollTop ?? 0);
   onDestroy(() => place.scrollFrom(null));
 
-  /** The assistant may open the side panel while the user writes in the chat. */
+  /** The assistant may open a page while the user writes in the chat. */
   const writingElsewhere = () => {
     const now = document.activeElement;
-    return !main && !!now?.matches("input, textarea, [contenteditable]") && !area?.contains(now);
+    return main && !!now?.matches("input, textarea, [contenteditable]") && !area?.parentElement?.contains(now);
   };
 
   // ── A new page: focus on its title, scrolled to where it was ──
@@ -71,8 +72,10 @@
       box.scrollTop = top;
       return box.scrollTop >= top - 1;
     };
+    // At the start the cursor is on the page, not in the chat.
+    const first = !main && !untrack(() => place.visit);
     tick().then(() => {
-      if (!writingElsewhere()) focusPage(box.parentElement);
+      if (!first && !writingElsewhere()) focusPage(box.parentElement);
       if (there()) return void (target = null);
       // The content isn't loaded yet: try again as it grows, unless the user scrolls.
       const grown = new MutationObserver(() => there() && stop());
@@ -88,6 +91,11 @@
     return () => stop();
   });
 
+  // Asked for what is shown already.
+  $effect(() => {
+    if (place.refocus) tick().then(() => focusPage(area?.parentElement));
+  });
+
   // Other filters, another tab: from the top.
   $effect(() => {
     place.page;
@@ -98,7 +106,12 @@
   });
 </script>
 
-<div class="flex h-full min-w-0 flex-1 flex-col">
+<div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+  {#if main && nav.fromChat}
+    <div class="border-b px-4 py-1">
+      <Button variant="ghost" size="sm" onclick={() => nav.back()}><ArrowLeft /> Previous page</Button>
+    </div>
+  {/if}
   <svelte:element
     this={main ? "main" : "div"}
     bind:this={area}
@@ -106,7 +119,7 @@
     aria-labelledby={main ? "page-title" : undefined}
     class="min-h-0 flex-1 scroll-pt-(--page-header) overflow-y-auto"
   >
-    <div class="@container mx-auto max-w-[1120px] px-6 pb-6 has-[[data-fill]]:flex has-[[data-fill]]:h-full has-[[data-fill]]:flex-col">
+    <div class={["@container mx-auto has-[[data-fill]]:flex has-[[data-fill]]:h-full has-[[data-fill]]:flex-col", main ? "max-w-[1120px] px-6 pb-6" : "max-w-[792px] px-4 pb-2"]}>
       {@render above?.()}
       {#key place.page.kind}
         {@const View = PAGES[place.page.kind]}
@@ -121,6 +134,4 @@
   </svelte:element>
   <!-- For `PageBar`. -->
   <div id="{place.id}-bar"></div>
-  <!-- Not in the side panel: the chat beside it has its own box. -->
-  {#if main}<AskBox />{/if}
 </div>

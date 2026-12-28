@@ -1,49 +1,87 @@
 import { test, expect, type Page } from "@playwright/test";
 import { run } from "./app";
-import { button, go, start, title, toast } from "./finance";
+import { button, chatColumn, go, start, title, toast } from "./finance";
 
 const ON = { assistant: { on: true, provider: "ollama", model: "mock-small" } };
-const ask = (page: Page) => page.getByRole("group", { name: "Ask the assistant" });
+const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const open = (page: Page, set: object = {}) => start(page, { __mockDelay: 0, __mockSettings: ON, ...set });
 
-test("assistant off: no ask box and no suggestions", async ({ page }) => {
+test("assistant off: no chat column and no suggestions", async ({ page }) => {
   await start(page);
-  await expect(ask(page)).toHaveCount(0);
+  await expect(chatColumn(page)).toHaveCount(0);
+  await expect(box(page)).toHaveCount(0);
   await go(page, { kind: "categories", section: "shops" });
   await expect(title(page)).toHaveText("Sort by shop");
   await expect(button(page, "Suggest categories")).toHaveCount(0);
 });
 
-test("every finance page has the ask box; a question opens a chat with the page beside it", async ({ page }) => {
+test("a message beside a page carries its name, month and filters, never amounts", async ({ page }) => {
   await open(page);
+  // One box, in the chat column: none under the pages.
   for (const kind of ["overview", "transactions", "accounts", "budgets", "import", "categories"]) {
     await go(page, { kind });
-    await expect(ask(page).getByRole("textbox", { name: "Message" })).toBeVisible();
-    await expect(ask(page)).toContainText("On this Mac");
+    await expect(box(page)).toHaveCount(1);
+    await expect(page.locator("main").getByRole("textbox", { name: "Message" })).toHaveCount(0);
     // The page keeps the focus.
-    await expect(ask(page).getByRole("textbox")).not.toBeFocused();
+    await expect(box(page)).not.toBeFocused();
   }
   await go(page, { kind: "transactions", filter: { text: "12.50", categories: ["Groceries"], min: 5 } });
   await page.evaluate(() => {
     const { commands } = (window as any).app;
     const real = commands.send_message;
-    commands.send_message = (a: any) => (((window as any).sent = a), real(a));
+    (window as any).sent = [];
+    commands.send_message = (a: any) => ((window as any).sent.push(a.lookingAt), real(a));
   });
-  await ask(page).getByRole("textbox").fill("What is this?");
-  await ask(page).getByRole("textbox").press("Enter");
-  await expect(page.locator("main")).toContainText("You bought groceries.");
-  await expect(page.getByRole("complementary")).toContainText("Transactions");
-  expect(await page.evaluate(() => (window as any).sent.lookingAt)).toEqual({ page: "transactions", filter: { categories: ["Groceries"] } });
-  // Beside a chat there is one ask box, the chat's own.
-  await expect(ask(page)).toHaveCount(0);
+  const send = async (text: string) => {
+    await box(page).fill(text);
+    await box(page).press("Enter");
+    await expect(button(page, "Stop")).toHaveCount(0);
+  };
+  await send("What is this?");
+  await expect(chatColumn(page)).toContainText("You bought groceries.");
+  // The page stays beside the chat.
+  await expect(title(page)).toHaveText("Transactions");
+  // The next message of the same chat too, with the page as it is now.
+  await go(page, { kind: "budgets", month: "2026-11" });
+  await send("And this?");
+  // Hidden, the page isn't beside the chat.
+  await button(page, "Hide page").click();
+  await send("And now?");
+  expect(await page.evaluate(() => (window as any).sent)).toEqual([
+    { page: "transactions", filter: { categories: ["Groceries"] } },
+    { page: "budgets", month: "2026-11" },
+    null,
+  ]);
 });
 
-test("at 360 px beside a chat the finance page fits, and its rows scroll in the table", async ({ page }) => {
+test("in one column, a question from a page is one switch away", async ({ page }) => {
   await open(page);
-  await page.setViewportSize({ width: 360, height: 640 });
+  await page.setViewportSize({ width: 900, height: 640 });
   await go(page, { kind: "transactions" });
-  await expect(ask(page)).toBeInViewport({ ratio: 1 });
+  const show = page.getByRole("group", { name: "Show" });
+  await expect(box(page)).toBeHidden();
+  await button(show, "Chat").click();
+  await expect(box(page)).toBeVisible();
+  await expect(page.getByRole("table", { name: "Payments" })).toBeHidden();
+  await button(show, "Page").click();
   await expect(page.getByRole("table", { name: "Payments" })).toBeVisible();
+});
+
+test("a chat table writes money with its decimals, and one payment as one", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const { commands } = (window as any).app;
+    const real = commands.read_chat;
+    commands.read_chat = (a: any) => {
+      const read = real(a);
+      const block = read.messages.flatMap((m: any) => m.blocks)[0];
+      if (block) block.data = { ...block.data, total: 1, rows: [{ ...block.data.rows[0], amount: 4.5, direction: "out", currency: "EUR" }] };
+      return read;
+    };
+  });
+  await box(page).fill("What did I buy?");
+  await box(page).press("Enter");
+  await expect(chatColumn(page).getByRole("cell", { name: "−4.50", exact: true })).toBeVisible();
 });
 
 test("suggestions fill the shop table, nothing changes before Apply, and one Undo takes all back", async ({ page }) => {

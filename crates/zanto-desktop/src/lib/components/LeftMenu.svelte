@@ -24,7 +24,9 @@
   import { chats } from "$lib/stores/chats.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav } from "$lib/stores/nav.svelte";
+  import AppWindow from "@lucide/svelte/icons/app-window";
   import Library from "@lucide/svelte/icons/library";
+  import MessageSquare from "@lucide/svelte/icons/message-square";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import Settings from "@lucide/svelte/icons/settings";
   import Sparkles from "@lucide/svelte/icons/sparkles";
@@ -53,7 +55,7 @@
 </script>
 
 {#snippet item(page: Page, name: string, Icon: typeof Settings, keys = "", note = "", badge = "")}
-  {@const open = nav.page.kind === page.kind && !(nav.page.kind === "chat" && nav.page.chatId)}
+  {@const open = nav.page.kind === page.kind}
   <button
     type="button"
     class={[
@@ -85,9 +87,25 @@
   aria-label="Main menu"
   class={["flex shrink-0 flex-col gap-0.5 border-r bg-sidebar p-2 text-sidebar-foreground", folded ? "w-[56px]" : "w-[232px]"]}
 >
-  <div class="mb-3 flex h-9 items-center justify-between">
-    {#if !folded}<span class="font-display px-3 text-base font-semibold">zanto</span>{/if}
-    <Button variant="ghost" size="icon" class="mx-auto {folded ? '' : 'mr-0'}" aria-label={fold} title="{fold} (⌘B)" onclick={onfold}>
+  <div class={["mb-3 flex items-center", folded ? "flex-col" : "h-9"]}>
+    {#if !folded}<span class="font-display flex-1 px-3 text-base font-semibold">zanto</span>{/if}
+    <!-- Either column can be hidden. With room for one, the window has a switch instead. -->
+    {#if nav.hasChat && !nav.narrow}
+      {#each [["chat", "chat", MessageSquare], ["page", "page", AppWindow]] as const as [column, name, Icon]}
+        {@const text = `${nav.hidden === column ? "Show" : "Hide"} ${name}`}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={nav.hidden === column ? "text-muted-foreground opacity-60" : ""}
+          aria-label={text}
+          title={text}
+          onclick={() => nav.hide(nav.hidden === column ? null : column)}
+        >
+          <Icon />
+        </Button>
+      {/each}
+    {/if}
+    <Button variant="ghost" size="icon" aria-label={fold} title="{fold} (⌘B)" onclick={onfold}>
       <PanelLeft />
     </Button>
   </div>
