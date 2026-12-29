@@ -9,6 +9,10 @@ edition = "2021"
 name = "zanto_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# For scripts/e2e.sh only, never in an app that users get (scripts/check-rules.sh).
+e2e = ["dep:tauri-plugin-wdio-webdriver"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 # Only to read what the Swift compiler says about itself. Already part of the build.
@@ -39,6 +43,8 @@ sha2 = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "http2"] }
 semver = "1"
 zanto-core = { path = "../../zanto-core" }
+# The WebDriver server inside the app, for the e2e test. 2.x would need a newer Tauri.
+tauri-plugin-wdio-webdriver = { version = "=1.5.1", optional = true }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
