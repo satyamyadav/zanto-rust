@@ -126,6 +126,7 @@ whole numbers of the smallest unit (cents), and every account has one currency.
 |---|---|
 | `fin_accounts`, `fin_categories`, `fin_category_rules`, `fin_budgets`, `fin_goals`, `fin_profile` | What the user sets up |
 | `fin_transactions`, `fin_transfers` | The ledger; two transactions with one `transfer_id` are a transfer |
+| `fin_balances` | The typed balances of a deposit or investment (account type `investment`), one per account and day; such an account has no payments |
 | `fin_statements`, `fin_statement_rows` | Each imported file and its rows as printed; a row links to its transaction, and rows of two statements may share one |
 | `fin_layouts` | How an account's files are laid out, once confirmed |
 | `fin_matches` | Pairs waiting for the user, and pairs the user rejected |

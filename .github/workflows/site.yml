@@ -1,13 +1,10 @@
 name: site
 
 # Build the Astro site (in site/) and publish it to GitHub Pages.
+# Published only by hand (Actions → site → Run workflow) until beta.4 is out:
+# the site would describe an app that can't be downloaded yet.
 # One-time setup: repo Settings → Pages → Source → "GitHub Actions".
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - '.github/workflows/site.yml'
   workflow_dispatch:
 
 permissions:

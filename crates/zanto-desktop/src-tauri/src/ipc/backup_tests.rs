@@ -200,6 +200,62 @@ fn a_restore_brings_back_equal_totals_and_keeps_the_present_data() {
     );
 }
 
+/// The typed balances of "Pune deposit", which only has those.
+fn balances(base: &Base) -> String {
+    base.data()
+        .unwrap()
+        .with_conn(|c| {
+            c.query_row(
+                "SELECT COALESCE(group_concat(balance_date || ' ' || amount_minor, ', '), '')
+                 FROM (SELECT * FROM fin_balances ORDER BY balance_date)",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+}
+
+fn type_balance(base: &Base, id: Option<i64>, amount: i64, date: &str) -> i64 {
+    let args = serde_json::json!({
+        "id": id, "name": "Pune deposit", "type": "investment", "currency": "INR",
+        "balance": { "amount": amount, "date": date },
+    });
+    let app = crate::apps::finance::FinanceApp::default();
+    app.action(base.data().unwrap(), "save_account", args)
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap()
+}
+
+#[test]
+fn typed_balances_are_in_a_backup_and_gone_after_delete_everything() {
+    let home = Home::new();
+    let base = home.start();
+    let id = type_balance(&base, None, 2000, "2026-03-03");
+    type_balance(&base, Some(id), 3000, "2026-06-03");
+    let kept = "2026-03-03 200000, 2026-06-03 300000";
+    assert_eq!(balances(&base), kept);
+    let backup = home.path("mine.zantobackup");
+    back_up(&base, &backup).unwrap();
+
+    type_balance(&base, Some(id), 1, "2026-06-03");
+    let chosen = inspect(&base, &backup).unwrap();
+    prepare_restore(&base, &chosen.id, "restore").unwrap();
+    drop(base);
+    let base = home.start();
+    assert_eq!(balances(&base), kept);
+
+    prepare_delete(&base, "delete", false, || Ok(())).unwrap();
+    drop(base);
+    let base = home.start();
+    let app = crate::apps::finance::FinanceApp::default();
+    let accounts = app
+        .query(base.data().unwrap(), "accounts", serde_json::json!({}))
+        .unwrap();
+    assert_eq!(accounts["accounts"], serde_json::json!([]));
+    assert_eq!(balances(&base), "");
+}
+
 #[test]
 fn a_restore_needs_the_word_and_the_backup_that_was_shown() {
     let (home, base) = Home::with_data();
