@@ -35,6 +35,15 @@
     server: null,
   };
   const open = (url: string) => ipc.openUrl(url).catch((e) => say(String(e)));
+  /** The Ollama app wasn't there to open. */
+  let website = $state(false);
+  async function openOllama() {
+    try {
+      website = !(await ipc.openOllama());
+    } catch (e) {
+      say(String(e));
+    }
+  }
   const AGAIN = ["not_running", "busy", "offline", "too_long", "timeout", "empty", "other"];
   async function allow() {
     try {
@@ -60,7 +69,7 @@
 <div role="alert" class="rounded-lg bg-destructive-soft px-4 py-3 text-destructive-soft-foreground">
   <p class="flex items-start gap-2"><TriangleAlert class="mt-0.5 size-4 shrink-0" />{TEXT[error.code]}</p>
   <div class="mt-2 flex flex-wrap gap-2 text-foreground empty:hidden">
-    {#if error.code === "not_running" && error.provider !== "server"}<Button variant="outline" size="sm" onclick={() => open("https://ollama.com")}>Open Ollama</Button>{/if}
+    {#if error.code === "not_running" && error.provider !== "server"}<Button variant="outline" size="sm" onclick={openOllama}>Open Ollama</Button>{/if}
     {#if error.code === "bad_key"}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "settings", section: "assistant" })}>Change key</Button>{/if}
     {#if error.code === "no_credit" && error.provider && ACCOUNT[error.provider]}<Button variant="outline" size="sm" onclick={() => open(ACCOUNT[error.provider!]!)}>Open account page</Button>{/if}
     {#if error.code === "too_long"}<Button variant="outline" size="sm" onclick={() => nav.go({ kind: "chat", chatId: null })}>New chat</Button>{/if}
@@ -74,6 +83,7 @@
     {/if}
     {#if error.code === "no_model" || error.code === "empty"}<Button variant="outline" size="sm" onclick={onmodel}>Choose a model</Button>{/if}
   </div>
+  {#if website}<p role="status" class="mt-2">zanto couldn't open an Ollama app on this Mac, so it opened ollama.com.</p>{/if}
   {#if error.detail}
     <details class="mt-2 text-xs">
       <summary class="cursor-pointer">Details</summary>

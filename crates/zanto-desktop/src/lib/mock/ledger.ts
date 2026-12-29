@@ -603,7 +603,10 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       const sameCurrency = account(a.accountId).currency === account(r.accountId).currency;
       if (!sameCurrency && !a.otherAmount) throw "The accounts have different currencies. How much arrived?";
       const direction = r.direction === "in" ? "out" : "in";
-      pairUp(r, addRow({ accountId: a.accountId, direction, name: r.name, amount: sameCurrency ? r.amount : a.otherAmount!, date: r.date }));
+      // zanto's own name of one side is turned round for the other; any other name stays.
+      const [here, there] = r.direction === "out" ? ["to", "from"] : ["from", "to"];
+      const name = r.name === `Transfer ${here} ${account(a.accountId).name}` ? `Transfer ${there} ${account(r.accountId).name}` : r.name;
+      pairUp(r, addRow({ accountId: a.accountId, direction, name, amount: sameCurrency ? r.amount : a.otherAmount!, date: r.date }));
     }
   },
   unlink_transfer({ id }) {

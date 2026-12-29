@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
-import { WORDS } from "../../src/lib/toolwords";
+import { declined, toolWords, WORDS } from "../../src/lib/toolwords";
 import { button, chatColumn, go, start, title, toast } from "./finance";
 
 const ON = { assistant: { on: true, provider: "ollama", model: "mock-small" } };
@@ -30,6 +30,102 @@ test("every tool has plain words", () => {
   expect(names.length).toBeGreaterThan(25);
   expect([...names, "ask", "open_page"].filter((n) => !WORDS[n])).toEqual([]);
 });
+
+test("a step that changes something claims it only once it is done", () => {
+  const no = "The user said no. Nothing was changed.";
+  const skip = "The user skipped the form. Nothing was changed. Don't ask again.";
+  const step = (name: string, ok?: boolean, text = "") => toolWords({ name, args: {}, ok, text } as never);
+  const changing = {
+    add_transaction: ["Adding a payment", "Added a payment"],
+    add_transfer: ["Adding a transfer", "Added a transfer"],
+    change_transactions: ["Changing payments", "Changed payments"],
+    delete_transactions: ["Deleting payments", "Deleted payments"],
+    add_category: ["Adding a category", "Added a category"],
+    add_rule: ["Adding a rule", "Added a rule"],
+    save_account: ["Saving an account", "Saved an account"],
+    set_budget: ["Setting a budget", "Set a budget"],
+    set_goal: ["Setting a goal", "Set a goal"],
+    answer_review: ["Answering a question about your payments", "Answered a question about your payments"],
+    import_statement: ["Importing a file", "Imported a file"],
+    undo_last: ["Undoing a change", "Undid a change"],
+    write_file: ["Writing a file", "Wrote a file"],
+    edit_file: ["Changing a file", "Changed a file"],
+    run_command: ["Running a command", "Ran a command"],
+    save_document: ["Saving to the Library", "Saved to the Library"],
+  };
+  for (const [name, [doing, done]] of Object.entries(changing)) {
+    expect([step(name), step(name, true)]).toEqual([doing, done]);
+    // What went wrong reads as before.
+    expect(step(name, false, "There is no account with id 9.")).toBe(done);
+  }
+  const skipped = "Skipped: adding a payment";
+  for (const text of [no, skip, "stopped by the user", "Stopped by the user. Nothing was changed."]) {
+    expect(step("add_transaction", false, text)).toBe(skipped);
+    expect(declined({ name: "add_transaction", ok: false, text })).toBe(true);
+  }
+  for (const name of ["write_file", "edit_file", "run_command"]) {
+    expect(declined({ name, ok: false, text: "the user didn't allow it" })).toBe(true);
+  }
+  // This text of a tool of Finance can stand for a change that was saved.
+  expect(declined({ name: "add_transaction", ok: false, text: "the user didn't allow it" })).toBe(false);
+  expect(declined({ name: "add_transaction", ok: true, text: no })).toBe(false);
+  expect(declined({ name: "read_file", ok: false, text: no })).toBe(false);
+});
+
+test("a change that the user refuses isn't shown as done or as failed, also in an old chat", async ({ page }) => {
+  await open(page);
+  await send(page, "delete them");
+  await expect(question(page)).toBeVisible();
+  const column = chatColumn(page);
+  await expect(column.locator("summary").filter({ hasText: "Deleting payments…" })).toBeVisible();
+  await expect(column).not.toContainText("Deleted payments");
+  await button(question(page), "Keep").click();
+  const line = column.locator("summary").filter({ hasText: "Skipped: deleting payments" });
+  await expect(line).toHaveText("Skipped: deleting payments");
+  await line.click();
+  await expect(column).not.toContainText("didn't work");
+  // Read again from what is stored.
+  await button(menu(page), "New chat").click();
+  await button(chats(page), "delete them").click();
+  await expect(column.locator("summary").filter({ hasText: "Skipped: deleting payments" })).toHaveText("Skipped: deleting payments");
+  await expect(column).not.toContainText("didn't work");
+});
+
+test("a long yes/no card opens at its question, with the safe answer in focus", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await open(page);
+  await send(page, "a long list");
+  const card = question(page);
+  const no = button(card, "Keep");
+  await expect(no).toBeFocused();
+  await expect(no).toBeInViewport({ ratio: 1 });
+  await expect(button(card, "Delete")).toBeInViewport({ ratio: 1 });
+  const text = card.getByText("Delete 40 payments?");
+  // The first line is at the top of what shows, and nothing around it has scrolled away.
+  expect(await text.evaluate((el) => {
+    const around = el.closest("form")!.parentElement!;
+    return [el.scrollTop, around.scrollTop, el.getBoundingClientRect().top >= around.getBoundingClientRect().top];
+  })).toEqual([0, 0, true]);
+  await expect(no).toHaveAccessibleDescription(/^Delete 40 payments\?/);
+  // The keys reach the rest of the question, and Enter answers no.
+  await page.keyboard.press("End");
+  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Home");
+  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(no).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chatColumn(page)).toContainText("Then I leave it.");
+});
+
+for (const missing of [false, true]) {
+  test(`Open Ollama opens the app${missing ? ", or says that it opened the website" : ""}`, async ({ page }) => {
+    await open(page, { __mockNoOllamaApp: missing });
+    await send(page, "not running");
+    const said = chatColumn(page).getByText("zanto couldn't open an Ollama app on this Mac, so it opened ollama.com.");
+    await button(chatColumn(page), "Open Ollama").click();
+    await expect(said).toHaveCount(missing ? 1 : 0);
+  });
+}
 
 test("a new chat: a suggestion sends its own text, and the answer has steps and a card", async ({ page }) => {
   await open(page);

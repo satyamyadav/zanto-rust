@@ -2,7 +2,7 @@
 
 use super::ChatError;
 use super::turn::unsaved;
-use super::types::{MessageMeta, ToolUse, Turn, TurnEvent};
+use super::types::{Done, MessageMeta, ToolUse, Turn, TurnEvent};
 use crate::models::ToolCall;
 use crate::store::Store;
 use crate::tools::{ToolError, ToolResult, ToolSet};
@@ -11,14 +11,16 @@ use futures::future::join_all;
 pub(super) const STOPPED: &str = "stopped by the user";
 
 /// Every call gets an answer, in the order of the model: some providers refuse a chat with a
-/// call that has none. What was run and shown goes into `meta`.
+/// call that has none. What was run and shown goes into `meta`. Back comes what the tools
+/// say they saved or the user declined.
 pub(super) async fn run_calls(
     turn: &Turn,
     store: &Store,
     tools: &ToolSet,
     calls: &[ToolCall],
     meta: &mut MessageMeta,
-) -> Result<(), ChatError> {
+) -> Result<Vec<(String, Done)>, ChatError> {
+    let mut done = Vec::new();
     let offered = tools.offered(&turn.flags);
     let read_only = |c: &ToolCall| offered.iter().any(|d| d.name == c.fn_name && d.read_only);
     // Reading tools next to each other run together, the others one by one.
@@ -73,8 +75,11 @@ pub(super) async fn run_calls(
                 text,
             });
         }
+        // A tool that changes data runs alone, so this is of that call.
+        let name = &batch[0].fn_name;
+        done.extend(turn.take_done().into_iter().map(|d| (name.clone(), d)));
         meta.blocks.extend(turn.take_shown());
         meta.answers.extend(turn.take_unsaved());
     }
-    Ok(())
+    Ok(done)
 }

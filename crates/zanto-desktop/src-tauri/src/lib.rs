@@ -85,6 +85,7 @@ fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             ipc::files::pick_files,
             ipc::files::accept_dropped,
             ipc::files::open_url,
+            ipc::files::open_ollama,
             ipc::files::show_in_finder,
             ipc::finance::finance_query,
             ipc::finance::finance_action,

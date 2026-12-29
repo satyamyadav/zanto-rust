@@ -167,6 +167,10 @@ const QUESTIONS: Record<string, Question> = {
   site: { kind: "site", url: "https://example.com/rates?day=today", host: "example.com" },
   command: { kind: "command", command: "ls -la", folder: "/mock/House" },
   delete: { kind: "confirm", text: "Delete 3 payments, together 48.20 EUR?", yes: "Delete", no: "Keep" },
+  "long list": {
+    kind: "confirm", yes: "Delete", no: "Keep",
+    text: `Delete 40 payments?\n${Array.from({ length: 40 }, (_, n) => `2026-12-01 Shop ${n + 1}`).join("\n")}`,
+  },
 };
 const FIELDS: Field[] = [
   { name: "account", label: "Account", kind: "choice", required: true, options: ["Everyday", "Savings"] },
@@ -188,7 +192,9 @@ function script(text: string): (turn: Turn) => Promise<void> {
     await turn.tool(name, q as unknown as ToolUse["args"], async () => {
       const answer = await turn.ask(q);
       no = answer === "no";
-      if (q.kind !== "form") return { ok: !no, text: no ? "the user didn't allow it" : JSON.stringify(answer) };
+      // The words of `confirm` in `write.rs`, else of the permissions.
+      const refused = q.kind === "confirm" ? "The user said no. Nothing was changed." : "the user didn't allow it";
+      if (q.kind !== "form") return { ok: !no, text: no ? refused : JSON.stringify(answer) };
       // The words of `ask` in `assistant.rs`.
       if (no) return { text: "The user skipped the form. Don't ask again; say what you still need." };
       const given = q.fields.flatMap((f) => {

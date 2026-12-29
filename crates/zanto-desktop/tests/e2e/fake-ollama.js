@@ -4,19 +4,29 @@ import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 export const MODEL = "e2e-script";
+/** What the "model" says after every tool: false, so zanto must not show it after a change. */
+export const CLAIM = "I added a tea transaction for 5 USD.";
 
 /** What the "model" does with each sentence of the test. */
 const SCRIPT = {
   "I spent 5 dollars on tea": ["add_transaction", { amount: 5, name: "tea", direction: "out" }],
   "I spent 5 dollars on coffee from Everyday": ["add_transaction", { amount: 5, name: "coffee", direction: "out", account: "Everyday" }],
+  "I spent 5 euros on cake from Everyday": ["add_transaction", { amount: 5, name: "cake", direction: "out", account: "Everyday" }],
   "move 100 dollars from Everyday to Travel": ["add_transfer", { amount: 100, from_account: "Everyday", to_account: "Travel" }],
   "I spent 7 euros on lunch": ["add_transaction", { amount: 7, name: "lunch", direction: "out" }],
+  "I spent 3 dollars on juice from Everyday": ["add_transaction", { amount: 3, name: "juice", direction: "out", account: "Everyday" }],
 };
+/** After this sentence's tool the "model" never finishes, as a very slow one. */
+const SILENT = "juice";
 
-/** The next message of the model: the tool call for a new sentence, words after a tool. */
+/** The next message of the model: the tool call for a new sentence, words after a tool. null:
+ * no answer. */
 function reply(messages) {
   const last = messages.at(-1);
-  if (last.role === "tool") return { content: `The tool said: ${String(last.content).slice(0, 300)}` };
+  if (last.role === "tool") {
+    const asked = String(messages.findLast((m) => m.role === "user").content);
+    return asked.includes(SILENT) ? null : { content: CLAIM };
+  }
   const text = String(last.content);
   // The longest first: one sentence can contain another.
   const known = Object.keys(SCRIPT).sort((a, b) => b.length - a.length).find((s) => text.includes(s));
@@ -44,7 +54,9 @@ export async function fakeOllama(log) {
       }
       if (request.url === "/api/ps") return send(200, { models: [] });
       if (request.url === "/api/chat") {
-        const message = { role: "assistant", ...reply(asked.messages) };
+        const said = reply(asked.messages);
+        if (!said) return note("nothing");
+        const message = { role: "assistant", ...said };
         note(message);
         return send(200, { model: MODEL, message, done: true, prompt_eval_count: 1, eval_count: 1 });
       }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::ask::{Interactor, Nobody};
-use crate::chat::{AsStatement, Attachment};
+use crate::chat::{AsStatement, Attachment, Done};
 use crate::chat::{Block, BlockKind, BlockOrigin, Cancel, Stop, TurnEvents};
 use crate::models::{FakeClient, ModelInfo, Step};
 use crate::permissions::PermissionGuard;
@@ -946,4 +946,667 @@ async fn an_answer_that_never_ends_is_cut_off() {
     let result = chat.ask(&client, "?").await;
     assert!(matches!(result.end, TurnEnd::Failed(e) if e.code == ErrorCode::Other));
     assert!(result.text.len() <= 1_200_000, "{}", result.text.len());
+}
+
+// ── zanto words the end after a change ───────────────────────────────────────
+
+/// `save` changes and works, `skip` changes and the user skips it, `wrong` changes and
+/// fails, `look` reads, `page` neither reads nor changes.
+struct Books;
+#[async_trait::async_trait]
+impl ToolSource for Books {
+    fn defs(&self) -> Vec<ToolDef> {
+        let def = |name, read_only, schema| ToolDef {
+            name,
+            group: Group::App,
+            read_only,
+            schema,
+        };
+        vec![
+            def("save", false, || GenaiTool::new("save")),
+            def("skip", false, || GenaiTool::new("skip")),
+            def("wrong", false, || GenaiTool::new("wrong")),
+            def("look", true, || GenaiTool::new("look")),
+            def("page", false, || GenaiTool::new("page")),
+        ]
+    }
+    async fn run(&self, turn: &Turn, name: &str, _: Value) -> ToolResult {
+        match name {
+            "save" => turn.done(Done::Saved(None)),
+            "skip" => {
+                turn.done(Done::Declined);
+                return Err(ToolError::new("The user said no."));
+            }
+            "wrong" => return Err(ToolError::new("no such account")),
+            _ => return Ok("42".into()),
+        }
+        Ok("Done".into())
+    }
+    fn is_change(&self, name: &str) -> bool {
+        matches!(name, "save" | "skip" | "wrong")
+    }
+    fn remark(&self, _: &Turn, answer: &str, _: &[(String, bool)]) -> Option<String> {
+        answer
+            .contains("I added")
+            .then(|| "Nothing was changed.".into())
+    }
+    fn closing_line(&self, done: &[(String, Done)]) -> String {
+        let saved = done.iter().filter(|d| d.1 != Done::Declined).count();
+        format!("zanto: {saved} saved, {} declined.", done.len() - saved)
+    }
+}
+
+fn books() -> Chat {
+    let mut chat = chat();
+    chat.tools = ToolSet::for_chat(
+        Arc::new(PermissionGuard::new(chat.file.clone())),
+        &ModelInfo::default(),
+        vec![Arc::new(Books)],
+        |_| false,
+    );
+    chat
+}
+
+fn calling(id: &str, name: &str) -> Vec<Step> {
+    vec![Step::call(id, name, json!({ "id": id }))]
+}
+
+const FALSE: &str = "I added 5 USD.";
+
+impl Chat {
+    /// What the window has of the words at the end: all that was sent, less what was taken back.
+    fn shown(&self) -> String {
+        let mut parts = vec![String::new()];
+        for event in self.heard.0.lock().unwrap().iter() {
+            if let Some(text) = event.strip_prefix("turn_text ") {
+                parts.last_mut().unwrap().push_str(text);
+            } else if event == "turn_text_dropped" {
+                parts.last_mut().unwrap().clear();
+            } else if event.starts_with("turn_tool ") {
+                parts.push(String::new());
+            }
+        }
+        parts.retain(|p| !p.is_empty());
+        parts.join(" | ")
+    }
+
+    /// The texts of the saved messages of the assistant.
+    fn answered(&self) -> Vec<String> {
+        let rows = self.store.rows(&self.turn.chat_id).unwrap();
+        rows.into_iter()
+            .filter(|r| r.role == "assistant")
+            .filter_map(|r| r.message?.content.joined_texts())
+            .filter(|t| !t.is_empty())
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn after_a_change_zanto_words_the_end_and_the_history_has_its_line() {
+    let chat = books();
+    let client = FakeClient::new([
+        calling("1", "save"),
+        vec![Step::text(FALSE)],
+        vec![Step::text("42")],
+    ]);
+    let result = chat.ask(&client, "add").await;
+    let line = "zanto: 1 saved, 0 declined.";
+    assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, line));
+    assert_eq!(chat.shown(), line);
+    assert_eq!(chat.answered(), [line]);
+    assert_eq!(client.requests().len(), 2);
+    assert!(!client.requests()[1].tools.is_empty(), "it can do more");
+
+    chat.ask(&client, "and now?").await;
+    let sent = client.requests()[2].messages.clone();
+    let roles: Vec<String> = sent.iter().map(|m| format!("{:?}", m.role)).collect();
+    assert_eq!(roles, ["User", "Assistant", "Tool", "Assistant", "User"]);
+    assert_eq!(sent[3].content.first_text(), Some(line));
+}
+
+#[tokio::test]
+async fn changes_in_two_rounds_get_one_line() {
+    let chat = books();
+    let client = FakeClient::new([
+        calling("1", "save"),
+        vec![
+            Step::text("Next."),
+            Step::call("2", "save", json!({ "n": 2 })),
+        ],
+        vec![Step::text(FALSE)],
+    ]);
+    chat.ask(&client, "add two").await;
+    let line = "zanto: 2 saved, 0 declined.";
+    assert_eq!(chat.answered(), [line]);
+    assert_eq!(chat.shown(), line);
+}
+
+/// The answer is zanto's `line` before the model's `words`: in the window, while it streams
+/// and at the end, in the chat and in the result.
+async fn kept(rounds: Vec<Vec<Step>>, line: &str, words: &str) -> Chat {
+    let chat = books();
+    let client = FakeClient::new(rounds);
+    let result = chat.ask(&client, "add, and how much?").await;
+    let text = format!("{line}\n\n{words}");
+    assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, &*text));
+    assert_eq!(chat.answered().last(), Some(&text));
+    assert!(chat.shown().ends_with(&text), "{}", chat.shown());
+    assert_eq!(chat.shown().matches(line).count(), 1);
+    let saved = chat.answered().concat();
+    assert_eq!(saved.matches(line).count(), 1, "{saved}");
+    chat
+}
+
+const ONE: &str = "zanto: 1 saved, 0 declined.";
+
+fn said_and_calling(words: &str, id: &str, name: &str) -> Vec<Step> {
+    let mut steps = vec![Step::text(words)];
+    steps.extend(calling(id, name));
+    steps
+}
+
+#[tokio::test]
+async fn after_reading_the_words_are_kept_behind_zantos_line() {
+    let answer = || vec![Step::text("You spent "), Step::text("42.")];
+    // Read first, change second.
+    let chat = kept(
+        vec![calling("1", "look"), calling("2", "save"), answer()],
+        ONE,
+        "You spent 42.",
+    )
+    .await;
+    // Before the words, while they stream.
+    let heard = chat.heard.0.lock().unwrap().clone();
+    let at = |what: &str| heard.iter().position(|e| e.contains(what)).unwrap();
+    assert!(at(ONE) < at("You spent "));
+    // Both in one round, and reading after the change.
+    let both = [calling("1", "look"), calling("2", "save")].concat();
+    kept(vec![both, answer()], ONE, "You spent 42.").await;
+    let looking = said_and_calling("Looking.", "2", "look");
+    let chat = kept(
+        vec![calling("1", "save"), looking, answer()],
+        ONE,
+        "You spent 42.",
+    )
+    .await;
+    assert_eq!(chat.answered()[0], "Looking.");
+    assert_eq!(chat.shown(), format!("Looking. | {ONE}\n\nYou spent 42."));
+}
+
+#[tokio::test]
+async fn the_line_comes_once_though_the_model_goes_on_after_words() {
+    let looking = said_and_calling("Looking.", "3", "look");
+    let chat = kept(
+        vec![
+            calling("1", "look"),
+            calling("2", "save"),
+            looking,
+            vec![Step::text("42.")],
+        ],
+        ONE,
+        "42.",
+    )
+    .await;
+    assert_eq!(
+        chat.answered(),
+        ["Looking.".into(), format!("{ONE}\n\n42.")]
+    );
+    // Another change after words: they are dropped, and the line counts both.
+    let more = said_and_calling("And.", "3", "save");
+    let two = "zanto: 2 saved, 0 declined.";
+    kept(
+        vec![
+            calling("1", "look"),
+            calling("2", "save"),
+            more,
+            vec![Step::text("42.")],
+        ],
+        two,
+        "42.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_error_after_a_save_is_told_behind_the_line() {
+    let why = || vec![Step::text("No such account.")];
+    let rounds = vec![calling("1", "save"), calling("2", "wrong"), why()];
+    kept(rounds, ONE, "No such account.").await;
+    // Also if a later change goes well.
+    let two = "zanto: 2 saved, 0 declined.";
+    let rounds = vec![
+        calling("1", "save"),
+        calling("2", "wrong"),
+        calling("3", "save"),
+        why(),
+    ];
+    kept(rounds, two, "No such account.").await;
+    // A tool that reads nothing of the app keeps the words as they are, behind the line.
+    let rounds = vec![calling("1", "save"), calling("2", "page"), why()];
+    let chat = books();
+    let client = FakeClient::new(rounds);
+    assert_eq!(
+        chat.ask(&client, "add").await.text,
+        format!("{ONE}\n\nNo such account.")
+    );
+}
+
+#[tokio::test]
+async fn with_no_words_there_is_only_the_line() {
+    for last in [vec![], vec![Step::text(" \n")]] {
+        let chat = books();
+        let client = FakeClient::new([calling("1", "look"), calling("2", "save"), last]);
+        assert_eq!(chat.ask(&client, "add").await.text, ONE);
+        assert_eq!(chat.answered(), [ONE]);
+        assert_eq!(client.requests().len(), 3, "no second try");
+    }
+}
+
+#[tokio::test]
+async fn zantos_line_stands_without_a_remark_against_it() {
+    let rounds = vec![
+        calling("1", "look"),
+        calling("2", "save"),
+        vec![Step::text(FALSE)],
+    ];
+    let chat = kept(rounds, ONE, FALSE).await;
+    let saved = chat.saved().pop().flatten().unwrap();
+    assert_eq!(saved["notices"], Value::Null);
+    // Without a line the remark stays.
+    let chat = books();
+    chat.ask(&FakeClient::new([vec![Step::text(FALSE)]]), "add")
+        .await;
+    let saved = chat.saved().pop().flatten().unwrap();
+    assert_eq!(saved["notices"][0]["text"], "Nothing was changed.");
+}
+
+#[tokio::test]
+async fn after_reading_skip_leaves_the_model_to_answer() {
+    let none = "zanto: 0 saved, 1 declined.";
+    let answer = || vec![Step::text("You spent 42.")];
+    let rounds = vec![calling("1", "look"), calling("2", "skip"), answer()];
+    kept(rounds, none, "You spent 42.").await;
+    let both = [calling("1", "skip"), calling("2", "look")].concat();
+    kept(vec![both, answer()], none, "You spent 42.").await;
+    let rounds = vec![
+        calling("1", "save"),
+        calling("2", "look"),
+        calling("3", "skip"),
+        answer(),
+    ];
+    kept(rounds, "zanto: 1 saved, 1 declined.", "You spent 42.").await;
+}
+
+#[tokio::test]
+async fn an_error_with_nothing_saved_gets_no_line() {
+    let chat = books();
+    let rounds = [
+        calling("1", "look"),
+        calling("2", "wrong"),
+        vec![Step::text("Which?")],
+    ];
+    let text = chat.ask(&FakeClient::new(rounds), "add").await.text;
+    assert_eq!((text.as_str(), chat.shown()), ("Which?", "Which?".into()));
+}
+
+#[tokio::test]
+async fn suggestions_with_kept_words_stand_under_them() {
+    let steps = json!({ "texts": ["a"] });
+    let suggest = |id| Step::call(id, "suggest_next", steps.clone());
+    let text = format!("{ONE}\n\n42.");
+    // With words, and alone after words said before.
+    for (last, answered) in [
+        (vec![Step::text("42."), suggest("3")], vec![text.clone()]),
+        (vec![suggest("3")], vec!["Looking.".into(), ONE.into()]),
+    ] {
+        let chat = books();
+        let looking = match answered.len() {
+            1 => calling("2", "look"),
+            _ => said_and_calling("Looking.", "2", "look"),
+        };
+        let client = FakeClient::new([calling("1", "save"), looking, last]);
+        chat.ask(&client, "add").await;
+        assert_eq!(chat.answered(), answered);
+        assert_eq!(client.requests().len(), 3);
+        let shown = chat.shown();
+        assert_eq!(shown.matches(ONE).count(), 1, "{shown}");
+        let all = chat.saved();
+        assert!(
+            all.iter()
+                .flatten()
+                .any(|m| m["next_steps"][0]["text"] == "a")
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_failure_after_reading_and_saving_shows_the_line_first_and_the_error() {
+    let refused = ChatError::new(ErrorCode::Other, None, "");
+    let broken = vec![Step::text("You"), Step::Fail(refused.clone())];
+    let start = || [calling("1", "look"), calling("2", "save")];
+    for (client, text) in [
+        (
+            FakeClient::new(start()).then_refuse(refused.clone()),
+            ONE.to_string(),
+        ),
+        (
+            FakeClient::new(start().into_iter().chain([broken])),
+            format!("{ONE}\n\nYou"),
+        ),
+    ] {
+        let chat = books();
+        let result = chat.ask(&client, "add").await;
+        assert!(matches!(result.end, TurnEnd::Failed(_)));
+        assert_eq!((chat.shown(), chat.answered()), (text.clone(), vec![text]));
+    }
+}
+
+#[tokio::test]
+async fn a_declined_change_ends_the_answer_without_the_model() {
+    for (first, line) in [
+        (None, "zanto: 0 saved, 1 declined."),
+        (Some(calling("1", "save")), "zanto: 1 saved, 1 declined."),
+    ] {
+        let chat = books();
+        let rounds = first.into_iter().chain([calling("2", "skip")]);
+        let client = FakeClient::new(rounds.clone().chain([vec![Step::text("Again?")]]));
+        let result = chat.ask(&client, "add").await;
+        assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, line));
+        assert_eq!(client.requests().len(), rounds.count());
+        assert_eq!(
+            (chat.shown(), chat.answered()),
+            (line.into(), vec![line.into()])
+        );
+    }
+}
+
+#[tokio::test]
+async fn after_an_error_the_model_goes_on_and_may_correct_itself() {
+    let chat = books();
+    let client = FakeClient::new([calling("1", "wrong"), vec![Step::text("Which account?")]]);
+    assert_eq!(chat.ask(&client, "add").await.text, "Which account?");
+
+    let chat = books();
+    let client = FakeClient::new([
+        calling("1", "wrong"),
+        calling("2", "save"),
+        vec![Step::text(FALSE)],
+    ]);
+    chat.ask(&client, "add").await;
+    assert_eq!(chat.answered(), ["zanto: 1 saved, 0 declined."]);
+}
+
+#[tokio::test]
+async fn words_said_with_a_change_are_taken_back() {
+    let chat = books();
+    let client = FakeClient::new([
+        vec![
+            Step::text("I've added it."),
+            Step::call("1", "save", json!({})),
+        ],
+        vec![],
+    ]);
+    chat.ask(&client, "add").await;
+    let line = "zanto: 1 saved, 0 declined.";
+    assert_eq!(
+        (chat.shown(), chat.answered()),
+        (line.into(), vec![line.into()])
+    );
+    // No second try for words that would not be shown.
+    assert_eq!(client.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_failure_after_a_change_ends_with_the_line_and_no_error() {
+    let refused = ChatError::new(ErrorCode::Other, None, "");
+    let broken = vec![Step::text("I add"), Step::Fail(refused.clone())];
+    let silent = vec![Step::Wait(Duration::from_secs(5))];
+    for client in [
+        FakeClient::new([calling("1", "save")]).then_refuse(refused.clone()),
+        FakeClient::new([calling("1", "save"), broken]),
+        FakeClient::new([calling("1", "save"), silent]),
+    ] {
+        let chat = books();
+        let mut model = chat.model(&client);
+        model.limits.first_word = Duration::from_millis(50);
+        let input = UserInput {
+            text: "add".into(),
+            ..Default::default()
+        };
+        let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+        let line = CUT;
+        assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, line));
+        assert_eq!(
+            (chat.shown(), chat.answered()),
+            (line.into(), vec![line.into()])
+        );
+    }
+}
+
+/// The line when the model couldn't go on.
+const CUT: &str = "zanto: 1 saved, 0 declined. The assistant stopped there. \
+                   If you asked for more, ask again.";
+
+/// Saves, and with a file the server's address is another one then.
+struct NoNext(Option<Arc<SettingsFile>>);
+#[async_trait::async_trait]
+impl ToolSource for NoNext {
+    fn defs(&self) -> Vec<ToolDef> {
+        Books.defs()
+    }
+    async fn run(&self, turn: &Turn, name: &str, args: Value) -> ToolResult {
+        Books.run(turn, name, args).await?;
+        let Some(file) = &self.0 else {
+            return Ok("Done".into());
+        };
+        let change = |s: &mut crate::settings::Settings| {
+            s.providers.entry(Provider::Ollama).or_default().address =
+                Some("http://localhost:1".into());
+        };
+        file.update(change).unwrap();
+        Ok("Done".into())
+    }
+    fn is_change(&self, name: &str) -> bool {
+        Books.is_change(name)
+    }
+    fn closing_line(&self, done: &[(String, Done)]) -> String {
+        Books.closing_line(done)
+    }
+}
+
+#[tokio::test]
+async fn too_long_or_no_consent_after_a_save_says_that_it_stopped() {
+    for moves in [false, true] {
+        let mut chat = books();
+        // It has seen finance data before, so nothing goes to another address.
+        chat.turn.flags.set_finance();
+        chat.store
+            .save_flags(&chat.turn.chat_id, &chat.turn.flags)
+            .unwrap();
+        let source = NoNext(moves.then(|| chat.file.clone()));
+        chat.tools = ToolSet::for_chat(
+            Arc::new(PermissionGuard::new(chat.file.clone())),
+            &ModelInfo::default(),
+            vec![Arc::new(source)],
+            |_| false,
+        );
+        // Without a new address: a call so long that the next request doesn't fit.
+        let long = "long ".repeat(if moves { 0 } else { 20_000 });
+        let call = Step::call("1", "save", json!({ "note": long }));
+        let client = FakeClient::new([vec![call]]);
+        let result = chat.ask(&client, "add").await;
+        assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, CUT));
+        assert_eq!(client.requests().len(), 1, "{moves}");
+    }
+}
+
+#[tokio::test]
+async fn words_with_a_shown_card_after_a_change_are_not_shown() {
+    let chat = books();
+    let card = json!({ "kind": "text", "title": "Tea", "data": "Tea" });
+    let client = FakeClient::new([
+        calling("1", "save"),
+        vec![Step::text(FALSE), Step::call("2", "show", card)],
+        vec![Step::text(FALSE)],
+    ]);
+    chat.ask(&client, "add").await;
+    assert_eq!(
+        (chat.shown(), chat.answered()),
+        (ONE.into(), vec![ONE.to_string()])
+    );
+    let shown = chat.heard.0.lock().unwrap().join("\n");
+    assert!(shown.contains("turn_tool_done shown true"), "{shown}");
+}
+
+#[tokio::test]
+async fn stop_after_a_change_shows_the_line_at_once_and_nothing_held_back() {
+    let waits = |words: &str| vec![Step::text(words), Step::Wait(Duration::from_secs(5))];
+    let held = vec![calling("1", "save"), waits(FALSE)];
+    let kept = vec![calling("1", "look"), calling("2", "save"), waits("You")];
+    let silent = vec![
+        calling("1", "save"),
+        vec![Step::Wait(Duration::from_secs(5))],
+    ];
+    for (rounds, text) in [
+        (held, ONE.to_string()),
+        (kept, format!("{ONE}\n\nYou")),
+        (silent, ONE.to_string()),
+    ] {
+        let chat = books();
+        let client = FakeClient::new(rounds);
+        let stopped = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            chat.stop.stop();
+        };
+        let start = std::time::Instant::now();
+        let result = tokio::join!(chat.ask(&client, "add"), stopped).0;
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert_eq!(
+            (result.end, result.text.as_str()),
+            (TurnEnd::Stopped, &*text)
+        );
+        assert_eq!((chat.shown(), chat.answered()), (text.clone(), vec![text]));
+        assert_eq!(chat.saved().pop().flatten().unwrap()["state"], "stopped");
+    }
+}
+
+/// Saves, and the user presses Stop while it does.
+struct Stopping(Arc<Mutex<Option<Stop>>>);
+#[async_trait::async_trait]
+impl ToolSource for Stopping {
+    fn defs(&self) -> Vec<ToolDef> {
+        Books.defs()
+    }
+    async fn run(&self, turn: &Turn, name: &str, args: Value) -> ToolResult {
+        let result = Books.run(turn, name, args).await;
+        if let Some(stop) = self.0.lock().unwrap().as_ref() {
+            stop.stop();
+        }
+        result
+    }
+    fn is_change(&self, name: &str) -> bool {
+        Books.is_change(name)
+    }
+    fn closing_line(&self, done: &[(String, Done)]) -> String {
+        Books.closing_line(done)
+    }
+}
+
+#[tokio::test]
+async fn stop_while_a_change_runs_shows_the_line_and_without_a_save_as_before() {
+    for (name, text) in [("save", vec![ONE.to_string()]), ("skip", vec![])] {
+        let mut chat = books();
+        let (stop, cancel) = Cancel::new();
+        let flags = Arc::new(chat.store.flags(&chat.turn.chat_id).unwrap());
+        let id = chat.turn.chat_id.clone();
+        chat.turn = Turn::new(id, cancel, flags, Arc::new(Nobody), chat.heard.clone());
+        chat.tools = ToolSet::for_chat(
+            Arc::new(PermissionGuard::new(chat.file.clone())),
+            &ModelInfo::default(),
+            vec![Arc::new(Stopping(Arc::new(Mutex::new(Some(stop)))))],
+            |_| false,
+        );
+        let result = chat
+            .ask(&FakeClient::new([calling("1", name)]), "add")
+            .await;
+        assert_eq!(result.end, TurnEnd::Stopped);
+        assert_eq!(chat.answered(), text);
+    }
+}
+
+#[tokio::test]
+async fn a_call_written_as_text_after_a_change_still_runs() {
+    let chat = books();
+    let written = r#"{"name": "save", "arguments": {}}"#;
+    let client = FakeClient::new([
+        calling("1", "save"),
+        vec![Step::text(written)],
+        vec![Step::text(FALSE)],
+    ]);
+    chat.ask(&client, "add two").await;
+    let line = "zanto: 2 saved, 0 declined.";
+    assert_eq!(
+        (chat.shown(), chat.answered()),
+        (line.into(), vec![line.into()])
+    );
+}
+
+#[tokio::test]
+async fn suggestions_after_a_change_stand_under_zantos_line() {
+    let steps = json!({ "texts": ["a"] });
+    let suggest = |id| Step::call(id, "suggest_next", steps.clone());
+    for script in [
+        vec![calling("1", "save"), vec![Step::text(FALSE), suggest("2")]],
+        vec![vec![
+            Step::text(FALSE),
+            Step::call("1", "save", json!({})),
+            suggest("2"),
+        ]],
+    ] {
+        let chat = books();
+        let client = FakeClient::new(script);
+        chat.ask(&client, "add").await;
+        let line = "zanto: 1 saved, 0 declined.";
+        assert_eq!(
+            (chat.shown(), chat.answered()),
+            (line.into(), vec![line.into()])
+        );
+        let last = chat.saved().pop().flatten().unwrap();
+        assert_eq!(last["next_steps"][0]["text"], "a");
+    }
+}
+
+#[tokio::test]
+async fn when_the_rounds_run_out_the_window_has_the_sentence_before_the_words() {
+    let chat = books();
+    let client = FakeClient::new([
+        calling("1", "look"),
+        calling("2", "save"),
+        vec![Step::text("You spent "), Step::text("42.")],
+    ]);
+    let mut model = chat.model(&client);
+    model.limits.rounds = 3;
+    let input = UserInput {
+        text: "add, and how much?".into(),
+        ..Default::default()
+    };
+    let result = run_turn(&chat.turn, &model, &chat.store, &chat.tools, input).await;
+    let text = format!("{CUT}\n\nYou spent 42.");
+    assert_eq!((result.end, result.text.as_str()), (TurnEnd::Done, &*text));
+    assert_eq!(chat.shown(), text);
+    assert_eq!(chat.answered(), [text]);
+}
+
+#[tokio::test]
+async fn after_many_rounds_stop_here_ends_with_the_line() {
+    let mut chat = books();
+    let asked = answering(&mut chat, [Answer::No]);
+    let client = FakeClient::new([
+        calling("1", "save"),
+        calling("1", "save"),
+        calling("1", "save"),
+    ]);
+    assert_eq!(chat.ask(&client, "add").await.end, TurnEnd::Done);
+    assert_eq!((asked.count(), client.requests().len()), (1, 3));
+    assert_eq!(chat.answered(), ["zanto: 3 saved, 0 declined."]);
 }

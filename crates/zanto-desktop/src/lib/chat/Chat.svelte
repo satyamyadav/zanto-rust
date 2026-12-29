@@ -8,7 +8,7 @@
   import { month } from "$lib/format";
   import { ipc, type Attachment, type Msg, type NextStep } from "$lib/ipc";
   import { assistant } from "$lib/stores/assistant.svelte";
-  import { askFor, chatOf, startChat, toPage, type Chat } from "$lib/stores/chat.svelte";
+  import { askFor, chatOf, RUNNING, startChat, toPage, type Chat } from "$lib/stores/chat.svelte";
   import { chats } from "$lib/stores/chats.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { nav, type Page } from "$lib/stores/nav.svelte";
@@ -58,12 +58,14 @@
   const lastAnswer = $derived(turns.at(-1)?.parts);
   const steps = $derived(chat && !chat.running && !ask && assistant.on ? (lastAnswer?.at(-1)?.nextSteps ?? []).slice(0, 3) : []);
 
-  // ── Waiting for the first word ──
-  const waiting = $derived(!!chat?.running && !ask && !chat.live.some((m) => m.text || m.tools.length));
+  // ── Waiting for the first word, or for what comes after a step ──
+  const coming = $derived(chat?.live.at(-1));
+  const waiting = $derived(!!chat?.running && !ask && (coming?.tools.length ? coming.tools.every((t) => t.ok !== RUNNING) : !coming?.text));
+  const started = $derived(!!chat?.live.some((m) => m.text || m.tools.length));
   let slow = $state(false);
   $effect(() => {
     slow = false;
-    if (!waiting || (info?.provider ?? assistant.provider) !== "ollama") return;
+    if (!waiting || started || (info?.provider ?? assistant.provider) !== "ollama") return;
     const timer = setTimeout(() => (slow = true), 15_000);
     return () => clearTimeout(timer);
   });

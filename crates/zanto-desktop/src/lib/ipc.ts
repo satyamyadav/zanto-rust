@@ -620,6 +620,7 @@ export type Usage = { inputTokens: number; outputTokens: number; estimated: bool
 export type TurnEvent = { chatId: string; turnId: string } & (
   | { type: "turn_started" }
   | { type: "turn_text"; text: string }
+  | { type: "turn_text_dropped" }
   | { type: "turn_thinking"; text: string }
   | { type: "turn_tool"; id: string; name: string; args: Record<string, unknown> }
   | { type: "turn_tool_done"; id: string; ok: boolean; text: string }
@@ -631,6 +632,7 @@ export type TurnEvent = { chatId: string; turnId: string } & (
 const TURN_EVENTS: TurnEvent["type"][] = [
   "turn_started",
   "turn_text",
+  "turn_text_dropped",
   "turn_thinking",
   "turn_tool",
   "turn_tool_done",
@@ -768,6 +770,8 @@ export const ipc = {
   about: () => invoke<{ version: string }>("about"),
   checkUpdate: () => invoke<{ newer: { version: string; url: string } | null }>("check_update"),
   openUrl: (url: string) => invoke<null>("open_url", { url }),
+  /** The app, else its website. True: the app. */
+  openOllama: () => invoke<boolean>("open_ollama"),
   showInFinder: (path: string) => invoke<null>("show_in_finder", { path }),
 
   // null: the user closed the file dialog.

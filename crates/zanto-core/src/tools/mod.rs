@@ -13,7 +13,7 @@ pub use statement::is_statement;
 mod web;
 pub use web::load_picture;
 
-use crate::chat::{ChatFlags, NextStep, Turn};
+use crate::chat::{ChatFlags, Done, NextStep, Turn};
 use crate::models::{GenaiTool, ModelInfo};
 use crate::permissions::PermissionGuard;
 use crate::settings::Settings;
@@ -90,6 +90,26 @@ pub trait ToolSource: Send + Sync {
     fn next_steps(&self, _turn: &Turn, _used: &[(String, bool)]) -> Vec<NextStep> {
         Vec::new()
     }
+    /// Whether this tool changes data and shows what it did. After such calls zanto words
+    /// the end of the answer itself, with `closing_line`.
+    fn is_change(&self, _name: &str) -> bool {
+        false
+    }
+    /// Whether this tool only shows or asks: it reads no data and changes none. Words that
+    /// come with it after a change are no more wanted than the last ones.
+    fn shows_only(&self, _name: &str) -> bool {
+        false
+    }
+    /// Whether this tool has a result that zanto's line leaves out, so that the model's
+    /// words are kept, as after reading.
+    fn needs_words(&self, _name: &str) -> bool {
+        false
+    }
+    /// That line. `done`: what the calls of this answer saved or the user declined, with the
+    /// names of the tools.
+    fn closing_line(&self, _done: &[(String, Done)]) -> String {
+        String::new()
+    }
 }
 
 /// What one answer may use. Built once per turn; the flags of the chat and the settings are
@@ -126,6 +146,18 @@ impl ToolSet {
         let settings = self.guard.settings();
         let offered = |d: &&ToolDef| refusal(d.group, flags, &settings).is_none();
         self.defs.iter().filter(offered).copied().collect()
+    }
+
+    /// Whether this is a tool of the app that only reads.
+    pub fn reads_app(&self, name: &str) -> bool {
+        self.defs
+            .iter()
+            .any(|d| d.name == name && d.group == Group::App && d.read_only)
+    }
+
+    /// Whether this tool only shows or asks, see `ToolSource::shows_only`.
+    pub fn shows_only(&self, name: &str) -> bool {
+        matches!(name, "show" | "suggest_next") || self.more.iter().any(|s| s.shows_only(name))
     }
 
     pub fn more(&self) -> &[Arc<dyn ToolSource>] {

@@ -12,7 +12,7 @@ use serde_json::{json, Number, Value};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zanto_core::ask::{Answer, Ask, Field, FieldKind, FormPlace};
-use zanto_core::chat::{NextStep, Turn};
+use zanto_core::chat::{Done, NextStep, Turn};
 use zanto_core::models::{
     client_for, look, usual_window, ChatMessage, GenaiTool, ModelClient, ModelEvent, ModelRef,
     ModelRequest, Provider,
@@ -122,6 +122,23 @@ impl ToolSource for AppTools {
 
     fn remark(&self, turn: &Turn, answer: &str, used: &[(String, bool)]) -> Option<String> {
         fin::remark(turn, answer, used)
+    }
+
+    fn is_change(&self, name: &str) -> bool {
+        fin::is_change(name)
+    }
+
+    fn shows_only(&self, name: &str) -> bool {
+        matches!(name, "open_page" | "ask")
+    }
+
+    fn needs_words(&self, name: &str) -> bool {
+        // Its card shows it; what it means is for the model to say.
+        name == "import_statement"
+    }
+
+    fn closing_line(&self, done: &[(String, Done)]) -> String {
+        fin::closing_line(done)
     }
 
     fn next_steps(&self, turn: &Turn, used: &[(String, bool)]) -> Vec<NextStep> {
@@ -710,6 +727,10 @@ async fn may_see_shops(settings: &Settings, provider: Provider, model: &str) -> 
         false => Ok(()),
     }
 }
+
+#[cfg(test)]
+#[path = "assistant_turn_tests.rs"]
+mod turn_tests;
 
 #[cfg(test)]
 mod tests {

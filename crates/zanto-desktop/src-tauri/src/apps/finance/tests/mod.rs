@@ -19,14 +19,14 @@ mod shapes;
 mod speed;
 mod statements;
 
-pub(super) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
+pub(crate) fn app_and_store() -> (FinanceApp, DataStore, TempDir) {
     let dir = TempDir::new().unwrap();
     let ds = DataStore::open_at(&dir.path().join("test.db"), "/ws").unwrap();
     (FinanceApp::default(), ds, dir)
 }
 
 /// A checking account in USD, if `args` doesn't say something else.
-pub(super) fn save_account(app: &FinanceApp, ds: &DataStore, args: Value) -> i64 {
+pub(crate) fn save_account(app: &FinanceApp, ds: &DataStore, args: Value) -> i64 {
     let mut all = json!({ "type": "checking", "currency": "USD" });
     for (key, value) in args.as_object().unwrap() {
         all[key] = value.clone();

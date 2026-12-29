@@ -58,7 +58,8 @@ It builds a debug `zanto e2e.app` with the cargo feature `e2e` (a WebDriver serv
 the app, `tauri-plugin-wdio-webdriver`), starts it with an empty data folder and drives the
 window with WebdriverIO. The test is in `crates/zanto-desktop/tests/e2e/`: it reads the
 database and never writes it, and `fake-ollama.js` stands in for the model. Screenshots and
-logs go to `.zanto/e2e/<date-time>/`. A window opens while it runs.
+logs go to `.zanto/e2e/<date-time>/`. A window opens while it runs; it may be covered or
+minimized (the test draws without animation frames and transitions, see `wdio.conf.js`).
 
 The feature is never on by default, and the server starts only with `TAURI_WEBDRIVER_PORT`
 set; `scripts/check-rules.sh` checks the first. While a test runs, any program on the Mac can

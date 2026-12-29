@@ -31,6 +31,10 @@
       : [];
 
   let box: HTMLFormElement;
+  /** A long yes/no question scrolls by itself, so that its buttons can have the focus
+   * without moving it. The keys that move through it work from the buttons. */
+  let text: HTMLParagraphElement;
+  const textId = `ask-${q.id}`;
   let missing = $state("");
   let busy = false;
   async function answer(value: AskAnswer) {
@@ -61,6 +65,11 @@
       e.preventDefault();
       e.stopPropagation();
       void answer("no");
+    } else if (q.kind === "confirm" && ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      const page = text.clientHeight;
+      const by = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page, Home: -text.scrollHeight, End: text.scrollHeight };
+      text.scrollBy({ top: by[e.key as keyof typeof by] });
     } else if (e.key === "Tab" && over) {
       const all = [...box.querySelectorAll<HTMLElement>("button, input, select, summary")];
       const [from, to] = e.shiftKey ? [all[0], all.at(-1)] : [all.at(-1), all[0]];
@@ -92,7 +101,11 @@
   {onkeydown}
 >
   <div class="flex items-start justify-between gap-3">
-    <p class="font-medium break-words whitespace-pre-line">{title}</p>
+    <p
+      bind:this={text}
+      id={textId}
+      class={["min-w-0 font-medium break-words whitespace-pre-line", q.kind === "confirm" && "max-h-[25vh] overflow-y-auto"]}
+    >{title}</p>
     {#if !inline && q.waiting}<span class="whitespace-nowrap text-muted-foreground">1 of {ask.waiting + 1}</span>{/if}
   </div>
   {#if q.kind === "file"}
@@ -141,7 +154,7 @@
       <Button type="submit">Send</Button>
     {:else}
       {#each choices as [label, value, main], i}
-        <Button variant={main ? "default" : "outline"} data-safe={i === 0 ? "" : undefined} onclick={() => answer(value)}>{label}</Button>
+        <Button variant={main ? "default" : "outline"} data-safe={i === 0 ? "" : undefined} aria-describedby={i === 0 ? textId : undefined} onclick={() => answer(value)}>{label}</Button>
       {/each}
     {/if}
   </div>

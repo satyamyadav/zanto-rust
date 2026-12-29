@@ -573,3 +573,17 @@ test("undo names a later change that is in the way, and takes both", async () =>
   // Nothing changed, so there is nothing to undo.
   expect((await financeAction("set_excluded", { ids: [], value: "other" })).change).toBeNull();
 });
+
+test("the side where a transfer arrives says from, unless the name isn't zanto's", async () => {
+  const sides = async (name: string, direction: "out" | "in") => {
+    const { id } = await financeAction("add_transaction", { accountId: 1, direction, name, amount: 40, date: "2026-12-19" });
+    await financeAction("link_transfer", { id, accountId: 2 });
+    const rows = (await all({ kind: "transfer" })).rows.filter((t) => t.id === id || t.transfer?.otherId === id);
+    const names = rows.map((t) => [t.accountId, t.name]).sort((a, b) => Number(a[0]) - Number(b[0]));
+    await financeAction("delete_transactions", { ids: [id] });
+    return names.map((n) => n[1]);
+  };
+  expect(await sides("Transfer to Rainy day", "out")).toEqual(["Transfer to Rainy day", "Transfer from Everyday"]);
+  expect(await sides("Transfer from Rainy day", "in")).toEqual(["Transfer from Rainy day", "Transfer to Everyday"]);
+  expect(await sides("ATM WITHDRAWAL 1234", "out")).toEqual(["ATM WITHDRAWAL 1234", "ATM WITHDRAWAL 1234"]);
+});

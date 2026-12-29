@@ -146,6 +146,7 @@ export class Chat {
       part = this.live.at(-1)!;
     }
     if (event.type === "turn_text") part.text += event.text;
+    else if (event.type === "turn_text_dropped") part.text = "";
     else if (event.type === "turn_thinking") part.thinking += event.text;
     else if (event.type === "turn_tool") part.tools.push({ id: event.id, name: event.name, args: event.args, ok: RUNNING, text: "" });
     else if (event.type === "turn_tool_done") {

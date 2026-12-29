@@ -8,7 +8,10 @@ import * as ledger from "./ledger";
 //   __mockEmpty  true: no data, as at a first start
 //   __mockStart  parts of what `start_state` answers, for example {state: "damaged"}
 //   __mockFiles  the paths the user picks in the file dialog
-const test = globalThis as { __mockEmpty?: boolean; __mockStart?: Partial<StartState>; __mockFiles?: string[] };
+//   __mockNoOllamaApp  true: the Ollama app isn't installed
+const test = globalThis as {
+  __mockEmpty?: boolean; __mockStart?: Partial<StartState>; __mockFiles?: string[]; __mockNoOllamaApp?: boolean;
+};
 if (test.__mockEmpty) ledger.reset(true);
 
 const DEFAULTS: Settings = {
@@ -69,6 +72,7 @@ export const commands: Record<string, (args: any) => unknown> = {
   about: () => ({ version: "1.0.0" }),
   check_update: () => ({ newer: null }),
   open_url: () => null,
+  open_ollama: () => !test.__mockNoOllamaApp,
   show_in_finder: () => null,
 
   make_backup: () => {

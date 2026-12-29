@@ -162,6 +162,33 @@ pub fn open_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("The address could not be opened: {e}"))
 }
 
+/// Open the Ollama app, or its website if macOS finds no such app. True: the app was opened.
+/// The window sends nothing, so it can't choose what is started.
+#[tauri::command(async)]
+pub fn open_ollama() -> Result<bool, String> {
+    let app = || {
+        let open = std::process::Command::new("/usr/bin/open")
+            .args(["-a", "Ollama"])
+            .status();
+        open.is_ok_and(|s| s.success())
+    };
+    ollama_or_website(app, |url| {
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    })
+}
+
+fn ollama_or_website(
+    app: impl FnOnce() -> bool,
+    website: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<bool, String> {
+    if app() {
+        return Ok(true);
+    }
+    website("https://ollama.com")
+        .map_err(|e| format!("Ollama's website could not be opened: {e}"))?;
+    Ok(false)
+}
+
 /// Show a file in its folder. It isn't opened.
 #[tauri::command(async)]
 pub fn show_in_finder(path: PathBuf) -> Result<(), String> {
@@ -279,6 +306,21 @@ pub fn list_changed_files(base: State<'_, Base>) -> Vec<ChangedFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ollama_website_is_opened_only_without_the_app() {
+        let never = |_: &str| -> Result<(), String> { panic!("the website") };
+        assert_eq!(ollama_or_website(|| true, never), Ok(true));
+        let mut opened = String::new();
+        let site = |url: &str| {
+            opened = url.into();
+            Ok(())
+        };
+        assert_eq!(ollama_or_website(|| false, site), Ok(false));
+        assert_eq!(opened, "https://ollama.com");
+        let broken = ollama_or_website(|| false, |_| Err("no browser".into()));
+        assert!(broken.unwrap_err().contains("no browser"));
+    }
 
     #[test]
     fn only_dropped_files_are_accepted() {

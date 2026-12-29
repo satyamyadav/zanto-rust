@@ -2394,3 +2394,277 @@ async fn the_last_account_picked_decides_about_the_card() {
     )
     .await;
 }
+
+// ── zanto words the end of an answer that changed something ──────────────────
+
+#[test]
+fn the_lines_of_zanto() {
+    let saved = |tool: &str| (tool.to_string(), Done::Saved(None));
+    let dated = |tool: &str, day: &str| (tool.to_string(), Done::Saved(Some(day.into())));
+    let no = |tool: &str| (tool.to_string(), Done::Declined);
+    let transfer = dated("add_transfer", "2026-12-30");
+    let tea = dated("add_transaction", "2026-12-29");
+    for (done, line) in [
+        (
+            vec![transfer.clone()],
+            "Added the transfer, dated 30 Dec 2026.",
+        ),
+        (
+            vec![dated("add_transfer", "2026-01-02"), transfer.clone()],
+            "Added 2 transfers, dated 2 Jan 2026 and 30 Dec 2026.",
+        ),
+        (vec![saved("add_category")], "Added the category."),
+        (
+            vec![saved("add_category"), saved("add_category")],
+            "Added 2 categories.",
+        ),
+        (vec![saved("add_rule")], "Added the rule."),
+        (vec![saved("set_budget")], "Changed your budgets."),
+        (vec![saved("save_account")], "Changed your accounts."),
+        (vec![saved("change_transactions")], "Changed your payments."),
+        (
+            vec![saved("delete_transactions")],
+            "Deleted from your payments.",
+        ),
+        (vec![saved("answer_review")], "Answered the pair."),
+        (vec![saved("undo_last")], "The last change was undone."),
+        (
+            vec![saved("undo_last"), saved("undo_last")],
+            "The last 2 changes were undone.",
+        ),
+        (
+            vec![saved("set_goal"), saved("add_rule"), saved("set_goal")],
+            "Changed your goals. Added the rule.",
+        ),
+        (
+            vec![saved("set_goal"), transfer.clone()],
+            "Changed your goals. Added the transfer, dated 30 Dec 2026.",
+        ),
+        // Every kind gets its sentence, so that an undo is never hidden.
+        (
+            vec![
+                saved("set_goal"),
+                saved("set_budget"),
+                saved("add_rule"),
+                saved("add_category"),
+            ],
+            "Changed your goals. Changed your budgets. Added the rule. Added the category.",
+        ),
+        (
+            vec![
+                saved("set_goal"),
+                saved("set_budget"),
+                saved("add_rule"),
+                saved("add_category"),
+                tea.clone(),
+                tea.clone(),
+                saved("undo_last"),
+            ],
+            "Changed your goals. Changed your budgets. Added the rule. Added the category. \
+             Added 2 payments, dated 29 Dec 2026. The last change was undone.",
+        ),
+        (vec![no("add_transfer")], "Nothing was added."),
+        (vec![no("set_budget")], "Nothing was changed."),
+        // An import has its own card: it isn't named, and a declined one isn't counted.
+        (
+            vec![saved("import_statement"), tea],
+            "Added the payment, dated 29 Dec 2026.",
+        ),
+        (
+            vec![no("import_statement"), transfer],
+            "Added the transfer, dated 30 Dec 2026.",
+        ),
+        (
+            vec![saved("import_statement"), no("delete_transactions")],
+            "Nothing else was changed.",
+        ),
+        (Vec::new(), "Nothing was changed."),
+    ] {
+        assert_eq!(closing_line(&done), line, "{done:?}");
+    }
+    assert!(!is_change("import_statement") && !is_change("answer_review"));
+}
+
+#[tokio::test]
+async fn a_yes_no_card_names_what_will_happen_not_what_has() {
+    let t = with_travel();
+    let goal = json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 900 });
+    t.ok("set_goal", goal).await;
+    t.ok(
+        "set_budget",
+        json!({ "category": "Groceries", "limit": 50 }),
+    )
+    .await;
+    let bakery = t.id("Corner Bakery");
+    let cases = [
+        (
+            "add_transaction",
+            json!({ "name": "tea", "amount": 3, "direction": "out", "account": "Everyday",
+                "date": "2026-10-30" }),
+            "Add this payment to Everyday?\ntea, out 3.00 USD, 2026-10-30",
+        ),
+        (
+            "add_transfer",
+            json!({ "from_account": "Everyday", "to_account": "Travel", "amount": 10,
+                "to_amount": 9, "date": "2026-10-30" }),
+            "Add this transfer?\n10.00 USD from Everyday to Travel, 9.00 EUR arrives, 2026-10-30",
+        ),
+        (
+            "add_category",
+            json!({ "name": "Pets", "type": "expense" }),
+            "Add the expense category Pets?",
+        ),
+        (
+            "set_goal",
+            json!({ "name": "Kite", "kind": "save", "account": "Everyday", "target": 90 }),
+            "Add the goal Kite, target 90.00 USD, in Everyday?",
+        ),
+        (
+            "set_goal",
+            json!({ "name": "Boat", "target": 950 }),
+            "Change the goal Boat, target 950.00 USD",
+        ),
+        (
+            "set_goal",
+            json!({ "name": "Boat", "remove": true }),
+            "Remove the goal Boat?",
+        ),
+        (
+            "set_budget",
+            json!({ "category": "Groceries", "remove": true }),
+            "Remove the budget of 50.00 USD for Groceries?",
+        ),
+        (
+            "save_account",
+            json!({ "name": "Tin", "type": "cash", "currency": "USD", "balance": 12 }),
+            "Add the account Tin (USD), balance 12.00 USD on ",
+        ),
+        (
+            "save_account",
+            json!({ "id": t.account, "balance": 70 }),
+            "Change the account Everyday (USD), balance 70.00 USD on ",
+        ),
+        (
+            "delete_transactions",
+            json!({ "ids": [bakery] }),
+            "Delete 1 payment?",
+        ),
+        (
+            "change_transactions",
+            json!({ "ids": [bakery], "set": { "note": "x" } }),
+            "Change this payment to: a new note?",
+        ),
+    ];
+    for (name, args, card) in cases {
+        let (out, asked) = t.run_as(name, args, vec![Answer::No], true).await;
+        assert!(out.unwrap_err().text.contains("said no"), "{name}");
+        let text = confirmed(&asked);
+        assert!(text.starts_with(card), "{name}: {text}");
+        // A payment that is listed can be named anything; zanto's own words come first.
+        for past in ["Added", "Changed", "Deleted", "Removed"] {
+            assert!(!text.contains(past), "{name}: {text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_side_where_a_transfer_arrives_says_from() {
+    let t = with_travel();
+    let args = json!({ "from_account": "Everyday", "to_account": "Travel", "amount": 10,
+        "to_amount": 9, "date": "2026-10-30" });
+    t.ok("add_transfer", args).await;
+    let q = json!({ "filter": { "kind": "transfer" }, "offset": 0, "limit": 10 });
+    let all = t.f.0.query(&t.f.1, "transactions", q).unwrap();
+    let mut sides: Vec<(&str, &str, &str)> = all["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let text = |key: &str| r[key].as_str().unwrap();
+            (text("account"), text("direction"), text("name"))
+        })
+        .collect();
+    sides.sort_unstable();
+    assert_eq!(
+        sides,
+        [
+            ("Everyday", "out", "Transfer to Travel"),
+            ("Travel", "in", "Transfer from Everyday"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_largest_payments_of_several_currencies_are_never_compared() {
+    let t = with_travel();
+    let kuwait = json!({ "name": "Kuwait", "currency": "KWD" });
+    let kuwait = save_account(&t.f.0, &t.f.1, kuwait);
+    let travel = 3;
+    typed(&t.f, travel, "2026-10-11", "Hotel", -40.0);
+    // 5,000 of the smallest unit, more than the 4,000 of the hotel.
+    typed(&t.f, kuwait, "2026-10-12", "Dates", -5.0);
+    let found = t
+        .ok("find_transactions", json!({ "sort": "largest" }))
+        .await;
+    let at = |name: &str| found.find(&format!("| {name} |")).unwrap();
+    // The main currency first, then each of the others: by currency, not by number.
+    assert!(at("Metro Card") < at("Corner Bakery"), "{found}");
+    assert!(at("Corner Bakery") < at("Hotel"), "{found}");
+    assert!(at("Hotel") < at("Dates"), "{found}");
+    assert!(
+        found.contains("the largest of each currency is listed, the main currency first"),
+        "{found}"
+    );
+    assert!(!found.contains("`min`"), "{found}");
+
+    // The limit is shared: 20 from the main currency would leave no room for the others.
+    for n in 0..30 {
+        typed(&t.f, t.account, "2026-10-13", &format!("Shop {n}"), -100.0);
+        typed(&t.f, travel, "2026-10-13", &format!("Stall {n}"), -1.0);
+    }
+    let found = t
+        .ok("find_transactions", json!({ "sort": "largest" }))
+        .await;
+    let rows = |currency: &str, text: &str| {
+        let rows = text.lines().filter(|l| l.starts_with("id "));
+        rows.filter(|l| l.contains(currency)).count()
+    };
+    // 6 of each in turn; what the one Kuwaiti payment leaves goes to the others.
+    assert_eq!(
+        (
+            rows("USD", &found),
+            rows("EUR", &found),
+            rows("KWD", &found)
+        ),
+        (12, 7, 1),
+        "{found}"
+    );
+    assert!(found.contains("Shown: 20 from number 1."), "{found}");
+    let rest = t
+        .ok(
+            "find_transactions",
+            json!({ "sort": "largest", "offset": 20 }),
+        )
+        .await;
+    let ids = |text: &str| -> Vec<String> {
+        let rows = text.lines().filter(|l| l.starts_with("id "));
+        rows.map(|l| l.split(" |").next().unwrap().into()).collect()
+    };
+    let first = ids(&found);
+    assert!(ids(&rest).iter().all(|id| !first.contains(id)), "{rest}");
+
+    for limit in [json!({ "min": 1 }), json!({ "max": 1000 })] {
+        let found = t.ok("find_transactions", limit).await;
+        assert!(
+            found.contains("each payment's amount in its own currency"),
+            "{found}"
+        );
+    }
+    let one = t
+        .ok(
+            "find_transactions",
+            json!({ "sort": "largest", "min": 4, "account": "Everyday" }),
+        )
+        .await;
+    assert!(!one.contains("currency"), "{one}");
+}

@@ -3,13 +3,13 @@
   import type { Msg, ToolUse } from "$lib/ipc";
   import { RUNNING } from "$lib/stores/chat.svelte";
   import { nav } from "$lib/stores/nav.svelte";
-  import { toolWords } from "$lib/toolwords";
+  import { declined, toolWords } from "$lib/toolwords";
 
   let { part }: { part: Msg } = $props();
 
   const line = $derived(part.tools.length ? [...new Set(part.tools.map(toolWords))].join(" · ") : "Thought about it");
   const busy = $derived(part.tools.some((t) => t.ok === RUNNING));
-  const failed = $derived(part.tools.filter((t) => t.ok === false).length);
+  const failed = $derived(part.tools.filter((t) => t.ok === false && !declined(t)).length);
   const blocked = $derived(part.tools.some((t) => t.ok === false && t.text.includes("has seen finance data")));
   const raw = (t: ToolUse) => `${JSON.stringify(t.args, null, 2)}\n\n${t.text}`;
 </script>
@@ -27,7 +27,7 @@
     {/if}
     {#each part.tools as t (t.id)}
       <div>
-        <p>{toolWords(t)}{t.ok === false ? " (didn't work)" : ""}</p>
+        <p>{toolWords(t)}{t.ok === RUNNING ? "…" : ""}{t.ok === false && !declined(t) ? " (didn't work)" : ""}</p>
         <details class="text-xs">
           <summary class="cursor-pointer">Details</summary>
           <pre class="mt-1 max-h-48 overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap">{raw(t)}</pre>

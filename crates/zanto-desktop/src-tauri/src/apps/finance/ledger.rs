@@ -576,10 +576,21 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
         if !same && args["otherAmount"].is_null() {
             return Err("The accounts have different currencies. How much arrived?".into());
         }
+        // The name that zanto gives one side of a transfer is turned round for the other. Any
+        // other name, such as one from a statement, stays.
+        let from = account(c, ws, p.account_id)?.name;
+        let (here, there) = match p.direction.as_str() {
+            "out" => ("to", "from"),
+            _ => ("from", "to"),
+        };
+        let name = match p.name == format!("Transfer {here} {}", to.name) {
+            true => format!("Transfer {there} {from}"),
+            false => p.name.clone(),
+        };
         let new = NewTxn {
             account_id: to.id,
             direction: if p.direction == "in" { "out" } else { "in" },
-            name: &p.name,
+            name: &name,
             note: "",
             amount: if same {
                 p.amount

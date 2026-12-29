@@ -1,6 +1,7 @@
 //! The tools that change something. Small changes that can be undone run at once; the others
 //! ask first, and ask again if what they showed changed meanwhile.
 
+use super::said::MONTHS;
 use super::*;
 use serde_json::Number;
 
@@ -29,7 +30,10 @@ async fn confirm(turn: &Turn, text: String, yes: &str) -> Result<(), ToolError> 
     };
     match turn.interactor.ask(Some(turn), ask).await {
         Answer::Yes => Ok(()),
-        _ => Err(error(format!("The user said no. {NOTHING}"))),
+        _ => {
+            turn.done(Done::Declined);
+            Err(error(format!("The user said no. {NOTHING}")))
+        }
     }
 }
 
@@ -54,9 +58,27 @@ fn stopped(turn: &Turn) -> Result<(), ToolError> {
     }
 }
 
+/// A summary of what was done, as the yes/no card names it: what will happen, if the user
+/// says yes. The card after the change keeps the summary.
+fn before_yes(summary: &str) -> String {
+    let words = [
+        // These two cards start with their own question.
+        ("Added: ", ""),
+        ("Added a transfer of ", ""),
+        ("Added ", "Add "),
+        ("Changed ", "Change "),
+        ("Removed ", "Remove "),
+    ];
+    let found = words
+        .iter()
+        .find_map(|(done, will)| Some(format!("{will}{}", summary.strip_prefix(done)?)));
+    found.unwrap_or_else(|| summary.to_string())
+}
+
 /// One change in Finance that can be undone. `ask`: the question, also after a web page.
 /// `summary`: what the change card and the model read. `saves`: the money that is saved, each
 /// number if there is one with its currency; another currency in the user's words asks too.
+/// `day`: of an added payment or transfer, which the answer names.
 #[allow(clippy::too_many_arguments)]
 async fn change(
     env: &Env<'_>,
@@ -65,6 +87,7 @@ async fn change(
     yes: &str,
     saves: &[(Option<Number>, String)],
     summary: String,
+    day: Option<String>,
     describe: impl Fn(&Connection, &str) -> Res<Asked>,
     act: impl Fn(&Connection, &str) -> Res<()>,
 ) -> ToolResult {
@@ -96,6 +119,7 @@ async fn change(
         };
         let data = json!({ "operationId": id, "text": summary });
         card(turn, BlockKind::Change, summary.clone(), data);
+        turn.done(Done::Saved(day));
         return Ok(format!("Done: {summary}. The user can undo it."));
     }
     Err(error(format!("The data keeps changing. {NOTHING}")))
@@ -329,6 +353,7 @@ async fn form<T>(
     loop {
         let filled = fill(turn, &heading, fields.clone(), doubt).await;
         let Some(filled) = filled else {
+            turn.done(Done::Declined);
             return Err(error(format!(
                 "The user skipped the form. {NOTHING} Don't ask again."
             )));
@@ -515,7 +540,8 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         Ok((args, summary, saves, into))
     })
     .await?;
-    let text = format!("Add this payment to {into}?\n{summary}");
+    let day = args["date"].as_str().map(str::to_string);
+    let text = format!("Add this payment to {into}?\n{}", before_yes(&summary));
     change(
         env,
         turn,
@@ -523,6 +549,7 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         "Add",
         &saves,
         summary,
+        day,
         |_, _| Ok(text.clone().into()),
         |c, ws| ledger::add(c, ws, &args).map(drop),
     )
@@ -658,7 +685,8 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
         },
     )
     .await?;
-    let text = format!("Add this transfer?\n{summary}");
+    let day = out["date"].as_str().map(str::to_string);
+    let text = format!("Add this transfer?\n{}", before_yes(&summary));
     change(
         env,
         turn,
@@ -666,6 +694,7 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
         "Add",
         &saves,
         summary,
+        day,
         |_, _| Ok(text.clone().into()),
         |c, ws| {
             let id = ledger::add(c, ws, &out)?["id"].clone();
@@ -964,6 +993,7 @@ pub(crate) async fn change_transactions(
         "Change",
         &saves,
         summary,
+        None,
         |c, ws| Ok(question(&title, &lines(c, ws, &ids)?.1)),
         |c, ws| {
             if !set.is_empty() {
@@ -1004,6 +1034,7 @@ pub(crate) async fn delete_transactions(
         "Delete",
         &[],
         summary,
+        None,
         |c, ws| Ok(question(&title, &lines(c, ws, &ids)?.1)),
         |c, ws| ledger::delete(c, ws, &json!({ "ids": ids })).map(drop),
     )
@@ -1104,7 +1135,7 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
             (args, format!("Budget for {category}: {shown} a month"))
         }
     };
-    let text = format!("{summary}?");
+    let text = format!("{}?", before_yes(&summary));
     change(
         env,
         turn,
@@ -1112,6 +1143,7 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
         if remove { "Remove" } else { "Save" },
         &saves,
         summary,
+        None,
         |_, _| Ok(text.clone().into()),
         |c, ws| match remove {
             true => delete_row(c, ws, "fin_budgets", "budget", &args).map(drop),
@@ -1306,8 +1338,8 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         out
     };
     let text = match into {
-        Some(account) => format!("{summary}, in {account}?"),
-        None => format!("{summary}?"),
+        Some(account) => format!("{}, in {account}?", before_yes(&summary)),
+        None => format!("{}?", before_yes(&summary)),
     };
     change(
         env,
@@ -1316,6 +1348,7 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         if remove { "Remove" } else { "Save" },
         &saves,
         summary,
+        None,
         |_, _| Ok(text.clone().into()),
         |c, ws| match remove {
             true => delete_row(c, ws, "fin_goals", "goal", &args).map(drop),
@@ -1356,7 +1389,7 @@ pub(crate) async fn add_category(env: &Env<'_>, turn: &Turn, a: AddCategory) -> 
         },
     )
     .await?;
-    let text = format!("{summary}?");
+    let text = format!("{}?", before_yes(&summary));
     change(
         env,
         turn,
@@ -1364,6 +1397,7 @@ pub(crate) async fn add_category(env: &Env<'_>, turn: &Turn, a: AddCategory) -> 
         "Add",
         &[],
         summary,
+        None,
         |_, _| Ok(text.clone().into()),
         |c, ws| save_category(c, ws, &args).map(drop),
     )
@@ -1403,6 +1437,7 @@ pub(crate) async fn add_rule(env: &Env<'_>, turn: &Turn, a: AddRule) -> ToolResu
         "Change",
         &[],
         summary.clone(),
+        None,
         |c, ws| {
             let ids = older_ids(c, ws)?;
             Ok(question(&format!("{summary}?"), &lines(c, ws, &ids)?.1))
@@ -1606,13 +1641,14 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
         "Save",
         &saves,
         summary.clone(),
+        None,
         |c, ws| {
             // The balance can have moved since it was shown.
             let now = match id {
                 Some(id) => balances(c, ws, &today())?.get(&id).copied(),
                 None => None,
             };
-            let text = format!("{summary}?{before}");
+            let text = format!("{}?{before}", before_yes(&summary));
             Ok(Asked {
                 state: format!("{text} {now:?}"),
                 text,
@@ -1714,6 +1750,7 @@ pub(crate) async fn import_statement_tool(
         if let Some(id) = operation {
             let data = json!({ "operationId": id, "text": summary });
             card(turn, BlockKind::Change, summary.clone(), data);
+            turn.done(Done::Saved(None));
         }
         return Ok(format!("{summary}. The file had {}.", payments_word(rows)));
     }
@@ -1752,6 +1789,7 @@ pub(crate) async fn answer_review(env: &Env<'_>, turn: &Turn, a: AnswerReview) -
         "Confirm",
         &[],
         summary,
+        None,
         |c, ws| Ok(format!("Mark as {what}?\n{}", pair(&open(c, ws)?)).into()),
         |c, ws| match a.same {
             true => matching::confirm(c, ws, &args).map(drop),
@@ -1789,7 +1827,154 @@ pub(crate) async fn undo_last(env: &Env<'_>, turn: &Turn) -> ToolResult {
         if out["blockedBy"].as_array().is_some_and(|a| !a.is_empty()) {
             return Err(error(format!("Later changes are in the way. {NOTHING}")));
         }
+        turn.done(Done::Saved(None));
         return Ok(format!("Undone: {what}."));
     }
     Err(error(format!("The data keeps changing. {NOTHING}")))
+}
+
+/// Whether a tool adds, changes, deletes or undoes something, so that zanto words the end of
+/// the answer. A statement's result needs the assistant's words.
+pub(crate) fn is_change(name: &str) -> bool {
+    matches!(
+        name,
+        "add_transaction"
+            | "add_transfer"
+            | "set_budget"
+            | "set_goal"
+            | "save_account"
+            | "add_category"
+            | "add_rule"
+            | "change_transactions"
+            | "delete_transactions"
+            | "undo_last"
+    )
+}
+
+/// The line that ends an answer after changes, from what was saved. No amounts: the change
+/// cards show them, and "Hide amounts" doesn't cover text. An import isn't named: its card
+/// shows it.
+pub(crate) fn closing_line(done: &[(String, Done)]) -> String {
+    let mut saved = Vec::new();
+    let mut declined = Vec::new();
+    let mut imported = false;
+    for (tool, done) in done {
+        match done {
+            Done::Saved(_) if tool == "import_statement" => imported = true,
+            Done::Declined if tool == "import_statement" => {}
+            Done::Saved(day) => saved.push((tool.as_str(), day.as_deref())),
+            Done::Declined => declined.push(tool.as_str()),
+        }
+    }
+    let mut out = saved_line(&saved);
+    if !declined.is_empty() {
+        let adds = |t: &&str| {
+            matches!(
+                *t,
+                "add_transaction" | "add_transfer" | "add_category" | "add_rule"
+            )
+        };
+        let what = if declined.iter().all(adds) {
+            "added"
+        } else {
+            "changed"
+        };
+        out = match (out.is_empty(), imported) {
+            (true, false) => format!("Nothing was {what}."),
+            (true, true) => format!("Nothing else was {what}."),
+            (false, _) => format!("{out} Nothing else was {what}."),
+        };
+    }
+    match out.is_empty() {
+        true => "Nothing was changed.".into(),
+        false => out,
+    }
+}
+
+/// Changes of one kind, for one sentence.
+struct Kind<'a> {
+    tool: &'a str,
+    count: usize,
+    days: Vec<&'a str>,
+}
+
+/// A sentence for each kind of change, in the order they happened, or nothing. Past four,
+/// the rest is counted.
+fn saved_line(saved: &[(&str, Option<&str>)]) -> String {
+    let mut kinds: Vec<Kind> = Vec::new();
+    // Nothing is put together across an undo: "2 payments" would hide that one was undone.
+    let mut from = 0;
+    for &(tool, day) in saved {
+        let undo = tool == "undo_last";
+        if undo {
+            from = kinds.len().saturating_sub(1);
+        }
+        let at = match kinds[from..].iter().position(|k| k.tool == tool) {
+            Some(at) => from + at,
+            None => {
+                kinds.push(Kind {
+                    tool,
+                    count: 0,
+                    days: Vec::new(),
+                });
+                kinds.len() - 1
+            }
+        };
+        kinds[at].count += 1;
+        kinds[at].days.extend(day);
+        if undo {
+            from = at;
+        }
+    }
+    let out: Vec<String> = kinds.into_iter().map(sentence).collect();
+    out.join(" ")
+}
+
+fn sentence(mut kind: Kind) -> String {
+    kind.days.sort_unstable();
+    kind.days.dedup();
+    let days: Vec<String> = kind.days.into_iter().map(written).collect();
+    let dated = match days.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    };
+    let count = kind.count;
+    let one = |one: &str, many: &str| match count {
+        1 => format!("the {one}"),
+        _ => format!("{count} {many}"),
+    };
+    match kind.tool {
+        "add_transaction" => format!("Added {}, dated {dated}.", one("payment", "payments")),
+        "add_transfer" => format!("Added {}, dated {dated}.", one("transfer", "transfers")),
+        "add_category" => format!("Added {}.", one("category", "categories")),
+        "add_rule" => format!("Added {}.", one("rule", "rules")),
+        "answer_review" => format!("Answered {}.", one("pair", "pairs")),
+        "set_budget" => "Changed your budgets.".into(),
+        "set_goal" => "Changed your goals.".into(),
+        "save_account" => "Changed your accounts.".into(),
+        "change_transactions" => "Changed your payments.".into(),
+        "delete_transactions" => "Deleted from your payments.".into(),
+        "undo_last" if count == 1 => "The last change was undone.".into(),
+        "undo_last" => format!("The last {count} changes were undone."),
+        _ => "Done.".into(),
+    }
+}
+
+/// "2026-12-30" as the window writes days: "30 Dec 2026".
+pub(crate) fn written(day: &str) -> String {
+    let mut parts = day.splitn(3, '-');
+    let year = parts.next().unwrap_or_default();
+    let month = parts.next().and_then(|m| m.parse::<usize>().ok());
+    let date = parts.next().and_then(|d| d.parse::<u8>().ok());
+    match (month.and_then(|m| MONTHS.get(m.wrapping_sub(1))), date) {
+        (Some(month), Some(date)) => {
+            format!(
+                "{date} {}{} {year}",
+                month[..1].to_uppercase(),
+                &month[1..3]
+            )
+        }
+        _ => day.to_string(),
+    }
 }

@@ -428,12 +428,15 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     let (total, sums, rows) = env.read(|c, ws| {
         let found = Found::new(c, ws, &filter_arg(&json!({ "filter": filter }))?)?;
         let all = transactions(c, ws, &json!({ "filter": filter, "offset": 0, "limit": 0 }))?;
-        let ids: Vec<i64> = found.read(
-            c,
-            "id",
-            &format!("ORDER BY {order} LIMIT 20 OFFSET {offset}"),
-            |r| r.get(0),
-        )?;
+        let ids: Vec<i64> = match largest {
+            true => largest_of_each(c, ws, &found, order, offset)?,
+            false => found.read(
+                c,
+                "id",
+                &format!("ORDER BY {order} LIMIT 20 OFFSET {offset}"),
+                |r| r.get(0),
+            )?,
+        };
         let mut rows = Found::by_ids(ws, &ids).to_json(c, 0, -1)?;
         rows.sort_by_key(|r| ids.iter().position(|id| r["id"] == json!(id)));
         Ok((
@@ -467,6 +470,16 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         ),
     };
     let mut out = format!("{} found. {asked}{note}", payments_word(total));
+    if sums.as_array().is_some_and(|s| s.len() > 1) {
+        if largest {
+            out += " Several currencies: the largest of each currency is listed, the main \
+                    currency first. Amounts of different currencies aren't compared.";
+        }
+        if !filter["min"].is_null() || !filter["max"].is_null() {
+            out += " Several currencies: `min` and `max` were compared with each payment's \
+                    amount in its own currency.";
+        }
+    }
     for s in sums.as_array().into_iter().flatten() {
         let cur = s["currency"].as_str().unwrap_or("");
         // Each transfer has two sides.
@@ -531,6 +544,43 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         *searched = Some((turn.turn_id.clone(), total, link));
     }
     Ok(format!("{}\n{}", outside(out), doubts(&quality)))
+}
+
+/// The ids of a list of the largest payments. An amount is only compared with others of its
+/// currency: the 20 are shared between the currencies, what one of them doesn't need goes to
+/// the others, and they are listed by currency, the main one first. `offset` goes on in the
+/// same order.
+fn largest_of_each(
+    c: &Connection,
+    ws: &str,
+    found: &Found,
+    order: &str,
+    offset: i64,
+) -> Res<Vec<i64>> {
+    let all: Vec<(i64, String)> =
+        found.read(c, "id, currency", &format!("ORDER BY {order}"), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    let mut by_currency = Vec::new();
+    for currency in currencies(c, ws)? {
+        let of_it = all.iter().filter(|p| p.1 == currency).map(|p| p.0);
+        let of_it: Vec<i64> = of_it.collect();
+        if !of_it.is_empty() {
+            by_currency.push(of_it);
+        }
+    }
+    let share = (20 / by_currency.len().max(1)).max(1);
+    // Turn by turn, a share of each currency.
+    let mut turns: Vec<(usize, usize, usize, i64)> = Vec::new();
+    for (at, ids) in by_currency.iter().enumerate() {
+        let ranked = ids.iter().enumerate();
+        turns.extend(ranked.map(|(rank, id)| (rank / share, at, rank, *id)));
+    }
+    turns.sort_unstable();
+    let offset = usize::try_from(offset).unwrap_or(0);
+    let mut shown: Vec<_> = turns.into_iter().skip(offset).take(20).collect();
+    shown.sort_unstable_by_key(|t| (t.1, t.2));
+    Ok(shown.into_iter().map(|t| t.3).collect())
 }
 
 fn payments_word(n: i64) -> String {

@@ -36,5 +36,15 @@ export const config = {
   // window and only the server plugin; choosing the window switches that look-up off.
   async before() {
     await browser.switchToWindow(await browser.getWindowHandle());
+    // A window that is covered or minimized draws no frames: a sheet would never finish
+    // closing, and the test would fail because somebody used the Mac meanwhile.
+    await $("main").waitForExist();
+    await browser.execute(() => {
+      window.requestAnimationFrame = (draw) => setTimeout(() => draw(performance.now()), 16);
+      window.cancelAnimationFrame = (id) => clearTimeout(id);
+      const still = document.createElement("style");
+      still.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+      document.head.append(still);
+    });
   },
 };

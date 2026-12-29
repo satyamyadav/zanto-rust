@@ -26,8 +26,13 @@ export function query(sql) {
 /** What counts as saved (deleted payments don't), oldest first. Amounts in cents. */
 export const payments = () =>
   query(`SELECT t.merchant AS name, a.name AS account, a.currency, t.direction, t.amount_minor AS minor,
+           t.transaction_date AS date,
            t.transfer_id IS NOT NULL AS transfer
          FROM fin_ledger t JOIN fin_accounts a ON a.id = t.account_id ORDER BY t.id`);
+
+const now = new Date();
+/** The day here, as zanto saves it. */
+export const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
 export const main = () => $("main");
 export const button = (name, scope = browser) => scope.$(`button=${name}`);
@@ -64,6 +69,8 @@ export async function say(text) {
 export const idle = () => stop().waitForExist({ reverse: true });
 /** The text as laid out, with its line breaks. */
 export const lines = async (element) => (await element.getText()).split("\n");
+/** What a change card says. */
+export const said = async (words) => (await changes(words))[0].$("span").getText();
 /** The change cards (a line with Undo) that have `words`. */
 export const changes = (words) => $$(`//div[span[contains(., "${words}")]][button[normalize-space()="Undo"] or span[.="Undone"]]`);
 

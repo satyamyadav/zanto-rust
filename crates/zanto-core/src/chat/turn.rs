@@ -4,7 +4,7 @@ use super::fallback::extract_raw_tool_calls;
 use super::history::{self, estimate, estimate_json};
 use super::tools::{STOPPED, run_calls};
 use super::types::{
-    Attachment, ChatError, ChatFlags, ErrorCode, MessageMeta, MsgState, NextStep, Notice,
+    Attachment, ChatError, ChatFlags, Done, ErrorCode, MessageMeta, MsgState, NextStep, Notice,
     NoticeKind, ToolUse, Turn, TurnEnd, TurnEvent, TurnResult, Usage, UserInput,
 };
 use super::{BlockOrigin, prompt};
@@ -106,6 +106,8 @@ const PICTURE_QUESTIONS: usize = 4;
 const SUMMARY_FAILED: &str =
     "Older messages could not be summarized. The assistant no longer sees them.";
 const NOT_ALLOWED: &str = "the user didn't allow it";
+const SUGGEST: &str = "suggest_next";
+const CUT_OFF: &str = "The assistant stopped there. If you asked for more, ask again.";
 const ENOUGH: &str = " (Three searches found nothing. Answer now with what you have.)";
 const CONTINUE: &str = "The assistant has been working for a while. Continue?";
 
@@ -181,6 +183,10 @@ struct Run<'a> {
     usage: Usage,
     /// Tools of this answer, and whether they worked.
     used: Vec<(String, bool)>,
+    /// What this answer saved, and what the user declined.
+    done: Vec<(String, Done)>,
+    /// The next words of the model are not shown: zanto's line takes their place.
+    quiet: bool,
     /// The chat had seen finance data before this question, so its history holds some.
     old_finance: bool,
     declined: bool,
@@ -211,6 +217,8 @@ impl<'a> Run<'a> {
             text: String::new(),
             usage: Usage::default(),
             used: Vec::new(),
+            done: Vec::new(),
+            quiet: false,
             old_finance: false,
             declined: false,
             remarks: Vec::new(),
@@ -394,6 +402,9 @@ impl<'a> Run<'a> {
         let mut last_call = None;
         let mut without_tools = false;
         let mut notices = Vec::new();
+        // The last calls were all changes, all went well, and the model's words aren't
+        // needed: it may do more, but zanto words the end.
+        let mut closing = false;
         for text in remarks {
             self.notice(&mut notices, NoticeKind::Remark, Some(text));
         }
@@ -402,6 +413,10 @@ impl<'a> Run<'a> {
                 return self.stopped(notices);
             }
             if !self.consented().await && self.old_finance {
+                // What was saved stays saved: that is no failure of the answer.
+                if closing {
+                    return self.close_cut_off(String::new(), notices);
+                }
                 // Not a matter of a yes: that would be for the new address.
                 let error = match self.model.moved() {
                     true => self.error(ErrorCode::Other, "The address was changed. Try again."),
@@ -417,26 +432,26 @@ impl<'a> Run<'a> {
             let request = match self.request(&system, without_tools, &mut notices).await? {
                 Ok(request) => request,
                 Err(None) => return self.stopped(notices),
+                Err(Some(_)) if closing => return self.close_cut_off(String::new(), notices),
                 Err(Some(error)) => {
                     return self.failed(error, String::new(), String::new(), notices);
                 }
             };
             let offered: Vec<String> = request.tools.iter().map(|t| t.name.to_string()).collect();
+            self.quiet = closing;
             let said = self.ask(request, &mut notices).await;
-            if !said.text.trim().is_empty() {
+            if !said.text.trim().is_empty() && !closing {
                 self.text = said.text.clone();
             }
+            // Whether the window has words of this request, zanto's line before them.
+            let streamed = !closing && !said.text.is_empty();
             match said.broken {
+                Some(Some(_)) if closing => return self.close_cut_off(said.thinking, notices),
                 Some(Some(error)) => return self.failed(error, said.text, said.thinking, notices),
                 Some(None) => {
-                    let meta = MessageMeta {
-                        state: MsgState::Stopped,
-                        thinking: said.thinking,
-                        notices,
-                        ..self.meta()
-                    };
-                    self.save(ChatMessage::assistant(said.text), &meta)?;
-                    return Ok(true);
+                    // Words that were held back stay unseen.
+                    let words = if closing { String::new() } else { said.text };
+                    return self.stopped_after(words, streamed, said.thinking, notices);
                 }
                 None => {}
             }
@@ -447,6 +462,7 @@ impl<'a> Run<'a> {
             };
             let mut calls = said.calls;
             let mut text = said.text;
+            let had_words = !text.trim().is_empty();
             // A local model may write its call as text.
             if calls.is_empty() && local {
                 calls = extract_raw_tool_calls(&text, &offered);
@@ -455,7 +471,28 @@ impl<'a> Run<'a> {
                     self.text.clear();
                 }
             }
+            // With more than the end of the answer in them, held back words are as any
+            // others.
+            if closing {
+                if without_tools || calls.iter().all(|c| self.tools.shows_only(&c.fn_name)) {
+                    if calls.is_empty() || without_tools {
+                        let cut = (without_tools && self.saved()).then_some(CUT_OFF);
+                        return self.close(meta, Vec::new(), cut);
+                    }
+                    text.clear();
+                } else if !text.is_empty() && !calls.iter().any(|c| self.is_change(&c.fn_name)) {
+                    self.text = text.clone();
+                    self.turn.send(TurnEvent::Text { text: text.clone() });
+                }
+            }
             if calls.is_empty() || without_tools {
+                // The tool rounds ran out: the user may have asked for more.
+                let cut = (without_tools && self.saved()).then_some(CUT_OFF);
+                // The window has the line without that sentence.
+                if cut.is_some() && streamed {
+                    self.turn.send(TurnEvent::TextDropped);
+                }
+                let text = self.behind_line(text, streamed && cut.is_none(), cut);
                 self.finish(&text, &mut meta);
                 self.save(ChatMessage::assistant(text), &meta)?;
                 return Ok(false);
@@ -466,10 +503,44 @@ impl<'a> Run<'a> {
                 same = if now == last_call { same + 1 } else { 1 };
                 last_call = now;
             }
+            // Words said before a change has happened must not stay as a claim of it.
+            let changing = calls.iter().any(|c| self.is_change(&c.fn_name));
+            let only_suggest = calls.iter().all(|c| c.fn_name == SUGGEST);
+            // zanto's line stands before the model's last words: these, if the model only
+            // suggests what to do next.
+            let line = self.line().is_some();
+            let last_words = line && only_suggest && !text.trim().is_empty();
+            if changing {
+                text.clear();
+                if streamed {
+                    self.text.clear();
+                    self.turn.send(TurnEvent::TextDropped);
+                }
+            } else if last_words {
+                text = self.behind_line(text, true, None);
+            } else if line && streamed {
+                // Not the last words after all: the line waits.
+                self.turn.send(TurnEvent::TextDropped);
+                if !text.is_empty() {
+                    self.turn.send(TurnEvent::Text { text: text.clone() });
+                }
+            }
             // Saved before the tools run, so that nothing they change is without a trace.
             let message = with_calls(text, calls.clone());
             let at = self.save(message, &meta)?;
-            run_calls(self.turn, self.store, self.tools, &calls, &mut meta).await?;
+            let done = run_calls(self.turn, self.store, self.tools, &calls, &mut meta).await?;
+            let declined = done
+                .iter()
+                .any(|(name, d)| *d == Done::Declined && self.is_change(name));
+            let changes_and_shows = calls
+                .iter()
+                .all(|c| self.is_change(&c.fn_name) || self.tools.shows_only(&c.fn_name));
+            let all_ok = meta
+                .tools
+                .iter()
+                .all(|t| t.ok || self.tools.shows_only(&t.name));
+            let was_closing = closing;
+            self.done.extend(done);
             if !self.consented().await {
                 for tool in &mut meta.tools {
                     (tool.ok, tool.text) = (false, NOT_ALLOWED.into());
@@ -489,15 +560,26 @@ impl<'a> Run<'a> {
                     };
                 }
             }
+            closing =
+                !self.words_needed() && changes_and_shows && all_ok && (changing || was_closing);
             let stopped = self.turn.cancel.stopped();
             if stopped {
                 meta.state = MsgState::Stopped;
             }
-            // `suggest_next` ends the answer, unless nothing was said yet.
+            // `suggest_next` ends the answer, unless nothing was said yet. Words with a
+            // change count too, though they aren't shown: zanto words the end.
+            let suggested = !stopped && meta.tools.iter().any(|t| t.name == SUGGEST && t.ok);
             let ends = !stopped
-                && !self.text.is_empty()
-                && meta.tools.iter().any(|t| t.name == "suggest_next" && t.ok);
-            if ends {
+                && (last_words || (suggested && !changing && !closing && !self.text.is_empty()));
+            // Skip or No ends the answer, unless the model has something read to tell.
+            let close = !stopped
+                && !last_words
+                && ((declined && !self.has_to_tell())
+                    || (ends && self.line().is_some())
+                    || (suggested
+                        && closing
+                        && (was_closing || had_words || !self.text.is_empty())));
+            if ends && !close {
                 let answer = self.text.clone();
                 self.finish(&answer, &mut meta);
             }
@@ -519,7 +601,14 @@ impl<'a> Run<'a> {
                 self.save(ChatMessage::from(answer), &MessageMeta::default())?;
             }
             if stopped {
+                // What was saved stays saved: the user only stopped the rest.
+                if self.saved() && !last_words {
+                    return self.stopped(Vec::new());
+                }
                 return Ok(true);
+            }
+            if close {
+                return self.close(self.meta(), meta.tools, None);
             }
             if ends {
                 return Ok(false);
@@ -532,12 +621,16 @@ impl<'a> Run<'a> {
                 };
                 match self.question(ask).await {
                     Some(Answer::Yes) => (rounds, same) = (0, 0),
+                    Some(_) if closing || self.line().is_some() => {
+                        return self.close(self.meta(), Vec::new(), None);
+                    }
                     Some(_) => {
                         let mut meta = self.meta();
                         self.finish("", &mut meta);
                         self.save(ChatMessage::assistant(""), &meta)?;
                         return Ok(false);
                     }
+                    None if self.saved() => return self.stopped(Vec::new()),
                     None => return Ok(true),
                 }
             }
@@ -556,12 +649,25 @@ impl<'a> Run<'a> {
     }
 
     fn stopped(&mut self, notices: Vec<Notice>) -> Result<bool, ChatError> {
+        self.stopped_after(String::new(), false, String::new(), notices)
+    }
+
+    /// Stopped, with what was said until then.
+    fn stopped_after(
+        &mut self,
+        words: String,
+        streamed: bool,
+        thinking: String,
+        notices: Vec<Notice>,
+    ) -> Result<bool, ChatError> {
         let meta = MessageMeta {
             state: MsgState::Stopped,
+            thinking,
             notices,
             ..self.meta()
         };
-        self.save(ChatMessage::assistant(""), &meta)?;
+        let text = self.behind_line(words, streamed, None);
+        self.save(ChatMessage::assistant(text), &meta)?;
         Ok(true)
     }
 
@@ -579,8 +685,111 @@ impl<'a> Run<'a> {
             notices,
             ..self.meta()
         };
+        let streamed = !text.is_empty();
+        let text = self.behind_line(text, streamed, None);
         self.save(ChatMessage::assistant(text), &meta)?;
         Err(error)
+    }
+
+    fn is_change(&self, name: &str) -> bool {
+        self.tools.more().iter().any(|s| s.is_change(name))
+    }
+
+    fn saved(&self) -> bool {
+        self.done
+            .iter()
+            .any(|(name, d)| *d != Done::Declined && self.is_change(name))
+    }
+
+    /// Whether this answer has something that only the model can tell: a reading tool of
+    /// the app has worked, or one that needs its words was called.
+    fn has_to_tell(&self) -> bool {
+        let needs = |name: &str| self.tools.more().iter().any(|s| s.needs_words(name));
+        self.used
+            .iter()
+            .any(|(name, ok)| (*ok && self.tools.reads_app(name)) || needs(name))
+    }
+
+    /// Whether the model has more to tell than what zanto's line says: see `has_to_tell`,
+    /// or something failed after a change. A tool that only shows or asks doesn't count.
+    fn words_needed(&self) -> bool {
+        let changed = self
+            .used
+            .iter()
+            .position(|(name, ok)| *ok && self.is_change(name));
+        let failed = |(name, ok): &(String, bool)| !ok && !self.tools.shows_only(name);
+        self.has_to_tell() || changed.is_some_and(|at| self.used[at..].iter().any(failed))
+    }
+
+    /// The source whose change it was words the line.
+    fn closing_line(&self) -> String {
+        let source = self
+            .tools
+            .more()
+            .iter()
+            .find(|s| self.used.iter().any(|(name, _)| s.is_change(name)));
+        source.map_or_else(String::new, |s| s.closing_line(&self.done))
+    }
+
+    /// That line, once this answer has saved or the user has declined something.
+    fn line(&self) -> Option<String> {
+        let any = self.done.iter().any(|(name, _)| self.is_change(name));
+        any.then(|| self.closing_line())
+    }
+
+    /// The last message of an answer: zanto's line, if there is one, before the model's
+    /// `words`. `streamed`: the window has had words, and so the line before them.
+    /// `after`: what stands behind the line.
+    fn behind_line(&mut self, words: String, streamed: bool, after: Option<&str>) -> String {
+        let Some(mut line) = self.line() else {
+            return words;
+        };
+        if let Some(after) = after {
+            line = format!("{line} {after}");
+        }
+        self.text = match words.trim().is_empty() {
+            true => line.clone(),
+            false => format!("{line}\n\n{words}"),
+        };
+        if !streamed {
+            let text = match after {
+                Some(_) => self.text.clone(),
+                None => line,
+            };
+            self.turn.send(TurnEvent::Text { text });
+        }
+        self.text.clone()
+    }
+
+    /// End the answer with zanto's line in place of the model's words. `calls`: of the last
+    /// round, for what the assistant suggests next. `after`: what stands behind the line.
+    fn close(
+        &mut self,
+        mut meta: MessageMeta,
+        calls: Vec<ToolUse>,
+        after: Option<&str>,
+    ) -> Result<bool, ChatError> {
+        let mut line = self.closing_line();
+        if let Some(after) = after {
+            line = format!("{line} {after}");
+        }
+        self.turn.send(TurnEvent::Text { text: line.clone() });
+        self.text = line.clone();
+        meta.tools = calls;
+        self.finish("", &mut meta);
+        meta.tools.clear();
+        self.save(ChatMessage::assistant(line), &meta)?;
+        Ok(false)
+    }
+
+    /// The model can't go on after a save: the line, and that there may be more to do.
+    fn close_cut_off(&mut self, thinking: String, notices: Vec<Notice>) -> Result<bool, ChatError> {
+        let meta = MessageMeta {
+            thinking,
+            notices,
+            ..self.meta()
+        };
+        self.close(meta, Vec::new(), Some(CUT_OFF))
     }
 
     fn notice(&self, notices: &mut Vec<Notice>, kind: NoticeKind, text: Option<String>) {
@@ -738,7 +947,12 @@ impl<'a> Run<'a> {
                 {
                     again.next().copied()
                 }
-                None if !shown && said.0.calls.is_empty() => {
+                // No words are fine where zanto has a line to show.
+                None if !shown
+                    && said.0.calls.is_empty()
+                    && !self.quiet
+                    && self.line().is_none() =>
+                {
                     if was_empty {
                         said.0.broken = Some(Some(self.error(ErrorCode::Empty, "")));
                         None
@@ -830,8 +1044,18 @@ impl<'a> Run<'a> {
             deadline = Instant::now() + limits.silence;
             match event {
                 ModelEvent::Text(text) => {
+                    if !self.quiet
+                        && said.text.is_empty()
+                        && !text.is_empty()
+                        && let Some(line) = self.line()
+                    {
+                        let text = format!("{line}\n\n");
+                        self.turn.send(TurnEvent::Text { text });
+                    }
                     said.text.push_str(&text);
-                    self.turn.send(TurnEvent::Text { text });
+                    if !self.quiet {
+                        self.turn.send(TurnEvent::Text { text });
+                    }
                 }
                 ModelEvent::Thinking(text) => {
                     said.thinking.push_str(&text);
@@ -863,6 +1087,11 @@ impl<'a> Run<'a> {
 
     /// Remarks and next steps below a finished answer.
     fn finish(&self, answer: &str, meta: &mut MessageMeta) {
+        // zanto's line says what was changed: no remark on the words may say otherwise.
+        let answer = match self.line() {
+            Some(_) => "",
+            None => answer,
+        };
         for source in self.tools.more() {
             if let Some(text) = source.remark(self.turn, answer, &self.used) {
                 self.notice(&mut meta.notices, NoticeKind::Remark, Some(text));

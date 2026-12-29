@@ -559,7 +559,7 @@ fn weekday_word(word: &str, before: &str) -> Option<i64> {
     Some(at as i64)
 }
 
-const MONTHS: [&str; 12] = [
+pub(super) const MONTHS: [&str; 12] = [
     "january",
     "february",
     "march",

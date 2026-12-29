@@ -10,6 +10,16 @@ use tokio::sync::watch;
 
 // ── A running answer ─────────────────────────────────────────────────────────
 
+/// What a call that changes data did. The tool says it, and zanto words the end of the
+/// answer from it, never from the model's arguments.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Done {
+    /// With the day of what was saved, if the answer names it.
+    Saved(Option<String>),
+    /// The user skipped the form or said no.
+    Declined,
+}
+
 /// One answer of the assistant, from the question to the end.
 pub struct Turn {
     pub chat_id: String,
@@ -32,6 +42,8 @@ pub struct Turn {
     answered_now: Mutex<Vec<String>>,
     /// Of those, what isn't saved yet.
     unsaved: Mutex<Vec<String>>,
+    /// Said by the tool that is running, not taken yet.
+    done: Mutex<Vec<Done>>,
 }
 
 impl Turn {
@@ -55,6 +67,7 @@ impl Turn {
             answered: Mutex::default(),
             answered_now: Mutex::default(),
             unsaved: Mutex::default(),
+            done: Mutex::default(),
         }
     }
 
@@ -123,6 +136,15 @@ impl Turn {
     pub fn show(&self, block: Block) {
         self.shown.lock().unwrap().push(block.clone());
         self.send(TurnEvent::Block { block });
+    }
+
+    /// For tools that change data: what they did.
+    pub fn done(&self, done: Done) {
+        self.done.lock().unwrap().push(done);
+    }
+
+    pub(crate) fn take_done(&self) -> Vec<Done> {
+        std::mem::take(&mut self.done.lock().unwrap())
     }
 
     pub(crate) fn take_shown(&self) -> Vec<Block> {
@@ -275,6 +297,9 @@ pub enum TurnEvent {
     Started,
     #[serde(rename = "turn_text")]
     Text { text: String },
+    /// Take back the text since the last step: it claimed a change before it happened.
+    #[serde(rename = "turn_text_dropped")]
+    TextDropped,
     #[serde(rename = "turn_thinking")]
     Thinking { text: String },
     #[serde(rename = "turn_tool")]
