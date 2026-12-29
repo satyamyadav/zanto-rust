@@ -254,3 +254,11 @@ test("content that grows as a scroll event arrives doesn't stop the following", 
   await expect.poll(gap).toBeLessThan(40);
   await expect(button(page, "Jump to latest")).toBeHidden();
 });
+
+test("a new chat keeps the ask box at the bottom, with the suggestions above it", async ({ page }) => {
+  await open(page);
+  const box = (await chatColumn(page).getByRole("textbox").boundingBox())!;
+  const step = (await button(page, "What can you do?").boundingBox())!;
+  expect(step.y + step.height).toBeLessThan(box.y);
+  expect(page.viewportSize()!.height - box.y).toBeLessThan(200);
+});

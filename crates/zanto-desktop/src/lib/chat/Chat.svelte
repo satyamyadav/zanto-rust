@@ -226,13 +226,6 @@
     <div class="flex flex-col gap-3 pt-[6vh]">
       {#if assistant.on}
         <h2 class="text-center text-xl font-semibold">What would you like to know?</h2>
-        <AskBox bind:this={askBox} chatId={null} chat={null} onsend={send} />
-        <div class="flex flex-wrap justify-center gap-2">
-          {#if overview.data && !overview.data.accounts.length}
-            <Button variant="outline" onclick={() => nav.go({ kind: "first_start" })}>Set up my finances</Button>
-          {/if}
-          {#each suggestions as text}<Button variant="outline" onclick={() => send(text)}>{text}</Button>{/each}
-        </div>
       {:else}
         {@render turnOn()}
       {/if}
@@ -268,13 +261,14 @@
   {/if}
 </div>
 
-{#if page.chatId !== null}
+<!-- The ask box is at the bottom, in a new chat too. -->
+{#if page.chatId !== null || assistant.on}
   <PageBar label="Your message">
     <div class="flex w-full flex-col items-center gap-2">
       {#if inline && !cardSeen}
         <p class="flex items-center gap-2">zanto has a question. <Button variant="outline" size="sm" onclick={() => card?.scrollIntoView({ block: "center" })}>Show</Button></p>
       {/if}
-      {#if !atEnd}
+      {#if page.chatId !== null && !atEnd}
         <Button variant="outline" size="sm" onclick={() => { atEnd = true; toEnd(); }}><ArrowDown /> Jump to latest</Button>
       {/if}
       {#if !assistant.on}
@@ -286,7 +280,15 @@
             {#key boxed.id}<Question ask={boxed} />{/key}
           </div>
         {/if}
-        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} {chat} onsend={send} />{/key}
+        {#if page.chatId === null}
+          <div class="flex flex-wrap justify-center gap-2">
+            {#if overview.data && !overview.data.accounts.length}
+              <Button variant="outline" onclick={() => nav.go({ kind: "first_start" })}>Set up my finances</Button>
+            {/if}
+            {#each suggestions as text}<Button variant="outline" onclick={() => send(text)}>{text}</Button>{/each}
+          </div>
+        {/if}
+        {#key page.chatId}<AskBox bind:this={askBox} chatId={page.chatId} chat={page.chatId === null ? null : chat} onsend={send} />{/key}
       {/if}
     </div>
   </PageBar>
