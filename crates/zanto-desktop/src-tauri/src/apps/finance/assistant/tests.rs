@@ -194,7 +194,7 @@ async fn wrong_names_and_ids_change_nothing() {
     let text = t
         .err("set_budget", json!({ "category": "Foood", "limit": 5 }))
         .await;
-    assert!(text.contains("Groceries"), "{text}");
+    assert!(text.contains("skipped"), "{text}");
     assert_eq!(t.count(), 3);
     let some = json!({ "ids": [t.id("Metro Card"), 999], "set": { "note": "x" } });
     let text = t.err("change_transactions", some).await;
@@ -1049,4 +1049,19 @@ async fn a_change_during_the_form_is_kept() {
         .await
         .unwrap_err();
     assert!(error.text.contains("meanwhile"), "{}", error.text);
+}
+
+#[tokio::test]
+async fn a_category_that_does_not_exist_is_chosen_from_the_list() {
+    let t = setup();
+    let answer = json!({ "name": "coffee", "amount": "4.50", "direction": "Expense",
+        "date": "2026-12-28", "account": "Everyday", "category": "Eating out" });
+    let args = json!({ "name": "coffee", "amount": 4.5, "direction": "out", "account": "Everyday",
+        "category": "Food" });
+    let (done, asked) = t
+        .run_as("add_transaction", args, vec![Answer::Form(answer)], false)
+        .await;
+    assert!(done.unwrap().starts_with("Done:"));
+    let category = fields(&asked).into_iter().find(|f| f.0 == "category");
+    assert_eq!(category, Some(("category".to_string(), None)));
 }

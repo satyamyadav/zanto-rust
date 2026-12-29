@@ -122,6 +122,14 @@ impl Given {
         self.keep(value, |s, v| s.text(v))
     }
 
+    /// A category by its own name. One that doesn't exist is chosen in the form.
+    fn category(&mut self, env: &Env, value: Option<String>) -> Option<String> {
+        let named = self.text(value)?;
+        let found = category_named(env, &named).ok();
+        self.doubt |= found.is_none();
+        found
+    }
+
     fn amount(&mut self, value: Option<Number>, currency: &str) -> Option<String> {
         let kept = self.keep(value, |s, v| s.amount(v, currency));
         kept.map(|n| typed_as(&n))
@@ -328,8 +336,7 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         None => main_of(env)?,
     };
     let asked_category = a.category.is_some();
-    let category = g.text(a.category);
-    let category = category.map(|c| category_named(env, &c)).transpose()?;
+    let category = g.category(env, a.category);
     let name = g.text(a.name);
     let amount = g.amount(a.amount, &currency);
     let direction = g.keep(a.direction, |s, d| s.direction(*d == Direction::In));
@@ -648,7 +655,11 @@ pub(crate) async fn change_transactions(
         });
         let kept = match kept {
             Some(_) if none => Some("None".to_string()),
-            Some(c) => Some(category_named(env, &c)?),
+            Some(c) => {
+                let found = category_named(env, &c).ok();
+                g.doubt |= found.is_none();
+                found
+            }
             None => None,
         };
         let mut options = category_names(env, None)?;
@@ -806,8 +817,12 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
     let mut g = Given::of(turn);
     let (category, currency, limit) = if remove {
         // It asks before it removes, and names what it removes.
-        let category = match &a.category {
-            Some(c) => category_named(env, c)?,
+        let known = a
+            .category
+            .as_deref()
+            .and_then(|c| category_named(env, c).ok());
+        let category = match known {
+            Some(c) => c,
             None => {
                 let options = category_names(env, Some("expense"))?;
                 let fields = vec![choice("category", "Category", options, None)];
@@ -824,8 +839,7 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
         };
         (category, currency, None)
     } else {
-        let category = g.text(a.category);
-        let category = category.map(|c| category_named(env, &c)).transpose()?;
+        let category = g.category(env, a.category);
         let currency = match &a.currency {
             Some(given) => {
                 let code = currency_code(given);
@@ -1103,8 +1117,7 @@ pub(crate) async fn add_category(env: &Env<'_>, turn: &Turn, a: AddCategory) -> 
 pub(crate) async fn add_rule(env: &Env<'_>, turn: &Turn, a: AddRule) -> ToolResult {
     let mut g = Given::of(turn);
     let contains = g.text(a.contains);
-    let category = g.text(a.category);
-    let category = category.map(|c| category_named(env, &c)).transpose()?;
+    let category = g.category(env, a.category);
     let options = category_names(env, None)?;
     let fields = vec![
         field("contains", "Text in the name", FieldKind::Text, contains),
