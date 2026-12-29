@@ -25,8 +25,9 @@ src/
 
 ## Deploy
 
-`.github/workflows/site.yml` (at the repo root) builds and publishes on push to
-`main` when anything under `site/**` changes.
+`.github/workflows/site.yml` (at the repo root) builds and publishes only when run
+by hand (Actions → **site** → **Run workflow**). A push publishes nothing until
+beta.4 is out: the site would describe an app that can't be downloaded yet.
 **One-time setup:** repo Settings → Pages → Source → **GitHub Actions**.
 
 The site is configured for a project page at `https://<user>.github.io/zanto-rust`

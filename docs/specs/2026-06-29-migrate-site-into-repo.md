@@ -3,6 +3,10 @@
 Date: 2026-06-29
 Status: proposed
 
+> Changed 2026-12-30: a push to `main` no longer publishes the site. Until beta.4
+> it is published only by hand (`workflow_dispatch`), so what this spec says
+> about publishing on push does not apply now.
+
 ## Goal
 
 Bring the entire Astro marketing site (currently the standalone `zanto-app`

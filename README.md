@@ -30,7 +30,7 @@ Off until you turn it on. Then you can ask about your money on every finance pag
 ## Install
 
 Download the newest version from [Releases](https://github.com/satyamyadav/zanto-rust/releases) and open the `.dmg`.
-The app isn't notarized yet: the first time, right-click it, then **Open**.
+The app isn't notarized yet, so the first launch is blocked. Click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
 ## Build from source
 
