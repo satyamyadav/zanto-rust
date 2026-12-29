@@ -69,3 +69,14 @@ crates/
 | `docs/test/` | How to test, manual checklist |
 | `docs/archive/` | Finished specs, history only |
 | `testdata/` | Invented statements with the expected result |
+
+<!-- dev-team:start -->
+## Development team
+
+This project is developed by a team: a leader who plans, delegates and approves, a planner, a developer and a tester. Start or resume it with `claude --agent team:leader`.
+
+- **State:** jobs, briefs, reports, decisions and next steps are in the team's journal, outside the repository. The leader reads it first in every session (`dev-team history`) and records decisions in it (`dev-team note`).
+- **Roles:** only the leader hands out work. The developer changes code, the planner writes Markdown only, and the tester changes nothing.
+- **Approval:** a change is approved only after the tester passed exactly the files as they are. Editing files during a test voids it.
+- The rest of this file applies to every member and comes before the team's own instructions.
+<!-- dev-team:end -->
