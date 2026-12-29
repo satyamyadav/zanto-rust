@@ -28,6 +28,8 @@ pub struct Turn {
     said: Mutex<Vec<(String, String)>>,
     /// What the user answered in forms, of the whole chat.
     answered: Mutex<Vec<String>>,
+    /// Of those, the ones of this answer's forms.
+    answered_now: Mutex<Vec<String>>,
     /// Of those, what isn't saved yet.
     unsaved: Mutex<Vec<String>>,
 }
@@ -51,6 +53,7 @@ impl Turn {
             seen: Mutex::default(),
             said: Mutex::default(),
             answered: Mutex::default(),
+            answered_now: Mutex::default(),
             unsaved: Mutex::default(),
         }
     }
@@ -87,6 +90,7 @@ impl Turn {
         });
         let texts: Vec<String> = texts.collect();
         self.unsaved.lock().unwrap().extend(texts.clone());
+        self.answered_now.lock().unwrap().extend(texts.clone());
         self.answered.lock().unwrap().extend(texts);
     }
 
@@ -104,6 +108,11 @@ impl Turn {
     pub fn words(&self) -> (Vec<(String, String)>, Vec<String>) {
         let said = self.said.lock().unwrap().clone();
         (said, self.answered.lock().unwrap().clone())
+    }
+
+    /// The answers in the forms of this answer only.
+    pub fn answered_now(&self) -> Vec<String> {
+        self.answered_now.lock().unwrap().clone()
     }
 
     pub fn send(&self, event: TurnEvent) {

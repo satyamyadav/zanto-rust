@@ -137,3 +137,14 @@ test("a question caused by a screen shows on any page", async ({ page }) => {
   await expect(question).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).said)).toBe("yes");
 });
+
+test("the line about the currency stands on its own line", async ({ page }) => {
+  await open(page);
+  await run(page, `
+    import { emit } from "/src/lib/mock/event.ts";
+    emit("ask", { id: "q1", chatId: null, turnId: null, waiting: 0, kind: "confirm", text: "Add this payment to Travel?\\nAdded: tea, out 4.60 EUR\\nYou wrote dollars.", yes: "Add", no: "Cancel" });
+    window.app = { ...window.app };`);
+  const text = page.getByRole("form", { name: "Question from the assistant" }).locator("p").first();
+  await expect(text).toBeVisible();
+  expect((await text.innerText()).split("\n")).toEqual(["Add this payment to Travel?", "Added: tea, out 4.60 EUR", "You wrote dollars."]);
+});

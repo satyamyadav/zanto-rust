@@ -1,5 +1,6 @@
 //! Whether the user gave a value, and which day their words mean. A value of the model counts
 //! only if it is in what the user typed, in a form they sent, or on the page they are on.
+//! An amount: only in the current question or a form of this answer.
 //! English words only for days and directions: in other languages the form asks.
 
 use super::*;
@@ -12,6 +13,8 @@ pub(crate) struct Said {
     now: (String, String),
     /// The current question, the earlier ones and the answers in forms, each with its day.
     said: Vec<(String, String)>,
+    /// Where an amount can come from: the current question and the forms of this answer.
+    amounts: Vec<String>,
     /// The page they are on. It gives names; an amount, a day or a direction has to be said.
     page: Vec<String>,
 }
@@ -40,6 +43,33 @@ const OWED: &[&str] = &[
     "negative",
 ];
 
+/// Codes, words and sign. Dollars share theirs.
+const CURRENCIES: &[(&[&str], &[&str], Option<char>)] = &[
+    (
+        &["USD", "CAD", "AUD", "NZD", "SGD", "HKD"],
+        &["dollar", "dollars"],
+        Some('$'),
+    ),
+    (&["EUR"], &["euro", "euros"], Some('€')),
+    (&["GBP"], &["pound", "pounds", "quid"], Some('£')),
+    (&["INR"], &["rupee", "rupees", "rs"], Some('₹')),
+    (&["JPY"], &["yen"], Some('¥')),
+    (&["CHF"], &["franc", "francs"], None),
+];
+
+/// The currencies that a word or sign means: a code only itself, a sign or name all of its
+/// kind. `names`: also names such as "euros".
+fn currency_of(word: &str, names: bool) -> Option<&'static [&'static str]> {
+    CURRENCIES.iter().find_map(|(codes, all, sign)| {
+        if let Some(at) = codes.iter().position(|c| c.to_lowercase() == word) {
+            return Some(&codes[at..=at]);
+        }
+        let named = (names || word == "rs") && all.contains(&word);
+        let signed = sign.is_some_and(|s| word.ends_with(s));
+        (named || signed).then_some(*codes)
+    })
+}
+
 /// All the text on the page, not its numbers: ids aren't amounts.
 fn leaves(v: &Value, out: &mut Vec<String>) {
     match v {
@@ -51,7 +81,7 @@ fn leaves(v: &Value, out: &mut Vec<String>) {
 }
 
 fn plain(text: &str) -> String {
-    let text = text.to_lowercase();
+    let text = text.to_lowercase().replace('￥', "¥");
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -79,6 +109,9 @@ impl Said {
         let mut typed = typed.iter().map(|(text, day)| (plain(text), day.clone()));
         said.said.extend(typed.clone());
         said.now = typed.next_back().unwrap_or_default();
+        let forms = turn.answered_now();
+        let latest = std::iter::once(&said.now.0).cloned();
+        said.amounts = latest.chain(forms.iter().map(|t| plain(t))).collect();
         said.page = page.iter().map(|t| plain(t)).collect();
         said
     }
@@ -86,6 +119,7 @@ impl Said {
     pub(crate) fn new(today: String, now: String, all: Vec<String>) -> Said {
         Said {
             now: (plain(&now), today.clone()),
+            amounts: vec![plain(&now)],
             said: all.iter().map(|t| (plain(t), today.clone())).collect(),
             page: Vec::new(),
             today,
@@ -152,7 +186,7 @@ impl Said {
         texts.iter().any(|t| after(t, other)) && !texts.iter().any(|t| after(t, own))
     }
 
-    /// The same number is in the user's words: 1,000 is 1000. Below 0 also needs "-" or a
+    /// The same number is in the current question or a form of this answer: 1,000 is 1000. Below 0 also needs "-" or a
     /// word such as "owe".
     pub(crate) fn amount(&self, value: &Number, currency: &str) -> bool {
         self.number(value, currency, false)
@@ -168,9 +202,9 @@ impl Said {
         let Ok(wanted) = amount_from_json(&Value::Number(value.clone()), dec) else {
             return false;
         };
-        self.texts().any(|t| {
+        self.amounts.iter().any(|t| {
             let owed = OWED.iter().any(|w| has_words(t, w));
-            numbers(t).into_iter().any(|(minus, n)| {
+            numbers(t).into_iter().any(|(minus, n, _)| {
                 let minor = amount_from_json(&Value::String(n), dec);
                 let below = minus || owed;
                 let sign = match wanted {
@@ -187,8 +221,9 @@ impl Said {
         let names: &[&str] = match code {
             "USD" => &["dollar", "dollars"],
             "EUR" => &["euro", "euros"],
-            "GBP" => &["pound", "pounds"],
+            "GBP" => &["pound", "pounds", "quid"],
             "INR" => &["rupee", "rupees", "rs"],
+            "JPY" => &["yen"],
             _ => &[],
         };
         let sign = match code {
@@ -196,11 +231,74 @@ impl Said {
             "EUR" => Some('€'),
             "GBP" => Some('£'),
             "INR" => Some('₹'),
+            "JPY" => Some('¥'),
             _ => None,
         };
         self.text(code)
             || self.any(names)
             || sign.is_some_and(|s| self.texts().any(|t| t.contains(s)))
+    }
+
+    /// What the user wrote, if the current question names another currency than what is saved:
+    /// one that is none of them, or one right beside a number that is saved in another.
+    /// `saves`: each number that is saved, if there is one, and its currency.
+    pub(crate) fn wrote_other(&self, saves: &[(Option<Number>, String)]) -> Option<&'static str> {
+        if saves.is_empty() {
+            return None;
+        }
+        let used: Vec<&str> = saves.iter().map(|s| s.1.as_str()).collect();
+        self.named_other(&used).or_else(|| {
+            let mut numbers = saves.iter();
+            numbers.find_map(|(n, currency)| self.beside_other(n.as_ref()?, currency))
+        })
+    }
+
+    /// The other currency beside this number, if the current question has the number only
+    /// beside another one.
+    pub(crate) fn beside_other(&self, value: &Number, currency: &str) -> Option<&'static str> {
+        let dec = decimals(currency);
+        let wanted = amount_from_json(&Value::Number(value.clone()), dec).ok()?;
+        let beside: Vec<_> = numbers(&self.now.0)
+            .into_iter()
+            .filter(|(_, n, _)| {
+                let minor = amount_from_json(&Value::String(n.clone()), dec);
+                minor.is_ok_and(|m| m == wanted.abs())
+            })
+            .map(|(_, _, named)| named)
+            .collect();
+        let other = |named: &Option<&[&str]>| named.is_some_and(|c| !c.contains(&currency));
+        if !beside.iter().all(other) {
+            return None;
+        }
+        let codes = (*beside.first()?)?;
+        let (_, names, _) = CURRENCIES.iter().find(|c| c.0.contains(&codes[0]))?;
+        Some(names.get(1).unwrap_or(&names[0]))
+    }
+
+    /// The current question names a currency that is none of `used`: what the user wrote,
+    /// "dollars", "USD".
+    pub(crate) fn named_other(&self, used: &[&str]) -> Option<&'static str> {
+        let now = &self.now.0;
+        // "300eur" too.
+        let words: Vec<&str> = now.split(|c: char| !c.is_alphabetic()).collect();
+        CURRENCIES.iter().find_map(|(codes, names, sign)| {
+            let named = names.iter().chain(*codes).any(|n| {
+                let n = n.to_lowercase();
+                words.contains(&n.as_str())
+            });
+            let signed = sign.is_some_and(|s| now.contains(s));
+            // "$" and "dollars" fit every dollar, a code only itself.
+            let coded = |c: &&&str| words.contains(&&*c.to_lowercase());
+            match codes.iter().find(|c| coded(c) && !used.contains(c)) {
+                Some(code) => Some(*code),
+                None if codes.iter().any(|c| coded(&c)) => None,
+                None => {
+                    let other = (named || signed) && !used.iter().any(|u| codes.contains(u));
+                    // The plural, where there is one.
+                    other.then(|| *names.get(1).unwrap_or(&names[0]))
+                }
+            }
+        })
     }
 
     /// The day of the current question. `given`: what the model says, taken only if the user
@@ -269,12 +367,27 @@ impl Said {
 /// What can stand right at a number: "40usd", "Rs50".
 const UNITS: &[&str] = &[
     "usd", "eur", "gbp", "inr", "chf", "jpy", "cad", "aud", "rs", "dollar", "dollars", "euro",
-    "euros", "pound", "pounds", "rupee", "rupees", "bucks",
+    "euros", "pound", "pounds", "rupee", "rupees", "bucks", "quid", "yen",
 ];
 
 const TIMES: &[&str] = &[
     "k", "m", "mn", "b", "bn", "l", "cr", "lakh", "lakhs", "lac", "lacs", "crore", "crores",
     "grand", "hundred", "thousand", "million", "billion", "dozen",
+];
+
+/// After a number these make it a time: "5 pm", "5 p.m.", "5 o'clock", "5 hrs".
+const HOURS: &[&str] = &[
+    "am",
+    "pm",
+    "a.m",
+    "p.m",
+    "o'clock",
+    "o’clock",
+    "oclock",
+    "hour",
+    "hours",
+    "hr",
+    "hrs",
 ];
 
 const PERIODS: &[&str] = &[
@@ -283,7 +396,7 @@ const PERIODS: &[&str] = &[
 
 /// The numbers of a text, each with whether "-" stands before it. Left out are parts of dates,
 /// times, account numbers, names and paths, and numbers with "k", "lakh" and the like.
-fn numbers(text: &str) -> Vec<(bool, String)> {
+fn numbers(text: &str) -> Vec<(bool, String, Option<&'static [&'static str]>)> {
     let mut out = Vec::new();
     let words: Vec<&str> = text.split_whitespace().collect();
     // The word `by` places on, without the signs around it.
@@ -349,7 +462,14 @@ fn numbers(text: &str) -> Vec<(bool, String)> {
             if !unit(&prefix) || !unit(&suffix) || sign || name {
                 continue;
             }
-            if at == chars.len() && TIMES.contains(&word(i, 1)) {
+            let after = word(i, 1);
+            // "5 o clock", "5 in the evening". It can be an amount, so the form asks.
+            let hour = HOURS.contains(&after)
+                || (after == "o" && word(i, 2) == "clock")
+                || (after == "in"
+                    && word(i, 2) == "the"
+                    && matches!(word(i, 3), "morning" | "afternoon" | "evening"));
+            if at == chars.len() && (TIMES.contains(&after) || hour) {
                 continue;
             }
             if let Ok(n) = number.parse::<u32>() {
@@ -371,10 +491,34 @@ fn numbers(text: &str) -> Vec<(bool, String)> {
             let mut ahead = chars[..start]
                 .iter()
                 .rev()
-                .skip_while(|c| "$€£₹".contains(**c));
+                .skip_while(|c| "$€£₹¥".contains(**c));
             let minus = matches!(ahead.next(), Some('-' | '−'))
                 && !ahead.next().is_some_and(|c| c.is_alphanumeric());
-            out.push((minus, number));
+            // "100 euros", "€100", "100 EUR", "EUR 100".
+            let trim = |w: &str| w.trim_matches(|c: char| ",.;:!?()".contains(c)).to_string();
+            let after = if at < chars.len() {
+                currency_of(&trim(&chars[at..].iter().collect::<String>()), true)
+            } else {
+                let mut next = trim(words.get(i + 1).copied().unwrap_or(""));
+                if ["us", "american", "canadian", "australian"].contains(&next.as_str()) {
+                    next = trim(words.get(i + 2).copied().unwrap_or(""));
+                }
+                currency_of(&next, true)
+            };
+            let beside = after.or_else(|| {
+                let head: String = chars[..start].iter().collect();
+                let head = head
+                    .trim_start_matches(['(', '-', '−'])
+                    .trim_end_matches('.');
+                match head.is_empty() {
+                    false => currency_of(head, false),
+                    true => {
+                        let before = i.checked_sub(1).map_or("", |i| words[i]);
+                        currency_of(before.trim_matches(['(', '.']), false)
+                    }
+                }
+            });
+            out.push((minus, number, beside));
         }
     }
     out
@@ -508,9 +652,49 @@ fn without_year(month: u32, day: u32, today: &str, ahead: bool) -> Option<String
         })
 }
 
+/// After an ordinal these make it no day: "2nd hand", "1st class".
+const NOT_DAYS: &[&str] = &[
+    "hand",
+    "class",
+    "floor",
+    "installment",
+    "instalment",
+    "avenue",
+    "street",
+    "time",
+    "round",
+];
+
+/// "12 - 03" is "12-03".
+fn unspaced(text: &str) -> String {
+    let digit = |c: char| c.is_ascii_digit();
+    let mut out = String::new();
+    for (i, part) in text.split(" - ").enumerate() {
+        if i > 0 {
+            let between = out.ends_with(digit) && part.starts_with(digit);
+            out += if between { "-" } else { " - " };
+        }
+        out += part;
+    }
+    out
+}
+
+/// "3dec" and "dec3" are two words.
+fn unglued(word: &str) -> Vec<&str> {
+    let first = word.starts_with(|c: char| c.is_ascii_digit());
+    if let Some(at) = word.find(|c: char| c.is_ascii_digit() != first) {
+        let (a, b) = word.split_at(at);
+        let (month, day) = if first { (b, a) } else { (a, b) };
+        if month_word(month).is_some() && day_number(day).is_some() {
+            return vec![a, b];
+        }
+    }
+    vec![word]
+}
+
 /// The days that a text names, as zanto reads them.
 fn days_in(text: &str, today: &str, ahead: bool) -> Days {
-    let text = text.to_lowercase();
+    let text = unspaced(&text.to_lowercase());
     let words: Vec<&str> = text
         .split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '/' | '.')))
         .flat_map(|w| {
@@ -524,6 +708,7 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
         })
         .map(|w| w.trim_matches(['-', '/', '.']))
         .filter(|w| !w.is_empty())
+        .flat_map(unglued)
         .collect();
     let now = ordinal(today);
     let word = |i: usize| words.get(i).copied().unwrap_or("");
@@ -554,25 +739,40 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
                     add(clear.then(|| parse_date(w, number(a) > Some(12))).flatten())
                 }
                 [_, _] if w.contains('/') || parts[0].len() == 4 => add(None),
+                // "12-03" can be a day or a range: asked. "24-25" can't be a day.
+                [a, b] => {
+                    let (a, b) = (day_number(a), day_number(b));
+                    if a.zip(b).is_some_and(|(a, b)| a <= 12 || b <= 12) {
+                        add(None);
+                    }
+                }
                 _ => {}
             }
             continue;
+        }
+        // "on 12.03", "on 3.12.": a day. Without "on" right before it, an amount.
+        let dotted_day = w.split_once('.').is_some_and(|(a, b)| {
+            let both = day_number(a).zip(day_number(b));
+            both.is_some_and(|(a, b)| a <= 12 || b <= 12)
+        });
+        if dotted_day && back(i, 1) == "on" && text.contains(&format!("on {w}")) {
+            add(None);
         }
         match w {
             "today" => add(Some(today.into())),
             "yesterday" if back(i, 2) == "day" && back(i, 1) == "before" => {
                 add(Some(date_of(now - 2)))
             }
-            "yesterday" => add(Some(date_of(now - 1))),
-            "tomorrow" if back(i, 2) == "day" && back(i, 1) == "after" => {
+            "yesterday" | "yday" => add(Some(date_of(now - 1))),
+            "tomorrow" | "tmrw" if back(i, 2) == "day" && back(i, 1) == "after" => {
                 add(Some(date_of(now + 2)))
             }
-            "tomorrow" => add(Some(date_of(now + 1))),
+            "tomorrow" | "tmrw" => add(Some(date_of(now + 1))),
             "weekend" | "fortnight" => add(None),
             "day" if back(i, 1) == "other" => add(None),
             "day"
                 if matches!(word(i + 1), "before" | "after")
-                    && !matches!(word(i + 2), "yesterday" | "tomorrow") =>
+                    && !matches!(word(i + 2), "yesterday" | "tomorrow" | "tmrw") =>
             {
                 add(None)
             }
@@ -677,13 +877,21 @@ fn days_in(text: &str, today: &str, ahead: bool) -> Days {
                 }
             }
         }
-        // "on the 5th", "on 5th"
-        if matches!(back(i, 1), "the" | "on")
-            && w.ends_with(['t', 'h', 'd'])
+        // "3rd", "on the 5th", "on the 3": a day of which month? With the month beside it, read above.
+        let next = match word(i + 1) {
+            "of" => word(i + 2),
+            next => next,
+        };
+        let ordinal = w.ends_with(['t', 'h', 'd'])
+            && !NOT_DAYS.iter().any(|n| {
+                // Right after it: "on the 3rd, class" is a day.
+                word(i + 1) == *n && text.contains(&format!("{w} {n}"))
+            });
+        if (ordinal || (back(i, 1) == "the" && back(i, 2) == "on"))
             && numeric
             && day_number(w).is_some()
-            && month_word(word(i + 1)).is_none()
-            && word(i + 1) != "of"
+            && month_word(next).is_none()
+            && month_word(back(i, 1)).is_none()
         {
             add(None);
         }
@@ -1038,5 +1246,135 @@ mod tests {
         s.page = vec!["income".into(), "2026-10-01".into(), "saving".into()];
         assert!(s.text("Income") && !s.direction(true) && !s.any(&["saving"]));
         assert!(s.day(Some("2026-10-01"), false).doubt);
+    }
+
+    #[test]
+    fn an_hour_is_no_amount() {
+        for words in [
+            "paid tea at 5 pm",
+            "paid tea at 5 am.",
+            "paid tea at 5 p.m.",
+            "paid tea at 5 a.m.",
+            "paid tea at 5 o'clock",
+            "paid tea at 5 o’clock",
+        ] {
+            assert!(!said(words).amount(&number(5.0), "USD"), "{words}");
+        }
+        for words in [
+            "paid 5 hours",
+            "paid tea 5 hrs",
+            "paid tea 5 hr",
+            "paid tea at 5 o clock",
+            "paid tea at 5 oclock",
+            "paid tea at 5 in the morning",
+            "paid tea at 5 in the afternoon",
+            "paid 5 in the evening.",
+        ] {
+            assert!(!said(words).amount(&number(5.0), "USD"), "{words}");
+        }
+        for words in ["paid 5 at 5 pm", "spent 5, in the evening"] {
+            assert!(said(words).amount(&number(5.0), "USD"), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_short_date_or_an_ordinal_is_unclear() {
+        for unclear in ["tea 12-03", "tea, 3rd", "3rd of the month", "tea 1st"] {
+            let found = days_in(unclear, TODAY, false);
+            assert!(found.vague && found.days.is_empty(), "{unclear} {found:?}");
+        }
+        for (words, day) in [("Dec 3rd", "2026-12-03"), ("tea yday", "2026-12-31")] {
+            let found = days_in(words, TODAY, false);
+            assert_eq!((found.days, found.vague), (vec![day.into()], false));
+        }
+        for none in ["tea for 24-25", "call 555-12", "4-pack"] {
+            assert_eq!(days_in(none, TODAY, false), Days::default(), "{none}");
+        }
+    }
+
+    #[test]
+    fn a_currency_other_than_the_used_one_is_noticed() {
+        for (words, used, yes) in [
+            ("300 euros", "USD", true),
+            ("300eur", "USD", true),
+            ("£300", "USD", true),
+            ("300 CHF", "USD", true),
+            ("300 dollars", "EUR", true),
+            ("$300", "USD", false),
+            ("$300", "CAD", false),
+            ("300 dollars", "AUD", false),
+            ("300 CAD", "USD", true),
+            ("5 in CAD not USD", "USD", true),
+            ("5 in USD not CAD", "USD", true),
+            ("5 USD", "USD", false),
+            ("5 dollars", "USD", false),
+            ("300 euros", "EUR", false),
+            ("300 for Europe", "USD", false),
+        ] {
+            let named = said(words).named_other(&[used]);
+            assert_eq!(named.is_some(), yes, "{words} {used}");
+        }
+        // Only the current question.
+        let all = vec!["in euros".into(), "make it 300".into()];
+        let s = Said::new(TODAY.into(), "make it 300".into(), all);
+        assert!(s.named_other(&["USD"]).is_none());
+    }
+
+    #[test]
+    fn an_amount_counts_only_from_the_latest_message() {
+        let all = vec!["I spent 40 on tea".into(), "Cash".into()];
+        let s = Said::new(TODAY.into(), "Cash".into(), all);
+        assert!(!s.amount(&number(40.0), "USD") && !s.balance(&number(40.0), "USD"));
+        // Other values still do.
+        assert!(s.text("tea") && s.direction(false));
+    }
+
+    #[test]
+    fn glued_and_short_spellings_are_days() {
+        for (words, day) in [
+            ("tea 3dec", "2026-12-03"),
+            ("tea dec3", "2026-12-03"),
+            ("tea tmrw", "2027-01-02"),
+        ] {
+            let found = days_in(words, TODAY, false);
+            assert_eq!(
+                (found.days, found.vague),
+                (vec![day.into()], false),
+                "{words}"
+            );
+        }
+        for unclear in ["on 12.03", "on 3.12.", "on the 3", "12 - 03"] {
+            let found = days_in(unclear, TODAY, false);
+            assert!(found.vague && found.days.is_empty(), "{unclear} {found:?}");
+        }
+        for none in [
+            "tea 12.03",
+            "lemon 3.10",
+            "on $3.10",
+            "on 12.50",
+            "on the 3.5 km",
+        ] {
+            assert_eq!(days_in(none, TODAY, false), Days::default(), "{none}");
+        }
+    }
+
+    #[test]
+    fn an_ordinal_before_a_thing_is_no_day() {
+        for none in [
+            "2nd hand chair",
+            "1st class",
+            "3rd installment",
+            "5th Avenue",
+        ] {
+            assert_eq!(days_in(none, TODAY, false), Days::default(), "{none}");
+        }
+        for unclear in [
+            "tea, 3rd",
+            "on the 5th",
+            "3rd of the month",
+            "on the 3rd, class",
+        ] {
+            assert!(days_in(unclear, TODAY, false).vague, "{unclear}");
+        }
     }
 }

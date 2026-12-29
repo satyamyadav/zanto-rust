@@ -808,6 +808,7 @@ async fn only_what_the_user_typed_or_sent_are_their_words() {
             answered.clone()
         )
     );
+    assert_eq!(chat.turn.answered_now(), answered);
 
     let store = Store::open_at(&chat._dir.path().join("zanto.db")).unwrap();
     let (_stop, cancel) = Cancel::new();
@@ -826,6 +827,8 @@ async fn only_what_the_user_typed_or_sent_are_their_words() {
     run_turn(&turn, &chat.model(&client), &store, &chat.tools, input).await;
     let said = ["add tea", "now"].map(|t| (t.to_string(), today.clone()));
     assert_eq!(turn.words(), (said.to_vec(), answered));
+    // An answer of an earlier turn isn't one of this turn.
+    assert!(turn.answered_now().is_empty());
 }
 
 #[tokio::test]

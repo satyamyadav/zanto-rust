@@ -92,7 +92,7 @@
   {onkeydown}
 >
   <div class="flex items-start justify-between gap-3">
-    <p class="font-medium break-words">{title}</p>
+    <p class="font-medium break-words whitespace-pre-line">{title}</p>
     {#if !inline && q.waiting}<span class="whitespace-nowrap text-muted-foreground">1 of {ask.waiting + 1}</span>{/if}
   </div>
   {#if q.kind === "file"}

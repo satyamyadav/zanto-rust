@@ -645,24 +645,52 @@ impl T {
         args: Value,
         answers: Vec<Answer>,
     ) -> (ToolResult, Arc<Script>) {
+        self.told_after(&[], words, name, args, answers).await
+    }
+
+    /// As `told`, after these earlier messages of the chat.
+    async fn told_after(
+        &self,
+        earlier: &[&str],
+        words: &str,
+        name: &str,
+        args: Value,
+        answers: Vec<Answer>,
+    ) -> (ToolResult, Arc<Script>) {
         let asked = Script::new(answers);
         let turn = turn("1", asked.clone());
         for (tool, text) in self.listed().await {
             turn.saw(tool, &text);
         }
+        for message in earlier {
+            turn.said(message);
+        }
         turn.said(words);
         (call(&self.env(), &turn, name, args).await, asked)
     }
 
-    /// Everything that a changing tool could change.
-    async fn all(&self) -> Vec<String> {
-        let listed = self.listed().await.into_iter().take(2);
-        // Without the marks around outside text: their ids differ every time.
-        let lines = |text: String| {
-            let kept = text.lines().filter(|l| !l.contains("outside id"));
-            kept.collect::<Vec<_>>().join("\n")
-        };
-        listed.map(|(_, text)| lines(text)).collect()
+    /// Everything that a changing tool could change: the finance tables as they are stored.
+    fn all(&self) -> Vec<String> {
+        let tables = sql(&self.f.1, |c| {
+            let names = "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'fin\\_%' ESCAPE '\\' ORDER BY name";
+            let names: Vec<String> = c
+                .prepare(names)?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut out = Vec::new();
+            for name in names {
+                let mut all = c.prepare(&format!("SELECT * FROM {name} ORDER BY rowid"))?;
+                let columns = all.column_count();
+                let mut rows = all.query([])?;
+                while let Some(row) = rows.next()? {
+                    let values = (0..columns).map(|i| row.get::<_, rusqlite::types::Value>(i));
+                    let values = values.collect::<Result<Vec<_>, _>>()?;
+                    out.push(format!("{name} {values:?}"));
+                }
+            }
+            Ok(out)
+        });
+        tables.unwrap()
     }
 }
 
@@ -774,7 +802,7 @@ async fn a_made_up_value_is_asked_for_and_the_answer_is_saved() {
         ),
     ];
     for (words, tool, args, shown, answer, saved) in cases {
-        let before = t.all().await;
+        let before = t.all();
         let (out, asked) = t.told(words, tool, args.clone(), vec![Answer::No]).await;
         let text = out.unwrap_err().text;
         assert!(
@@ -782,7 +810,7 @@ async fn a_made_up_value_is_asked_for_and_the_answer_is_saved() {
             "{tool}: {text}"
         );
         assert_eq!(fields(&asked), filled(&shown), "{tool}");
-        assert_eq!(t.all().await, before, "{tool}");
+        assert_eq!(t.all(), before, "{tool}");
 
         // Yes, in case there is a question after the form: an add has none.
         let answers = vec![Answer::Form(answer), Answer::Yes];
@@ -991,9 +1019,10 @@ async fn a_form_names_its_payment_and_a_note_can_go() {
     assert!(done.0.is_ok() && done.1.count() == 0);
     let args = json!({ "ids": [bakery], "set": { "note": "" } });
     let words = "remove its note";
-    let (out, asked) = t.told(words, "change_transactions", args, vec![]).await;
+    let answers = vec![Answer::Yes];
+    let (out, asked) = t.told(words, "change_transactions", args, answers).await;
     assert!(out.unwrap().contains("no note"));
-    assert_eq!(asked.count(), 0);
+    assert!(confirmed(&asked).contains("no note"));
 }
 
 /// Six fields are the most: a note without a field is in the title.
@@ -1064,4 +1093,1304 @@ async fn a_category_that_does_not_exist_is_chosen_from_the_list() {
     assert!(done.unwrap().starts_with("Done:"));
     let category = fields(&asked).into_iter().find(|f| f.0 == "category");
     assert_eq!(category, Some(("category".to_string(), None)));
+}
+
+/// The text of the only question, a yes/no card.
+fn confirmed(asked: &Script) -> String {
+    match asked.asked.lock().unwrap().as_slice() {
+        [Ask::Confirm { text, .. }] => text.clone(),
+        other => panic!("not one yes/no card: {other:?}"),
+    }
+}
+
+impl T {
+    /// One call that asks with the yes/no card: "No" changes nothing, "Yes" saves.
+    async fn carded(&self, words: &str, args: Value, names: &str) {
+        let before = self.all();
+        let tool = "change_transactions";
+        let (out, asked) = self.told(words, tool, args.clone(), vec![Answer::No]).await;
+        assert!(out.unwrap_err().text.contains("Nothing was changed"));
+        assert!(confirmed(&asked).contains(names), "{}", confirmed(&asked));
+        assert_eq!(self.all(), before, "{words}");
+        let (out, asked) = self.told(words, tool, args, vec![Answer::Yes]).await;
+        out.unwrap();
+        assert!(confirmed(&asked).contains(names));
+        assert_ne!(self.all(), before, "{words}");
+    }
+}
+
+#[tokio::test]
+async fn leaving_a_payment_out_always_asks() {
+    let t = setup();
+    let ids = [t.id("Corner Bakery")];
+    let args = json!({ "ids": ids, "set": { "excluded": true } });
+    t.carded("hello", args, "not counted").await;
+    let args = json!({ "ids": ids, "set": { "excluded": false } });
+    t.carded("hello", args, "counted again").await;
+}
+
+#[tokio::test]
+async fn clearing_a_note_or_a_category_always_asks() {
+    let t = setup();
+    let ids = [t.id("Corner Bakery")];
+    let args = json!({ "ids": ids, "set": { "note": "june", "category": "Groceries" } });
+    let (out, _) = t
+        .told(
+            "set the note june, category Groceries",
+            "change_transactions",
+            args,
+            vec![],
+        )
+        .await;
+    out.unwrap();
+    let args = json!({ "ids": ids, "set": { "note": "", "name": "Salary" } });
+    t.carded("keep the note, rename it to Salary", args, "no note")
+        .await;
+    let args = json!({ "ids": ids, "set": { "category": "none", "name": "Cafe" } });
+    let words = "show payments with no category. rename it to Cafe";
+    t.carded(words, args, "no category").await;
+}
+
+#[tokio::test]
+async fn a_form_does_not_replace_the_card() {
+    let t = setup();
+    let ids = [t.id("Corner Bakery")];
+    for (set, names) in [
+        (json!({ "name": "Cafe", "excluded": true }), "not counted"),
+        (json!({ "name": "Cafe", "note": "" }), "no note"),
+        (json!({ "name": "Cafe", "category": "None" }), "no category"),
+    ] {
+        let before = t.all();
+        let args = json!({ "ids": ids, "set": set });
+        let answers = vec![Answer::Form(json!({ "name": "Mill" })), Answer::No];
+        let (out, asked) = t
+            .told("rename it", "change_transactions", args, answers)
+            .await;
+        assert!(out.is_err());
+        assert_eq!(fields(&asked), filled(&[("name", None)]));
+        let card = format!("{:?}", asked.asked.lock().unwrap()[1]);
+        assert!(
+            card.starts_with("Confirm") && card.contains(names),
+            "{card}"
+        );
+        assert_eq!(t.all(), before, "{names}");
+    }
+    // "None" that the user picked in the form needs no second question.
+    let args = json!({ "ids": ids, "set": { "category": "Groceries" } });
+    let answers = vec![Answer::Form(json!({ "category": "None" }))];
+    let (out, asked) = t
+        .told("change it", "change_transactions", args, answers)
+        .await;
+    out.unwrap();
+    assert_eq!(asked.count(), 1);
+}
+
+#[tokio::test]
+async fn an_unreadable_day_is_asked_for() {
+    let t = setup();
+    for words in ["spent 6 on tea 12-03", "spent 6 on tea, 3rd"] {
+        let args = json!({ "name": "tea", "amount": 6, "direction": "out" });
+        let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+        assert!(out.is_err(), "{words}");
+        assert!(fields(&asked).contains(&("date".into(), None)), "{words}");
+    }
+    assert_eq!(t.count(), 3);
+}
+
+#[tokio::test]
+async fn an_amount_below_zero_is_refused() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    let today = today();
+    let cases = [
+        (
+            "add_transaction",
+            json!({ "name": "Tea", "direction": "out" }),
+            json!({ "account": "Everyday", "name": "Tea", "direction": "Expense", "date": today }),
+            "amount",
+        ),
+        (
+            "add_transfer",
+            json!({ "from_account": "Everyday", "to_account": "Nest egg" }),
+            json!({ "from": "Everyday", "to": "Nest egg", "date": today }),
+            "amount",
+        ),
+        (
+            "set_budget",
+            json!({ "category": "Groceries" }),
+            json!({ "category": "Groceries", "currency": "USD" }),
+            "limit",
+        ),
+        (
+            "change_transactions",
+            json!({ "ids": [t.id("Metro Card")], "set": { "amount": 77 } }),
+            json!({}),
+            "amount",
+        ),
+    ];
+    for (tool, args, answer, key) in cases {
+        let before = t.all();
+        let mut bad = answer;
+        bad[key] = json!("-5.00");
+        let words = "Tea Everyday Nest egg Groceries: I spent it";
+        let answers = vec![Answer::Form(bad)];
+        let (out, asked) = t.told(words, tool, args, answers).await;
+        assert!(out.is_err(), "{tool}");
+        assert_eq!(asked.count(), 2, "{tool}");
+        let again = format!("{:?}", asked.asked.lock().unwrap()[1]);
+        assert!(again.contains("more than 0"), "{tool}: {again}");
+        assert_eq!(t.all(), before, "{tool}");
+    }
+    // An opening balance may be owed.
+    let args = json!({ "name": "Visa", "type": "credit", "balance": -500 });
+    let words = "add the credit card Visa with balance -500";
+    let (out, _) = t.told(words, "save_account", args, vec![Answer::Yes]).await;
+    assert!(out.unwrap().contains("-500.00 USD"));
+}
+
+#[tokio::test]
+async fn another_currency_than_the_one_used_is_asked_for() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    let metro = t.id("Metro Card");
+    for (words, tool, args, empty) in [
+        (
+            "change it to 5 euros",
+            "change_transactions",
+            json!({ "ids": [metro], "set": { "amount": 5 } }),
+            "amount",
+        ),
+        (
+            "budget of 300 euros for Groceries",
+            "set_budget",
+            json!({ "category": "Groceries", "limit": 300 }),
+            "limit",
+        ),
+        (
+            "budget of 300 euros for Groceries",
+            "set_budget",
+            json!({ "category": "Groceries", "limit": 300, "currency": "USD" }),
+            "limit",
+        ),
+        (
+            "spent 5 euros on tea from Everyday",
+            "add_transaction",
+            json!({ "name": "tea", "amount": 5, "direction": "out", "account": "Everyday" }),
+            "amount",
+        ),
+        (
+            "move €40 from Everyday to Nest egg",
+            "add_transfer",
+            json!({ "from_account": "Everyday", "to_account": "Nest egg", "amount": 40 }),
+            "amount",
+        ),
+        (
+            "save 900eur in Everyday for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 900 }),
+            "target",
+        ),
+    ] {
+        let (out, asked) = t.told(words, tool, args, vec![]).await;
+        assert!(out.is_err(), "{tool}: {words}");
+        assert!(
+            fields(&asked).contains(&(empty.into(), None)),
+            "{tool}: {words}"
+        );
+    }
+    // The currency that is used may be named.
+    let args = json!({ "category": "Groceries", "limit": 300 });
+    let words = "budget of $300 for Groceries";
+    let (out, asked) = t.told(words, "set_budget", args, vec![]).await;
+    assert!(out.is_ok() && asked.count() == 0);
+}
+
+/// Made-up values of the tools that the first such test leaves out.
+#[tokio::test]
+async fn more_made_up_values_are_asked_for() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    let today = today();
+    let day = Some(today.as_str());
+    let bakery = t.id("Corner Bakery");
+    for (words, tool, args, shown) in [
+        (
+            "change that payment",
+            "change_transactions",
+            json!({ "ids": [bakery], "set": { "account": "Nest egg", "category": "Groceries", "note": "milk" } }),
+            vec![("account", None), ("category", None), ("note", None)],
+        ),
+        (
+            "move money from Everyday to Nest egg",
+            "add_transfer",
+            json!({ "from_account": "Everyday", "to_account": "Nest egg", "amount": 40, "date": "2025-01-01" }),
+            vec![
+                ("from", Some("Everyday")),
+                ("to", Some("Nest egg")),
+                ("amount", None),
+                ("date", day),
+            ],
+        ),
+        (
+            "save 900 in Everyday for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 900, "target_date": "2030-01-01" }),
+            vec![
+                ("name", Some("Boat")),
+                ("kind", Some("Save")),
+                ("account", Some("Everyday")),
+                ("target", Some("900")),
+                ("date", None),
+            ],
+        ),
+        (
+            "change that one",
+            "save_account",
+            json!({ "id": t.account, "type": "savings" }),
+            vec![("type", None)],
+        ),
+        (
+            "change that one",
+            "save_account",
+            json!({ "id": t.account, "currency": "EUR" }),
+            vec![("currency", Some("USD"))],
+        ),
+    ] {
+        let before = t.all();
+        let (out, asked) = t.told(words, tool, args, vec![]).await;
+        assert!(out.is_err(), "{tool}");
+        assert_eq!(fields(&asked), filled(&shown), "{tool}");
+        assert_eq!(t.all(), before, "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn an_import_uses_the_account_of_the_form() {
+    let t = setup();
+    let jar = save_account(&t.f.0, &t.f.1, json!({ "name": "Jar", "type": "savings" }));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mine.csv");
+    std::fs::write(&file, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+    t.picked
+        .add(vec![file.clone()], crate::ipc::files::Purpose::Attach)
+        .unwrap();
+    let args = json!({ "path": file });
+    let before = t.all();
+    let (out, asked) = t
+        .told("import it", "import_statement", args.clone(), vec![])
+        .await;
+    assert!(out.unwrap_err().text.contains("skipped"));
+    assert_eq!(asked.count(), 1);
+    assert_eq!(t.all(), before);
+    let answers = vec![Answer::Form(json!({ "account": "Jar" })), Answer::Yes];
+    let (out, _) = t.told("import it", "import_statement", args, answers).await;
+    assert!(out.unwrap().contains("Imported into Jar"));
+    let filter = json!({ "filter": { "accountIds": [jar] }, "offset": 0, "limit": 10 });
+    let rows = t.f.0.query(&t.f.1, "transactions", filter).unwrap();
+    assert_eq!(rows["total"], 1);
+}
+
+#[tokio::test]
+async fn all_values_said_gives_no_question() {
+    let t = setup();
+    for (words, tool, args) in [
+        (
+            "save 900 in Everyday for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 900 }),
+        ),
+        (
+            "open a cash account Jar in USD",
+            "save_account",
+            json!({ "name": "Jar", "type": "cash", "currency": "USD" }),
+        ),
+        (
+            "add an expense category Pets",
+            "add_category",
+            json!({ "name": "Pets", "type": "expense" }),
+        ),
+        (
+            "always put metro under Groceries",
+            "add_rule",
+            json!({ "contains": "metro", "category": "Groceries" }),
+        ),
+    ] {
+        let before = t.all();
+        let (out, asked) = t.told(words, tool, args, vec![]).await;
+        out.unwrap_or_else(|e| panic!("{tool}: {}", e.text));
+        assert_eq!(asked.count(), 0, "{tool}");
+        assert_ne!(t.all(), before, "{tool}");
+    }
+}
+
+/// Stop while the form is open: also an answer that still arrives changes nothing.
+#[tokio::test]
+async fn stop_changes_nothing() {
+    struct Stopping(std::sync::Mutex<Option<zanto_core::chat::Stop>>);
+    #[async_trait::async_trait]
+    impl Interactor for Stopping {
+        async fn ask(&self, _: Option<&Turn>, _: Ask) -> Answer {
+            self.0.lock().unwrap().as_ref().unwrap().stop();
+            Answer::Form(json!({ "category": "Groceries", "limit": "320", "currency": "USD" }))
+        }
+    }
+    let t = setup();
+    let (stop, cancel) = zanto_core::chat::Cancel::new();
+    let mut turn = turn("1", Arc::new(Stopping(Some(stop).into())));
+    turn.cancel = cancel;
+    turn.said("set a budget");
+    let before = t.all();
+    let error = call(&t.env(), &turn, "set_budget", json!({}))
+        .await
+        .unwrap_err();
+    assert!(error.text.contains("Stopped"), "{}", error.text);
+    assert_eq!(t.all(), before);
+}
+
+/// An amount counts only from the latest message and the forms of this answer.
+#[tokio::test]
+async fn an_amount_of_an_earlier_message_is_asked_for() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Nest egg", "type": "savings" }),
+    );
+    let bakery = t.id("Corner Bakery");
+    let coffee =
+        json!({ "name": "coffee", "amount": 40, "direction": "out", "account": "Everyday" });
+    let number = json!({ "name": "most", "label": "Most", "kind": "number", "value": "40" });
+    for (words, tool, args, empty) in [
+        (
+            "I also paid for coffee",
+            "add_transaction",
+            coffee.clone(),
+            vec!["amount"],
+        ),
+        ("Cash", "add_transaction", coffee, vec!["amount"]),
+        (
+            "move it from Everyday to Nest egg",
+            "add_transfer",
+            json!({ "from_account": "Everyday", "to_account": "Nest egg", "amount": 40, "to_amount": 30 }),
+            vec!["amount", "arrives"],
+        ),
+        (
+            "a budget for Groceries",
+            "set_budget",
+            json!({ "category": "Groceries", "limit": 40 }),
+            vec!["limit"],
+        ),
+        (
+            "save in Everyday for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 40 }),
+            vec!["target"],
+        ),
+        (
+            "open a cash account Jar in USD",
+            "save_account",
+            json!({ "name": "Jar", "type": "cash", "balance": 40 }),
+            vec!["balance"],
+        ),
+        (
+            "change its balance",
+            "save_account",
+            json!({ "id": t.account, "balance": 40 }),
+            vec!["balance"],
+        ),
+        (
+            "fix that payment",
+            "change_transactions",
+            json!({ "ids": [bakery], "set": { "amount": 40 } }),
+            vec!["amount"],
+        ),
+        (
+            "ask me",
+            "ask",
+            json!({ "title": "Details", "fields": [number] }),
+            vec!["most"],
+        ),
+    ] {
+        let before = t.all();
+        let earlier = ["I spent 40 on tea, 30 arrives"];
+        let (_, asked) = t.told_after(&earlier, words, tool, args, vec![]).await;
+        let shown = fields(&asked);
+        for name in empty {
+            assert!(shown.contains(&(name.into(), None)), "{tool}: {shown:?}");
+        }
+        assert_eq!(t.all(), before, "{tool}");
+    }
+}
+
+/// The labels of the form that was shown, as "label: value".
+fn labelled(asked: &Script) -> Vec<String> {
+    match asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { fields, .. }) => fields
+            .iter()
+            .map(|f| format!("{}: {}", f.label, f.value.as_deref().unwrap_or("")))
+            .collect(),
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn yen_and_quid_are_other_currencies() {
+    let t = setup();
+    save_account(&t.f.0, &t.f.1, json!({ "name": "Cash", "type": "cash" }));
+    for words in [
+        "I spent ¥500 on tea from Cash",
+        "I spent 500 quid on tea from Cash",
+    ] {
+        let args = json!({ "name": "tea", "amount": 500, "direction": "out", "account": "Cash" });
+        let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+        assert!(out.is_err(), "{words}");
+        assert!(labelled(&asked).contains(&"Amount: ".into()), "{words}");
+    }
+    let args = json!({ "category": "Groceries", "limit": 500 });
+    let words = "a budget of ¥500 for Groceries";
+    let (out, asked) = t.told(words, "set_budget", args, vec![]).await;
+    assert!(out.is_err());
+    assert!(fields(&asked).contains(&("limit".into(), None)));
+}
+
+#[tokio::test]
+async fn each_side_of_a_transfer_has_its_own_currency() {
+    let t = setup();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Travel", "type": "savings", "currency": "EUR" }),
+    );
+    let args = |amount: u32, arrives: u32| {
+        json!({ "from_account": "Everyday", "to_account": "Travel", "amount": amount,
+            "to_amount": arrives })
+    };
+    for (words, sent, arrives, empty) in [
+        (
+            "move 100 euros from Everyday to Travel",
+            100,
+            100,
+            vec!["Amount: "],
+        ),
+        (
+            "from Everyday to Travel I pay 100 dollars, 90 euros arrive",
+            90,
+            100,
+            vec!["Amount: ", "Amount that arrives: "],
+        ),
+        (
+            "from Everyday to Travel: EUR 100 out, $90 in",
+            100,
+            90,
+            vec!["Amount: ", "Amount that arrives: "],
+        ),
+        (
+            "from Everyday to Travel: €100 out, 90 US dollars in",
+            100,
+            90,
+            vec!["Amount: ", "Amount that arrives: "],
+        ),
+    ] {
+        let before = t.all();
+        let (out, asked) = t
+            .told(words, "add_transfer", args(sent, arrives), vec![])
+            .await;
+        assert!(out.is_err(), "{words}");
+        let shown = labelled(&asked);
+        for field in empty {
+            assert!(shown.contains(&field.into()), "{words}: {shown:?}");
+        }
+        assert_eq!(t.all(), before, "{words}");
+    }
+    for words in [
+        "from Everyday to Travel I pay 100 dollars, 90 euros arrive",
+        "from Everyday to Travel: USD 100 out, €90 in",
+        "from Everyday to Travel: 100 out, 90 in",
+    ] {
+        let (out, asked) = t.told(words, "add_transfer", args(100, 90), vec![]).await;
+        let text = out.unwrap();
+        assert_eq!(asked.count(), 0, "{words}");
+        // The answer names the day that was saved.
+        assert!(text.contains(&today()), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_day_in_an_unknown_spelling_is_not_taken_for_today() {
+    let t = setup();
+    for words in [
+        "spent 6 on tea on 12.03",
+        "spent 6 on tea on 3.12.",
+        "spent 6 on tea on the 3",
+        "spent 6 on tea 12 - 03",
+    ] {
+        let args = json!({ "name": "tea", "amount": 6, "direction": "out" });
+        let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+        assert!(out.is_err(), "{words}");
+        assert!(fields(&asked).contains(&("date".into(), None)), "{words}");
+    }
+    for (words, amount) in [
+        ("spent 12.03 on tea", 12.03),
+        ("spent: tea 12.03", 12.03),
+        ("paid 12.50 for tea", 12.5),
+        ("paid for coffee for 3.10", 3.1),
+    ] {
+        let name = if words.contains("tea") {
+            "tea"
+        } else {
+            "coffee"
+        };
+        let args = json!({ "name": name, "amount": amount, "direction": "out" });
+        let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+        let text = out.unwrap_or_else(|e| panic!("{words}: {}", e.text));
+        assert!(
+            asked.count() == 0 && text.contains(&today()),
+            "{words}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_goal_target_below_zero_is_refused() {
+    let t = setup();
+    let before = t.all();
+    let answer = json!({ "name": "Boat", "kind": "Save", "account": "Everyday", "target": "-5" });
+    let answers = vec![Answer::Form(answer)];
+    let (out, asked) = t.told("a new goal", "set_goal", json!({}), answers).await;
+    assert!(out.is_err());
+    assert_eq!(asked.count(), 2);
+    let again = format!("{:?}", asked.asked.lock().unwrap()[1]);
+    assert!(again.contains("more than 0"), "{again}");
+    assert_eq!(t.all(), before);
+}
+
+/// Everyday and Cash in USD, Travel in EUR.
+fn with_travel() -> T {
+    let t = setup();
+    save_account(&t.f.0, &t.f.1, json!({ "name": "Cash", "type": "cash" }));
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "Travel", "type": "savings", "currency": "EUR" }),
+    );
+    t
+}
+
+/// The title of the form that was asked as number `at`.
+fn heading(asked: &Script, at: usize) -> String {
+    match asked.asked.lock().unwrap().get(at) {
+        Some(Ask::Form { title, .. }) => title.clone(),
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+/// A payment can't move to an account of another currency: said in the form.
+#[tokio::test]
+async fn a_payment_does_not_move_to_another_currency() {
+    let t = with_travel();
+    let before = t.all();
+    let args = json!({ "ids": [t.id("Metro Card")], "set": { "account": "Travel", "amount": 5 } });
+    let answers = vec![Answer::Form(json!({ "account": "Travel", "amount": "5" }))];
+    let (out, asked) = t
+        .told("change it, 5 dollars", "change_transactions", args, answers)
+        .await;
+    assert!(out.is_err());
+    assert_eq!(asked.count(), 2);
+    let again = heading(&asked, 1);
+    assert!(again.contains("Travel is in EUR"), "{again}");
+    assert_eq!(t.all(), before);
+}
+
+#[tokio::test]
+async fn no_amount_label_names_a_currency() {
+    let t = with_travel();
+    for (words, tool, args, label) in [
+        (
+            "spent 5 euros on tea",
+            "add_transaction",
+            json!({ "name": "tea", "amount": 5, "direction": "out" }),
+            "Amount: 5",
+        ),
+        (
+            "spent some euros on tea",
+            "add_transaction",
+            json!({ "name": "tea", "direction": "out", "account": "Everyday" }),
+            "Amount: ",
+        ),
+        ("move some euros", "add_transfer", json!({}), "Amount: "),
+        (
+            "move some euros from Everyday",
+            "add_transfer",
+            json!({ "from_account": "Everyday" }),
+            "Amount: ",
+        ),
+        ("a goal in euros", "set_goal", json!({}), "Target: "),
+        (
+            "a goal in euros for Everyday",
+            "set_goal",
+            json!({ "account": "Everyday" }),
+            "Target: ",
+        ),
+    ] {
+        let (_, asked) = t.told(words, tool, args, vec![]).await;
+        let shown = labelled(&asked);
+        assert!(shown.contains(&label.into()), "{tool}: {shown:?}");
+    }
+}
+
+/// Whether the field "Amount that arrives" was shown, and as required.
+fn arrives(asked: &Script) -> Option<(Option<String>, bool)> {
+    match asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { fields, .. }) => fields
+            .iter()
+            .find(|f| f.name == "arrives")
+            .map(|f| (f.value.clone(), f.required)),
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_transfer_between_currencies_asks_what_arrives() {
+    let t = with_travel();
+    let sent = json!({ "from": "Everyday", "to": "Travel", "amount": "100", "date": today() });
+    let mut both = sent.clone();
+    both["arrives"] = json!("90");
+    let args = json!({ "from_account": "Everyday", "to_account": "Travel", "amount": 100 });
+    let words = "move 100 from Everyday to Travel";
+    let answers = vec![Answer::Form(both.clone())];
+    let (out, asked) = t.told(words, "add_transfer", args, answers).await;
+    out.unwrap();
+    assert_eq!(arrives(&asked), Some((None, true)));
+
+    // The accounts are picked in the form.
+    let answers = vec![Answer::Form(sent), Answer::Form(both)];
+    let args = json!({ "amount": 100 });
+    let (out, asked) = t.told("move 100", "add_transfer", args, answers).await;
+    out.unwrap();
+    assert_eq!(asked.count(), 2);
+    assert_eq!(arrives(&asked), Some((None, false)));
+    let again = heading(&asked, 1);
+    assert!(again.contains("amount that arrives in EUR"), "{again}");
+
+    // One currency: no question, and nothing more that has to be filled in.
+    let args = json!({ "from_account": "Everyday", "to_account": "Cash", "amount": 100 });
+    let words = "move 100 from Everyday to Cash";
+    let (out, asked) = t.told(words, "add_transfer", args, vec![]).await;
+    out.unwrap();
+    assert_eq!(asked.count(), 0);
+    let args = json!({ "from_account": "Everyday", "to_account": "Cash" });
+    let words = "move it from Everyday to Cash";
+    let (_, asked) = t.told(words, "add_transfer", args, vec![]).await;
+    assert!(arrives(&asked).is_none_or(|a| !a.1));
+}
+
+#[tokio::test]
+async fn an_emptied_amount_that_arrives_is_required() {
+    let t = with_travel();
+    let args = json!({ "from_account": "Everyday", "to_account": "Travel", "amount": 100,
+        "to_amount": 90 });
+    let words = "move 100 dollars from Everyday to Travel, 90 pounds arrive";
+    let (_, asked) = t.told(words, "add_transfer", args, vec![]).await;
+    assert_eq!(arrives(&asked), Some((None, true)));
+}
+
+#[tokio::test]
+async fn the_wide_yen_sign_is_yen() {
+    let t = setup();
+    let args = json!({ "name": "tea", "amount": 500, "direction": "out" });
+    let words = "I spent \u{ffe5}500 on tea";
+    let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+    assert!(out.is_err());
+    assert!(labelled(&asked).contains(&"Amount: ".into()));
+}
+
+/// Everyday and Cash in USD, Travel in EUR, London in GBP.
+fn with_london() -> T {
+    let t = with_travel();
+    save_account(
+        &t.f.0,
+        &t.f.1,
+        json!({ "name": "London", "type": "savings", "currency": "GBP" }),
+    );
+    t
+}
+
+/// The value of a field of the form that was asked as number `at`.
+fn value_at(asked: &Script, at: usize, name: &str) -> Option<String> {
+    match asked.asked.lock().unwrap().get(at) {
+        Some(Ask::Form { fields, .. }) => {
+            let field = fields.iter().find(|f| f.name == name);
+            field.unwrap_or_else(|| panic!("no {name}")).value.clone()
+        }
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+fn forms(answers: &[Value]) -> Vec<Answer> {
+    answers.iter().map(|a| Answer::Form(a.clone())).collect()
+}
+
+impl T {
+    /// The forms are answered, then one yes/no card with `names`: "No" saves nothing, "Yes"
+    /// saves. What was asked before the "No".
+    async fn last_card(
+        &self,
+        words: &str,
+        tool: &str,
+        args: Value,
+        answers: &[Value],
+        names: &[&str],
+    ) -> Arc<Script> {
+        let before = self.all();
+        let mut said = forms(answers);
+        said.push(Answer::No);
+        let (out, no) = self.told(words, tool, args.clone(), said).await;
+        assert!(out.is_err(), "{words}");
+        assert_eq!(no.count(), answers.len() + 1, "{words}: {:?}", no.asked);
+        let card = match no.asked.lock().unwrap().last() {
+            Some(Ask::Confirm { text, .. }) => text.clone(),
+            other => panic!("{words}: no yes/no card: {other:?}"),
+        };
+        for name in names {
+            assert!(card.contains(name), "{words}: {name}: {card}");
+        }
+        assert_eq!(self.all(), before, "{words}");
+        let mut said = forms(answers);
+        said.push(Answer::Yes);
+        let (out, yes) = self.told(words, tool, args, said).await;
+        out.unwrap_or_else(|e| panic!("{words}: {}", e.text));
+        assert_eq!(yes.count(), answers.len() + 1, "{words}");
+        assert_ne!(self.all(), before, "{words}");
+        no
+    }
+
+    /// The forms are answered and it is saved, with no other question.
+    async fn saved(&self, words: &str, tool: &str, args: Value, answers: &[Value]) -> String {
+        let before = self.all();
+        let (out, asked) = self.told(words, tool, args, forms(answers)).await;
+        let text = out.unwrap_or_else(|e| panic!("{words}: {}", e.text));
+        assert_eq!(asked.count(), answers.len(), "{words}: {:?}", asked.asked);
+        assert_ne!(self.all(), before, "{words}");
+        text
+    }
+}
+
+fn moved(from: &str, to: &str, amount: &str, arrives: Option<&str>) -> Value {
+    let mut out = json!({ "from": from, "to": to, "amount": amount, "date": today() });
+    if let Some(arrives) = arrives {
+        out["arrives"] = json!(arrives);
+    }
+    out
+}
+
+fn tea(account: &str, amount: &str) -> Value {
+    json!({ "name": "tea", "amount": amount, "direction": "Expense", "date": today(),
+        "account": account })
+}
+
+fn boat(account: &str, target: &str) -> Value {
+    json!({ "name": "Boat", "kind": "Save", "account": account, "target": target })
+}
+
+/// Another currency than the accounts picked in the form: the last card says so.
+#[tokio::test]
+async fn a_transfer_in_other_currencies_than_written_is_asked_at_the_end() {
+    let t = with_london();
+    t.last_card(
+        "move pounds from Everyday",
+        "add_transfer",
+        json!({ "from_account": "Everyday" }),
+        &[moved("Travel", "Cash", "5", Some("7"))],
+        &[
+            "5.00 EUR",
+            "Travel",
+            "Cash",
+            "7.00 USD",
+            "You wrote pounds.",
+        ],
+    )
+    .await;
+    let t = with_london();
+    let asked = t
+        .last_card(
+            "move 5 dollars to Travel",
+            "add_transfer",
+            json!({ "to_account": "Travel", "amount": 5, "to_amount": 5 }),
+            &[moved("London", "Travel", "4", Some("6"))],
+            &["4.00 GBP", "6.00 EUR", "You wrote dollars."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "amount"), Some("5".into()));
+    assert_eq!(value_at(&asked, 0, "arrives"), None);
+    let first = heading(&asked, 0);
+    assert!(
+        first.contains("Travel is in EUR, but you wrote dollars."),
+        "{first}"
+    );
+    let t = with_london();
+    let asked = t
+        .last_card(
+            "move 5 pounds from Everyday",
+            "add_transfer",
+            json!({ "from_account": "Everyday", "amount": 5 }),
+            &[
+                moved("Travel", "Cash", "6", None),
+                moved("Travel", "Cash", "6", Some("6")),
+            ],
+            &["6.00 EUR", "You wrote pounds."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "amount"), None);
+    let again = heading(&asked, 1);
+    assert!(again.contains("amount that arrives in USD"), "{again}");
+}
+
+#[tokio::test]
+async fn an_account_picked_in_the_form_is_named_on_the_last_card() {
+    let t = with_london();
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out", "account": "Everyday" });
+    let asked = t
+        .last_card(
+            "I spent 5 pounds on tea from Everyday",
+            "add_transaction",
+            args,
+            &[tea("Travel", "5")],
+            &["Travel", "5.00 EUR", "You wrote pounds."],
+        )
+        .await;
+    assert!(labelled(&asked).contains(&"Amount: ".into()));
+    let t = with_london();
+    let asked = t
+        .last_card(
+            "save 5 pounds in Everyday for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "account": "Everyday", "target": 5 }),
+            &[boat("Travel", "5")],
+            &["Travel", "5.00 EUR", "You wrote pounds."],
+        )
+        .await;
+    assert!(labelled(&asked).contains(&"Target: ".into()));
+}
+
+#[tokio::test]
+async fn swapped_sides_are_asked_again() {
+    let words = "I pay 100 dollars, 90 euros arrive";
+    let args = json!({ "amount": 100, "to_amount": 90 });
+    let t = with_london();
+    let answer = [moved("Everyday", "Travel", "100", Some("90"))];
+    let (out, asked) = t
+        .told(words, "add_transfer", args.clone(), forms(&answer))
+        .await;
+    out.unwrap();
+    assert_eq!(asked.count(), 1);
+    assert_eq!(value_at(&asked, 0, "amount"), Some("100".into()));
+    assert_eq!(value_at(&asked, 0, "arrives"), Some("90".into()));
+
+    let turned = moved("Travel", "Everyday", "100", Some("90"));
+    let asked = t
+        .last_card(
+            words,
+            "add_transfer",
+            args,
+            &[turned.clone(), turned],
+            &["100.00 EUR", "90.00 USD", "You wrote dollars."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 1, "amount"), None);
+    assert_eq!(value_at(&asked, 1, "arrives"), None);
+    let again = heading(&asked, 1);
+    assert!(
+        again.contains("Travel is in EUR, but you wrote dollars."),
+        "{again}"
+    );
+}
+
+/// A number that zanto filled in isn't saved in another currency than it was written in: the
+/// user types it, and then says yes.
+#[tokio::test]
+async fn a_filled_in_amount_is_typed_again_for_another_currency() {
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    let words = "I spent 5 dollars on tea";
+    let t = with_london();
+    let asked = t
+        .last_card(
+            words,
+            "add_transaction",
+            args.clone(),
+            &[tea("Travel", "5"), tea("Travel", "4.60")],
+            &["4.60 EUR", "You wrote dollars."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "amount"), Some("5".into()));
+    assert_eq!(value_at(&asked, 1, "amount"), None);
+    let again = heading(&asked, 1);
+    let reason = "Travel is in EUR, but you wrote dollars. Enter the amount in the currency of \
+        the account you choose.";
+    assert!(again.contains(reason), "{again}");
+    // The same number, typed: it is the user's own.
+    t.last_card(
+        words,
+        "add_transaction",
+        args.clone(),
+        &[tea("Travel", "5"), tea("Travel", "5")],
+        &["5.00 EUR", "You wrote dollars."],
+    )
+    .await;
+    let text = t
+        .saved(words, "add_transaction", args, &[tea("Everyday", "5")])
+        .await;
+    assert!(text.contains("5.00 USD"), "{text}");
+
+    let asked = t
+        .last_card(
+            "save $900 for Boat",
+            "set_goal",
+            json!({ "name": "Boat", "kind": "save", "target": 900 }),
+            &[boat("Travel", "900"), boat("Travel", "800")],
+            &["800.00 EUR", "Travel", "You wrote dollars."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 1, "target"), None);
+
+    let sent = moved("Everyday", "Cash", "100", None);
+    let asked = t
+        .last_card(
+            "move 100 euros",
+            "add_transfer",
+            json!({ "amount": 100 }),
+            &[sent.clone(), sent],
+            &["100.00 USD", "You wrote euros."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 1, "amount"), None);
+
+    // The currency of a budget is a field.
+    let limit = json!({ "category": "Groceries", "limit": "300", "currency": "EUR" });
+    let asked = t
+        .last_card(
+            "a budget of 300 dollars",
+            "set_budget",
+            json!({ "limit": 300 }),
+            &[limit.clone(), limit],
+            &["300.00 EUR", "You wrote dollars."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 1, "limit"), None);
+    let again = heading(&asked, 1);
+    assert!(
+        again.contains("This budget is in EUR, but you wrote dollars."),
+        "{again}"
+    );
+}
+
+#[tokio::test]
+async fn a_known_currency_leaves_another_one_out_of_the_form() {
+    let t = with_london();
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out", "account": "Everyday" });
+    for words in [
+        "paid 5 for tea from Everyday, in euros",
+        "spent 5 euros on tea from Everyday",
+    ] {
+        let asked = t
+            .last_card(
+                words,
+                "add_transaction",
+                args.clone(),
+                &[tea("Everyday", "5")],
+                &["5.00 USD", "Everyday", "You wrote euros."],
+            )
+            .await;
+        assert_eq!(value_at(&asked, 0, "amount"), None, "{words}");
+        let first = heading(&asked, 0);
+        assert!(
+            first.contains("Everyday is in USD, but you wrote euros."),
+            "{first}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_budget_and_a_new_account_in_another_currency_than_written() {
+    let limit = |limit: &str, currency: &str| json!({ "category": "Groceries", "limit": limit, "currency": currency });
+    for given in [None, Some("USD"), Some("EUR")] {
+        let t = setup();
+        let words = "budget of 300 euros for Groceries";
+        let mut args = json!({ "category": "Groceries", "limit": 300 });
+        if let Some(currency) = given {
+            args["currency"] = json!(currency);
+        }
+        let asked = t
+            .last_card(
+                words,
+                "set_budget",
+                args.clone(),
+                &[limit("330", "USD")],
+                &["330.00 USD", "You wrote euros."],
+            )
+            .await;
+        assert_eq!(value_at(&asked, 0, "limit"), None, "{given:?}");
+        assert_eq!(value_at(&asked, 0, "currency"), Some("USD".into()));
+        let first = heading(&asked, 0);
+        assert!(
+            first.contains("This budget is in USD, but you wrote euros."),
+            "{first}"
+        );
+        let text = t
+            .saved(words, "set_budget", args, &[limit("300", "EUR")])
+            .await;
+        assert!(text.contains("300.00 EUR"), "{text}");
+    }
+    let jar = |currency: &str| {
+        json!({ "name": "Jar", "type": "Cash", "currency": currency, "balance": "100",
+            "balance_date": today() })
+    };
+    let words = "open a cash account Jar with 100 euros";
+    let args = json!({ "name": "Jar", "type": "cash", "balance": 100 });
+    let t = setup();
+    let asked = t
+        .last_card(
+            words,
+            "save_account",
+            args.clone(),
+            &[jar("USD")],
+            &["Jar (USD)", "100.00 USD", "You wrote euros."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "balance"), None);
+    assert_eq!(value_at(&asked, 0, "currency"), Some("USD".into()));
+    let t = setup();
+    let text = t.saved(words, "save_account", args, &[jar("EUR")]).await;
+    assert!(text.contains("100.00 EUR"), "{text}");
+}
+
+/// The words don't change the currency of an account that there is.
+#[tokio::test]
+async fn an_account_keeps_its_currency_unless_the_form_changes_it() {
+    let t = setup();
+    let answer = json!({ "currency": "USD", "balance": "100", "balance_date": today() });
+    let asked = t
+        .last_card(
+            "set Everyday balance to 100 euros",
+            "save_account",
+            json!({ "id": t.account, "balance": 100, "currency": "EUR" }),
+            &[answer],
+            &["(USD)", "You wrote euros."],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "balance"), None);
+    assert_eq!(value_at(&asked, 0, "currency"), Some("USD".into()));
+}
+
+#[tokio::test]
+async fn one_yes_no_card_carries_the_currency_line() {
+    let t = setup();
+    let ids = [t.id("Corner Bakery"), t.id("Metro Card")];
+    let asked = t
+        .last_card(
+            "set both to 5 euros",
+            "change_transactions",
+            json!({ "ids": ids, "set": { "amount": 5 } }),
+            &[json!({ "amount": "5" })],
+            &[
+                "Corner Bakery",
+                "Metro Card",
+                "5.00 USD",
+                "You wrote euros.",
+            ],
+        )
+        .await;
+    assert_eq!(value_at(&asked, 0, "amount"), None);
+
+    let t = with_travel();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mine.csv");
+    std::fs::write(&file, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+    t.picked
+        .add(vec![file.clone()], crate::ipc::files::Purpose::Attach)
+        .unwrap();
+    t.last_card(
+        "import it into Everyday, it is in euros",
+        "import_statement",
+        json!({ "path": file, "account": "Everyday" }),
+        &[],
+        &["Everyday (USD)", "You wrote euros."],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_hour_in_words_is_asked_for() {
+    let t = setup();
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    let words = "I paid 5 in the evening for tea";
+    let (out, asked) = t.told(words, "add_transaction", args, vec![]).await;
+    assert!(out.is_err());
+    assert_eq!(value_at(&asked, 0, "amount"), None);
+}
+
+/// Metro Card in USD, "tea" and "Ferry" in EUR.
+async fn mixed() -> T {
+    let t = with_travel();
+    for name in ["tea", "Ferry"] {
+        let args = json!({ "name": name, "amount": 5, "direction": "out", "account": "Travel" });
+        let words = format!("I spent 5 euros on {name} from Travel");
+        t.saved(&words, "add_transaction", args, &[]).await;
+    }
+    t
+}
+
+#[tokio::test]
+async fn payments_in_two_currencies_get_no_common_amount_or_account() {
+    let t = mixed().await;
+    let ids = [t.id("tea"), t.id("Metro Card")];
+    let before = t.all();
+    for (words, set) in [
+        ("make both 8 euros", json!({ "amount": 8 })),
+        ("make both 8", json!({ "amount": 8 })),
+        ("move both to Travel", json!({ "account": "Travel" })),
+        (
+            "make both 8 and Groceries",
+            json!({ "amount": 8, "category": "Groceries" }),
+        ),
+    ] {
+        let args = json!({ "ids": ids, "set": set });
+        let answers = vec![Answer::Yes];
+        let (out, asked) = t.told(words, "change_transactions", args, answers).await;
+        assert_eq!(
+            out.unwrap_err().text,
+            "These payments are in different currencies. Change them separately. \
+             Nothing was changed.",
+            "{words}"
+        );
+        assert_eq!(asked.count(), 0, "{words}: {:?}", asked.asked);
+        assert_eq!(t.all(), before, "{words}");
+    }
+}
+
+#[tokio::test]
+async fn payments_in_two_currencies_take_a_common_category() {
+    let t = mixed().await;
+    let ids = [t.id("tea"), t.id("Metro Card")];
+    let args = json!({ "ids": ids, "set": { "category": "Groceries" } });
+    let words = "put both in Groceries";
+    t.last_card(
+        words,
+        "change_transactions",
+        args,
+        &[],
+        &["category Groceries"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn payments_in_one_currency_take_a_common_amount() {
+    let t = mixed().await;
+    let ids = [t.id("tea"), t.id("Ferry")];
+    let args = json!({ "ids": ids, "set": { "amount": 8 } });
+    t.last_card(
+        "make both 8 euros",
+        "change_transactions",
+        args,
+        &[],
+        &["amount 8.00 EUR?"],
+    )
+    .await;
+}
+
+/// With no account to choose, the reason names the currency.
+#[tokio::test]
+async fn without_a_choice_of_accounts_the_reason_names_the_currency() {
+    let t = setup();
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    let words = "I spent 5 euros on tea";
+    let (_, asked) = t.told(words, "add_transaction", args, vec![]).await;
+    let first = heading(&asked, 0);
+    assert!(
+        first.ends_with("Everyday is in USD, but you wrote euros. Enter the amount in USD."),
+        "{first}"
+    );
+    // The same reason when the form comes back.
+    let sent = forms(&[tea("Everyday", "5")]);
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    let words = "I spent 5 on tea, not in euros";
+    let (_, asked) = t.told(words, "add_transaction", args, sent).await;
+    let shown = heading(&asked, 0);
+    assert!(shown.ends_with("Enter the amount in USD."), "{shown}");
+
+    // A goal that there is, changed without its account.
+    let t = with_travel();
+    let args = json!({ "name": "Boat", "kind": "save", "account": "Travel", "target": 500 });
+    let words = "save 500 euros in Travel for Boat";
+    t.saved(words, "set_goal", args, &[]).await;
+    let args = json!({ "name": "Boat", "target": 700 });
+    let words = "change the Boat goal to 700 dollars";
+    let answers = forms(&[json!({ "name": "Boat", "target": "" })]);
+    let (_, asked) = t.told(words, "set_goal", args, answers).await;
+    let first = heading(&asked, 0);
+    assert!(
+        first.ends_with("This goal is in EUR, but you wrote dollars. Enter the amount in EUR."),
+        "{first}"
+    );
+}
+
+#[tokio::test]
+async fn every_way_to_write_another_currency_is_typed_again() {
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    for (words, wrote) in [
+        ("I spent 5 USD on tea", "You wrote USD."),
+        ("I spent $5 on tea", "You wrote dollars."),
+        ("I spent 5 pounds on tea", "You wrote pounds."),
+    ] {
+        let t = with_travel();
+        let asked = t
+            .last_card(
+                words,
+                "add_transaction",
+                args.clone(),
+                &[tea("Travel", "5"), tea("Travel", "5")],
+                &["5.00 EUR", "Travel", wrote],
+            )
+            .await;
+        assert_eq!(value_at(&asked, 0, "amount"), Some("5".into()), "{words}");
+        assert_eq!(value_at(&asked, 1, "amount"), None, "{words}");
+    }
+}
+
+/// The account is changed again and again after the reason: the last one counts.
+#[tokio::test]
+async fn the_last_account_picked_decides_about_the_card() {
+    let args = json!({ "name": "tea", "amount": 5, "direction": "out" });
+    let words = "I spent 5 dollars on tea";
+    let first = [tea("Travel", "5"), tea("Everyday", "")];
+    let t = with_travel();
+    let mut answers = first.to_vec();
+    answers.extend([tea("Travel", ""), tea("Everyday", "5")]);
+    let text = t
+        .saved(words, "add_transaction", args.clone(), &answers)
+        .await;
+    assert!(text.contains("5.00 USD"), "{text}");
+    let mut answers = first.to_vec();
+    answers.push(tea("Travel", "5"));
+    let t = with_travel();
+    t.last_card(
+        words,
+        "add_transaction",
+        args,
+        &answers,
+        &["5.00 EUR", "Travel", "You wrote dollars."],
+    )
+    .await;
 }

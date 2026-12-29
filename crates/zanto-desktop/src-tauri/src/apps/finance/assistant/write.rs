@@ -55,21 +55,26 @@ fn stopped(turn: &Turn) -> Result<(), ToolError> {
 }
 
 /// One change in Finance that can be undone. `ask`: the question, also after a web page.
-/// `summary`: what the change card and the model read.
+/// `summary`: what the change card and the model read. `saves`: the money that is saved, each
+/// number if there is one with its currency; another currency in the user's words asks too.
+#[allow(clippy::too_many_arguments)]
 async fn change(
     env: &Env<'_>,
     turn: &Turn,
     ask: bool,
     yes: &str,
+    saves: &[(Option<Number>, String)],
     summary: String,
     describe: impl Fn(&Connection, &str) -> Res<Asked>,
     act: impl Fn(&Connection, &str) -> Res<()>,
 ) -> ToolResult {
-    let ask = ask || turn.flags.outside();
+    let line = wrote_line(turn, saves);
+    let ask = ask || line.is_some() || turn.flags.outside();
+    let line = line.unwrap_or_default();
     for _ in 0..3 {
         let shown = env.read(&describe)?;
         if ask {
-            confirm(turn, shown.text.clone(), yes).await?;
+            confirm(turn, format!("{}{line}", shown.text), yes).await?;
         }
         stopped(turn)?;
         let (operation, done) = undo::recorded(env.data, "ai", &summary, || {
@@ -141,11 +146,41 @@ impl Given {
         kept.map(|n| typed_as(&n))
     }
 
+    /// A number that is written with another currency than it would be saved in isn't filled
+    /// in. The reason, if there was one to leave out.
+    fn leave_out(&mut self, field: &mut Field, why: Option<String>) -> Option<String> {
+        let why = why.filter(|_| field.value.is_some())?;
+        field.value = None;
+        self.doubt = true;
+        Some(why)
+    }
+
     fn day(&mut self, given: Option<&str>, ahead: bool) -> Option<String> {
         let day = self.said.day(given, ahead);
         self.doubt |= day.doubt;
         day.value
     }
+}
+
+/// Why a number that was written with another currency has to be typed.
+fn other_than(subject: &str, currency: &str, wrote: &str, enter: &str) -> String {
+    format!("{subject} is in {currency}, but you wrote {wrote}. Enter {enter}.")
+}
+
+const IN_THE_CHOSEN: &str = "the amount in the currency of the account you choose";
+
+/// What to type: with accounts to choose from, the chosen one's currency counts.
+fn to_enter(choice: bool, currency: &str) -> String {
+    match choice {
+        true => IN_THE_CHOSEN.into(),
+        false => format!("the amount in {currency}"),
+    }
+}
+
+/// The line of a yes/no card if the user wrote another currency than what is saved.
+fn wrote_line(turn: &Turn, saves: &[(Option<Number>, String)]) -> Option<String> {
+    let wrote = Said::of(turn).wrote_other(saves)?;
+    Some(format!("\nYou wrote {wrote}."))
 }
 
 /// A number as a field shows it.
@@ -219,22 +254,78 @@ fn entered(
     Ok((number, minor, format!("{exact} {currency}")))
 }
 
+/// As `entered`, for an amount that can't be 0 or below: a payment, a transfer, a limit.
+fn positive(text: &str, shown: Option<&str>, currency: &str) -> Result<(Number, String), String> {
+    let (number, minor, exact) = entered(text, shown, currency)?;
+    match minor {
+        1.. => Ok((number, exact)),
+        _ => Err("The amount must be more than 0.".into()),
+    }
+}
+
 fn shown_in<'a>(fields: &'a [Field], name: &str) -> Option<&'a str> {
     let field = fields.iter().find(|f| f.name == name)?;
     field.value.as_deref()
 }
 
+/// Why a sent form is shown again, and the fields that come back empty.
+struct Again {
+    why: String,
+    empty: Vec<&'static str>,
+}
+
+impl From<String> for Again {
+    fn from(why: String) -> Self {
+        Again {
+            why,
+            empty: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for Again {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
+}
+
+/// A number that zanto filled in and the user left isn't theirs for another currency than
+/// they wrote: with such a reason the form comes back with it empty. Typed again, it is.
+fn retyped(
+    values: &Values,
+    first: &[Field],
+    amounts: &[&'static str],
+    why: Option<String>,
+) -> Result<(), Again> {
+    let Some(why) = why else {
+        return Ok(());
+    };
+    let left = amounts.iter().copied().filter(|name| {
+        shown_in(first, name).is_some_and(|shown| value(values, name).as_deref() == Some(shown))
+    });
+    let empty: Vec<_> = left.collect();
+    match empty.is_empty() {
+        true => Ok(()),
+        false => Err(Again { why, empty }),
+    }
+}
+
 /// Shows the form if something is missing or in doubt, and shows it again with the reason as
-/// long as `check` finds fault with what was sent. The flag: the user saw the form.
+/// long as `check` finds fault with what was sent. `reason`: why it is shown the first time.
+/// The flag: the user saw the form.
 async fn form<T>(
     turn: &Turn,
     title: &str,
     mut fields: Vec<Field>,
     mut doubt: bool,
-    check: impl Fn(&Values, &[Field]) -> Result<T, String>,
+    reason: Option<String>,
+    check: impl Fn(&Values, &[Field]) -> Result<T, Again>,
 ) -> Result<(T, bool), ToolError> {
-    let mut heading = title.to_string();
-    let first = fields.clone();
+    let mut heading = match reason {
+        Some(why) => format!("{title}. {why}"),
+        None => title.to_string(),
+    };
+    let mut first = fields.clone();
     loop {
         let filled = fill(turn, &heading, fields.clone(), doubt).await;
         let Some(filled) = filled else {
@@ -244,12 +335,16 @@ async fn form<T>(
         };
         match check(&filled.values, &first) {
             Ok(out) => return Ok((out, filled.asked)),
-            Err(why) if !filled.asked => return Err(error(format!("{why} {NOTHING}"))),
-            Err(why) => {
-                heading = format!("{title}. {why}");
+            Err(again) if !filled.asked => return Err(error(format!("{} {NOTHING}", again.why))),
+            Err(again) => {
+                heading = format!("{title}. {}", again.why);
                 doubt = true;
                 for f in &mut fields {
                     f.value = value(&filled.values, &f.name);
+                }
+                let both = fields.iter_mut().chain(&mut first);
+                for f in both.filter(|f| again.empty.contains(&f.name.as_str())) {
+                    f.value = None;
                 }
             }
         }
@@ -338,7 +433,7 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
     let asked_category = a.category.is_some();
     let category = g.category(env, a.category);
     let name = g.text(a.name);
-    let amount = g.amount(a.amount, &currency);
+    let amount = g.amount(a.amount.clone(), &currency);
     let direction = g.keep(a.direction, |s, d| s.direction(*d == Direction::In));
     let direction = direction.map(|d| match d {
         Direction::Out => "Expense".to_string(),
@@ -348,9 +443,17 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
     let asked_note = a.note.is_some();
     let note = g.text(a.note);
 
+    // While the account is open, its currency isn't known.
+    let why = account.as_ref().zip(a.amount).and_then(|(account, n)| {
+        let wrote = g.said.wrote_other(&[(Some(n), currency.clone())])?;
+        let enter = to_enter(account_field.is_some(), &currency);
+        Some(other_than(&account.name, &currency, wrote, &enter))
+    });
+    let mut amount = field("amount", "Amount", FieldKind::Number, amount);
+    let reason = g.leave_out(&mut amount, why);
     let mut fields = vec![
         field("name", "Name", FieldKind::Text, name),
-        field("amount", "Amount", FieldKind::Number, amount),
+        amount,
         choice(
             "direction",
             "In or out",
@@ -359,6 +462,7 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         ),
         field("date", "Date", FieldKind::Date, date),
     ];
+    let choice_of_account = account_field.is_some();
     fields.extend(account_field);
     if asked_category {
         let all = category_names(env, None)?;
@@ -375,20 +479,27 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         Some(note) => format!("Add a payment with the note \"{}\"", cut(note)),
         None => "Add a payment".to_string(),
     };
-    let ((args, summary), _) = form(turn, &title, fields, g.doubt, |v, fields| {
-        let (id, currency) = match value(v, "account") {
-            Some(name) => account_named(env, &name).map_err(|e| e.text)?,
+    let ((args, summary, saves, into), _) = form(turn, &title, fields, g.doubt, reason, |v, fields| {
+        let (id, currency, into) = match value(v, "account") {
+            Some(name) => {
+                let (id, currency) = account_named(env, &name).map_err(|e| e.text)?;
+                (id, currency, name)
+            }
             None => match &account {
-                Some(a) => (a.id, a.currency.clone()),
+                Some(a) => (a.id, a.currency.clone(), a.name.clone()),
                 None => return Err("Fill in \"Account\".".into()),
             },
         };
         let name = need(v, fields, "name")?;
         let text = need(v, fields, "amount")?;
-        let (amount, minor, shown) = entered(&text, shown_in(fields, "amount"), &currency)?;
-        if minor == 0 {
-            return Err("The amount must be more than 0.".into());
-        }
+        let (amount, shown) = positive(&text, shown_in(fields, "amount"), &currency)?;
+        let saves = [(Some(amount.clone()), currency.clone())];
+        let why = g.said.wrote_other(&saves);
+        let why = why.map(|wrote| {
+            let enter = to_enter(choice_of_account, &currency);
+            other_than(&into, &currency, wrote, &enter)
+        });
+        retyped(v, fields, &["amount"], why)?;
         let direction = match need(v, fields, "direction")?.as_str() {
             "Income" => "in",
             _ => "out",
@@ -401,15 +512,16 @@ pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransactio
         let args = json!({ "accountId": id, "direction": direction, "name": name, "amount": amount,
             "date": date, "category": value(v, "category"), "note": note });
         let summary = format!("Added: {}, {direction} {shown}, {date}", cut(&name));
-        Ok((args, summary))
+        Ok((args, summary, saves, into))
     })
     .await?;
-    let text = format!("Add this payment?\n{summary}");
+    let text = format!("Add this payment to {into}?\n{summary}");
     change(
         env,
         turn,
         false,
         "Add",
+        &saves,
         summary,
         |_, _| Ok(text.clone().into()),
         |c, ws| ledger::add(c, ws, &args).map(drop),
@@ -432,9 +544,9 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
     let main = main_of(env)?;
     let currency = from.as_ref().map_or(&main, |f| &f.1).clone();
     let other = to.as_ref().map_or(&main, |t| &t.1).clone();
-    let amount = g.amount(a.amount, &currency);
+    let amount = g.amount(a.amount.clone(), &currency);
     let asked_arrives = a.to_amount.is_some();
-    let arrives = g.amount(a.to_amount, &other);
+    let arrives = g.amount(a.to_amount.clone(), &other);
     let date = g.day(a.date.as_deref(), false);
     let mut options = open_accounts(env, None)?;
     for side in [&from, &to].into_iter().flatten() {
@@ -450,18 +562,50 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
         let id = side.as_ref()?.0;
         options.iter().find(|a| a.id == id).map(|a| a.name.clone())
     };
+    // A number isn't filled in if it is written for another currency than its side's. While
+    // the other side is open, that one's currency can be named too.
+    let why = |g: &Given,
+               n: Option<Number>,
+               side: &Option<(i64, String, String)>,
+               opposite: &Option<(i64, String, String)>| {
+        let (n, (_, currency, _)) = (n?, side.as_ref()?);
+        let wrote = match opposite {
+            Some((_, other, _)) => g
+                .said
+                .wrote_other(&[(Some(n), currency.clone()), (None, other.clone())]),
+            None => g.said.beside_other(&n, currency),
+        }?;
+        Some(other_than(&spelled(side)?, currency, wrote, IN_THE_CHOSEN))
+    };
+    let mut amount = field("amount", "Amount", FieldKind::Number, amount);
+    let out_why = why(&g, a.amount, &from, &to);
+    let mut reason = g.leave_out(&mut amount, out_why);
     let mut fields = vec![
         choice("from", "From", names(&options), spelled(&from)),
         choice("to", "To", names(&options), spelled(&to)),
-        field("amount", "Amount", FieldKind::Number, amount),
+        amount,
         field("date", "Date", FieldKind::Date, date),
     ];
-    if asked_arrives {
-        let f = field("arrives", "Amount that arrives", FieldKind::Number, arrives);
-        fields.push(optional(f));
+    // Between currencies there is no transfer without what arrives. While the accounts are
+    // open, the field is there if they can differ.
+    let differ = from.is_some() && to.is_some() && currency != other;
+    let open = from.is_none() || to.is_none();
+    let can_differ = open && options.iter().any(|a| a.currency != options[0].currency);
+    if asked_arrives || differ || can_differ {
+        let mut f = field("arrives", "Amount that arrives", FieldKind::Number, arrives);
+        let in_why = why(&g, a.to_amount, &to, &from);
+        let arrives_why = g.leave_out(&mut f, in_why);
+        reason = reason.or(arrives_why);
+        f.required = differ;
+        fields.push(f);
     }
-    let ((out, to, arrives, summary), _) =
-        form(turn, "Add a transfer", fields, g.doubt, |v, fields| {
+    let ((out, to, arrives, summary, saves), _) = form(
+        turn,
+        "Add a transfer",
+        fields,
+        g.doubt,
+        reason,
+        |v, fields| {
             let side = |key: &str| -> Result<(i64, String, String), String> {
                 let name = need(v, fields, key)?;
                 let (id, currency) = account_named(env, &name).map_err(|e| e.text)?;
@@ -472,30 +616,55 @@ pub(crate) async fn add_transfer(env: &Env<'_>, turn: &Turn, a: AddTransfer) -> 
                 return Err("Choose two different accounts.".into());
             }
             let read = |name: &str, text: &str, currency: &str| {
-                entered(text, shown_in(fields, name), currency)
+                positive(text, shown_in(fields, name), currency)
             };
-            let (amount, minor, shown) = read("amount", &need(v, fields, "amount")?, &currency)?;
-            if minor == 0 {
-                return Err("The amount must be more than 0.".into());
-            }
+            let (amount, shown) = read("amount", &need(v, fields, "amount")?, &currency)?;
             let arrives = value(v, "arrives")
                 .map(|text| read("arrives", &text, &other))
-                .transpose()?
-                .map(|a| a.0);
+                .transpose()?;
+            let number = arrives.as_ref().map(|a| a.0.clone());
+            let saves = [
+                (Some(amount.clone()), currency.clone()),
+                (number.clone(), other.clone()),
+            ];
+            let why = g.said.wrote_other(&saves).map(|wrote| {
+                // The side whose number it stands beside, else the one that sends.
+                let beside = |n: &Number, c: &str| g.said.beside_other(n, c).is_some();
+                match number.as_ref().is_some_and(|n| beside(n, &other))
+                    && !beside(&amount, &currency)
+                {
+                    true => other_than(&to_name, &other, wrote, IN_THE_CHOSEN),
+                    false => other_than(&from_name, &currency, wrote, IN_THE_CHOSEN),
+                }
+            });
+            retyped(v, fields, &["amount", "arrives"], why)?;
+            let arrives_in = match arrives {
+                Some((_, shown)) if currency != other => format!(", {shown} arrives"),
+                None if currency != other => {
+                    let why = format!(
+                        "{to_name} is in {other}. Enter the amount that arrives in {other}."
+                    );
+                    return Err(why.into());
+                }
+                _ => String::new(),
+            };
             let date = valid_date(&need(v, fields, "date")?)?;
-            let summary =
-                format!("Added a transfer of {shown} from {from_name} to {to_name}, {date}");
+            let summary = format!(
+                "Added a transfer of {shown} from {from_name} to {to_name}{arrives_in}, {date}"
+            );
             let out = json!({ "accountId": from, "direction": "out",
                 "name": format!("Transfer to {to_name}"), "amount": amount, "date": date });
-            Ok((out, to, arrives, summary))
-        })
-        .await?;
+            Ok((out, to, number, summary, saves))
+        },
+    )
+    .await?;
     let text = format!("Add this transfer?\n{summary}");
     change(
         env,
         turn,
         false,
         "Add",
+        &saves,
         summary,
         |_, _| Ok(text.clone().into()),
         |c, ws| {
@@ -628,7 +797,18 @@ pub(crate) async fn change_transactions(
     let ids = existing(env, &a.ids)?;
     let set = a.set;
     let excluded = set.excluded;
-    let currency = env.read(|c, ws| Ok(payment(c, ws, ids[0])?.currency))?;
+    let currencies = env.read(|c, ws| {
+        let all = ids.iter().map(|id| Ok(payment(c, ws, *id)?.currency));
+        all.collect::<Res<std::collections::BTreeSet<String>>>()
+    })?;
+    // An amount and an account go with one currency.
+    if currencies.len() > 1 && (set.amount.is_some() || set.account.is_some()) {
+        return Err(error(format!(
+            "These payments are in different currencies. Change them separately. {NOTHING}"
+        )));
+    }
+    // Read only for those two.
+    let currency = currencies.into_iter().next().unwrap_or_default();
     let mut g = Given::of(turn);
     let mut fields = Vec::new();
     if let Some(name) = set.account {
@@ -639,29 +819,14 @@ pub(crate) async fn change_transactions(
         let spelled = spelled.map(|a| a.name.clone());
         fields.push(choice("account", "Account", names(&options), spelled));
     }
-    if let Some(category) = set.category {
-        let none = category.eq_ignore_ascii_case("none");
-        let kept = g.keep(Some(category), |s, c| {
-            match c.eq_ignore_ascii_case("none") {
-                true => s.any(&[
-                    "none",
-                    "no category",
-                    "uncategorized",
-                    "uncategorised",
-                    "remove the category",
-                ]),
-                false => s.text(c),
-            }
-        });
-        let kept = match kept {
-            Some(_) if none => Some("None".to_string()),
-            Some(c) => {
-                let found = category_named(env, &c).ok();
-                g.doubt |= found.is_none();
-                found
-            }
-            None => None,
-        };
+    // Leaving out, and taking a note or a category away, have no value to check: the yes/no
+    // card asks.
+    let no_category = set
+        .category
+        .as_ref()
+        .is_some_and(|c| c.trim().eq_ignore_ascii_case("none"));
+    if let Some(category) = set.category.filter(|_| !no_category) {
+        let kept = g.category(env, Some(category));
         let mut options = category_names(env, None)?;
         options.push("None".into());
         fields.push(choice("category", "Category", options, kept));
@@ -670,9 +835,7 @@ pub(crate) async fn change_transactions(
         let name = g.text(Some(name));
         fields.push(field("name", "Name", FieldKind::Text, name));
     }
-    // An empty note takes the note away: there is no value to ask for.
-    let no_note =
-        set.note.as_ref().is_some_and(|n| n.trim().is_empty()) && g.said.any(&["note", "notes"]);
+    let no_note = set.note.as_ref().is_some_and(|n| n.trim().is_empty());
     if let Some(note) = set.note.filter(|_| !no_note) {
         let note = g.text(Some(note));
         fields.push(field("note", "Note", FieldKind::Text, note));
@@ -682,11 +845,25 @@ pub(crate) async fn change_transactions(
         g.doubt |= date.doubt;
         fields.push(field("date", "Date", FieldKind::Date, date.value));
     }
-    if let Some(amount) = set.amount {
-        let amount = g.amount(Some(amount), &currency);
-        fields.push(field("amount", "Amount", FieldKind::Number, amount));
+    let other = |g: &Given, n: &Number| {
+        let wrote = g.said.wrote_other(&[(Some(n.clone()), currency.clone())])?;
+        let subject = match ids.len() {
+            1 => "This payment",
+            _ => "Each of these payments",
+        };
+        let enter = format!("the amount in {currency}");
+        Some(other_than(subject, &currency, wrote, &enter))
+    };
+    let mut reason = None;
+    if let Some(n) = set.amount {
+        let amount = g.amount(Some(n.clone()), &currency);
+        let mut amount = field("amount", "Amount", FieldKind::Number, amount);
+        let why = other(&g, &n);
+        reason = g.leave_out(&mut amount, why);
+        fields.push(amount);
     }
-    if fields.is_empty() && excluded.is_none() && !no_note {
+    let takes_away = excluded.is_some() || no_note || no_category;
+    if fields.is_empty() && !takes_away {
         return Err(error(format!("Say what to change. {NOTHING}")));
     }
     // Which payment the values are for.
@@ -695,54 +872,71 @@ pub(crate) async fn change_transactions(
         [one] => format!("Change this payment: {one}"),
         _ => format!("Change {}", payments_word(ids.len())),
     };
-    // With nothing to ask there is no form, also for `excluded` alone.
-    let ((mut set, mut what, printed), _) = form(turn, &title, fields, g.doubt, |v, fields| {
-        let mut set = Values::new();
-        let mut what = Vec::new();
-        let mut printed = false;
-        for f in fields {
-            let text = need(v, fields, &f.name)?;
-            match f.name.as_str() {
-                "account" => {
-                    let (id, _) = account_named(env, &text).map_err(|e| e.text)?;
-                    set.insert("accountId".into(), json!(id));
-                    what.push(format!("account {text}"));
-                    printed = true;
-                }
-                "category" if text == "None" => {
-                    set.insert("category".into(), Value::Null);
-                    what.push("no category".into());
-                }
-                "category" => {
-                    let name = category_named(env, &text).map_err(|e| e.text)?;
-                    what.push(format!("category {name}"));
-                    set.insert("category".into(), json!(name));
-                }
-                "name" => {
-                    what.push(format!("name {}", cut(&text)));
-                    set.insert("name".into(), json!(text));
-                }
-                "note" => {
-                    set.insert("note".into(), json!(text));
-                    what.push("a new note".into());
-                }
-                "date" => {
-                    let date = valid_date(&text)?;
-                    what.push(format!("date {date}"));
-                    set.insert("date".into(), json!(date));
-                    printed = true;
-                }
-                _ => {
-                    let (amount, _, shown) = entered(&text, shown_in(fields, "amount"), &currency)?;
-                    set.insert("amount".into(), Value::Number(amount));
-                    what.push(format!("amount {shown}"));
-                    printed = true;
+    // With nothing to fill there is no form.
+    let ((mut set, mut what, printed, saves), _) =
+        form(turn, &title, fields, g.doubt, reason, |v, fields| {
+            let mut set = Values::new();
+            let mut what = Vec::new();
+            let mut printed = false;
+            let mut saves = Vec::new();
+            for f in fields {
+                let text = need(v, fields, &f.name)?;
+                match f.name.as_str() {
+                    "account" => {
+                        let (id, other) = account_named(env, &text).map_err(|e| e.text)?;
+                        if other != currency {
+                            return Err(format!(
+                                "{text} is in {other}, but this payment is in {currency}. Choose \
+                             an account in {currency}."
+                            )
+                            .into());
+                        }
+                        saves = vec![(None, other)];
+                        set.insert("accountId".into(), json!(id));
+                        what.push(format!("account {text}"));
+                        printed = true;
+                    }
+                    "category" if text == "None" => {
+                        set.insert("category".into(), Value::Null);
+                        what.push("no category".into());
+                    }
+                    "category" => {
+                        let name = category_named(env, &text).map_err(|e| e.text)?;
+                        what.push(format!("category {name}"));
+                        set.insert("category".into(), json!(name));
+                    }
+                    "name" => {
+                        what.push(format!("name {}", cut(&text)));
+                        set.insert("name".into(), json!(text));
+                    }
+                    "note" => {
+                        set.insert("note".into(), json!(text));
+                        what.push("a new note".into());
+                    }
+                    "date" => {
+                        let date = valid_date(&text)?;
+                        what.push(format!("date {date}"));
+                        set.insert("date".into(), json!(date));
+                        printed = true;
+                    }
+                    _ => {
+                        let (amount, shown) =
+                            positive(&text, shown_in(fields, "amount"), &currency)?;
+                        retyped(v, fields, &["amount"], other(&g, &amount))?;
+                        saves = vec![(Some(amount.clone()), currency.clone())];
+                        set.insert("amount".into(), Value::Number(amount));
+                        what.push(format!("amount {shown}"));
+                        printed = true;
+                    }
                 }
             }
-        }
-        Ok((set, what, printed))
-    })
-    .await?;
+            Ok((set, what, printed, saves))
+        })
+        .await?;
+    if no_category {
+        set.insert("category".into(), Value::Null);
+        what.push("no category".into());
+    }
     if no_note {
         set.insert("note".into(), json!(""));
         what.push("no note".into());
@@ -756,15 +950,19 @@ pub(crate) async fn change_transactions(
         let all = Found::by_ids(ws, &ids).read(c, "source", "", |r| r.get::<_, String>(0))?;
         Ok(all.iter().any(|s| s != "manual"))
     })?;
-    let ask = ids.len() > 1 || (imported && printed);
+    let ask = takes_away || ids.len() > 1 || (imported && printed);
     let what = what.join(", ");
     let summary = format!("Changed {}: {what}", some_of(ids.len(), &a.ids));
-    let title = format!("Change these {} to: {what}?", payments_word(ids.len()));
+    let title = match ids.len() {
+        1 => format!("Change this payment to: {what}?"),
+        n => format!("Change these {} to: {what}?", payments_word(n)),
+    };
     change(
         env,
         turn,
         ask,
         "Change",
+        &saves,
         summary,
         |c, ws| Ok(question(&title, &lines(c, ws, &ids)?.1)),
         |c, ws| {
@@ -804,6 +1002,7 @@ pub(crate) async fn delete_transactions(
         turn,
         true,
         "Delete",
+        &[],
         summary,
         |c, ws| Ok(question(&title, &lines(c, ws, &ids)?.1)),
         |c, ws| ledger::delete(c, ws, &json!({ "ids": ids })).map(drop),
@@ -815,7 +1014,7 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
     let remove = a.remove == Some(true);
     let main = main_of(env)?;
     let mut g = Given::of(turn);
-    let (category, currency, limit) = if remove {
+    let (category, currency, limit, saves) = if remove {
         // It asks before it removes, and names what it removes.
         let known = a
             .category
@@ -826,8 +1025,8 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
             None => {
                 let options = category_names(env, Some("expense"))?;
                 let fields = vec![choice("category", "Category", options, None)];
-                form(turn, "Remove a budget", fields, false, |v, f| {
-                    need(v, f, "category")
+                form(turn, "Remove a budget", fields, false, None, |v, f| {
+                    Ok(need(v, f, "category")?)
                 })
                 .await?
                 .0
@@ -837,39 +1036,50 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
             Some(c) => currency_code(c).map_err(error)?,
             None => main,
         };
-        (category, currency, None)
+        let saves = [(None, currency.clone())];
+        (category, currency, None, saves)
     } else {
         let category = g.category(env, a.category);
-        let currency = match &a.currency {
-            Some(given) => {
-                let code = currency_code(given);
-                let said = g.said.text(given) || code.as_ref().is_ok_and(|c| g.said.currency(c));
-                match code {
-                    _ if said => currency_code(given).map_err(error)?,
-                    Ok(code) if code == main => code,
-                    _ => {
-                        g.doubt = true;
-                        main
-                    }
-                }
-            }
-            None => main,
+        // The main currency; another one only from the form.
+        g.doubt |= a
+            .currency
+            .as_deref()
+            .is_some_and(|c| currency_code(c).ok().as_ref() != Some(&main));
+        let currency = main;
+        let in_it = |g: &Given, n: &Number, currency: &str| {
+            let wrote = g
+                .said
+                .wrote_other(&[(Some(n.clone()), currency.to_string())])?;
+            let enter = "the limit in that currency, or change the currency";
+            Some(other_than("This budget", currency, wrote, enter))
         };
-        let limit = g.amount(a.limit, &currency);
+        let limit = g.amount(a.limit.clone(), &currency);
+        let mut limit = field("limit", "Monthly limit", FieldKind::Number, limit);
+        let why = a.limit.and_then(|n| in_it(&g, &n, &currency));
+        let reason = g.leave_out(&mut limit, why);
         let options = category_names(env, Some("expense"))?;
         let fields = vec![
             choice("category", "Category", options, category),
-            field("limit", "Monthly limit", FieldKind::Number, limit),
+            limit,
             field("currency", "Currency", FieldKind::Text, Some(currency)),
         ];
-        let (out, _) = form(turn, "Set a budget", fields, g.doubt, |v, fields| {
-            let category = need(v, fields, "category")?;
-            let category = category_named(env, &category).map_err(|e| e.text)?;
-            let currency = currency_code(&need(v, fields, "currency")?)?;
-            let limit = need(v, fields, "limit")?;
-            let (limit, _, shown) = entered(&limit, shown_in(fields, "limit"), &currency)?;
-            Ok((category, currency, Some((limit, shown))))
-        })
+        let (out, _) = form(
+            turn,
+            "Set a budget",
+            fields,
+            g.doubt,
+            reason,
+            |v, fields| {
+                let category = need(v, fields, "category")?;
+                let category = category_named(env, &category).map_err(|e| e.text)?;
+                let currency = currency_code(&need(v, fields, "currency")?)?;
+                let limit = need(v, fields, "limit")?;
+                let (limit, shown) = positive(&limit, shown_in(fields, "limit"), &currency)?;
+                retyped(v, fields, &["limit"], in_it(&g, &limit, &currency))?;
+                let saves = [(Some(limit.clone()), currency.clone())];
+                Ok((category, currency, Some((limit, shown)), saves))
+            },
+        )
         .await?;
         out
     };
@@ -900,6 +1110,7 @@ pub(crate) async fn set_budget(env: &Env<'_>, turn: &Turn, a: SetBudget) -> Tool
         turn,
         remove,
         if remove { "Remove" } else { "Save" },
+        &saves,
         summary,
         |_, _| Ok(text.clone().into()),
         |c, ws| match remove {
@@ -921,7 +1132,7 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
     let goals: Vec<&str> = all.iter().filter_map(|g| g["name"].as_str()).collect();
     let goals = goals.join(", ");
     let remove = a.remove == Some(true);
-    let (args, summary) = if remove {
+    let (args, summary, saves, into) = if remove {
         let name = match a.name {
             Some(name) => name,
             None => {
@@ -929,8 +1140,8 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
                     .iter()
                     .filter_map(|g| Some(g["name"].as_str()?.to_string()));
                 let fields = vec![choice("name", "Goal", options.collect(), None)];
-                form(turn, "Remove a goal", fields, false, |v, f| {
-                    need(v, f, "name")
+                form(turn, "Remove a goal", fields, false, None, |v, f| {
+                    Ok(need(v, f, "name")?)
                 })
                 .await?
                 .0
@@ -944,6 +1155,8 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         (
             json!({ "id": old["id"] }),
             format!("Removed the goal {name}"),
+            Vec::new(),
+            None,
         )
     } else {
         let mut g = Given::of(turn);
@@ -970,6 +1183,7 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
                 None => main_of(env)?,
             },
         };
+        let known = account_name.is_some() || old.is_some();
         let account_name = account_name.map(|a| a.name.clone());
         let asked_kind = a.kind.is_some();
         let kind = g.keep(a.kind, |s, k| match k {
@@ -988,7 +1202,7 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
             GoalKind::Payoff => "Pay off".to_string(),
         });
         let asked_target = a.target.is_some();
-        let target = g.amount(a.target, &currency);
+        let target = g.amount(a.target.clone(), &currency);
         let asked_date = a.target_date.is_some();
         let date = a.target_date.and_then(|d| {
             let date = g.said.said_day(&d, true);
@@ -997,6 +1211,15 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         });
         let show = |asked: bool| new || unknown || asked;
         let needed = |f: Field| if new { f } else { optional(f) };
+        let choice_of_account = show(asked_account) && open.len() > 1;
+        // While the account of a new goal is open, its currency isn't known.
+        let why = a.target.filter(|_| known).and_then(|n| {
+            let wrote = g.said.wrote_other(&[(Some(n), currency.clone())])?;
+            let subject = account_name.as_deref().unwrap_or("This goal");
+            let enter = to_enter(choice_of_account, &currency);
+            Some(other_than(subject, &currency, wrote, &enter))
+        });
+        let mut reason = None;
         let mut fields = vec![field("name", "Goal", FieldKind::Text, name)];
         if show(asked_kind) {
             let options = vec!["Save".into(), "Pay off".into()];
@@ -1011,13 +1234,15 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
             )));
         }
         if show(asked_target) {
-            fields.push(needed(field("target", "Target", FieldKind::Number, target)));
+            let mut target = field("target", "Target", FieldKind::Number, target);
+            reason = g.leave_out(&mut target, why);
+            fields.push(needed(target));
         }
         if show(asked_date) {
             let f = field("date", "Target date", FieldKind::Date, date);
             fields.push(optional(f));
         }
-        let (out, asked) = form(turn, "Save a goal", fields, g.doubt, |v, fields| {
+        let (out, asked) = form(turn, "Save a goal", fields, g.doubt, reason, |v, fields| {
             let name = need(v, fields, "name")?;
             let old = find(&name);
             let mut args = match old {
@@ -1038,21 +1263,40 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
                     .map_err(|e| e.text)?,
                 None => currency.clone(),
             };
+            let into = id
+                .map(|id| env.read(|c, ws| Ok(self::account(c, ws, id)?.name)))
+                .transpose()
+                .map_err(|e| e.text)?;
+            let mut number = None;
             if let Some(target) = value(v, "target") {
                 let shown = shown_in(fields, "target");
-                args["target"] = json!(entered(&target, shown, &currency)?.0);
+                let target = positive(&target, shown, &currency)?.0;
+                let saves = [(Some(target.clone()), currency.clone())];
+                let why = g.said.wrote_other(&saves).map(|wrote| {
+                    let subject = into.as_deref().unwrap_or("This goal");
+                    let enter = to_enter(choice_of_account, &currency);
+                    other_than(subject, &currency, wrote, &enter)
+                });
+                retyped(v, fields, &["target"], why)?;
+                args["target"] = json!(target);
+                number = Some(target);
             }
+            let money_sent = number.is_some() || value(v, "account").is_some();
+            let saves: Vec<_> = money_sent
+                .then(|| (number, currency.clone()))
+                .into_iter()
+                .collect();
             if let Some(date) = value(v, "date") {
                 args["targetDate"] = json!(valid_date(&date)?);
             }
             if args["kind"].is_null() || args["accountId"].is_null() || args["target"].is_null() {
-                return Err(format!(
-                    "A new goal needs kind, account and target. Goals: {goals}."
-                ));
+                let why = format!("A new goal needs kind, account and target. Goals: {goals}.");
+                return Err(why.into());
             }
             let verb = if old.is_some() { "Changed" } else { "Added" };
             let target = money(&args["target"], &currency);
-            Ok((args, format!("{verb} the goal {name}, target {target}")))
+            let summary = format!("{verb} the goal {name}, target {target}");
+            Ok((args, summary, saves, into))
         })
         .await?;
         if let Some(old) = all.iter().find(|g| asked && g["id"] == out.0["id"]) {
@@ -1061,12 +1305,16 @@ pub(crate) async fn set_goal(env: &Env<'_>, turn: &Turn, a: SetGoal) -> ToolResu
         }
         out
     };
-    let text = format!("{summary}?");
+    let text = match into {
+        Some(account) => format!("{summary}, in {account}?"),
+        None => format!("{summary}?"),
+    };
     change(
         env,
         turn,
         remove,
         if remove { "Remove" } else { "Save" },
+        &saves,
         summary,
         |_, _| Ok(text.clone().into()),
         |c, ws| match remove {
@@ -1094,12 +1342,19 @@ pub(crate) async fn add_category(env: &Env<'_>, turn: &Turn, a: AddCategory) -> 
             kind,
         ),
     ];
-    let ((args, summary), _) = form(turn, "Add a category", fields, g.doubt, |v, fields| {
-        let name = need(v, fields, "name")?;
-        let kind = need(v, fields, "type")?.to_lowercase();
-        let summary = format!("Added the {kind} category {name}");
-        Ok((json!({ "name": name, "type": kind }), summary))
-    })
+    let ((args, summary), _) = form(
+        turn,
+        "Add a category",
+        fields,
+        g.doubt,
+        None,
+        |v, fields| {
+            let name = need(v, fields, "name")?;
+            let kind = need(v, fields, "type")?.to_lowercase();
+            let summary = format!("Added the {kind} category {name}");
+            Ok((json!({ "name": name, "type": kind }), summary))
+        },
+    )
     .await?;
     let text = format!("{summary}?");
     change(
@@ -1107,6 +1362,7 @@ pub(crate) async fn add_category(env: &Env<'_>, turn: &Turn, a: AddCategory) -> 
         turn,
         false,
         "Add",
+        &[],
         summary,
         |_, _| Ok(text.clone().into()),
         |c, ws| save_category(c, ws, &args).map(drop),
@@ -1123,7 +1379,7 @@ pub(crate) async fn add_rule(env: &Env<'_>, turn: &Turn, a: AddRule) -> ToolResu
         field("contains", "Text in the name", FieldKind::Text, contains),
         choice("category", "Category", options, category),
     ];
-    let ((contains, category), _) = form(turn, "Add a rule", fields, g.doubt, |v, fields| {
+    let ((contains, category), _) = form(turn, "Add a rule", fields, g.doubt, None, |v, fields| {
         let contains = need(v, fields, "contains")?.to_lowercase();
         let category = need(v, fields, "category")?;
         let category = category_named(env, &category).map_err(|e| e.text)?;
@@ -1145,6 +1401,7 @@ pub(crate) async fn add_rule(env: &Env<'_>, turn: &Turn, a: AddRule) -> ToolResu
         turn,
         a.also_older,
         "Change",
+        &[],
         summary.clone(),
         |c, ws| {
             let ids = older_ids(c, ws)?;
@@ -1209,27 +1466,42 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
             AccountType::Cash => "Cash".to_string(),
         });
     let asked_currency = a.currency.is_some();
-    let currency = match &a.currency {
-        Some(given) => {
+    let currency = match (&a.currency, old_currency) {
+        // An account keeps its currency unless the form changes it.
+        (Some(given), Some(old)) => {
+            g.doubt |= currency_code(given).ok().as_deref() != Some(old);
+            Some(old.to_string())
+        }
+        (Some(given), None) => {
             let code = currency_code(given);
             let said = g.said.text(given) || code.as_ref().is_ok_and(|c| g.said.currency(c));
             match code {
                 _ if said => Some(currency_code(given).map_err(error)?),
-                Ok(code) if new && code == main => Some(code),
+                Ok(code) if code == main => Some(code),
                 _ => {
                     g.doubt = true;
-                    new.then(|| main.clone())
+                    Some(main.clone())
                 }
             }
         }
-        None => new.then(|| main.clone()),
+        (None, _) => new.then(|| main.clone()),
     };
     let amount_in = currency
         .clone()
         .or(old_currency.map(str::to_string))
         .unwrap_or(main);
     let asked_balance = a.balance.is_some();
-    let balance = g.balance(a.balance, &amount_in);
+    let balance = g.balance(a.balance.clone(), &amount_in);
+    let called = name.as_deref().or(old.and_then(|o| o["name"].as_str()));
+    let called = called.map_or("This account".to_string(), cut);
+    let in_it = |g: &Given, n: &Number, currency: &str, account: &str| {
+        let wrote = g
+            .said
+            .wrote_other(&[(Some(n.clone()), currency.to_string())])?;
+        let enter = "the balance in the currency of the account";
+        Some(other_than(account, currency, wrote, enter))
+    };
+    let mut reason = None;
     let date = asked_balance
         .then(|| g.day(a.balance_date.as_deref(), false))
         .flatten();
@@ -1247,7 +1519,9 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
         fields.push(field("currency", "Currency", FieldKind::Text, currency));
     }
     if new || asked_balance {
-        let balance = field("balance", "Balance", FieldKind::Number, balance);
+        let mut balance = field("balance", "Balance", FieldKind::Number, balance);
+        let why = a.balance.and_then(|n| in_it(&g, &n, &amount_in, &called));
+        reason = g.leave_out(&mut balance, why);
         // With no balance named, the day starts with today.
         let date = if asked_balance { date } else { Some(today()) };
         let date = field("balance_date", "Balance date", FieldKind::Date, date);
@@ -1264,8 +1538,8 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
         ),
         None => "Save an account".to_string(),
     };
-    let ((args, summary, before, has_balance), asked) =
-        form(turn, &title, fields, g.doubt, |v, fields| {
+    let ((args, summary, before, has_balance, saves), asked) =
+        form(turn, &title, fields, g.doubt, reason, |v, fields| {
             let wanted = |name: &str| -> Result<Option<String>, String> {
                 match fields.iter().find(|f| f.name == name) {
                     Some(f) if f.required => need(v, fields, name).map(Some),
@@ -1288,9 +1562,13 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
             };
             let mut before = String::new();
             let balance = wanted("balance")?;
+            let mut number = None;
             if let Some(text) = &balance {
                 let shown = shown_in(fields, "balance");
                 let (amount, _, shown) = entered(text, shown, &currency)?;
+                let why = in_it(&g, &amount, &currency, &shown_name);
+                retyped(v, fields, &["balance"], why)?;
+                number = Some(amount.clone());
                 let date = match value(v, "balance_date") {
                     Some(d) => valid_date(&d)?,
                     None => today(),
@@ -1301,7 +1579,13 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
                     before = format!("\nBalance now: {}", money(&o["balance"], &currency));
                 }
             }
-            Ok((args, summary, before, balance.is_some()))
+            // Only if money or its currency is saved.
+            let money_sent = new || balance.is_some() || value(v, "currency").is_some();
+            let saves: Vec<_> = money_sent
+                .then(|| (number, currency.clone()))
+                .into_iter()
+                .collect();
+            Ok((args, summary, before, balance.is_some(), saves))
         })
         .await?;
     if let Some(old) = old.filter(|_| asked) {
@@ -1320,6 +1604,7 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
         turn,
         asks,
         "Save",
+        &saves,
         summary.clone(),
         |c, ws| {
             // The balance can have moved since it was shown.
@@ -1346,18 +1631,19 @@ pub(crate) async fn import_statement_tool(
     let mut g = Given::of(turn);
     let (found, account_field) = pick_account(env, &mut g, a.account)?;
     let fields = account_field.into_iter().collect();
-    let ((account, account_name), _) = form(
+    let ((account, account_name, currency), _) = form(
         turn,
         "Import into which account?",
         fields,
         g.doubt,
+        None,
         |v, _| match value(v, "account") {
             Some(name) => {
-                let (id, _) = account_named(env, &name).map_err(|e| e.text)?;
-                Ok((id, name))
+                let (id, currency) = account_named(env, &name).map_err(|e| e.text)?;
+                Ok((id, name, currency))
             }
             None => match &found {
-                Some(a) => Ok((a.id, a.name.clone())),
+                Some(a) => Ok((a.id, a.name.clone(), a.currency.clone())),
                 None => Err("Fill in \"Account\".".into()),
             },
         },
@@ -1365,6 +1651,11 @@ pub(crate) async fn import_statement_tool(
     .await?;
     let path = std::path::PathBuf::from(&a.path);
     let args = json!({ "accountId": account, "choices": {}, "balances": null });
+    let line = wrote_line(turn, &[(None, currency.clone())]);
+    let into = match &line {
+        Some(_) => format!("{account_name} ({currency})"),
+        None => account_name.clone(),
+    };
     for _ in 0..3 {
         let known = known(env.data, &args).map_err(error)?;
         let file = crate::ipc::finance::read_file(env.picked, path.clone(), None, known)
@@ -1388,12 +1679,12 @@ pub(crate) async fn import_statement_tool(
         let result = &preview["result"];
         let rows = result["rows"].as_array().map_or(0, Vec::len);
         let text = format!(
-            "Import {} into {}?\n{} from {} to {}",
+            "Import {} into {into}?\n{} from {} to {}{}",
             preview["file"].as_str().unwrap_or("this file"),
-            account_name,
             payments_word(rows),
             result["start"].as_str().unwrap_or(""),
             result["end"].as_str().unwrap_or(""),
+            line.as_deref().unwrap_or_default(),
         );
         confirm(turn, text.clone(), "Import").await?;
         stopped(turn)?;
@@ -1459,6 +1750,7 @@ pub(crate) async fn answer_review(env: &Env<'_>, turn: &Turn, a: AnswerReview) -
         turn,
         true,
         "Confirm",
+        &[],
         summary,
         |c, ws| Ok(format!("Mark as {what}?\n{}", pair(&open(c, ws)?)).into()),
         |c, ws| match a.same {
