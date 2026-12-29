@@ -9,7 +9,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::path::Path;
 use zanto_core::store::copy_database;
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 /// Money is whole numbers in the account currency's smallest unit. The other versions follow.
 const VERSION_1: &str = "
@@ -330,6 +330,37 @@ fn version_4() -> String {
     out
 }
 
+/// Accounts that only have a typed balance (`investment`): it is kept per day, in
+/// `fin_balances`. Older builds could make such accounts with payments: those become savings.
+const VERSION_5: &str = "
+UPDATE fin_schema SET version = 5;
+CREATE TABLE fin_balances (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace    TEXT NOT NULL,
+    account_id   INTEGER NOT NULL REFERENCES fin_accounts(id) ON DELETE CASCADE,
+    balance_date TEXT NOT NULL CHECK(balance_date IS date(balance_date)),
+    amount_minor INTEGER NOT NULL CHECK(typeof(amount_minor) = 'integer'),
+    UNIQUE(account_id, balance_date)
+);
+
+-- Undo can't go back over this change of kind and balance, and it must not bring such an
+-- account back without its balance. A change of an account that can't be read may be one.
+DELETE FROM fin_operations WHERE EXISTS(SELECT 1 FROM fin_accounts WHERE type = 'investment')
+    OR EXISTS(SELECT 1 FROM fin_changes WHERE table_name = 'fin_accounts' AND (
+        CASE WHEN json_valid(before_json) THEN json_extract(before_json, '$.type') = 'investment'
+             ELSE before_json IS NOT NULL END
+        OR CASE WHEN json_valid(after_json) THEN json_extract(after_json, '$.type') = 'investment'
+             ELSE after_json IS NOT NULL END));
+UPDATE fin_accounts AS a SET type = 'savings' WHERE type = 'investment'
+    AND (EXISTS(SELECT 1 FROM fin_transactions WHERE account_id = a.id)
+         OR EXISTS(SELECT 1 FROM fin_statements WHERE account_id = a.id));
+INSERT INTO fin_balances (workspace, account_id, balance_date, amount_minor)
+    SELECT workspace, id, anchor_date, anchor_minor FROM fin_accounts
+    WHERE type = 'investment' AND anchor_date IS NOT NULL AND anchor_minor IS NOT NULL;
+UPDATE fin_accounts SET anchor_minor = NULL, anchor_date = NULL, anchor_at = NULL,
+    anchor_statement_id = NULL WHERE type = 'investment';
+";
+
 /// `None`: there are no finance tables.
 fn version(c: &Connection) -> rusqlite::Result<Option<i64>> {
     let table = |name: &str| {
@@ -371,7 +402,7 @@ pub(super) fn prepare(c: &Connection, ws: &str) -> Result<(), OpenError> {
     if version != Some(VERSION) {
         let copy = match version {
             Some(0) if has_old_data(c)? => Some("zanto-before-finance-v2"),
-            Some(1..=3) => Some("before-update"),
+            Some(1..=4) => Some("before-update"),
             _ => None,
         };
         let copy = match copy {
@@ -400,11 +431,14 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
         }
     }
-    if let Some(2 | 3) = from {
+    if let Some(2..=4) = from {
         if from == Some(2) {
             tx.execute_batch(&version_3())?;
         }
-        tx.execute_batch(&version_4())?;
+        if from != Some(4) {
+            tx.execute_batch(&version_4())?;
+        }
+        tx.execute_batch(VERSION_5)?;
         return tx.commit();
     }
     if from != Some(1) {
@@ -413,6 +447,7 @@ fn update(c: &Connection, ws: &str, from: Option<i64>) -> rusqlite::Result<()> {
     tx.execute_batch(VERSION_2)?;
     tx.execute_batch(&version_3())?;
     tx.execute_batch(&version_4())?;
+    tx.execute_batch(VERSION_5)?;
     // As if the user had chosen them, so that no rule changes them. Except card payments:
     // they would count as refunds then.
     tx.execute_batch(&format!(

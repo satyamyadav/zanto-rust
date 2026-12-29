@@ -5,6 +5,10 @@ use super::*;
 /// Used until the user chose a currency or made an account.
 const FALLBACK_CURRENCY: &str = "USD";
 
+/// The kind of account that has no payments, only balances that the user types
+/// (`fin_balances`): "Deposit or investment".
+pub(super) const BALANCE_ONLY: &str = "investment";
+
 pub(super) struct Account {
     pub(super) id: i64,
     pub(super) name: String,
@@ -56,7 +60,9 @@ pub(super) fn account(c: &Connection, ws: &str, id: i64) -> Res<Account> {
 
 /// Each account's balance at the end of `day`, by its id.
 ///
-/// The known balance (anchor) plus what came after its day. Of that day itself only what was
+/// An account with only typed balances has the last one typed for that day or earlier, 0 before
+/// the first (`typed_day` says whether there is one). For all others:
+/// the known balance (anchor) plus what came after its day. Of that day itself only what was
 /// typed later, or what the user said wasn't in it. Without a known balance: all rows.
 pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<HashMap<i64, i64>> {
     c.prepare_cached(
@@ -70,11 +76,27 @@ pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<
                       COALESCE(t.transaction_date = a.anchor_date AND (t.after_anchor
                                OR (t.source = 'manual' AND t.created_at > a.anchor_at)), 0) AS later
                FROM fin_accounts a LEFT JOIN fin_ledger t ON t.account_id = a.id
-               WHERE a.workspace = ?1)
-         GROUP BY id",
+               WHERE a.workspace = ?1 AND a.type != ?3)
+         GROUP BY id
+         UNION ALL
+         SELECT a.id, COALESCE((SELECT amount_minor FROM fin_balances
+                                WHERE account_id = a.id AND balance_date <= ?2
+                                ORDER BY balance_date DESC LIMIT 1), 0)
+         FROM fin_accounts a WHERE a.workspace = ?1 AND a.type = ?3",
     )?
-    .query_map([ws, day], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .query_map([ws, day, BALANCE_ONLY], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()
+}
+
+/// The day of the balance that `balances` has for an account with only typed ones, and
+/// whether that is more than 35 days before `day`. `None`: nothing is typed, so it is unknown.
+fn typed_day(c: &Connection, id: i64, day: &str) -> rusqlite::Result<Option<(String, bool)>> {
+    c.prepare_cached(
+        "SELECT balance_date, balance_date < date(?2, '-35 days') FROM fin_balances
+         WHERE account_id = ?1 AND balance_date <= ?2 ORDER BY balance_date DESC LIMIT 1",
+    )?
+    .query_row(params![id, day], |r| Ok((r.get(0)?, r.get(1)?)))
+    .optional()
 }
 
 /// The last day an account has data for: a payment, or the end of a statement.
@@ -113,13 +135,23 @@ pub(super) fn account_totals(c: &Connection, ws: &str, day: &str) -> Res<Value> 
                 r.get::<_, Option<bool>>(4)?,
             ))
         })?;
-        list.push(json!({
+        let mut entry = json!({
             "id": a.id, "name": a.name, "type": a.kind, "currency": a.currency,
             "balance": to_major(balance, decimals(&a.currency)), "balanceDate": a.anchor_date, "asOf": as_of,
             "closed": a.closed, "inUse": in_use(c, a.id)?, "lastStatement": last,
             "importDue": !a.closed && old == Some(true),
             "question": balance_question(c, ws, &a)?.map(|q| q.to_json(&a)),
-        }));
+        });
+        if a.kind == BALANCE_ONLY {
+            let typed = typed_day(c, a.id, day)?;
+            let date = typed.as_ref().map(|t| &t.0);
+            entry["balanceDate"] = json!(date);
+            entry["asOf"] = json!(date);
+            // Still counted, so the total has to name it. A closed one that holds 0 is paid out.
+            let is_old = typed.is_some_and(|t| t.1) && !(a.closed && balance == 0);
+            entry["balanceOld"] = json!(is_old);
+        }
+        list.push(entry);
     }
     totals.retain(|(currency, _)| list.iter().any(|a| a["currency"] == json!(currency)));
     let main = main_currency(c, ws)?;
@@ -276,7 +308,7 @@ pub(super) fn save_account(c: &Connection, ws: &str, args: &Value) -> Res<Value>
     let kind = text(args, "type").unwrap_or("");
     if !matches!(
         kind,
-        "checking" | "savings" | "credit" | "cash" | "investment"
+        "checking" | "savings" | "credit" | "cash" | BALANCE_ONLY
     ) {
         return Err(format!("There is no account type \"{kind}\".").into());
     }
@@ -306,7 +338,15 @@ pub(super) fn save_account(c: &Connection, ws: &str, args: &Value) -> Res<Value>
         }
         Some(id) => {
             let old = account(c, ws, id)?;
+            if (old.kind == BALANCE_ONLY) != (kind == BALANCE_ONLY) {
+                return Err("The kind can't change to or from a deposit or investment.".into());
+            }
             if old.currency != currency {
+                if has_typed_balances(c, id)? {
+                    return Err(
+                        "The currency can't change, because a balance is typed in it.".into(),
+                    );
+                }
                 if in_use(c, id)? {
                     return Err("The currency can't change, because this account is in use.".into());
                 }
@@ -322,10 +362,37 @@ pub(super) fn save_account(c: &Connection, ws: &str, args: &Value) -> Res<Value>
         }
     };
     if let Some((minor, date)) = balance {
-        let now = (date == today()).then(|| unix_now() as i64);
-        set_balance(c, id, minor, &date, now, None)?;
+        if kind == BALANCE_ONLY {
+            type_balance(c, ws, id, &date, minor)?;
+        } else {
+            let now = (date == today()).then(|| unix_now() as i64);
+            set_balance(c, id, minor, &date, now, None)?;
+        }
     }
     Ok(json!({ "id": id }))
+}
+
+fn has_typed_balances(c: &Connection, id: i64) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM fin_balances WHERE account_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )
+}
+
+/// One balance per account and day: the same day again replaces it.
+fn type_balance(
+    c: &Connection,
+    ws: &str,
+    id: i64,
+    date: &str,
+    minor: i64,
+) -> rusqlite::Result<usize> {
+    c.execute(
+        "INSERT INTO fin_balances (workspace, account_id, balance_date, amount_minor) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(account_id, balance_date) DO UPDATE SET amount_minor = excluded.amount_minor",
+        params![ws, id, date, minor],
+    )
 }
 
 pub(super) fn close_account(c: &Connection, ws: &str, args: &Value, closed: bool) -> Res<Value> {
@@ -334,6 +401,10 @@ pub(super) fn close_account(c: &Connection, ws: &str, args: &Value, closed: bool
         "UPDATE fin_accounts SET archived = ?2 WHERE id = ?1",
         params![a.id, closed],
     )?;
+    // A closed account still counts, so what is paid out must not stay in the total.
+    if closed && a.kind == BALANCE_ONLY {
+        type_balance(c, ws, a.id, &today(), 0)?;
+    }
     Ok(json!({}))
 }
 

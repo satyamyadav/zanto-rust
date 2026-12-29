@@ -1,3 +1,4 @@
+use super::super::undo::recorded;
 use super::*;
 use zanto_core::rusqlite::types::ValueRef;
 
@@ -174,7 +175,7 @@ fn rows(ds: &DataStore, query: &str) -> String {
 fn version_1_becomes_the_newest_one_with_the_same_balances() {
     let (_, ds, dir) = version_1();
     open(&ds).unwrap();
-    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "4");
+    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "5");
 
     // What today's code of version 1 showed for this data.
     let balances = ds.with_conn(|c| balances(c, "/ws", "2026-12-27")).unwrap();
@@ -298,6 +299,7 @@ fn version_2() -> (FinanceApp, DataStore, TempDir) {
              ALTER TABLE fin_statement_rows DROP COLUMN confirmed;
              ALTER TABLE fin_statement_rows DROP COLUMN place;
              DROP TABLE fin_scan_pages;
+             DROP TABLE fin_balances;
              UPDATE fin_schema SET version = 2;
              INSERT INTO fin_operations (id, workspace, label, made_by, created_at) VALUES (1, '/ws', 'Imported savings-november.csv', 'user', 0);
              INSERT INTO fin_changes (operation_id, table_name, row_id, after_json)
@@ -324,7 +326,7 @@ fn a_held_statement_of_version_2_is_in_doubt_and_its_import_can_be_undone() {
         .as_str()
         .unwrap()
         .contains("older zanto"));
-    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "4");
+    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "5");
     assert_eq!(rows(&f.1, payments), before);
     assert_eq!(copies(&f.2).len(), 1);
     let doubtful = "SELECT id, is_doubtful, status FROM fin_statements ORDER BY id";
@@ -359,7 +361,7 @@ fn data_of_a_newer_zanto_is_refused_unchanged() {
     let (app, ds, dir) = version_1();
     open(&ds).unwrap();
     ds.with_conn(|c| {
-        c.execute_batch("UPDATE fin_schema SET version = 5; PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute_batch("UPDATE fin_schema SET version = 6; PRAGMA wal_checkpoint(TRUNCATE)")
     })
     .unwrap();
     drop(ds);
@@ -447,4 +449,238 @@ fn a_held_statement_gives_no_balance_in_the_update() {
     open(&ds).unwrap();
     let anchor = "SELECT anchor_minor, anchor_statement_id FROM fin_accounts WHERE id = 1";
     assert_eq!(rows(&ds, anchor), "880867|-");
+}
+
+/// A database of version 4: the newest one without the typed balances. `data` is added.
+fn version_4(data: &str) -> (FinanceApp, DataStore, TempDir) {
+    let (app, ds, dir) = app_and_store();
+    save_account(
+        &app,
+        &ds,
+        json!({ "name": "Everyday", "balance": { "amount": 100, "date": "2026-06-01" } }),
+    );
+    drop(ds);
+    let file = dir.path().join("test.db");
+    // Without the triggers of the app, which know the new table.
+    Connection::open(&file)
+        .unwrap()
+        .execute_batch(&format!(
+            "DROP TABLE fin_balances; UPDATE fin_schema SET version = 4; {data}"
+        ))
+        .unwrap();
+    let ds = DataStore::open_at(&file, "/ws").unwrap();
+    (app, ds, dir)
+}
+
+/// Old builds could make these: 2 has no payments, 3 has one, 4 has a statement, 5 has nothing.
+const OLD_INVESTMENTS: &str = "
+    INSERT INTO fin_accounts (id, workspace, name, type, currency, anchor_minor, anchor_date, anchor_at)
+        VALUES (2, '/ws', 'Plain', 'investment', 'INR', 20000000, '2026-05-01', 7),
+               (3, '/ws', 'Paid', 'investment', 'USD', 5000, '2026-05-01', NULL),
+               (4, '/ws', 'Filed', 'investment', 'USD', NULL, NULL, NULL),
+               (5, '/ws', 'Empty', 'investment', 'USD', NULL, NULL, NULL);
+    INSERT INTO fin_transactions (workspace, account_id, amount_minor, direction, transaction_date, created_at)
+        VALUES ('/ws', 3, 700, 'in', '2026-06-01', 0);
+    INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end, status, created_at)
+        VALUES ('/ws', 4, 'made-up.csv', 'x', '2026-05-01', '2026-05-31', 'unverified', 0);
+    INSERT INTO fin_goals (workspace, name, kind, account_id, currency, target_minor)
+        VALUES ('/ws', 'House', 'savings', 2, 'INR', 90000000);";
+
+fn shown(f: &(FinanceApp, DataStore, TempDir)) -> (Vec<Value>, Value) {
+    let all = ask(f, "accounts", json!({}));
+    let accounts = all["accounts"].as_array().unwrap().iter();
+    let list = accounts
+        .map(|a| json!([a["name"], a["type"], a["balance"], a["balanceDate"]]))
+        .collect();
+    (list, all["totals"].clone())
+}
+
+#[test]
+fn version_4_becomes_5_with_the_same_balances() {
+    let f = version_4("");
+    let (accounts, totals) = shown(&f);
+    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "5");
+    assert_eq!(
+        accounts,
+        [json!(["Everyday", "checking", 100.0, "2026-06-01"])]
+    );
+    assert_eq!(totals, json!([{ "currency": "USD", "amount": 100.0 }]));
+    // The history is kept, and still works.
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_operations"), "1");
+    act(&f, "undo", json!({ "ids": [1] }));
+
+    let names = copies(&f.2);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].starts_with("before-update-"), "{names:?}");
+    let copy = Connection::open(f.2.path().join(&names[0])).unwrap();
+    assert_eq!(all_rows(&copy, "SELECT version FROM fin_schema"), "4");
+}
+
+#[test]
+fn old_investment_accounts_get_typed_balances_or_become_savings() {
+    let f = version_4(OLD_INVESTMENTS);
+    let (accounts, totals) = shown(&f);
+    assert_eq!(
+        accounts,
+        [
+            json!(["Everyday", "checking", 100.0, "2026-06-01"]),
+            json!(["Plain", "investment", 200000.0, "2026-05-01"]),
+            json!(["Paid", "savings", 57.0, "2026-05-01"]),
+            json!(["Filed", "savings", 0.0, null]),
+            json!(["Empty", "investment", 0.0, null]),
+        ]
+    );
+    assert_eq!(
+        totals,
+        json!([
+            { "currency": "USD", "amount": 157.0 },
+            { "currency": "INR", "amount": 200000.0 },
+        ])
+    );
+    assert_eq!(
+        rows(
+            &f.1,
+            "SELECT account_id, balance_date, amount_minor FROM fin_balances"
+        ),
+        "2|2026-05-01|20000000"
+    );
+    assert_eq!(
+        rows(&f.1, "SELECT COUNT(*) FROM fin_accounts WHERE type = 'investment' AND anchor_date IS NOT NULL"),
+        "0"
+    );
+    assert_eq!(
+        rows(&f.1, "SELECT COUNT(*) FROM fin_goals WHERE account_id = 2"),
+        "1"
+    );
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_operations"), "0");
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_changes"), "0");
+    assert_eq!(rows(&f.1, "PRAGMA foreign_key_check"), "");
+    assert_eq!(copies(&f.2).len(), 1);
+}
+
+#[test]
+fn a_failed_update_of_version_4_changes_nothing() {
+    let (app, ds, dir) = version_4(OLD_INVESTMENTS);
+    ds.with_conn(|c| c.execute_batch("CREATE TABLE fin_balances (in_the_way)"))
+        .unwrap();
+    let everything = "SELECT type, name, sql FROM sqlite_schema ORDER BY name";
+    let data = "SELECT type, anchor_minor FROM fin_accounts UNION ALL SELECT label, id FROM fin_operations";
+    let before = (rows(&ds, everything), rows(&ds, data));
+    assert!(open(&ds).is_err());
+    assert_eq!((rows(&ds, everything), rows(&ds, data)), before);
+    assert_eq!(rows(&ds, "SELECT version FROM fin_schema"), "4");
+    assert!(copies(&dir).is_empty());
+    ds.with_conn(|c| c.execute_batch("DROP TABLE fin_balances"))
+        .unwrap();
+    app.query(&ds, "accounts", json!({})).unwrap();
+}
+
+/// A database of version 4 with an undo history: each step is one change, written as an
+/// older build made it.
+fn version_4_after(steps: &[&str]) -> (FinanceApp, DataStore, TempDir) {
+    let (app, ds, dir) = app_and_store();
+    for step in steps {
+        recorded(&ds, "user", "step", || {
+            ds.with_conn(|c| c.execute_batch(step)).unwrap()
+        })
+        .unwrap();
+    }
+    drop(ds);
+    let file = dir.path().join("test.db");
+    Connection::open(&file)
+        .unwrap()
+        .execute_batch("DROP TABLE fin_balances; UPDATE fin_schema SET version = 4")
+        .unwrap();
+    let ds = DataStore::open_at(&file, "/ws").unwrap();
+    (app, ds, dir)
+}
+
+const EVERYDAY: &str =
+    "INSERT INTO fin_accounts (id, workspace, name, type, currency, anchor_minor, anchor_date)
+    VALUES (1, '/ws', 'Everyday', 'checking', 'USD', 100000, '2026-05-01')";
+const KIND: &str =
+    "INSERT INTO fin_accounts (id, workspace, name, type, currency, anchor_minor, anchor_date)
+    VALUES (2, '/ws', 'Kind', 'investment', 'USD', 50000, '2026-05-01')";
+const TO_SAVINGS: &str = "UPDATE fin_accounts SET type = 'savings' WHERE id = 2";
+const PAY_5: &str = "INSERT INTO fin_transactions (workspace, account_id, amount_minor, direction, transaction_date, created_at)
+    VALUES ('/ws', 2, 500, 'in', '2026-06-01', 0)";
+
+/// The update left nothing to undo, and undo refuses without changing anything.
+fn assert_history_gone(f: &(FinanceApp, DataStore, TempDir), ids: &[i64]) {
+    let before = shown(f);
+    assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "5");
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_operations"), "0");
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_changes"), "0");
+    assert!(f.0.action(&f.1, "undo", json!({ "ids": ids })).is_err());
+    assert_eq!(shown(f), before);
+}
+
+#[test]
+fn history_of_an_account_that_was_an_investment_is_cleared() {
+    let f = version_4_after(&[EVERYDAY, KIND, TO_SAVINGS, PAY_5]);
+    assert_history_gone(&f, &[3, 4]);
+    let (accounts, totals) = shown(&f);
+    assert_eq!(accounts[1], json!(["Kind", "savings", 505.0, "2026-05-01"]));
+    assert_eq!(totals, json!([{ "currency": "USD", "amount": 1505.0 }]));
+}
+
+#[test]
+fn history_of_a_deleted_investment_account_is_cleared() {
+    let f = version_4_after(&[
+        EVERYDAY,
+        "INSERT INTO fin_accounts (id, workspace, name, type, currency, anchor_minor, anchor_date)
+         VALUES (2, '/ws', 'Old', 'investment', 'USD', 80000, '2026-05-01')",
+        "DELETE FROM fin_accounts WHERE id = 2",
+    ]);
+    assert_history_gone(&f, &[3]);
+}
+
+#[test]
+fn history_of_an_account_changed_to_an_investment_and_back_is_cleared() {
+    let f = version_4_after(&[
+        EVERYDAY,
+        "UPDATE fin_accounts SET type = 'investment' WHERE id = 1",
+        "UPDATE fin_accounts SET type = 'checking' WHERE id = 1",
+    ]);
+    assert_history_gone(&f, &[2, 3]);
+}
+
+#[test]
+fn a_name_investment_keeps_the_history() {
+    let f = version_4_after(&[
+        EVERYDAY,
+        "INSERT INTO fin_accounts (id, workspace, name, type, currency) VALUES (2, '/ws', 'investment', 'savings', 'USD')",
+        r#"INSERT INTO fin_transactions (workspace, account_id, amount_minor, direction, merchant, notes, transaction_date, created_at)
+           VALUES ('/ws', 2, 500, 'in', 'investment', '"type":"investment"', '2026-06-01', 0)"#,
+        r#"UPDATE fin_accounts SET name = '{"type":"investment"}' WHERE id = 2"#,
+        "DELETE FROM fin_transactions",
+    ]);
+    shown(&f);
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_operations"), "5");
+    act(&f, "undo", json!({ "ids": [1, 2, 3, 4, 5] }));
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_accounts"), "0");
+    assert_eq!(rows(&f.1, "SELECT COUNT(*) FROM fin_transactions"), "0");
+}
+
+#[test]
+fn an_unreadable_history_does_not_stop_the_update() {
+    for (table, kept) in [("fin_accounts", "0"), ("fin_transactions", "3")] {
+        let (app, ds, dir) = version_4_after(&[EVERYDAY, KIND, PAY_5]);
+        ds.with_conn(|c| {
+            c.execute_batch(&format!(
+                "UPDATE fin_accounts SET type = 'savings';
+                 UPDATE fin_changes SET after_json = REPLACE(after_json, 'investment', 'savings');
+                 UPDATE fin_changes SET after_json = 'not json' WHERE table_name = '{table}'"
+            ))
+        })
+        .unwrap();
+        let f = (app, ds, dir);
+        shown(&f);
+        assert_eq!(rows(&f.1, "SELECT version FROM fin_schema"), "5");
+        assert_eq!(
+            rows(&f.1, "SELECT COUNT(*) FROM fin_operations"),
+            kept,
+            "{table}"
+        );
+    }
 }

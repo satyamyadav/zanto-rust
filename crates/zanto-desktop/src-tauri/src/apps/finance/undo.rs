@@ -15,6 +15,7 @@ const KEPT: i64 = 200;
 const TABLES: &[&str] = &[
     "fin_statements",
     "fin_accounts",
+    "fin_balances",
     "fin_categories",
     "fin_transfers",
     "fin_transactions",
@@ -285,6 +286,7 @@ fn pointers(row: &Value) -> impl Iterator<Item = String> + '_ {
 const NAMES: &[(&str, &[&str])] = &[
     ("fin_statements", &["workspace", "file_sha256"]),
     ("fin_accounts", &["workspace", "name"]),
+    ("fin_balances", &["account_id", "balance_date"]),
     ("fin_categories", &["workspace", "name"]),
     ("fin_layouts", &["account_id", "fingerprint"]),
     ("fin_budgets", &["category_id", "currency"]),

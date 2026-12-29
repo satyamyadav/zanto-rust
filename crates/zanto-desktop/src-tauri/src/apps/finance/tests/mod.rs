@@ -8,6 +8,7 @@ use zanto_core::data::DataStore;
 use zanto_core::rusqlite::params;
 
 mod accounts;
+mod balances;
 mod categories;
 mod import;
 mod ledger;
