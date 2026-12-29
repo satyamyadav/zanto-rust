@@ -44,3 +44,33 @@ back and forward, and the start.
 
 The content policy in `tauri.conf.json` has no effect in `pnpm dev`. After changing it,
 or after adding a font, picture or frame, try it with `scripts/dev.sh build`.
+
+## The real app, end to end
+
+A trial, on macOS only, and not part of `scripts/check.sh`.
+
+```bash
+scripts/e2e.sh                       # the scripted model of the test
+scripts/e2e.sh --model qwen3.5:9b    # a model of the local Ollama; records, judges nothing
+```
+
+It builds a debug `zanto e2e.app` with the cargo feature `e2e` (a WebDriver server inside
+the app, `tauri-plugin-wdio-webdriver`), starts it with an empty data folder and drives the
+window with WebdriverIO. The test is in `crates/zanto-desktop/tests/e2e/`: it reads the
+database and never writes it, and `fake-ollama.js` stands in for the model. Screenshots and
+logs go to `.zanto/e2e/<date-time>/`. A window opens while it runs.
+
+The feature is never on by default, and the server starts only with `TAURI_WEBDRIVER_PORT`
+set; `scripts/check-rules.sh` checks the first. While a test runs, any program on the Mac can
+drive that app.
+
+What it can't do:
+- Clicks and keys are events made inside the page, not the Mac's mouse and keyboard. A
+  button that something else covers can still be clicked, and native behaviour may differ.
+- Lists can't be opened: `choose()` sets the entry in the page. A click on an entry does
+  nothing and reports success.
+- File dialogs, the menu bar, notifications and the title bar are out of reach. A picture
+  shows only what is in the window.
+- No video.
+- The window's own stored settings (side columns, folded menu) stay between runs; the data
+  doesn't.

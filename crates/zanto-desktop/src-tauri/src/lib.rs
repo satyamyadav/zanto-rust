@@ -23,7 +23,10 @@ pub fn run() {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    #[cfg(feature = "e2e")]
+    let builder = with_test_server(builder);
+    let builder = builder
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -45,6 +48,16 @@ pub fn run() {
                 interaction::on_exit(app);
             }
         });
+}
+
+/// The WebDriver server of `scripts/e2e.sh`. It opens a port only if it is told which one.
+#[cfg(feature = "e2e")]
+fn with_test_server<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    let port = std::env::var("TAURI_WEBDRIVER_PORT").ok();
+    match port.and_then(|p| p.parse().ok()).filter(|p| *p != 0) {
+        Some(port) => builder.plugin(tauri_plugin_wdio_webdriver::init_with_port(port)),
+        None => builder,
+    }
 }
 
 fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {

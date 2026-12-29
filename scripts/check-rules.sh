@@ -48,6 +48,19 @@ forbid "this was removed; see chat/, models/ and tools/ in zanto-core" \
   'provider_of|set_project_config_base|ContextPolicy|AppDispatcher|ServerHandler|classify_op|rmcp|192\.168\.1\.66' \
   crates/zanto-core crates/zanto-cli crates/zanto-desktop/src-tauri
 
+# The server of the e2e test lets any program on the computer drive the app.
+forbid "the e2e test server must not be built by a workflow or a normal build" \
+  'e2e|all-features|TAURI_WEBDRIVER' .github/workflows $tauri/tauri.conf.json crates/zanto-desktop/package.json
+# Also through another default feature or another crate.
+normal=$(cargo tree --locked -p zanto-desktop -e normal --target all --prefix none) || {
+  echo "cargo tree failed: the e2e test server can't be checked"
+  failed=1
+}
+grep -q 'wdio' <<<"$normal" && {
+  echo "The e2e test server is part of a normal build (the e2e feature must stay off by default)"
+  failed=1
+}
+
 scripts/make-testdata.py --check || failed=1
 
 # One version everywhere, and equal to the tag when there is one.
