@@ -23,7 +23,7 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     let with_data: Vec<(String, i64)> = Found::new(c, ws, &all)?.read(
         c,
         "substr(date, 1, 7), COUNT(*)",
-        "GROUP BY 1 ORDER BY 1 DESC",
+        &format!("{NOT_ON_DEPOSIT} GROUP BY 1 ORDER BY 1 DESC"),
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let mut months: Vec<&str> = with_data.iter().map(|m| m.0.as_str()).collect();

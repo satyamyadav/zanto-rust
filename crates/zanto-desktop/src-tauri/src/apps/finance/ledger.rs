@@ -30,6 +30,11 @@ fn payments() -> String {
     )
 }
 
+/// A condition on `payments()`: without the rows of a deposit or investment. They are only
+/// the other side of a transfer, so month numbers and shops don't see them.
+pub(super) const NOT_ON_DEPOSIT: &str =
+    "AND account_id NOT IN (SELECT id FROM fin_accounts WHERE type = 'investment')";
+
 /// How much a payment adds to the spending: refunds lower it.
 pub(super) const SPENT: &str = "SUM(CASE direction WHEN 'out' THEN amount ELSE -amount END)";
 
@@ -489,7 +494,9 @@ pub(super) fn delete(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         match p.transfer_id {
             None => count += delete_payment(c, p.id)?,
             Some(transfer) => {
-                for id in unlink(c, transfer)? {
+                let parts = unlink(c, transfer)?;
+                count += usize::from(parts.removed_from.is_some());
+                for id in parts.stay {
                     count += delete_payment(c, id)?;
                 }
             }
@@ -555,6 +562,11 @@ pub(super) fn set_excluded(c: &Connection, ws: &str, args: &Value) -> Res<Value>
 
 // ---- transfers ----
 
+/// Make `id` one side of a transfer. The other is `otherId`, a new row in `accountId` (with
+/// `otherAmount` if the currencies differ), or nothing (`outside`). One that was marked without
+/// another side can get one this way too.
+///
+/// If `accountId` is a deposit or investment, the answer has `deposit` (`after_transfer`).
 pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     let p = payment(c, ws, id_arg(args)?)?;
     if p.transfer_id.is_some() {
@@ -564,6 +576,7 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
         mark_transfer(c, p.id)?;
         return Ok(json!({}));
     }
+    let mut deposit = None;
     let other = if let Some(id) = args["otherId"].as_i64() {
         payment(c, ws, id)?
     } else {
@@ -572,13 +585,8 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
             ws,
             args["accountId"].as_i64().ok_or("Choose an account.")?,
         )?;
-        // It has no payments: only this side is a transfer, and the user types the balance.
-        if to.kind == BALANCE_ONLY {
-            if account(c, ws, p.account_id)?.kind == BALANCE_ONLY {
-                return Err("Type both balances.".into());
-            }
-            mark_transfer(c, p.id)?;
-            return Ok(json!({ "typeBalanceOf": { "id": to.id, "name": to.name } }));
+        if to.kind == BALANCE_ONLY && account(c, ws, p.account_id)?.kind == BALANCE_ONLY {
+            return Err("Type both balances.".into());
         }
         let same = to.currency == p.currency;
         if !same && args["otherAmount"].is_null() {
@@ -609,7 +617,9 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
             category: None,
             source: "manual",
         };
-        payment(c, ws, type_in(c, ws, &new, &to)?.0)?
+        let other = payment(c, ws, type_in(c, ws, &new, &to)?.0)?;
+        deposit = Some(to).filter(|a| a.kind == BALANCE_ONLY);
+        other
     };
     if other.transfer_id.is_some() {
         return Err("This payment is already part of a transfer.".into());
@@ -628,7 +638,10 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
     matching::make_transfer(c, ws, from.id, to.id)?;
     // The new side can be in a file already.
     matching::recheck(c, ws, other.id)?;
-    Ok(json!({}))
+    Ok(match deposit {
+        Some(a) => json!({ "deposit": after_transfer(c, ws, &a, &p.date)? }),
+        None => json!({}),
+    })
 }
 
 /// A transfer of which only this side is a payment.
@@ -639,7 +652,9 @@ fn mark_transfer(c: &Connection, id: i64) -> rusqlite::Result<usize> {
     )
 }
 
-/// Both sides stay and count again, and are never linked by themselves.
+/// Both sides stay and count again, and are never linked by themselves. The row of a deposit
+/// or investment is removed instead, and the answer says whose:
+/// `removedFrom: { id, name }` of `unlink_transfer` in `ipc.ts`.
 pub(super) fn unlink_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     let p = payment(c, ws, id_arg(args)?)?;
     let Some(transfer) = p.transfer_id else {
@@ -652,25 +667,55 @@ pub(super) fn unlink_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Val
         )?;
         return Ok(json!({}));
     };
-    if let [from, to] = unlink(c, transfer)?[..] {
+    let parts = unlink(c, transfer)?;
+    if let [from, to] = parts.stay[..] {
         matching::insert_match(c, ws, "transfer", "rejected", from, to, "transfer")?;
     }
-    Ok(json!({}))
+    Ok(match parts.removed_from {
+        Some((id, name)) => json!({ "removedFrom": { "id": id, "name": name } }),
+        None => json!({}),
+    })
 }
 
-/// The sides that were linked: money out, then in.
-pub(super) fn unlink(c: &Connection, transfer: i64) -> rusqlite::Result<Vec<i64>> {
-    let sides = c
+/// What `unlink` left behind.
+pub(super) struct Unlinked {
+    /// The sides that stay, as payments of their own: money out, then in.
+    pub(super) stay: Vec<i64>,
+    /// The deposit or investment whose row went with the transfer: its id and name.
+    pub(super) removed_from: Option<(i64, String)>,
+}
+
+/// The one way a transfer comes apart. A deposit or investment takes no payments, so its row
+/// goes with the transfer: left alone it would count as income or spending.
+pub(super) fn unlink(c: &Connection, transfer: i64) -> rusqlite::Result<Unlinked> {
+    let sides: Vec<(i64, i64, String, bool)> = c
         .prepare_cached(
-            "SELECT id FROM fin_transactions WHERE transfer_id = ?1 ORDER BY direction DESC",
+            "SELECT t.id, a.id, a.name, a.type = ?2 FROM fin_transactions t
+             JOIN fin_accounts a ON a.id = t.account_id
+             WHERE t.transfer_id = ?1 ORDER BY t.direction DESC",
         )?
-        .query_map([transfer], |r| r.get(0))?
+        .query_map(params![transfer, BALANCE_ONLY], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     c.prepare_cached("UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1")?
         .execute([transfer])?;
     c.prepare_cached("DELETE FROM fin_transfers WHERE id = ?1")?
         .execute([transfer])?;
-    Ok(sides)
+    let mut out = Unlinked {
+        stay: Vec::new(),
+        removed_from: None,
+    };
+    for (id, account, name, deposit) in sides {
+        if deposit {
+            c.prepare_cached("DELETE FROM fin_transactions WHERE id = ?1")?
+                .execute([id])?;
+            out.removed_from = Some((account, name));
+        } else {
+            out.stay.push(id);
+        }
+    }
+    Ok(out)
 }
 
 /// The text of a CSV file with exactly the payments of a filter.

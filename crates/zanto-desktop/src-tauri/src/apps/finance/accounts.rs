@@ -5,11 +5,12 @@ use super::*;
 /// Used until the user chose a currency or made an account.
 const FALLBACK_CURRENCY: &str = "USD";
 
-/// The kind of account that has no payments, only balances that the user types
-/// (`fin_balances`): "Deposit or investment".
+/// The kind of account that has no payments of its own: "Deposit or investment". The user
+/// types its balance (`fin_balances`), and its only rows are its side of transfers, which
+/// move that balance. `ledger::unlink` takes such a row away with its transfer.
 pub(super) const BALANCE_ONLY: &str = "investment";
 
-/// Such an account never has payments: whatever would put one there is refused.
+/// Such an account takes no payments: whatever would put one there is refused.
 pub(super) fn takes_payments(a: &Account) -> Result<(), String> {
     match a.kind == BALANCE_ONLY {
         true => Err(format!(
@@ -71,8 +72,9 @@ pub(super) fn account(c: &Connection, ws: &str, id: i64) -> Res<Account> {
 
 /// Each account's balance at the end of `day`, by its id.
 ///
-/// An account with only typed balances has the last one typed for that day or earlier, 0 before
-/// the first (`typed_day` says whether there is one). For all others:
+/// A deposit or investment has the last balance typed for that day or earlier, plus its
+/// transfers after the typed day. A typed balance covers its whole day. Before the first one
+/// it is 0, whatever the transfers (`typed_day` says whether there is one). All others:
 /// the known balance (anchor) plus what came after its day. Of that day itself only what was
 /// typed later, or what the user said wasn't in it. Without a known balance: all rows.
 pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<HashMap<i64, i64>> {
@@ -90,16 +92,18 @@ pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<
                WHERE a.workspace = ?1 AND a.type != ?3)
          GROUP BY id
          UNION ALL
-         SELECT a.id, COALESCE((SELECT amount_minor FROM fin_balances
-                                WHERE account_id = a.id AND balance_date <= ?2
-                                ORDER BY balance_date DESC LIMIT 1), 0)
-         FROM fin_accounts a WHERE a.workspace = ?1 AND a.type = ?3",
+         SELECT a.id, COALESCE(b.amount_minor + (SELECT COALESCE(SUM(CASE direction WHEN 'in' THEN amount_minor ELSE -amount_minor END), 0)
+                                                 FROM fin_ledger WHERE account_id = a.id
+                                                   AND transaction_date > b.balance_date AND transaction_date <= ?2), 0)
+         FROM fin_accounts a LEFT JOIN fin_balances b ON b.account_id = a.id AND b.balance_date =
+           (SELECT MAX(balance_date) FROM fin_balances WHERE account_id = a.id AND balance_date <= ?2)
+         WHERE a.workspace = ?1 AND a.type = ?3",
     )?
     .query_map([ws, day, BALANCE_ONLY], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()
 }
 
-/// The day of the balance that `balances` has for an account with only typed ones, and
+/// The day of the typed balance that `balances` starts from for a deposit or investment, and
 /// whether that is more than 35 days before `day`. `None`: nothing is typed, so it is unknown.
 fn typed_day(c: &Connection, id: i64, day: &str) -> rusqlite::Result<Option<(String, bool)>> {
     c.prepare_cached(
@@ -108,6 +112,49 @@ fn typed_day(c: &Connection, id: i64, day: &str) -> rusqlite::Result<Option<(Str
     )?
     .query_row(params![id, day], |r| Ok((r.get(0)?, r.get(1)?)))
     .optional()
+}
+
+/// The transfers of a deposit or investment that are after the typed day `typed` (all of them
+/// without one), up to `day`: how many, and the day of the last one.
+fn transfers_after(
+    c: &Connection,
+    id: i64,
+    typed: Option<&str>,
+    day: &str,
+) -> rusqlite::Result<(i64, Option<String>)> {
+    c.prepare_cached(
+        "SELECT COUNT(*), MAX(transaction_date) FROM fin_ledger
+         WHERE account_id = ?1 AND transaction_date > ?2 AND transaction_date <= ?3",
+    )?
+    .query_row(params![id, typed.unwrap_or(""), day], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+}
+
+/// What a deposit or investment says after a transfer of `date` was put on it, `deposit` of
+/// `link_transfer` in `ipc.ts`:
+/// `{ id, name, currency, balance: number | null, coveredBy: "YYYY-MM-DD" | null }`.
+/// `balance` is that of today, null while no balance is typed. `coveredBy` is the typed day
+/// that has the transfer in it already, so the balance didn't move. Below 0 is shown as it is.
+pub(super) fn after_transfer(
+    c: &Connection,
+    ws: &str,
+    a: &Account,
+    date: &str,
+) -> rusqlite::Result<Value> {
+    let today = today();
+    let typed = typed_day(c, a.id, &today)?.map(|t| t.0);
+    let balance = match &typed {
+        Some(_) => Some(to_major(
+            balances(c, ws, &today)?[&a.id],
+            decimals(&a.currency),
+        )),
+        None => None,
+    };
+    Ok(json!({
+        "id": a.id, "name": a.name, "currency": a.currency, "balance": balance,
+        "coveredBy": typed.filter(|day| date <= day.as_str()),
+    }))
 }
 
 /// The accounts whose balance on `day` is known: a typed or imported one for a bank account,
@@ -174,11 +221,16 @@ pub(super) fn account_totals(c: &Connection, ws: &str, day: &str) -> Res<Value> 
             "importDue": !a.closed && old == Some(true),
             "question": balance_question(c, ws, &a)?.map(|q| q.to_json(&a)),
         });
+        // For a deposit or investment `balanceDate` is the typed day, `transfers` how many
+        // came after it (all of them without one), and `asOf` the later of the typed day and
+        // the last of those. Without a typed balance both days are null.
         if a.kind == BALANCE_ONLY {
             let typed = typed_day(c, a.id, day)?;
-            let date = typed.as_ref().map(|t| &t.0);
+            let date = typed.as_ref().map(|t| t.0.as_str());
+            let (transfers, last) = transfers_after(c, a.id, date, day)?;
             entry["balanceDate"] = json!(date);
-            entry["asOf"] = json!(date);
+            entry["asOf"] = json!(date.map(|d| last.as_deref().unwrap_or(d)));
+            entry["transfers"] = json!(transfers);
             // Still counted, so the total has to name it. A closed one that holds 0 is paid out.
             let is_old = typed.is_some_and(|t| t.1) && !(a.closed && balance == 0);
             entry["balanceOld"] = json!(is_old);

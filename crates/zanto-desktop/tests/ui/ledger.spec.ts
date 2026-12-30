@@ -218,16 +218,22 @@ test("a transfer is two rows that count nowhere, whichever way it was made", asy
   expect((await all({ text: "abroad", currency: "EUR" })).rows[0].amount).toBe(10);
 });
 
-test("a transfer to an account that only has a balance makes no payment there", async () => {
+test("a transfer to an account that only has a balance adds the other side there, and back", async () => {
   const { id: deposit } = await financeAction("save_account", { name: "Pune deposit", type: "investment", currency: "INR" });
   expect((await overview()).currencies).not.toContain("INR");
   expect((await overview()).totals.map((t) => t.currency)).toContain("INR");
   const { id } = await financeAction("add_transaction", { accountId: 1, direction: "out", name: "To Pune", amount: 40, date: "2026-12-19" });
   const rows = (await all()).total;
-  const done = await financeAction("link_transfer", { id, accountId: deposit });
-  expect(done.typeBalanceOf).toEqual({ id: deposit, name: "Pune deposit" });
+  expect(await refused(financeAction("link_transfer", { id, accountId: deposit }))).toContain("How much arrived");
+  const done = await financeAction("link_transfer", { id, accountId: deposit, otherAmount: 3000 });
+  expect(done.deposit).toEqual({ id: deposit, name: "Pune deposit", currency: "INR", balance: null, coveredBy: null });
+  expect((await all()).total).toBe(rows + 1);
+  expect(await accountOf(deposit)).toMatchObject({ balance: 0, balanceDate: null, asOf: null, transfers: 1 });
+  // Its row is no month of its own currency.
+  expect((await financeQuery("overview", { currency: "INR" })).latestMonth).toBeNull();
+  expect(await financeAction("unlink_transfer", { id })).toMatchObject({ removedFrom: { id: deposit, name: "Pune deposit" } });
   expect((await all()).total).toBe(rows);
-  expect(await one("to pune")).toMatchObject({ kind: "transfer", excluded: "transfer" });
+  expect(await one("to pune")).toMatchObject({ kind: "expense", excluded: null });
 });
 
 test("money in lowers spending only with a spending category, and a card payment only by the user's choice", async () => {

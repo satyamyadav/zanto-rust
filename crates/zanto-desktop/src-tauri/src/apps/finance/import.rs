@@ -488,9 +488,10 @@ fn account_with_these(
     let mut found = c.prepare(
         "SELECT a.name, t.transaction_date, t.amount_minor, t.direction
          FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
-         WHERE t.workspace = ?1 AND t.transaction_date BETWEEN ?2 AND ?3 AND t.account_id != ?4",
+         WHERE t.workspace = ?1 AND t.transaction_date BETWEEN ?2 AND ?3 AND t.account_id != ?4
+           AND a.type != ?5",
     )?;
-    let mut found = found.query(params![ws, first, last, account_id])?;
+    let mut found = found.query(params![ws, first, last, account_id, BALANCE_ONLY])?;
     while let Some(r) = found.next()? {
         let key: Payment = (r.get(1)?, r.get(2)?, r.get(3)?);
         *there.entry(r.get(0)?).or_default().entry(key).or_default() += 1;

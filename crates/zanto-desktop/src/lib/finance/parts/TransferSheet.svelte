@@ -10,20 +10,22 @@
   import { AMOUNT_HINT, parseAmount } from "./money";
   import PaymentLine from "./PaymentLine.svelte";
   import Select from "./Select.svelte";
-  import { hasPayments } from "./words";
+  import { transferSaved } from "./words";
 
-  /** Says where a payment went, or came from. `due`: an account whose balance is to be typed now. */
-  let { tx, accounts, onclosed }: { tx: Tx; accounts: Account[]; onclosed: (due?: { account: { id: number; name: string }; out: boolean }) => void } = $props();
+  /** Says where a payment went, or came from. */
+  let { tx, accounts, onclosed }: { tx: Tx; accounts: Account[]; onclosed: () => void } = $props();
 
   // svelte-ignore state_referenced_locally
   const out = tx.direction === "out";
+  // Marked before, without another side: "outside" would change nothing.
+  // svelte-ignore state_referenced_locally
+  const marked = tx.excluded === "transfer";
   // svelte-ignore state_referenced_locally
   const others = accounts.filter((a) => a.id !== tx.accountId && !a.closed);
 
   let open = $state(true);
-  let due: { id: number; name: string } | undefined;
   $effect(() => {
-    if (!open) untrack(() => onclosed(due && { account: due, out }));
+    if (!open) untrack(onclosed);
   });
   /** The id of a payment, "account" or "outside". */
   let choice = $state<number | "account" | "outside" | null>(null);
@@ -31,9 +33,7 @@
   let arrived = $state("");
 
   const target = $derived(others.find((a) => a.id === accountId));
-  // A deposit or investment gets no payment, so nothing is asked about what arrives.
-  const typedOnly = $derived(!!target && !hasPayments(target));
-  const foreign = $derived(!!target && !typedOnly && target.currency !== tx.currency);
+  const foreign = $derived(!!target && target.currency !== tx.currency);
   const amount = $derived(target ? parseAmount(arrived, target.currency) : null);
   const canSave = $derived(choice !== null && (choice !== "account" || (!!target && (!foreign || (amount ?? 0) > 0))));
 
@@ -55,8 +55,7 @@
       choice === "outside" ? { id, outside: true as const }
       : choice === "account" ? { id, accountId: accountId!, ...(foreign && { otherAmount: amount! }) }
       : { id, otherId: choice! };
-    const done = await act("link_transfer", args, "Saved as a transfer. It counts neither as income nor as spending.");
-    due = done.typeBalanceOf;
+    await act("link_transfer", args, (a) => transferSaved(a.deposit, tx.date));
   }
   const row = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-checked:border-ring has-checked:bg-accent/50 has-focus-visible:ring-2 has-focus-visible:ring-ring";
 </script>
@@ -80,7 +79,7 @@
       {#if others.length}
         <label class={row}>
           <input type="radio" class="mt-1 accent-primary dark:scheme-dark" value="account" bind:group={choice} />
-          <span><span class="block">Another account of mine</span><span class="block text-xs text-muted-foreground">{typedOnly || !others.some(hasPayments) ? "You type its balance yourself" : "zanto adds the other side there"}</span></span>
+          <span><span class="block">Another account of mine</span><span class="block text-xs text-muted-foreground">zanto adds the other side there</span></span>
         </label>
         {#if choice === "account"}
           <div class="space-y-3 pl-8">
@@ -98,10 +97,12 @@
           </div>
         {/if}
       {/if}
-      <label class={row}>
-        <input type="radio" class="mt-1 accent-primary dark:scheme-dark" value="outside" bind:group={choice} />
-        <span><span class="block">{out ? "A place" : "From a place"} that isn't in zanto</span><span class="block text-xs text-muted-foreground">For example an account you don't keep here</span></span>
-      </label>
+      {#if !marked}
+        <label class={row}>
+          <input type="radio" class="mt-1 accent-primary dark:scheme-dark" value="outside" bind:group={choice} />
+          <span><span class="block">{out ? "A place" : "From a place"} that isn't in zanto</span><span class="block text-xs text-muted-foreground">For example an account you don't keep here</span></span>
+        </label>
+      {/if}
     </fieldset>
   </div>
 </Sheet>

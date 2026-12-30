@@ -1611,7 +1611,7 @@ pub(crate) async fn save_account_tool(env: &Env<'_>, turn: &Turn, a: SaveAccount
                 args["balance"] = json!({ "amount": amount, "date": date });
                 summary += &format!(", balance {shown} on {date}");
                 if let Some(o) = old {
-                    before = format!("\nBalance now: {}", money(&o["balance"], &currency));
+                    before = format!("\nBalance now: {}", balance_text(o));
                 }
             }
             // Only if money or its currency is saved.

@@ -2730,7 +2730,8 @@ async fn a_transfer_typed_in_chat_and_then_imported_is_one_payment() {
     let (t, _) = setup_with_deposit();
     let args = json!({ "from_account": "Everyday", "to_account": "Pune deposit", "amount": 40, "date": "2026-10-26" });
     t.ok("add_transfer", args).await;
-    assert_eq!(t.count(), 4);
+    // Both sides.
+    assert_eq!(t.count(), 5);
     let statement = "Date,Description,Amount\n2026-10-27,NEFT TD 4471,-40.00\n";
     crate::apps::finance::tests::import(&t.f.1, t.account, statement, json!({}));
     let reviews = t.f.0.query(&t.f.1, "reviews", json!({})).unwrap();
@@ -2740,8 +2741,33 @@ async fn a_transfer_typed_in_chat_and_then_imported_is_one_payment() {
     }
     let q = json!({ "filter": { "min": 40, "max": 40 }, "offset": 0, "limit": 10 });
     let found = t.f.0.query(&t.f.1, "transactions", q).unwrap();
-    assert_eq!(found["total"], 1, "{found}");
-    assert_eq!(found["rows"][0]["excluded"], "transfer");
+    // One payment, and the deposit's side of it.
+    assert_eq!(found["total"], 2, "{found}");
+    assert_eq!(t.count(), 5);
+    assert!(
+        found["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["kind"] == "transfer"),
+        "{found}"
+    );
+}
+
+#[tokio::test]
+async fn facts_call_an_untyped_deposit_balance_unknown() {
+    let (t, pune) = setup_with_deposit();
+    let args = json!({ "from_account": "Everyday", "to_account": "Pune deposit", "amount": 40, "date": "2026-10-26" });
+    t.ok("add_transfer", args).await;
+    let facts = t.ok("finance_facts", json!({})).await;
+    let line = format!("Pune deposit (id {pune}, investment): balance unknown");
+    assert!(facts.contains(&line), "{facts}");
+    let typed = json!({ "id": pune, "name": "Pune deposit", "type": "investment", "currency": "USD",
+        "balance": { "amount": 500, "date": "2026-10-01" } });
+    t.f.0.action(&t.f.1, "save_account", typed).unwrap();
+    let facts = t.ok("finance_facts", json!({})).await;
+    let line = format!("Pune deposit (id {pune}, investment): balance 540.00 USD");
+    assert!(facts.contains(&line), "{facts}");
 }
 
 #[tokio::test]

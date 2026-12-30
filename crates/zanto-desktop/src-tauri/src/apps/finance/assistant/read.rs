@@ -42,7 +42,7 @@ fn months(env: &Env) -> Result<Vec<String>, ToolError> {
         Ok(Found::new(c, ws, &Filter::default())?.read(
             c,
             "DISTINCT substr(date, 1, 7)",
-            "ORDER BY 1 DESC",
+            &format!("{NOT_ON_DEPOSIT} ORDER BY 1 DESC"),
             |r| r.get(0),
         )?)
     })
@@ -52,6 +52,15 @@ fn period(months: &[String]) -> String {
     match (months.last(), months.first()) {
         (Some(from), Some(to)) => format!("Data from {from} to {to}."),
         _ => "There are no payments yet.".into(),
+    }
+}
+
+/// The balance of an account, as `accounts` has it. A deposit or investment without a typed
+/// one has none: its 0 would be false.
+pub(super) fn balance_text(a: &Value) -> String {
+    match a["type"] == BALANCE_ONLY && a["balanceDate"].is_null() {
+        true => "unknown".into(),
+        false => money(&a["balance"], a["currency"].as_str().unwrap_or("")),
     }
 }
 
@@ -73,7 +82,6 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
         today()
     );
     for a in list(&accounts["accounts"]) {
-        let cur = text(&a["currency"]);
         out += &format!(
             "\n- {} (id {}, {}{}): balance {}, data until {}",
             text(&a["name"]),
@@ -84,7 +92,7 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
             } else {
                 ""
             },
-            money(&a["balance"], &cur),
+            balance_text(&a),
             a["asOf"].as_str().unwrap_or("nothing"),
         );
     }

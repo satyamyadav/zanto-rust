@@ -94,7 +94,7 @@ fn suggestions(c: &Connection, ws: &str, budgets: &[Budget], currency: &str) -> 
             ..Default::default()
         };
         if Found::new(c, ws, &month_filter)?
-            .read(c, "id", "LIMIT 1", |_| Ok(()))?
+            .read(c, "id", &format!("{NOT_ON_DEPOSIT} LIMIT 1"), |_| Ok(()))?
             .is_empty()
         {
             return Ok(Vec::new());
