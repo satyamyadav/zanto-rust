@@ -687,3 +687,37 @@ fn a_payment_that_is_in_a_transfer_again_is_not_asked_about() {
         assert_eq!(reviews(&f).len(), 0, "answered: {answered}");
     }
 }
+
+#[test]
+fn a_damaged_history_row_is_an_error_and_not_a_crash() {
+    for (column, damaged) in [
+        ("before_json", "5"),
+        ("before_json", "{}"),
+        ("before_json", "[1]"),
+        ("after_json", "\"text\""),
+        ("after_json", "{"),
+    ] {
+        let (app, data, _dir) = crate::apps::finance::tests::app_and_store();
+        let id = crate::apps::finance::tests::save_account(&app, &data, json!({ "name": "Bank" }));
+        let renamed = json!({ "id": id, "name": "Mine", "type": "checking", "currency": "USD" });
+        app.action(&data, "save_account", renamed).unwrap();
+        let operation = crate::apps::finance::sql(&data, |c| {
+            c.execute(
+                &format!(
+                    "UPDATE fin_changes SET {column} = ?1 WHERE table_name = 'fin_accounts'
+                       AND operation_id = (SELECT MAX(id) FROM fin_operations)"
+                ),
+                [damaged],
+            )?;
+            c.query_row("SELECT MAX(id) FROM fin_operations", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        })
+        .unwrap();
+        let out = super::undo(&data, &json!({ "ids": [operation] }));
+        assert_eq!(
+            out.unwrap_err(),
+            "This can't be undone: its history is damaged."
+        );
+    }
+}

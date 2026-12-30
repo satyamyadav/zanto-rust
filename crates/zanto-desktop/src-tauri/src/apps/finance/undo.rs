@@ -138,6 +138,24 @@ pub(super) fn changes(c: &Connection, ws: &str) -> Res<Value> {
 }
 
 const CHANGED_SINCE: &str = "This can't be undone: something it changed was used again later.";
+const DAMAGED: &str = "This can't be undone: its history is damaged.";
+
+/// Whether a history row of these operations holds something that is no row of a table.
+fn damaged(c: &Connection, ids: &BTreeSet<i64>) -> rusqlite::Result<bool> {
+    let bad = |column: &str| {
+        format!("{column} IS NOT NULL AND CASE WHEN json_valid({column}) THEN json_type({column}) != 'object' OR {column} = '{{}}' ELSE 1 END")
+    };
+    c.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM fin_changes WHERE operation_id IN (SELECT value FROM json_each(?1))
+               AND (({}) OR ({})))",
+            bad("before_json"),
+            bad("after_json")
+        ),
+        [json!(ids).to_string()],
+        |r| r.get(0),
+    )
+}
 
 type Rows = BTreeMap<i64, (Option<String>, Option<String>)>;
 
@@ -160,6 +178,9 @@ pub(super) fn undo(data: &DataStore, args: &Value) -> Result<Value, String> {
         // Tried with what is in the way, until it works: so the answer names all that it takes.
         let mut wanted = ids.clone();
         loop {
+            if damaged(c, &wanted)? {
+                return Ok(Err(DAMAGED.to_string()));
+            }
             // Rolled back when it is dropped.
             let tx = c.unchecked_transaction()?;
             let more = revert_all(&tx, ws, &wanted, &traces)?;
