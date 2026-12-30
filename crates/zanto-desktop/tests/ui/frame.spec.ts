@@ -17,6 +17,8 @@ const openBeside = (page: Page, n: number | null, to: object) =>
 
 /** With the assistant on, as after its setup, and 24 chats. */
 async function on(page: Page, size = { width: 1200, height: 780 }) {
+  // The 24 chats are all answered first: seconds here, and several times that on a slow computer.
+  test.slow();
   await page.setViewportSize(size);
   await start(page, { __mockDelay: 0, __mockSettings: { assistant: { on: true, provider: "ollama", model: "mock-small" } } });
   ids = await page.evaluate(() => {
@@ -27,7 +29,7 @@ async function on(page: Page, size = { width: 1200, height: 780 }) {
     return made;
   });
   await expect(thread(page, 24)).toBeAttached();
-  await expect(menu(page).getByTitle("answering")).toHaveCount(0, { timeout: 25_000 });
+  await expect(menu(page).getByTitle("answering")).toHaveCount(0, { timeout: 60_000 });
 }
 const width = (column: ReturnType<typeof chatColumn>) => column.evaluate((el) => el.getBoundingClientRect().width);
 

@@ -336,6 +336,22 @@ test("after paging the focus is on nothing unseen, and Enter opens nothing", asy
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("the focus goes on to the list, also before the browser has let go of the disabled button", async ({ page }) => {
+  await many(page, 250);
+  await button(pages(page), "Next").click();
+  await expect(pages(page)).toContainText("101–200");
+  // As on a busy computer: the list looks for the focus before the window is drawn again. Until then
+  // the focus stays on the button that just became disabled.
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number) => (ms === 50 ? (queueMicrotask(run), 0) : real(run, ms))) as typeof setTimeout;
+  });
+  await button(pages(page), "Next").focus();
+  await page.keyboard.press("Enter");
+  await expect(pages(page)).toContainText("201–250");
+  await expect(box(page)).toBeFocused();
+});
+
 test("an error on the next page keeps this one, and Try again goes on", async ({ page }) => {
   await many(page, 250);
   await page.evaluate(() => {

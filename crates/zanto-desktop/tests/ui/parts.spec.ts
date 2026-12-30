@@ -177,11 +177,13 @@ test("data loads again when it changed; an error never hides it", async ({ page 
 });
 
 test("a slow old answer doesn't replace a newer one", async ({ page }) => {
-  await open(page, "(() => { let n = 0; return () => { const mine = ++n; return new Promise((r) => setTimeout(() => r(`answer ${mine}`), mine === 1 ? 600 : 50)); }; })()");
+  // The first answer comes only when the test lets it.
+  await open(page, "(() => { let n = 0; return () => ++n === 1 ? new Promise((r) => (window.__first = () => r('answer 1'))) : Promise.resolve(`answer ${n}`); })()");
   // Grey shapes while waiting, but only after a moment.
   await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
   await page.evaluate(() => (window as any).change());
   await expect(page.getByText("data: answer 2")).toBeVisible();
-  await page.waitForTimeout(700);
+  await page.evaluate(() => (window as any).__first());
+  await page.waitForTimeout(100);
   await expect(page.getByText("data: answer 2")).toBeVisible();
 });

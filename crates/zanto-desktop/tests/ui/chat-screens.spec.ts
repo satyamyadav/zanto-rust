@@ -356,11 +356,13 @@ test("pasted long text becomes a chip and is sent with the message", async ({ pa
 });
 
 test("at 900 × 600 only the content scrolls", async ({ page }) => {
+  // The long answer comes word by word, each after 30 ms: at least 15 s, and more on a busy computer.
+  test.slow();
   await page.setViewportSize({ width: 900, height: 600 });
   await open(page);
   await send(page, "a slow one");
   await expect(chatColumn(page)).toContainText("This is a long answer.");
-  await expect(running(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(running(page)).toHaveCount(0, { timeout: 60_000 });
   for (const it of [box(page), button(menu(page), "Settings")]) await expect(it).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
   await chatScroll(page).evaluate((el) => (el.scrollTop = 0));
@@ -369,11 +371,13 @@ test("at 900 × 600 only the content scrolls", async ({ page }) => {
 });
 
 test("content that grows as a scroll event arrives doesn't stop the following", async ({ page }) => {
+  // The long answer comes word by word, each after 30 ms: at least 15 s, and more on a busy computer.
+  test.slow();
   await page.setViewportSize({ width: 900, height: 600 });
   await open(page);
   await send(page, "a slow one");
   await expect(chatColumn(page)).toContainText("This is a long answer.");
-  await expect(running(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(running(page)).toHaveCount(0, { timeout: 60_000 });
   const gap = () => chatScroll(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect.poll(gap).toBeLessThan(40);
   // The event of an earlier scroll is handled after a card has made the answer longer.
