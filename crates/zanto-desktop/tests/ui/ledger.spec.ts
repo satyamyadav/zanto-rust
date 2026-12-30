@@ -113,7 +113,8 @@ async function numbersMatchRows() {
       expect(await behind({ counts: "income" })).toBe(cents(o.income));
       expect(-(await behind({ counts: "spending" })) + 0).toBe(cents(o.spent));
       expect(await behind({ counts: "both" })).toBe(cents(o.net));
-      expect(o.byMonth.at(-1)).toEqual({ month, income: o.income, spent: o.spent });
+      // The chart ends with the last month, not with the open one.
+      expect(o.byMonth.find((m) => m.month === month)).toEqual({ month, income: o.income, spent: o.spent });
       for (const c of o.categories) expect(-(await behind({ counts: "spending", categories: [c.category] })) + 0).toBe(cents(c.amount));
       if (o.others) expect(-(await behind({ counts: "spending", categories: o.others.categories })) + 0).toBe(cents(o.others.amount));
       expect([...o.categories, ...(o.others ? [o.others] : [])].reduce((n, c) => n + cents(c.amount), 0)).toBe(cents(o.spent));

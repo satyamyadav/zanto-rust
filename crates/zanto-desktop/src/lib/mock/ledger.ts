@@ -76,8 +76,11 @@ function plusDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 /** `n` months, the last one is `end`. */
-function monthsUpTo(end: string, n: number): string[] {
-  const last = Number(end.slice(0, 4)) * 12 + Number(end.slice(5, 7)) - 1;
+/** Months since year 0. */
+const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+/** `by`: so many months after `end`. */
+function monthsUpTo(end: string, n: number, by = 0): string[] {
+  const last = monthNumber(end) + by;
   return Array.from({ length: n }, (_, i) => last - n + 1 + i).map((m) => `${Math.floor(m / 12)}-${`${(m % 12) + 1}`.padStart(2, "0")}`);
 }
 function realDay(date: string): string {
@@ -328,6 +331,14 @@ function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { mo
     .sort((a, b) => b.amount - a.amount);
   const rest = byCategory.slice(5);
   const subscriptions = state.subscriptions.filter((s) => s.currency === currency).sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+  const inChart = (m: string) => ({ month: m, income: income({ ...inMonth(m), currency }), spent: spent({ ...inMonth(m), currency }) });
+  // As in Rust: see overview.rs.
+  const newest = withData.filter((m) => m <= thisMonth).sort().at(-1);
+  const end = newest && newest < monthsUpTo(thisMonth, 3)[0] ? newest : thisMonth;
+  const six = month > thisMonth
+    ? monthsUpTo(thisMonth, 6, Math.ceil((monthNumber(month) - monthNumber(thisMonth)) / 6) * 6)
+    : monthsUpTo(end, 6, -Math.floor(Math.max(0, monthNumber(end) - monthNumber(month)) / 6) * 6);
+  const before = monthsUpTo(month, 2)[0];
   return {
     month, thisMonth, months: [...new Set([thisMonth, ...withData])].sort().reverse(), latestMonth: withData[0] ?? null,
     // A currency that only balances are typed in has no month to show; the main one stays.
@@ -335,9 +346,8 @@ function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { mo
     count: find(shown).length,
     spent: spent(shown), income: income(shown), net: round(income(shown) - spent(shown)),
     leftToSpend: leftToSpend(month, currency),
-    byMonth: monthsUpTo(month, 6).map((m) => ({
-      month: m, income: income({ ...inMonth(m), currency }), spent: spent({ ...inMonth(m), currency }),
-    })),
+    byMonth: six.map(inChart),
+    before: withData.some((m) => m <= before) ? inChart(before) : null,
     categories: byCategory.slice(0, 5),
     others: rest.length ? { categories: rest.map((c) => c.category), amount: total(rest.map((c) => c.amount)) } : null,
     budgets: budgetsOf(month).filter((b) => b.currency === currency).sort((a, b) => b.spent / b.limit - a.spent / a.limit).slice(0, 4),
@@ -932,17 +942,27 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 const FIRST_LINE = 2; // the header is line 1
 export type FileArgs = { path: string; accountId: number | null; choices: Choices; password: string | null; balances: Balances | null };
 
-type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" | "back" };
+/** `real`: what the balance knows, where the amount was read wrong. */
+type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" | "back"; real?: number };
 
 /** All rows of the file. A row's place in here is its position, whatever is left out later. */
 function fileRows(path: string): FileRow[] {
   const out = (date: string, description: string, amount: number, special?: FileRow["special"]): FileRow => ({ date, description, amount, direction: "out", special });
+  // testdata/edge/balance-does-not-add-up.csv
+  if (path.includes("balance-does-not-add-up"))
+    return [
+      out("2026-11-03", "ZORBLAT MARKET", 42.5),
+      { ...out("2026-11-05", "ZIBBLE WORKS PAYROLL", 1500), direction: "in" },
+      { ...out("2026-11-17", "FIZZWOCK CAFE", 7.85), real: 8.75 },
+      out("2026-11-30", "GLUGALOT FUEL", 36),
+    ];
   if (path.includes("overlap")) return [out("2026-12-12", "GREEN BASKET 1212", 81.9), out("2026-12-17", "KIOSK AT THE CORNER", 17.3)];
   return [
     ...(path.includes("pending") ? [1, 2, 3].map((n) => out("2026-12-20", `PENDING ${n}`, n, "pending")) : []),
     ...(path.includes("foreign") ? [out("2026-12-18", "FJORD HOTEL", 40, "foreign")] : []),
     out("2026-12-18", "GREEN BASKET 1812", 31.2),
-    { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), ...(path.includes("nodirection") && { direction: null }) },
+    // "broken": the balance knows that it was 60.
+    { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), real: 60, ...(path.includes("nodirection") && { direction: null }) },
     out("2026-12-19", "STREET PIANO", 5),
     ...(path.includes("refunded") ? [out("2026-12-19", "LAMP SHOP", 12, "back")] : []),
     ...(path.includes("totals") ? [out("2026-12-19", "Total", 96.2, "total")] : []),
@@ -963,7 +983,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     return problem("wrong_currency", `This statement is in AED, but this account is in ${mine.currency}. Choose or add an account in AED.`);
   const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
   const known = name.includes("known") && state.layouts.includes(1);
-  const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
+  const all = fileRows(name).map(({ special, real, ...printed }, position) => ({ special, real, printed, position }));
   const left = { pending: true, foreign: a.choices.otherCurrency === "skip", total: a.choices.totalRows !== "import", back: a.choices.takenBack === "skip" };
   const kept = all.filter((r) => !r.special || !left[r.special]);
   const rows = kept.map((r) => r.printed);
@@ -1013,9 +1033,8 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   const stored: StoredStatement = {
     id: 0, file: name, accountId: mine.id, start: rows[0].date, end: rows.at(-1)!.date, status: "held", checked: false,
     opening: noBalance ? (a.balances?.opening ?? null) : running, closing: noBalance ? (a.balances?.closing ?? null) : null,
-    rows: kept.map(({ printed: r, position }): StatementRow => {
-      // "broken": the balance knows that it was 60.
-      running = round(running + (r.description === "HARBOR DENTAL" ? -60 : signed(r)));
+    rows: kept.map(({ printed: r, position, real }): StatementRow => {
+      running = round(running + signed({ direction: r.direction, amount: real ?? r.amount }));
       return { ...r, id: 0, page: 1, line: position + FIRST_LINE, added: false, ignored: false, changed: false, balance: noBalance ? null : running, printed: r };
     }),
   };

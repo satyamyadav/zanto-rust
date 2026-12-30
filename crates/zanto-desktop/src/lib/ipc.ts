@@ -162,8 +162,11 @@ export type Overview = AccountTotals & {
   net: number;
   /** null: another month or currency, where it has no meaning. */
   leftToSpend: LeftToSpend | null;
-  /** Six months up to `month`, oldest first. */
+  /** For the chart: six months, oldest first. The block `month` is in, the same for all six. See
+   * overview.rs. */
   byMonth: { month: string; income: number; spent: number }[];
+  /** The month before the open one. null: it is before the first payment. */
+  before: { month: string; income: number; spent: number } | null;
   /** The 5 largest. With `others` they add up to `spent`. */
   categories: { category: string | null; amount: number }[];
   others: { categories: (string | null)[]; amount: number } | null;

@@ -1,5 +1,5 @@
 import { ipc, type Balances, type Choices, type ImportAnswer, type Imported, type PickedFile, type Preview, type StatementInfo } from "$lib/ipc";
-import type { Place } from "$lib/stores/nav.svelte";
+import { nav, type Place } from "$lib/stores/nav.svelte";
 import { say } from "$lib/stores/toast.svelte";
 import { undo } from "./act";
 import { hasPayments, some } from "./words";
@@ -23,6 +23,9 @@ export type Item = {
 /** What the file says, once nothing is open. */
 export const resultOf = (i: Item) => (i.answer && !i.answer.problem ? i.answer.result : null);
 
+/** Read, but the balance doesn't add up. A scan is checked in its own way. */
+export const doesntAddUp = (i: Item) => !!i.answer && !i.answer.problem && !i.answer.scan && i.answer.result?.status === "held";
+
 /** Only the user can go on with it: a question, or a password. */
 export function needsAnswer({ busy, error, imported, answer }: Item) {
   if (busy || error || imported || !answer) return false;
@@ -39,6 +42,9 @@ class Files {
   last = $state.raw<{ added: number; held: boolean } | null>(null);
   ready = $derived(this.items.filter((i) => !i.busy && !i.error && !i.imported && resultOf(i)));
   waiting = $derived(this.items.filter((i) => !i.imported).length);
+  reading = $derived(this.items.filter((i) => i.busy).length);
+  /** Their statements are being taken back: they are not to be forgotten. */
+  #undoing = new Set<Item>();
 
   async add(choose: () => Promise<PickedFile[]>) {
     try {
@@ -101,11 +107,23 @@ class Files {
     this.items = this.items.filter((i) => i.path !== item.path);
   }
 
-  async importAll(): Promise<Imported[]> {
+  importAll(): Promise<Imported[]> {
+    // Oldest first: each statement is compared with the one before it.
+    return this.#import([...this.ready].sort((a, b) => resultOf(a)!.start.localeCompare(resultOf(b)!.start)));
+  }
+
+  /** One file alone, to be corrected right away. null: it failed, or an import is running. */
+  async importOne(item: Item): Promise<Imported | null> {
+    if (this.importing || item.busy || item.imported) return null;
+    const [done] = await this.#import([item]);
+    // The bar's "Nothing is counted yet." would still be there after the correction.
+    this.last = null;
+    return done ?? null;
+  }
+
+  async #import(list: Item[]): Promise<Imported[]> {
     if (this.importing) return [];
     this.importing = true;
-    // Oldest first: each statement is compared with the one before it.
-    const list = [...this.ready].sort((a, b) => resultOf(a)!.start.localeCompare(resultOf(b)!.start));
     const done: Imported[] = [];
     for (const item of list) {
       await this.#run(item, ipc.importStatement);
@@ -117,8 +135,28 @@ class Files {
     const changes = done.flatMap((d) => d.change ?? []);
     const added = done.reduce((n, d) => n + d.added, 0);
     if (done.length) this.last = { added, held: done.some((d) => d.status === "held") };
-    if (changes.length) say(added ? `${some(added, "payment")} added from ${some(done.length, "file")}` : "Nothing added to your payments yet", () => undo(changes));
+    if (changes.length) say(added ? `${some(added, "payment")} added from ${some(done.length, "file")}` : "Nothing added to your payments yet", () => this.#undo(list, changes));
     return done;
+  }
+
+  /** Takes an import back. Its cards stay, to be imported again. */
+  async #undo(list: Item[], changes: number[]) {
+    const items = list.filter((i) => i.imported);
+    const gone = items.map((i) => i.imported!.statementId);
+    for (const item of items) this.#undoing.add(item);
+    try {
+      if (!(await undo(changes))) return false;
+      for (const item of items) item.imported = null;
+      this.last = null;
+    } finally {
+      for (const item of items) this.#undoing.delete(item);
+    }
+    // The page of one of them is open: back to where the user came from.
+    if (nav.page.kind === "import" && gone.includes(nav.page.statementId!)) {
+      if (nav.canGoBack) nav.back();
+      else nav.replace({ kind: "import" });
+    }
+    return true;
   }
 
   /** Files whose statement is gone again: undone, removed or discarded. `known`: what was imported
@@ -127,7 +165,7 @@ class Files {
     const there = new Set(statements.map((s) => s.id));
     if (known.some((id) => !there.has(id))) {
       this.last = null;
-      this.items = this.items.filter((i) => !i.imported || !known.includes(i.imported.statementId) || there.has(i.imported.statementId));
+      this.items = this.items.filter((i) => !i.imported || this.#undoing.has(i) || !known.includes(i.imported.statementId) || there.has(i.imported.statementId));
     }
   }
 

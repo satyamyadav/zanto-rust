@@ -34,7 +34,7 @@ The app isn't notarized yet, so the first launch is blocked. Click **Done**, the
 
 ## Build from source
 
-Requires Rust (stable), Node.js 24+, and [pnpm](https://pnpm.io). Linux also needs
+Requires Rust with [rustup](https://rustup.rs) (the version is in `rust-toolchain.toml`), Node.js 24+, and [pnpm](https://pnpm.io). Linux also needs
 the WebKitGTK/GTK dev packages (see `.github/workflows/release.yml`).
 
 ```bash
