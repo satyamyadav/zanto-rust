@@ -218,6 +218,18 @@ test("a transfer is two rows that count nowhere, whichever way it was made", asy
   expect((await all({ text: "abroad", currency: "EUR" })).rows[0].amount).toBe(10);
 });
 
+test("a transfer to an account that only has a balance makes no payment there", async () => {
+  const { id: deposit } = await financeAction("save_account", { name: "Pune deposit", type: "investment", currency: "INR" });
+  expect((await overview()).currencies).not.toContain("INR");
+  expect((await overview()).totals.map((t) => t.currency)).toContain("INR");
+  const { id } = await financeAction("add_transaction", { accountId: 1, direction: "out", name: "To Pune", amount: 40, date: "2026-12-19" });
+  const rows = (await all()).total;
+  const done = await financeAction("link_transfer", { id, accountId: deposit });
+  expect(done.typeBalanceOf).toEqual({ id: deposit, name: "Pune deposit" });
+  expect((await all()).total).toBe(rows);
+  expect(await one("to pune")).toMatchObject({ kind: "transfer", excluded: "transfer" });
+});
+
 test("money in lowers spending only with a spending category, and a card payment only by the user's choice", async () => {
   const interest = await one("interest");
   await financeAction("set_category", { ids: [interest.id], category: "Fees" });
@@ -381,7 +393,7 @@ test("budgets, goals, rates, gaps and subscriptions are changed one at a time", 
   const goal = { name: "Trip", kind: "savings" as const, target: 100, targetDate: null };
   expect(await refused(financeAction("save_goal", { ...goal, accountId: 2 }))).toContain("already has a goal");
   await financeAction("save_goal", { ...goal, accountId: 5 });
-  expect((await financeQuery("goals", {})).goals.at(-1)).toMatchObject({ account: "Wallet", reached: 0, monthly: null, problem: null });
+  expect((await financeQuery("goals", {})).goals.at(-1)).toMatchObject({ account: "Wallet", reached: null, monthly: null, problem: null }); // no balance typed for it
 
   await financeAction("save_rate", { from: "EUR", rate: null });
   expect((await overview()).combined).toBeNull();
@@ -586,4 +598,82 @@ test("the side where a transfer arrives says from, unless the name isn't zanto's
   expect(await sides("Transfer to Rainy day", "out")).toEqual(["Transfer to Rainy day", "Transfer from Everyday"]);
   expect(await sides("Transfer from Rainy day", "in")).toEqual(["Transfer from Rainy day", "Transfer to Everyday"]);
   expect(await sides("ATM WITHDRAWAL 1234", "out")).toEqual(["ATM WITHDRAWAL 1234", "ATM WITHDRAWAL 1234"]);
+});
+
+// The rules of accounts that only have a balance, as Rust has them (tests/balances.rs).
+
+const pune = async () => {
+  const balance = { amount: 200_000, date: "2026-12-19" };
+  return (await financeAction("save_account", { name: "Pune deposit", type: "investment", currency: "INR", balance })).id;
+};
+
+test("an account with only a balance refuses payments and files", async () => {
+  const id = await pune();
+  const rows = (await all()).total;
+  const no = "Pune deposit only has a balance. Type a new one instead.";
+  const fee = { accountId: id, direction: "out" as const, name: "Fee", amount: 1, date: "2026-12-19" };
+  expect(await refused(financeAction("add_transaction", fee))).toBe(no);
+  const bakery = (await all()).rows.find((t) => !t.transfer)!;
+  expect(await refused(financeAction("update_transaction", { id: bakery.id, set: { accountId: id } }))).toBe(no);
+  expect(await refused(previewStatement(file("june.pdf", { accountId: id })))).toBe(no);
+  expect(await refused(importStatement(file("june.pdf", { accountId: id })))).toBe(no);
+  expect((await all()).total).toBe(rows);
+
+  const other = (await financeAction("save_account", { name: "Shares", type: "investment", currency: "INR" })).id;
+  // No action puts a payment into one, so there is none to move from one to the other here.
+  expect(await refused(financeAction("save_account", { id: other, name: "Shares", type: "savings", currency: "INR" })))
+    .toBe("The kind can't change to or from a deposit or investment.");
+  expect(await refused(financeAction("save_account", { id: 1, name: "Everyday", type: "investment", currency: "USD" })))
+    .toBe("The kind can't change to or from a deposit or investment.");
+  expect(await refused(financeAction("save_account", { id, name: "Pune deposit", type: "investment", currency: "EUR" })))
+    .toBe("The currency can't change, because a balance is typed in it.");
+});
+
+test("typed balances are kept per day, age after 35 days, and closing adds 0", async () => {
+  const id = await pune();
+  const type = (amount: number, date: string) => financeAction("save_account", { id, name: "Pune deposit", type: "investment", currency: "INR", balance: { amount, date } });
+  const on = async (day?: string) => (await financeQuery("accounts", { ...(day && { on: day }) })).accounts.find((a) => a.id === id)!;
+  await type(100, "2026-11-14");
+  expect(await on()).toMatchObject({ balance: 200_000, balanceDate: "2026-12-19", asOf: "2026-12-19", balanceOld: false, inUse: false });
+  expect(await on("2026-12-18")).toMatchObject({ balance: 100, balanceDate: "2026-11-14", balanceOld: false });
+  expect(await on("2026-11-13")).toMatchObject({ balance: 0, balanceDate: null, asOf: null, balanceOld: false });
+  await financeAction("delete_account", { id: (await financeAction("save_account", { name: "Gone", type: "investment", currency: "INR" })).id });
+  // 36 days before 20 December.
+  await type(300, "2026-11-14");
+  const old = (await financeAction("save_account", { name: "Old", type: "investment", currency: "INR", balance: { amount: 5, date: "2026-11-14" } })).id;
+  expect(await accountOf(old)).toMatchObject({ balanceOld: true });
+  await financeAction("save_account", { id: old, name: "Old", type: "investment", currency: "INR", balance: { amount: 6, date: "2026-11-15" } });
+  expect(await accountOf(old)).toMatchObject({ balanceOld: false, balance: 6 });
+
+  const { change } = await financeAction("close_account", { id });
+  expect(await on()).toMatchObject({ balance: 0, balanceDate: "2026-12-20", closed: true, balanceOld: false });
+  await financeAction("undo", { ids: [change!] });
+  expect(await on()).toMatchObject({ balance: 200_000, balanceDate: "2026-12-19", closed: false });
+});
+
+test("a goal on an unknown balance has no numbers of progress; a true 0 has", async () => {
+  for (const type of ["checking", "investment"] as const) {
+    reset();
+    const account = { name: "Nest egg", type, currency: "USD" };
+    const { id } = await financeAction("save_account", account);
+    await financeAction("save_goal", { name: "Trip", kind: "savings", accountId: id, target: 100, targetDate: "2027-06-30" });
+    const goal = async () => (await financeQuery("goals", {})).goals.at(-1)!;
+    expect(await goal()).toMatchObject({ reached: null, rest: null, monthly: null, problem: null });
+    await financeAction("save_account", { ...account, id, balance: { amount: 0, date: TODAY } });
+    expect(await goal()).toMatchObject({ reached: 0, rest: 100 });
+    expect((await goal()).monthly).not.toBeNull();
+  }
+});
+
+test("totals keep the decimals of their currency", async () => {
+  reset(true);
+  const add = async (name: string, currency: string, amount: number) =>
+    financeAction("save_account", { name, type: "investment", currency, balance: { amount, date: TODAY } });
+  await add("Yen", "JPY", 1000);
+  await add("One", "KWD", 1.234);
+  await add("Two", "KWD", 0.001);
+  await financeAction("save_rate", { from: "KWD", rate: 487.31 });
+  const { totals, combined } = await financeQuery("accounts", {});
+  expect(totals).toEqual([{ currency: "JPY", amount: 1000 }, { currency: "KWD", amount: 1.235 }]);
+  expect(combined).toEqual({ currency: "JPY", amount: 1602 });
 });

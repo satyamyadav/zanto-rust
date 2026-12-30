@@ -22,7 +22,7 @@
   import Statement from "./parts/Statement.svelte";
   import { steady } from "./parts/steady";
   import { gapTodos } from "./parts/todos";
-  import { some, statementState, unchecked } from "./parts/words";
+  import { hasPayments, some, statementState, unchecked } from "./parts/words";
 
   const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "import" }> } = $props();
@@ -120,7 +120,7 @@
   </PageHeader>
 
   {#if tab === "files"}
-    <FileList accounts={(d?.accounts ?? []).filter((a) => !a.closed)} statements={d?.statements ?? []} {next} />
+    <FileList accounts={(d?.accounts ?? []).filter((a) => !a.closed && hasPayments(a))} statements={d?.statements ?? []} {next} />
   {/if}
   <Loaded from={data}>
     {#snippet loading()}{#if tab !== "files"}<Rows />{/if}{/snippet}

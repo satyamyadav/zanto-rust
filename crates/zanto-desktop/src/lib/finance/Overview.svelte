@@ -28,7 +28,7 @@
   import Select from "./parts/Select.svelte";
   import { steady } from "./parts/steady";
   import { qualityTodos, type Todo } from "./parts/todos";
-  import { budgetState, NO_CATEGORY, notExact, some } from "./parts/words";
+  import { budgetState, hasPayments, NO_CATEGORY, notExact, oldBalances, some } from "./parts/words";
 
   const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "overview" }> } = $props();
@@ -38,8 +38,9 @@
   // Until the setting is known, nothing is shown that should be hidden.
   const hidden = $derived(settings.data?.hideAmounts ?? true);
   const o = $derived(data.data);
-  const several = $derived((o?.currencies.length ?? 0) > 1);
-  const empty = $derived(!!o && !o.latestMonth && !o.accounts.some((a) => a.inUse) && o.currencies.length === 1);
+  // The switch leaves out a currency that only deposits have, but its amounts are on the page.
+  const several = $derived(new Set([...(o?.currencies ?? []), ...(o?.totals.map((t) => t.currency) ?? [])]).size > 1);
+  const empty = $derived(!!o && !o.latestMonth && !o.accounts.some((a) => a.inUse || !hasPayments(a)) && !several);
 
   const money = (value: number, currency = o!.currency) => (hidden ? "•••" : amount(value, currency, { code: several }));
   /** The four large ones: their currency is written small. */
@@ -101,9 +102,9 @@
   </div>
 {/snippet}
 
-{#snippet sum(label: string, value: string, doubt: string)}
+{#snippet sum(label: string, value: string, doubt: string, old: string)}
   <div class="flex justify-between gap-3">
-    <dt>{label}{#if doubt}<span class="block text-xs font-normal text-warning-soft-foreground">{doubt}</span>{/if}</dt>
+    <dt class="min-w-0 break-words">{label}{#if doubt}<span class="block text-xs font-normal text-warning-soft-foreground">{doubt}</span>{/if}{#if old}<span class="block text-xs font-normal text-muted-foreground">{old}</span>{/if}</dt>
     <dd class="whitespace-nowrap tabular-nums">{value}</dd>
   </div>
 {/snippet}
@@ -125,7 +126,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <div class="-ml-2"><MonthPicker month={o.month} months={o.months} onpick={(m) => go(m)} /></div>
       <div class="flex items-center gap-2">
-        {#if several}
+        {#if o.currencies.length > 1}
           <Select
             aria-label="Currency"
             class="w-auto"
@@ -262,19 +263,22 @@
                       <button type="button" class="{link} flex w-full items-start justify-between gap-3 px-2 py-1.5 hover:bg-muted" onclick={() => nav.go({ kind: "accounts", accountId: a.id })}>
                         <span class="min-w-0">
                           <span class="block truncate">{a.name}</span>
-                          <span class="block text-xs text-muted-foreground">{a.closed ? "Closed" : a.balanceDate === null ? "Only the payments, the balance is unknown" : a.asOf ? `As of ${day(a.asOf)}` : "No payments yet"}</span>
+                          <span class="block text-xs text-muted-foreground">{a.closed ? "Closed" : a.balanceDate === null ? (hasPayments(a) ? "Only the payments, the balance is unknown" : "No balance yet") : a.asOf ? `As of ${day(a.asOf)}` : "No payments yet"}</span>
                         </span>
-                        <span class="shrink-0 text-right tabular-nums">{a.type === "credit" && a.balance < 0 ? `You owe ${money(-a.balance, a.currency)}` : money(a.balance, a.currency)}</span>
+                        <!-- Without a typed balance there is no number: 0 would be made up. -->
+                        {#if hasPayments(a) || a.balanceDate}
+                          <span class="shrink-0 text-right tabular-nums">{a.type === "credit" && a.balance < 0 ? `You owe ${money(-a.balance, a.currency)}` : money(a.balance, a.currency)}</span>
+                        {/if}
                       </button>
                     </li>
                   {/each}
                 </ul>
                 <dl class="mt-2 space-y-1 border-t pt-3 font-medium">
                   {#each o.totals as t (t.currency)}
-                    {@render sum(several ? `Together in ${t.currency}` : "Together", money(t.amount, t.currency), notExact(o.accounts, t.currency))}
+                    {@render sum(several ? `Together in ${t.currency}` : "Together", money(t.amount, t.currency), notExact(o.accounts, t.currency), oldBalances(o.accounts, t.currency))}
                   {/each}
                   {#if o.combined}
-                    {@render sum("Everything, at your rates", money(o.combined.amount, o.combined.currency), notExact(o.accounts))}
+                    {@render sum("Everything, at your rates", money(o.combined.amount, o.combined.currency), notExact(o.accounts), oldBalances(o.accounts))}
                   {/if}
                 </dl>
               </Block>

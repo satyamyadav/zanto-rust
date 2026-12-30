@@ -11,10 +11,12 @@
   import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import Landmark from "@lucide/svelte/icons/landmark";
   import AccountSheet from "./parts/AccountSheet.svelte";
+  import BalanceSheet from "./parts/BalanceSheet.svelte";
   import { tryAct } from "./parts/act";
   import BalanceQuestion from "./parts/BalanceQuestion.svelte";
   import Block from "./parts/Block.svelte";
   import { importFor } from "./parts/files.svelte";
+  import { holdFocus } from "./parts/holdFocus";
   import Line from "./parts/Line.svelte";
   import More from "./parts/More.svelte";
   import PageMenu from "./parts/PageMenu.svelte";
@@ -22,7 +24,7 @@
   import Rows from "./parts/Rows.svelte";
   import { parseNumber } from "./parts/money";
   import { steady } from "./parts/steady";
-  import { ACCOUNT_TYPES, notExact } from "./parts/words";
+  import { ACCOUNT_TYPES, hasPayments, notExact, oldBalances } from "./parts/words";
 
   const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "accounts" }> } = $props();
@@ -34,7 +36,8 @@
   const several = $derived((data.data?.totals.length ?? 0) > 1);
   const money = (value: number, currency: string) => amount(value, currency, { code: several });
 
-  let sheet = $state.raw<{ account?: Account } | null>(null);
+  /** `balance`: only the balance of a deposit or investment. */
+  let sheet = $state.raw<{ account?: Account; balance?: boolean } | null>(null);
   /** The day its payments are shown from. Without one since then, all are shown. */
   const from = (a: Account) => (a.balanceDate && a.asOf && a.asOf >= a.balanceDate ? a.balanceDate : null);
   const rows = (a: Account) => nav.go({ kind: "transactions", filter: { accountIds: [a.id], ...(from(a) && { from: from(a)! }) } });
@@ -63,6 +66,7 @@
   {@const showing = from(a) ? `show the payments from ${day(from(a)!)} on` : "show all payments"}
   <li
     use:show={a.id}
+    use:holdFocus
     class={["min-w-0 space-y-3 rounded-xl border bg-card p-4", page.accountId === a.id && "ring-2 ring-ring", a.closed && "bg-transparent"]}
     aria-current={page.accountId === a.id ? "true" : undefined}
   >
@@ -72,19 +76,36 @@
         <p class="text-xs text-muted-foreground">{ACCOUNT_TYPES[a.type]}{a.asOf ? ` · as of ${day(a.asOf)}` : ""}</p>
       </div>
       {#if a.closed}
-        <Button variant="outline" size="sm" aria-label="Reopen {a.name}" onclick={() => tryAct("reopen_account", { id: a.id }, `${a.name} is open again`)}>Reopen</Button>
+        <Button variant="outline" size="sm" aria-label="Reopen {a.name}" onclick={() => tryAct("reopen_account", { id: a.id }, `${a.name} is open again${hasPayments(a) ? "" : ". Type its balance if it isn't 0."}`)}>Reopen</Button>
       {:else}
         <More
           small
           label="More for {a.name}"
-          items={[
-            { label: "Change…", onselect: () => (sheet = { account: a }) },
-            { label: "Import a statement", onselect: () => importFor(nav, a.id) },
-            { label: "All payments", onselect: () => nav.go({ kind: "transactions", filter: { accountIds: [a.id] } }) },
-          ]}
+          items={hasPayments(a)
+            ? [
+                { label: "Change…", onselect: () => (sheet = { account: a }) },
+                { label: "Import a statement", onselect: () => importFor(nav, a.id) },
+                { label: "All payments", onselect: () => nav.go({ kind: "transactions", filter: { accountIds: [a.id] } }) },
+              ]
+            : [
+                { label: "Change balance…", onselect: () => (sheet = { account: a, balance: true }) },
+                { label: "Change…", onselect: () => (sheet = { account: a }) },
+              ]}
         />
       {/if}
     </div>
+    {#if !hasPayments(a)}
+      {#if a.balanceDate}
+        <button type="button" class="max-w-full rounded-md text-left font-display text-xl font-semibold wrap-anywhere tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title="Change the balance" aria-label="{a.name}: {money(a.balance, a.currency)} as of {day(a.balanceDate)}, change the balance" onclick={() => (sheet = { account: a, balance: true })}>
+          {money(a.balance, a.currency)}
+        </button>
+      {:else}
+        <Line warn>
+          No balance yet.
+          {#snippet actions()}<Button variant="outline" size="sm" aria-label="Type the balance of {a.name}" onclick={() => (sheet = { account: a, balance: true })}>Type the balance</Button>{/snippet}
+        </Line>
+      {/if}
+    {:else}
     <div>
       <button type="button" class="rounded-md text-left font-display text-xl font-semibold tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={showing} aria-label="{a.name}: {owed ? 'you owe ' : ''}{money(Math.abs(a.balance) * (owed || a.balance >= 0 ? 1 : -1), a.currency)}, {showing}" onclick={() => rows(a)}>
         {#if owed}<span class="text-sm font-normal text-muted-foreground">You owe</span>{/if}
@@ -110,10 +131,12 @@
         {#snippet actions()}<Button variant="outline" size="sm" aria-label="Import for {a.name}" onclick={() => importFor(nav, a.id)}>Import</Button>{/snippet}
       </Line>
     {/if}
+    {/if}
   </li>
 {/snippet}
 
 {#snippet doubt(text: string)}{#if text}<div class="text-xs break-words text-warning-soft-foreground">{text}</div>{/if}{/snippet}
+{#snippet old(text: string)}{#if text}<div class="max-w-xs text-xs break-words text-muted-foreground">{text}</div>{/if}{/snippet}
 
 <PageHeader title="Accounts">
   {#snippet action()}
@@ -137,6 +160,7 @@
               <div class="text-muted-foreground">{several ? `Together in ${t.currency}` : "Together"}</div>
               <div class="font-display text-2xl font-semibold tabular-nums">{money(t.amount, t.currency)}</div>
               {@render doubt(notExact(accounts, t.currency))}
+              {@render old(oldBalances(accounts, t.currency))}
             </div>
           {/each}
           {#if combined}
@@ -144,6 +168,7 @@
               <div class="text-muted-foreground">Everything, at your rates</div>
               <div class="font-display text-2xl font-semibold tabular-nums">{money(combined.amount, combined.currency)}</div>
               {@render doubt(notExact(accounts))}
+              {@render old(oldBalances(accounts))}
             </div>
           {/if}
         </section>
@@ -187,5 +212,6 @@
 </Loaded>
 
 {#key sheet}
-  {#if sheet}<AccountSheet account={sheet.account} />{/if}
+  {#if sheet?.balance}<BalanceSheet account={sheet.account!} />
+  {:else if sheet}<AccountSheet account={sheet.account} deposits />{/if}
 {/key}

@@ -1,3 +1,4 @@
+import { day } from "$lib/format";
 import type { Account, AccountType, Budget, StatementInfo } from "$lib/ipc";
 
 /** "1 payment", "1,204 payments". */
@@ -28,8 +29,11 @@ export const ACCOUNT_TYPES: Record<AccountType, string> = {
   savings: "Savings",
   credit: "Credit card",
   cash: "Cash",
-  investment: "Investments",
+  investment: "Deposit or investment",
 };
+
+/** A deposit or investment has no payments, only balances that the user types. */
+export const hasPayments = (a: { type: AccountType }) => a.type !== "investment";
 
 /** Next to a total: which balances in it nobody knows. "": all are known. */
 export function notExact(accounts: Account[], currency?: string): string {
@@ -37,6 +41,13 @@ export function notExact(accounts: Account[], currency?: string): string {
   if (!unknown.length) return "";
   return `Not exact: ${unknown.length === 1 ? `the balance of ${unknown[0].name} is` : `the balances of ${unknown.length} accounts are`} unknown`;
 }
+
+/** Next to a total: which typed balances in it are old. "": none. */
+export const oldBalances = (accounts: Account[], currency?: string) =>
+  accounts
+    .filter((a) => a.balanceOld && a.balanceDate && (!currency || a.currency === currency))
+    .map((a) => `Includes ${a.name} as of ${day(a.balanceDate!)}.`)
+    .join(" ");
 
 export const statementState = (s: Pick<StatementInfo, "status" | "checked" | "scan">) =>
   s.scan ? (s.status === "held" ? "From a scan, to check" : "From a scan")

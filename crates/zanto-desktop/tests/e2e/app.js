@@ -59,6 +59,19 @@ export async function choose(list, wanted) {
   );
 }
 
+/** Puts a value into a field as typing would, and leaves it. For day fields and fields that save on leaving. */
+export async function put(input, value) {
+  await browser.execute(
+    (input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    await input,
+    value,
+  );
+}
+
 export const question = () => $('form[aria-label="Question from the assistant"]');
 export const stop = () => $('button[aria-label="Stop"]');
 export async function say(text) {

@@ -350,3 +350,265 @@ fn adding_the_account_cant_be_undone_under_a_later_balance() {
     assert_eq!(count(&f, "fin_accounts"), 0);
     assert_eq!(count(&f, "fin_balances"), 0);
 }
+
+// ---- it never has payments ----
+
+fn payments(f: &Finance) -> Vec<Value> {
+    let args = json!({ "filter": {}, "offset": 0, "limit": 100 });
+    ask(f, "transactions", args)["rows"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// Everyday (USD) with 5,000, and the Pune deposit (INR) with 200,000, as in the spec.
+fn example() -> (Finance, i64, i64) {
+    let f = app_and_store();
+    let yesterday = days_ago(&f, 1);
+    let everyday = save_account(
+        &f.0,
+        &f.1,
+        json!({ "name": "Everyday", "balance": { "amount": 5000, "date": &yesterday } }),
+    );
+    let pune = add_deposit(&f, "Pune deposit", "INR", Some((200_000.0, &yesterday)));
+    act(&f, "save_rate", json!({ "from": "INR", "rate": 0.012 }));
+    (f, everyday, pune)
+}
+
+/// Both balances, the spending, and everything at the rates.
+fn state(f: &Finance, everyday: i64, pune: i64) -> [f64; 4] {
+    let overview = ask(f, "overview", json!({}));
+    [
+        one(f, everyday, json!({}))["balance"].clone(),
+        one(f, pune, json!({}))["balance"].clone(),
+        overview["spent"].clone(),
+        overview["combined"]["amount"].clone(),
+    ]
+    .map(|v| v.as_f64().unwrap())
+}
+
+#[test]
+fn a_transfer_to_it_marks_the_payment_and_makes_none() {
+    let (f, everyday, pune) = example();
+    let out = typed(&f, everyday, &today(), "To Pune", -1000.0);
+    assert_eq!(
+        state(&f, everyday, pune),
+        [4000.0, 200_000.0, 1000.0, 6400.0]
+    );
+
+    // Another currency, and no amount that arrives is asked for.
+    let done = act(&f, "link_transfer", json!({ "id": out, "accountId": pune }));
+    assert_eq!(
+        done["typeBalanceOf"],
+        json!({ "id": pune, "name": "Pune deposit" })
+    );
+    assert_eq!(state(&f, everyday, pune), [4000.0, 200_000.0, 0.0, 6400.0]);
+    let all = payments(&f);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["kind"], "transfer");
+    assert_eq!(all[0]["excluded"], "transfer");
+    assert_eq!(all[0].get("transfer"), None);
+
+    type_balance(&f, pune, 283_000.0, &today());
+    assert_eq!(state(&f, everyday, pune), [4000.0, 283_000.0, 0.0, 7396.0]);
+
+    act(&f, "unlink_transfer", json!({ "id": out }));
+    assert_eq!(
+        state(&f, everyday, pune),
+        [4000.0, 283_000.0, 1000.0, 7396.0]
+    );
+}
+
+#[test]
+fn money_back_from_it_is_no_income_and_undo_counts_it_again() {
+    let (f, everyday, pune) = example();
+    let back = typed(&f, everyday, &today(), "Paid out", 300.0);
+    let income = || ask(&f, "overview", json!({}))["income"].clone();
+    assert_eq!(income(), json!(300.0));
+    // Also from one that is closed by now.
+    act(&f, "close_account", json!({ "id": pune }));
+    let done = act(
+        &f,
+        "link_transfer",
+        json!({ "id": back, "accountId": pune }),
+    );
+    assert_eq!(done["typeBalanceOf"]["id"], pune);
+    assert_eq!(income(), json!(0.0));
+    assert_eq!(payments(&f).len(), 1);
+    assert_eq!(now(&f, pune).0, 0.0);
+    undo_change(&f, &done["change"]);
+    assert_eq!(income(), json!(300.0));
+    assert_eq!(payments(&f)[0]["excluded"], Value::Null);
+}
+
+#[test]
+fn between_two_of_them_both_balances_are_typed() {
+    let (f, everyday, pune) = example();
+    let other = add_deposit(&f, "Shares", "INR", None);
+    let id = typed(&f, everyday, &today(), "Move", -10.0);
+    // No action can put a payment into one, so it is put there by hand.
+    f.1.with_conn(|c| c.execute("UPDATE fin_transactions SET account_id = ?1", [pune]))
+        .unwrap();
+    assert_eq!(
+        refused(&f, "link_transfer", json!({ "id": id, "accountId": other })),
+        "Type both balances."
+    );
+    assert_eq!(payments(&f)[0]["excluded"], Value::Null);
+}
+
+#[test]
+fn a_payment_for_it_is_refused_and_nothing_is_stored() {
+    let (f, everyday, pune) = example();
+    let euro = typed(&f, everyday, &today(), "Shop", -10.0);
+    let stored = || {
+        (
+            count(&f, "fin_transactions"),
+            count(&f, "fin_statements"),
+            count(&f, "fin_statement_rows"),
+            count(&f, "fin_layouts"),
+            count(&f, "fin_operations"),
+        )
+    };
+    let before = stored();
+    let shown = payments(&f);
+    let text = "Pune deposit only has a balance. Type a new one instead.";
+
+    let add = json!({ "accountId": pune, "direction": "out", "name": "Fee", "amount": 1, "date": today() });
+    assert_eq!(refused(&f, "add_transaction", add), text);
+    // Before the currency is looked at.
+    let moved = json!({ "id": euro, "set": { "accountId": pune, "name": "Moved" } });
+    assert_eq!(refused(&f, "update_transaction", moved), text);
+    // Preview and import both read the account first, also when it is closed.
+    let args = json!({ "accountId": pune, "choices": {}, "balances": null });
+    assert_eq!(known(&f.1, &args).err().unwrap(), text);
+    let file = StatementFile::unread("made-up.csv");
+    assert_eq!(preview_statement(&f.1, &file, &args).unwrap_err(), text);
+    assert_eq!(
+        import_statement(&f.1, &file, &args, "user").unwrap_err(),
+        text
+    );
+    assert_eq!(stored(), before);
+    assert_eq!(payments(&f), shown);
+
+    act(&f, "close_account", json!({ "id": pune }));
+    assert_eq!(known(&f.1, &args).err().unwrap(), text);
+}
+
+#[test]
+fn a_held_statement_never_puts_a_payment_into_it() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let held = import(&f.1, bank, BROKEN, json!({}));
+    assert_eq!(held["status"], "held");
+    // No action makes one of an account with a statement, so it is changed by hand.
+    f.1.with_conn(|c| c.execute("UPDATE fin_accounts SET type = 'investment'", []))
+        .unwrap();
+    let args = json!({ "id": held["statementId"], "accept": true });
+    assert_eq!(
+        refused(&f, "finish_statement", args),
+        "Bank only has a balance. Type a new one instead."
+    );
+    assert_eq!(count(&f, "fin_transactions"), 0);
+    act(
+        &f,
+        "discard_statement",
+        json!({ "id": held["statementId"] }),
+    );
+    assert_eq!(count(&f, "fin_statements"), 0);
+}
+
+#[test]
+fn a_currency_of_balances_only_is_not_in_the_currency_switch() {
+    let f = app_and_store();
+    save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    add_deposit(&f, "Pune deposit", "INR", Some((5000.0, &today())));
+    let shown = || ask(&f, "overview", json!({}))["currencies"].clone();
+    assert_eq!(shown(), json!(["USD"]));
+    assert_eq!(worth(&f, "INR"), 5000.0);
+    // An account with payments in it brings it back.
+    save_account(
+        &f.0,
+        &f.1,
+        json!({ "name": "Cash", "type": "cash", "currency": "INR" }),
+    );
+    assert_eq!(shown(), json!(["USD", "INR"]));
+    // The main currency is what the page opens with, so it stays.
+    add_deposit(&f, "Shares", "EUR", None);
+    act(&f, "save_money_settings", json!({ "currency": "EUR" }));
+    assert_eq!(shown(), json!(["EUR", "USD", "INR"]));
+}
+
+// ---- the statement with the same payment, later ----
+
+/// Made up: 1,000 went out on 13 November.
+const SENT: &str = "Opening balance,5000.00\nDate,Description,Debit,Credit,Balance\n13/11/2026,NEFT TD 4471,1000.00,,4000.00\n";
+
+/// The statement, and then one payment, still a transfer, however the doubt is answered.
+fn import_and_check(f: &Finance, everyday: i64, statement: &str) {
+    let done = import(&f.1, everyday, statement, json!({}));
+    assert_eq!(done["status"], "verified", "{done}");
+    let open: Vec<Value> = reviews(f).iter().map(|m| m["id"].clone()).collect();
+    if !open.is_empty() {
+        act(f, "confirm_matches", json!({ "ids": open }));
+    }
+    let all = payments(f);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["kind"], "transfer");
+    assert_eq!(all[0]["excluded"], "transfer");
+    assert_eq!(ask(f, "overview", json!({}))["spent"], 0.0);
+}
+
+#[test]
+fn a_later_statement_of_the_transfer_adds_nothing_twice() {
+    // Marked first or the balance typed first: the same totals.
+    let totals = [true, false].map(|marked_first| {
+        let (f, everyday, pune) = example();
+        let out = typed(
+            &f,
+            everyday,
+            "2026-11-13",
+            "Transfer to Pune deposit",
+            -1000.0,
+        );
+        let mark = || act(&f, "link_transfer", json!({ "id": out, "accountId": pune }));
+        if marked_first {
+            mark();
+        }
+        type_balance(&f, pune, 283_000.0, &today());
+        if !marked_first {
+            mark();
+        }
+        import_and_check(&f, everyday, SENT);
+        let found = (worth(&f, "USD"), worth(&f, "INR"));
+        // The same file again is turned down.
+        assert!(import(&f.1, everyday, SENT, json!({}))["problem"]["code"] == "already_imported");
+        assert_eq!(payments(&f).len(), 1);
+        found
+    });
+    assert_eq!(totals[0], totals[1]);
+    assert_eq!(totals[0].1, 283_000.0);
+}
+
+#[test]
+fn a_statement_dated_days_apart_is_still_one_transfer() {
+    for day in ["2026-11-11", "2026-11-15"] {
+        let (f, everyday, pune) = example();
+        let out = typed(&f, everyday, day, "Transfer to Pune deposit", -1000.0);
+        act(&f, "link_transfer", json!({ "id": out, "accountId": pune }));
+        import_and_check(&f, everyday, SENT);
+    }
+}
+
+#[test]
+fn an_imported_transfer_stays_one_in_a_later_file_of_the_same_days() {
+    let (f, everyday, pune) = example();
+    import(&f.1, everyday, SENT, json!({}));
+    let out = payments(&f)[0]["id"].clone();
+    act(&f, "link_transfer", json!({ "id": out, "accountId": pune }));
+    let longer = format!("{SENT}20/11/2026,Coffee,4.00,,3996.00\n");
+    import(&f.1, everyday, &longer, json!({}));
+    assert_eq!(reviews(&f).len(), 0);
+    let all = payments(&f);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(find(&json!(all), "id", out)["kind"], "transfer");
+}

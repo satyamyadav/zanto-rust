@@ -399,3 +399,63 @@ fn subscriptions_never_share_an_id() {
         assert_eq!(different.len(), ids.len(), "round {round}: {ids:?}");
     }
 }
+
+// ---- goals on a balance that nobody knows ----
+
+/// Reached, rest and monthly of each goal.
+fn progress(f: &Finance) -> Vec<[Value; 3]> {
+    let goals = ask(f, "goals", json!({}))["goals"].clone();
+    let shown = |g: &Value| [&g["reached"], &g["rest"], &g["monthly"]].map(Clone::clone);
+    goals.as_array().unwrap().iter().map(shown).collect()
+}
+
+fn add_goal(f: &Finance, account: i64, kind: &str) {
+    let goal = json!({ "name": kind, "kind": kind, "accountId": account, "target": 500_000, "targetDate": "2099-01-01" });
+    act(f, "save_goal", goal);
+}
+
+const UNKNOWN: [Value; 3] = [Value::Null, Value::Null, Value::Null];
+
+#[test]
+fn a_goal_says_nothing_about_progress_until_the_balance_is_typed() {
+    for kind in ["checking", "investment"] {
+        for goal in ["savings", "debt"] {
+            let f = app_and_store();
+            let account = json!({ "name": "A", "type": kind });
+            let id = save_account(&f.0, &f.1, account);
+            add_goal(&f, id, goal);
+            assert_eq!(progress(&f), [UNKNOWN], "{kind} {goal}");
+            // Its payments alone don't make it known.
+            if kind == "checking" {
+                typed(&f, id, "2026-01-02", "Pay", 100.0);
+                assert_eq!(progress(&f), [UNKNOWN], "{goal}");
+            }
+            // A true 0 is a balance like any other.
+            let zero = json!({ "id": id, "name": "A", "type": kind, "balance": { "amount": 0, "date": today() } });
+            save_account(&f.0, &f.1, zero);
+            let [reached, rest, monthly] = progress(&f).remove(0);
+            let expected = match goal {
+                "savings" => (json!(0.0), json!(500_000.0), true),
+                // Nothing is owed any more.
+                _ => (json!(500_000.0), json!(0.0), false),
+            };
+            assert_eq!(
+                (reached, rest, monthly.is_number()),
+                expected,
+                "{kind} {goal}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_statement_makes_the_balance_of_a_goal_known() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    add_goal(&f, bank, "savings");
+    assert_eq!(progress(&f), [UNKNOWN]);
+    import(&f.1, bank, NOVEMBER, json!({}));
+    let [reached, rest, monthly] = progress(&f).remove(0);
+    assert_eq!((reached, rest), (json!(140.0), json!(499_860.0)));
+    assert!(monthly.is_number());
+}

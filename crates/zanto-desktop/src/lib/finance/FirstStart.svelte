@@ -19,7 +19,7 @@
   import { AMOUNT_HINT, CURRENCIES, currencyHere, parseAmount } from "./parts/money";
   import Select from "./parts/Select.svelte";
   import ShopTable from "./parts/ShopTable.svelte";
-  import { ACCOUNT_TYPES, some } from "./parts/words";
+  import { ACCOUNT_TYPES, hasPayments, some } from "./parts/words";
 
   /** The last step offers the assistant, if it is off. */
   let off = $state(false);
@@ -41,7 +41,7 @@
     files.forget(known, statements);
     return { accounts, statements, shops, categories, latestMonth, thisMonth };
   }, "finance");
-  const account = $derived<Account | undefined>(data.data?.accounts[0]);
+  const account = $derived<Account | undefined>(data.data?.accounts.find(hasPayments));
   // The account is there already: the first two questions are answered.
   let offered = $state(false);
   const step = $derived(offered ? 5 : f.step < 3 && account ? 3 : f.step);
@@ -149,7 +149,7 @@
           </form>
         {:else if step === 3}
           {@render title(`The statements of ${account?.name ?? "your account"}`)}
-          <FileList accounts={accounts.filter((a) => !a.closed)} {statements} onimported={(done) => { if (done.some((d) => d.status !== "held")) go(4); }}>
+          <FileList accounts={accounts.filter((a) => !a.closed && hasPayments(a))} {statements} onimported={(done) => { if (done.some((d) => d.status !== "held")) go(4); }}>
             {#snippet other()}<Button variant="ghost" onclick={() => go(4)}>{imported.length ? "Continue" : "I'll type payments myself"}</Button>{/snippet}
           </FileList>
         {:else if step === 5}

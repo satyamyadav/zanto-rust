@@ -110,12 +110,18 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
     out += "\nGoals:";
     for g in list(&goals["goals"]) {
         let cur = text(&g["currency"]);
-        out += &format!(
-            "\n- {}: reached {} of {}",
-            text(&g["name"]),
-            money(&g["reached"], &cur),
-            money(&g["target"], &cur)
-        );
+        let name = text(&g["name"]);
+        let target = money(&g["target"], &cur);
+        out += &match g["reached"].is_null() {
+            true => format!(
+                "\n- {name}: target {target}. The balance of {} is unknown.",
+                text(&g["account"])
+            ),
+            false => format!(
+                "\n- {name}: reached {} of {target}",
+                money(&g["reached"], &cur)
+            ),
+        };
     }
     out += "\nSubscriptions:";
     for s in list(&subscriptions["subscriptions"]) {

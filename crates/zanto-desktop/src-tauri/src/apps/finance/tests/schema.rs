@@ -624,6 +624,28 @@ fn history_of_an_account_that_was_an_investment_is_cleared() {
     assert_eq!(totals, json!([{ "currency": "USD", "amount": 1505.0 }]));
 }
 
+/// Only the newest 200 changes are kept, so the one that made the account can be gone, and
+/// only the row as it was before a later change says what it was.
+#[test]
+fn history_is_cleared_if_only_an_old_row_was_an_investment() {
+    let (app, ds, dir) = version_4_after(&[EVERYDAY, KIND, TO_SAVINGS]);
+    ds.with_conn(|c| {
+        c.execute_batch(
+            "DELETE FROM fin_changes WHERE operation_id = 2; DELETE FROM fin_operations WHERE id = 2",
+        )
+    })
+    .unwrap();
+    let f = (app, ds, dir);
+    assert_eq!(
+        rows(
+            &f.1,
+            "SELECT COUNT(*) FROM fin_changes WHERE after_json LIKE '%\"type\":\"investment\"%'"
+        ),
+        "0"
+    );
+    assert_history_gone(&f, &[3]);
+}
+
 #[test]
 fn history_of_a_deleted_investment_account_is_cleared() {
     let f = version_4_after(&[

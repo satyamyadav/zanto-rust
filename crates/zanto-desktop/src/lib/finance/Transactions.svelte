@@ -18,6 +18,8 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import AccountSheet from "./parts/AccountSheet.svelte";
+  import BalanceDueSheet from "./parts/BalanceDueSheet.svelte";
+  import BalanceSheet from "./parts/BalanceSheet.svelte";
   import { categorize, deletePayments, MANY, tryAct } from "./parts/act";
   import CategorySelect from "./parts/CategorySelect.svelte";
   import { daysOf, isDay, monthOf } from "./parts/days";
@@ -31,7 +33,7 @@
   import Select from "./parts/Select.svelte";
   import TransferSheet from "./parts/TransferSheet.svelte";
   import { steady } from "./parts/steady";
-  import { NO_CATEGORY, some } from "./parts/words";
+  import { hasPayments, NO_CATEGORY, some } from "./parts/words";
   import { confirm } from "$lib/stores/confirm.svelte";
 
   const nav = usePlace();
@@ -154,13 +156,14 @@
     if (await tryAct("save_rule", { contains, category, alsoOlder: true }, text)) offer = null;
   }
 
-  type Open = { kind: "payment"; tx?: Tx } | { kind: "transfer"; tx: Tx } | { kind: "account" };
+  type Due = { account: { id: number; name: string }; out: boolean };
+  type Open = { kind: "payment"; tx?: Tx } | { kind: "transfer"; tx: Tx } | { kind: "account" } | ({ kind: "balance_due" } & Due) | { kind: "balance"; id: number };
   let sheet = $state.raw<Open | null>(null);
   let closed = $state(0);
   // Called from an effect, which must not run again for `closed`.
   const onclosed = () => untrack(() => closed++);
   // A payment needs an account.
-  const add = () => (sheet = accounts.some((a) => !a.closed) ? { kind: "payment" } : { kind: "account" });
+  const add = () => (sheet = accounts.some((a) => !a.closed && hasPayments(a)) ? { kind: "payment" } : { kind: "account" });
   async function firstAccount() {
     await lists.reload();
     sheet = { kind: "payment" };
@@ -338,7 +341,13 @@
   {#if sheet?.kind === "payment"}
     <PaymentSheet tx={sheet.tx} {accounts} {categories} onother={(tx) => (sheet = { kind: "payment", tx })} ontransfer={(tx) => (sheet = { kind: "transfer", tx })} {onclosed} />
   {:else if sheet?.kind === "transfer"}
-    <TransferSheet tx={sheet.tx} {accounts} {onclosed} />
+    <TransferSheet tx={sheet.tx} {accounts} onclosed={(due) => { onclosed(); if (due) sheet = { kind: "balance_due", ...due }; }} />
+  {:else if sheet?.kind === "balance_due"}
+    {@const { id, name } = sheet.account}
+    <BalanceDueSheet {name} out={sheet.out} ontype={() => (sheet = { kind: "balance", id })} {onclosed} />
+  {:else if sheet?.kind === "balance"}
+    {@const account = accounts.find((a) => a.id === (sheet as { id: number }).id)}
+    {#if account}<BalanceSheet {account} {onclosed} />{/if}
   {:else if sheet?.kind === "account"}
     <AccountSheet title="First, your account" onsaved={firstAccount} />
   {/if}

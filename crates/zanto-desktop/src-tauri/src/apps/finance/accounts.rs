@@ -9,6 +9,17 @@ const FALLBACK_CURRENCY: &str = "USD";
 /// (`fin_balances`): "Deposit or investment".
 pub(super) const BALANCE_ONLY: &str = "investment";
 
+/// Such an account never has payments: whatever would put one there is refused.
+pub(super) fn takes_payments(a: &Account) -> Result<(), String> {
+    match a.kind == BALANCE_ONLY {
+        true => Err(format!(
+            "{} only has a balance. Type a new one instead.",
+            a.name
+        )),
+        false => Ok(()),
+    }
+}
+
 pub(super) struct Account {
     pub(super) id: i64,
     pub(super) name: String,
@@ -97,6 +108,27 @@ fn typed_day(c: &Connection, id: i64, day: &str) -> rusqlite::Result<Option<(Str
     )?
     .query_row(params![id, day], |r| Ok((r.get(0)?, r.get(1)?)))
     .optional()
+}
+
+/// The accounts whose balance on `day` is known: a typed or imported one for a bank account,
+/// card or cash, a typed one of that day or earlier for a deposit or investment. What `balances`
+/// has for any other is only the payments added up, or 0.
+pub(super) fn known_balances(
+    c: &Connection,
+    ws: &str,
+    day: &str,
+) -> rusqlite::Result<HashSet<i64>> {
+    let mut known = HashSet::new();
+    for a in load_accounts(c, ws)? {
+        let is_known = match a.kind == BALANCE_ONLY {
+            true => typed_day(c, a.id, day)?.is_some(),
+            false => a.anchor_date.is_some(),
+        };
+        if is_known {
+            known.insert(a.id);
+        }
+    }
+    Ok(known)
 }
 
 /// The last day an account has data for: a payment, or the end of a statement.

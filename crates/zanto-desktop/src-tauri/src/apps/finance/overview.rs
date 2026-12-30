@@ -65,7 +65,14 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     out["months"] = json!(months);
     out["latestMonth"] = json!(with_data.first().map(|m| &m.0));
     out["currency"] = json!(currency);
-    out["currencies"] = json!(currencies(c, ws)?);
+    // A currency that only balances are typed in has no month to show. The main one stays.
+    let accounts = load_accounts(c, ws)?;
+    let mut shown = currencies(c, ws)?;
+    shown.retain(|of| {
+        let pays = |a: &Account| a.currency == *of && a.kind != BALANCE_ONLY;
+        *of == main || accounts.iter().any(pays)
+    });
+    out["currencies"] = json!(shown);
     out["count"] = json!(with_data.iter().find(|m| m.0 == month).map_or(0, |m| m.1));
     out["spent"] = json!(major(spent));
     out["income"] = json!(major(income));

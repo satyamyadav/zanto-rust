@@ -30,6 +30,8 @@ type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "tr
 };
 type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
   anchor: { date: string; amount: number; typedToday: boolean } | null;
+  /** Deposit or investment only: the typed balances, one per day. */
+  typed?: Record<string, number>;
 };
 type StoredStatement = Omit<StatementInfo, "account" | "currency" | "rowCount"> & Pick<Statement, "opening" | "closing" | "rows"> & Partial<Pick<Statement, "notes" | "openingOk" | "closingOk">>;
 type State = {
@@ -52,7 +54,14 @@ type State = {
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
-const round = (n: number) => Math.round(n * 100) / 100;
+/** How many decimals its amounts have: 2 for most, 0 for JPY, 3 for KWD. */
+const decimals = (currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+/** Takes off the noise of adding floats. No currency has more than 3 decimals, so a sum of one
+ * currency keeps all of its own. What is divided or converted needs `currency`. */
+const round = (n: number, currency?: string) => {
+  const unit = 10 ** (currency ? decimals(currency) : 3);
+  return Math.round(n * unit) / unit;
+};
 const total = (list: number[]) => round(list.reduce((a, b) => a + b, 0));
 const signed = (r: { direction: string | null; amount: number }) => (r.direction === "in" ? r.amount : -r.amount);
 const newest = (a: { date: string; id: number }, b: { date: string; id: number }) => b.date.localeCompare(a.date) || b.id - a.id;
@@ -154,6 +163,13 @@ const account = (id: number) => get(state.accounts, id, "account");
 const mainCurrency = () => state.currency ?? state.accounts[0]?.currency ?? "USD";
 const currencies = () => [...new Set([mainCurrency(), ...state.accounts.map((a) => a.currency)])];
 
+/** A deposit or investment never has payments: whatever would put one there is refused. */
+function takesPayments(a: StoredAccount) {
+  if (a.type === "investment") throw `${a.name} only has a balance. Type a new one instead.`;
+}
+/** The last balance typed for that day or earlier: its day and amount. */
+const typedOn = (a: StoredAccount, day: string) => Object.entries(a.typed ?? {}).filter(([d]) => d <= day).sort().at(-1);
+
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
 /** What a row counts as (06 section 5.1). */
@@ -220,6 +236,7 @@ const spent = (f: TxFilter) => total(find({ ...f, counts: "spending" }).map((t) 
 // ── Queries ──────────────────────────────────────────────────────────────────
 
 function balanceOn(a: StoredAccount, day: string): number {
+  if (a.type === "investment") return typedOn(a, day)?.[1] ?? 0;
   const mine = state.rows.filter((r) => r.accountId === a.id);
   const { date, amount } = a.anchor ?? { date: "", amount: 0 };
   if (day < date) return round(amount - total(mine.filter((r) => r.date > day && r.date <= date && !r.afterAnchor).map(signed)));
@@ -238,6 +255,12 @@ function dataUntil(a: StoredAccount): string | null {
 
 const inUse = (id: number) => [...state.rows, ...state.statements, ...state.goals].some((x) => x.accountId === id);
 
+function typedOnly(a: StoredAccount, day: string) {
+  const [date = null, amount] = typedOn(a, day) ?? [];
+  // A closed one that holds 0 is paid out, however long ago.
+  return { balanceDate: date, asOf: date, balanceOld: !!date && date < plusDays(day, -35) && !(a.closed && amount === 0) };
+}
+
 function accountTotals(day = TODAY) {
   realDay(day);
   const accounts = [...state.accounts].sort((a, b) => Number(a.closed) - Number(b.closed)).map((a): Account => {
@@ -249,6 +272,7 @@ function accountTotals(day = TODAY) {
       lastStatement: last ? { id: last.id, file: last.file, end: last.end } : null,
       importDue: !a.closed && !!last && last.end < plusDays(TODAY, -35),
       question: a.question,
+      ...(a.type === "investment" && typedOnly(a, day)),
     };
   });
   const totals: Money[] = currencies()
@@ -256,7 +280,7 @@ function accountTotals(day = TODAY) {
     .map((currency) => ({ currency, amount: total(accounts.filter((a) => a.currency === currency).map((a) => a.balance)) }));
   const main = mainCurrency();
   const converted = totals.map((t) => (t.currency === main ? t.amount : t.amount * (state.rates.find((r) => r.from === t.currency)?.rate ?? NaN)));
-  const combined = totals.length > 1 && !converted.some(Number.isNaN) ? { currency: main, amount: total(converted) } : null;
+  const combined = totals.length > 1 && !converted.some(Number.isNaN) ? { currency: main, amount: round(total(converted), main) } : null;
   return { accounts, totals, combined, rates: state.rates };
 }
 
@@ -306,7 +330,8 @@ function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { mo
   const subscriptions = state.subscriptions.filter((s) => s.currency === currency).sort((a, b) => a.nextDate.localeCompare(b.nextDate));
   return {
     month, thisMonth, months: [...new Set([thisMonth, ...withData])].sort().reverse(), latestMonth: withData[0] ?? null,
-    currency, currencies: currencies(),
+    // A currency that only balances are typed in has no month to show; the main one stays.
+    currency, currencies: currencies().filter((c) => c === mainCurrency() || state.accounts.some((a) => a.currency === c && a.type !== "investment")),
     count: find(shown).length,
     spent: spent(shown), income: income(shown), net: round(income(shown) - spent(shown)),
     leftToSpend: leftToSpend(month, currency),
@@ -325,19 +350,26 @@ function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { mo
 
 function goal(g: State["goals"][number]): Goal {
   const a = state.accounts.find((x) => x.id === g.accountId);
-  const balance = a ? balanceOn(a, TODAY) : 0;
-  const owed = Math.max(0, -balance);
-  const rest = !a ? g.target : g.kind === "debt" ? owed : Math.max(0, round(g.target - balance));
+  const currency = a?.currency ?? mainCurrency();
+  const problem = !a ? "no_account" : state.goals.some((x) => x.accountId === g.accountId && x.id < g.id) ? "not_counted" : null;
+  // How far it is can't be said from a balance that nobody knows: no number at all.
+  const known = !!a && (a.type === "investment" ? !!typedOn(a, TODAY) : !!a.anchor);
+  const balance = a && !problem && known ? balanceOn(a, TODAY) : null;
+  const owed = Math.max(0, -(balance ?? 0));
+  const [reached, rest] = problem ? [0, g.target]
+    : balance === null ? [null, null]
+    : g.kind === "debt" ? [Math.max(0, round(g.target - owed)), owed]
+    : [Math.max(0, balance), Math.max(0, round(g.target - balance))];
   // Whole months from today; in the last one everything is needed.
   const months = g.targetDate
     ? (Number(g.targetDate.slice(0, 4)) - Number(TODAY.slice(0, 4))) * 12 + Number(g.targetDate.slice(5, 7)) - Number(TODAY.slice(5, 7)) -
       (g.targetDate.slice(8) < TODAY.slice(8) ? 1 : 0)
     : 0;
   return {
-    id: g.id, name: g.name, kind: g.kind, accountId: g.accountId, account: a?.name ?? null, currency: a?.currency ?? mainCurrency(),
-    target: g.target, reached: a ? Math.max(0, g.kind === "debt" ? round(g.target - owed) : balance) : 0, rest, targetDate: g.targetDate,
-    monthly: a && rest > 0 && g.targetDate && g.targetDate > TODAY ? round(rest / Math.max(1, months)) : null,
-    problem: !a ? "no_account" : state.goals.some((x) => x.accountId === g.accountId && x.id < g.id) ? "not_counted" : null,
+    id: g.id, name: g.name, kind: g.kind, accountId: g.accountId, account: a?.name ?? null, currency,
+    target: g.target, reached, rest, targetDate: g.targetDate,
+    monthly: !problem && rest && g.targetDate && g.targetDate > TODAY ? round(rest / Math.max(1, months), currency) : null,
+    problem,
   };
 }
 
@@ -400,7 +432,7 @@ const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) 
     const full = months.every((m) => find({ ...inMonth(m), currency }).length);
     const free = state.categories.filter((c) => c.type === "expense" && !state.budgets.some((b) => b.category === c.name && b.currency === currency));
     const suggestions = free
-      .map((c) => ({ category: c.name, currency, amount: round(total(months.map((m) => spent({ ...inMonth(m), currency, categories: [c.name] }))) / 3) }))
+      .map((c) => ({ category: c.name, currency, amount: round(total(months.map((m) => spent({ ...inMonth(m), currency, categories: [c.name] }))) / 3, currency) }))
       .filter((s) => full && s.amount > 0);
     return { budgets: budgetsOf(month), suggestions, quality: quality() };
   },
@@ -554,6 +586,7 @@ type Extra<K extends keyof FinanceActions> = K extends keyof FinanceAnswers ? Fi
 
 const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceActions[K]) => Extra<K> } = {
   add_transaction(f) {
+    takesPayments(account(f.accountId));
     const row = addRow(f);
     categorize(row, f.category ?? undefined);
     const { anchor } = account(f.accountId);
@@ -566,6 +599,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
     if (r.pair && ((fields.accountId ?? r.accountId) !== r.accountId || (fields.direction ?? r.direction) !== r.direction)) throw "Unlink the transfer first.";
     if (fields.amount !== undefined) positive(fields.amount);
     if (fields.date !== undefined) realDay(fields.date);
+    if (fields.accountId !== undefined && fields.accountId !== r.accountId) takesPayments(account(fields.accountId));
     if (account(fields.accountId ?? r.accountId).currency !== account(r.accountId).currency) throw "That account has another currency.";
     Object.assign(r, fields);
     if (Object.keys(fields).length) r.edited = true;
@@ -600,6 +634,13 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
     } else if ("otherId" in a) {
       pairUp(r, get(state.rows, a.otherId, "payment"));
     } else {
+      const to = account(a.accountId);
+      if (to.type === "investment") {
+        if (r.pair) throw "This payment is already part of a transfer.";
+        if (account(r.accountId).type === "investment") throw "Type both balances.";
+        r.excluded = "transfer";
+        return { typeBalanceOf: { id: to.id, name: to.name } };
+      }
       const sameCurrency = account(a.accountId).currency === account(r.accountId).currency;
       if (!sameCurrency && !a.otherAmount) throw "The accounts have different currencies. How much arrived?";
       const direction = r.direction === "in" ? "out" : "in";
@@ -608,6 +649,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       const name = r.name === `Transfer ${here} ${account(a.accountId).name}` ? `Transfer ${there} ${account(r.accountId).name}` : r.name;
       pairUp(r, addRow({ accountId: a.accountId, direction, name, amount: sameCurrency ? r.amount : a.otherAmount!, date: r.date }));
     }
+    return {};
   },
   unlink_transfer({ id }) {
     const r = get(state.rows, id, "payment");
@@ -625,17 +667,25 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       state.accounts.push(a);
     } else {
       a = account(id);
+      if ((a.type === "investment") !== (type === "investment")) throw "The kind can't change to or from a deposit or investment.";
+      if (a.currency !== currency && a.typed) throw "The currency can't change, because a balance is typed in it.";
       if (a.currency !== currency && inUse(id)) throw "The currency can't change, because this account is in use.";
       Object.assign(a, { name, type, currency });
     }
-    if (balance) {
+    if (balance && type === "investment") (a.typed ??= {})[balance.date] = balance.amount;
+    else if (balance) {
       a.anchor = { ...balance, typedToday: balance.date === TODAY };
       a.question = null;
       for (const r of state.rows) if (r.accountId === a.id) r.afterAnchor = false;
     }
     return { id: a.id };
   },
-  close_account: ({ id }) => void (account(id).closed = true),
+  close_account: ({ id }) => {
+    const a = account(id);
+    a.closed = true;
+    // A closed account still counts, so what is paid out must not stay in the total.
+    if (a.type === "investment") (a.typed ??= {})[TODAY] = 0;
+  },
   reopen_account: ({ id }) => void (account(id).closed = false),
   delete_account({ id }) {
     account(id);
@@ -785,6 +835,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
   },
   finish_statement({ id, accept }) {
     const s = heldStatement(id);
+    takesPayments(account(s.accountId));
     if (s.scan && s.rows.some((r) => !r.ignored && !r.confirmed)) throw "Say yes to every payment first.";
     if (s.scan && !(s.openingOk && s.closingOk)) throw "Confirm the balance at the start and at the end first.";
     if (s.scan) accept = false;
@@ -899,6 +950,7 @@ function fileRows(path: string): FileRow[] {
 }
 
 function read(a: FileArgs): Preview & { stored?: StoredStatement } {
+  if (a.accountId !== null) takesPayments(account(a.accountId));
   const name = a.path.split("/").pop()!;
   const problem = (code: string, text: string) => ({ problem: { code, text } });
   if (state.statements.some((s) => s.file === name)) return problem("already_imported", "this file was already imported");
