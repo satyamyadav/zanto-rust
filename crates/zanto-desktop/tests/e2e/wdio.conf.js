@@ -2,6 +2,7 @@
 // The real app under WebdriverIO, started by scripts/e2e.sh, which sets the variables.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { fakeOllama, MODEL } from "./fake-ollama.js";
 
 const { E2E_APP, E2E_EVIDENCE, E2E_MODEL, ZANTO_HOME } = process.env;
@@ -23,6 +24,8 @@ export const config = {
 
   // Before the service starts the app: the assistant is on, set up as a user would have it.
   async onPrepare() {
+    // The one file the test can "drop" (lib.rs).
+    process.env.ZANTO_E2E_DROPPED = fileURLToPath(new URL("./rent.csv", import.meta.url));
     const address = E2E_MODEL ? undefined : await fakeOllama(join(E2E_EVIDENCE, "model.log"));
     const settings = {
       version: 1,

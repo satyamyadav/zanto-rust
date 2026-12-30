@@ -172,13 +172,23 @@ fn undo_puts_back_exactly_what_was_there() {
     let mut kinds = Vec::new();
     while let Some(open) = reviews(&f).first() {
         kinds.push(open["kind"].clone());
-        for name in ["reject_matches", "confirm_matches"] {
+        // "Same payment" needs a row, and only a typed payment can be removed by itself.
+        let answers: &[&str] = match open["reason"].as_str() {
+            Some("statement") => &["reject_matches", "remove_typed", "confirm_matches"],
+            Some("missing") => &["remove_typed", "reject_matches"],
+            _ => &["reject_matches", "confirm_matches"],
+        };
+        for name in answers {
             let before = dump(&f);
             act(&f, name, json!({ "ids": [open["id"]] }));
             undo_last(&f).unwrap();
             assert_eq!(before, dump(&f), "{name}");
         }
-        act(&f, "confirm_matches", json!({ "ids": [open["id"]] }));
+        act(
+            &f,
+            answers[answers.len() - 1],
+            json!({ "ids": [open["id"]] }),
+        );
     }
     assert!(
         kinds.contains(&json!("same")) && kinds.contains(&json!("transfer")),

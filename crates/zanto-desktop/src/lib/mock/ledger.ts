@@ -29,7 +29,7 @@ type Row = Omit<Tx, "shop" | "currency" | "kind" | "account" | "statement" | "tr
   afterAnchor: boolean; // typed on the balance's day, after the balance
 };
 type StoredAccount = Pick<Account, "id" | "name" | "type" | "currency" | "closed" | "question"> & {
-  anchor: { date: string; amount: number; typedToday: boolean } | null;
+  anchor: { date: string; amount: number; typedToday: boolean; fromStatement?: boolean } | null;
   /** Deposit or investment only: the typed balances, one per day. */
   typed?: Record<string, number>;
 };
@@ -40,6 +40,10 @@ type State = {
   accounts: StoredAccount[];
   statements: StoredStatement[];
   matches: (Omit<Match, "first" | "second"> & { first: number; second: number })[];
+  /** Payments that were answered "different" or "keep": never asked about as typed ones. */
+  answered: number[];
+  /** Deleted payments of statements. They still are the statement's line. */
+  deleted: Row[];
   budgets: Pick<Budget, "id" | "category" | "currency" | "limit">[];
   goals: Pick<Goal, "id" | "name" | "kind" | "accountId" | "target" | "targetDate">[];
   categories: { id: number; name: string; type: "income" | "expense" }[];
@@ -123,7 +127,7 @@ export function reset(empty = false): void {
   changeId = 0;
   const categories = categoriesFile.answer.categories.map(({ id, name, type }) => ({ id, name, type }) as State["categories"][number]);
   state = {
-    nextId: 1000, rows: [], accounts: [], statements: [], matches: [], budgets: [], goals: [], categories, rules: [],
+    nextId: 1000, rows: [], accounts: [], statements: [], matches: [], answered: [], deleted: [], budgets: [], goals: [], categories, rules: [],
     rates: [], subscriptions: [], gaps: [], layouts: [], currency: null, monthlyIncome: null,
   };
   if (empty) return;
@@ -485,7 +489,11 @@ const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) 
   // A page with a grey line where each payment is.
   scan_page: () => scanPageFile.answer,
   reviews: () => ({
-    matches: state.matches.map((m) => ({ ...m, first: toTx(get(state.rows, m.first, "payment")), second: toTx(get(state.rows, m.second, "payment")) })),
+    matches: state.matches.map((m) => {
+      const first = get(state.rows, m.first, "payment");
+      const other = isTyped(m) && otherSide(first);
+      return { ...m, first: toTx(first), second: toTx(get(state.rows, m.second, "payment")), ...(other && { otherTyped: !other.statements.length }) };
+    }),
     quality: quality(),
   }),
   changes: () => ({ changes: changes.slice(0, 50).map(({ before: _before, ...c }) => c) }),
@@ -572,11 +580,86 @@ function renameCategory(from: string, to: string | null) {
   state.rules = state.rules.filter((r) => r.category !== from);
 }
 
+// ── Typed payments that a checked statement doesn't have ─────────────────────
+
+const TWIN_DAYS = 10;
+const LATE_DAYS = 4;
+const isTyped = (m: State["matches"][number]) => m.reason === "statement" || m.reason === "missing";
+const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+const words = (name: string) =>
+  shopOf(name).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && /\p{L}/u.test(w) && !["the", "and", "for", "pos", "card", "debit", "direct", "payment", "transfer"].includes(w));
+
+/** Equal balances say that nothing happened between them, unless both are 0 (a card that is paid off). */
+const nothingBetween = (before: number | null, after: number | null) => before !== null && before !== 0 && before === after;
+
+/** The days that the checked statements of an account list completely. */
+function covered(a: StoredAccount): { from: string; to: string }[] {
+  const out: { from: string; to: string; closing: number | null }[] = [];
+  const typed = a.anchor && !a.anchor.fromStatement ? a.anchor : null;
+  const checked = state.statements.filter((s) => s.accountId === a.id && s.status === "verified").sort((x, y) => x.start.localeCompare(y.start) || x.end.localeCompare(y.end));
+  for (const s of checked) {
+    const run = out.at(-1);
+    if (run && (s.start <= plusDays(run.to, 1) || (nothingBetween(run.closing, s.opening)))) {
+      if (s.end > run.to) Object.assign(run, { to: s.end, closing: s.closing });
+    } else {
+      const from = typed && typed.date < s.start && nothingBetween(typed.amount, s.opening) ? plusDays(typed.date, 1) : plusDays(s.start, 1);
+      out.push({ from, to: s.end, closing: s.closing });
+    }
+  }
+  return out;
+}
+
+/** What to ask about one account: `[typed, row]`, or `[typed, typed]` if no row can be it. */
+function unlisted(a: StoredAccount): [number, number][] {
+  const days = covered(a);
+  const open = new Set(state.matches.filter((m) => !isTyped(m)).flatMap((m) => [m.first, m.second]));
+  const mine = state.rows.filter((r) => r.accountId === a.id);
+  const ofFile = (r: Row) => r.statements.some((x) => state.statements.some((s) => s.id === x.id && s.accountId === a.id));
+  const gone = state.deleted.filter((r) => r.accountId === a.id && ofFile(r));
+  const rows = [...mine.filter((r) => r.source === "import" && ofFile(r)), ...gone];
+  const typed = mine.filter((r) => r.source === "manual" && !r.statements.length && !state.answered.includes(r.id) && !open.has(r.id));
+  const inside = typed.flatMap((t) => {
+    const ends = days.filter((d) => t.date >= d.from && t.date <= d.to).map((d) => d.to);
+    return ends.length ? [{ t, end: ends.sort().at(-1)! }] : [];
+  });
+  const twins: { key: (number | boolean)[]; t: number; r: number }[] = [];
+  const unsure = new Set<number>();
+  for (const { t } of inside) {
+    for (const r of rows) {
+      const apart = Math.round(Math.abs(t.amount - r.amount) * 1000);
+      if (r.direction !== t.direction || daysApart(t.date, r.date) > TWIN_DAYS || apart * 20 > Math.round(r.amount * 1000)) continue;
+      if (open.has(r.id) || gone.includes(r)) unsure.add(t.id);
+      else twins.push({ key: [!words(t.name).some((w) => words(r.name).includes(w)), apart, daysApart(t.date, r.date), t.id, r.id], t: t.id, r: r.id });
+    }
+  }
+  twins.sort((x, y) => x.key.map((v, i) => Number(v) - Number(y.key[i])).find((d) => d) ?? 0);
+  const asked = new Set<number>(), used = new Set<number>();
+  const out: [number, number][] = [];
+  for (const { t, r } of twins) {
+    if (asked.has(t) || used.has(r)) continue;
+    asked.add(t);
+    used.add(r);
+    out.push([t, r]);
+  }
+  for (const { t, end } of inside) if (!asked.has(t.id) && !unsure.has(t.id) && t.date <= plusDays(end, -LATE_DAYS)) out.push([t.id, t.id]);
+  return out;
+}
+
+/** Redoes the questions about typed payments. One that still holds keeps its id. Answers how many are new. */
+function askTyped(): number {
+  const wanted = state.accounts.flatMap(unlisted).map(([first, second]) => ({ first, second, reason: first === second ? "missing" as const : "statement" as const }));
+  const same = (a: (typeof wanted)[number], b: State["matches"][number]) => a.first === b.first && a.second === b.second && a.reason === b.reason;
+  state.matches = state.matches.filter((m) => !isTyped(m) || wanted.some((w) => same(w, m)));
+  const fresh = wanted.filter((w) => !state.matches.some((m) => same(w, m)));
+  for (const w of fresh) state.matches.push({ id: state.nextId++, kind: "same", ...w });
+  return fresh.length;
+}
+
 /** Puts a statement's rows into the ledger. `afterBalance`: lines the user says came after the typed balance. */
 function file(s: StoredStatement, status: StoredStatement["status"], afterBalance: number[] = []): Omit<Imported, "change"> {
   s.status = status;
   const a = account(s.accountId);
-  if (!a.anchor && status === "verified") a.anchor = { date: plusDays(s.start, -1), amount: s.opening!, typedToday: false };
+  if (!a.anchor && status === "verified") a.anchor = { date: plusDays(s.start, -1), amount: s.opening!, typedToday: false, fromStatement: true };
   const before = state.rows.filter((r) => r.accountId === a.id);
   const near = (r: Row, date: string) => r.date >= plusDays(date, -3) && r.date <= plusDays(date, 3);
   const out = { statementId: s.id, status, added: 0, alreadyThere: 0, categorized: 0, toReview: 0, sameEndAs: s.file.includes("twin") ? "june.pdf" : null };
@@ -602,6 +685,7 @@ function file(s: StoredStatement, status: StoredStatement["status"], afterBalanc
       out.toReview++;
     }
   }
+  out.toReview += askTyped();
   return out;
 }
 
@@ -616,6 +700,42 @@ function waiting(ids: number[]) {
   if (!found.length) throw "This was already decided.";
   state.matches = state.matches.filter((m) => !ids.includes(m.id));
   return found;
+}
+
+/** The other sides of two transfers: they must be able to be one payment, or one side would count again. */
+function checkTransfers(a: Row, b: Row) {
+  const [x, y] = [account(a.accountId), account(b.accountId)];
+  const why = x.id !== y.id ? `One of these payments is a transfer with ${x.name}, the other with ${y.name}.`
+    : !isDeposit(x.id) && a.statements.length && b.statements.length ? `Each of these payments is a transfer with its own statement line in ${x.name}.`
+    : null;
+  if (why) throw `${why} Open one of them in Transactions and choose "Not a transfer", then answer again.`;
+}
+
+/** A payment in a message: its name, day and amount. */
+function called(r: Row) {
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(r.date.slice(5, 7)) - 1];
+  const amount = r.amount.toFixed(decimals(account(r.accountId).currency));
+  return `${r.name ? `${r.name}, ` : ""}${Number(r.date.slice(8))} ${month}, ${amount}`;
+}
+
+/** Two entries are one payment: `first` stays. */
+function merge(first: Row, second: Row) {
+  // What the user typed comes first; the other one fills what is missing.
+  const [a, b] = second.source === "manual" ? [second, first] : [first, second];
+  const { category, categoryBy } = a.category ? a : b;
+  Object.assign(first, { source: a.source, note: a.note || b.note, excluded: a.excluded ?? b.excluded, category, categoryBy });
+  first.statements.push(...second.statements);
+  // The transfer goes to the one that stays. If both have one, their other sides are one too.
+  if (second.pair && !first.pair) {
+    first.pair = second.pair;
+    first.excluded = second.pair = null;
+  } else if (second.pair) {
+    const stays = otherSide(first)!, goes = otherSide(second)!;
+    const copy = isDeposit(goes.accountId);
+    unlink(second.pair);
+    if (!copy) merge(stays, goes);
+  }
+  removeRows(new Set([second.id]));
 }
 
 type Extra<K extends keyof FinanceActions> = K extends keyof FinanceAnswers ? FinanceAnswers[K] : void;
@@ -645,6 +765,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
   delete_transactions({ ids }) {
     const rows = state.rows.filter((r) => ids.includes(r.id));
     const gone = new Set(rows.flatMap((r) => [r.id, otherSide(r)?.id ?? r.id]));
+    state.deleted.push(...state.rows.filter((r) => gone.has(r.id) && r.statements.length));
     removeRows(gone);
     return { count: gone.size };
   },
@@ -732,7 +853,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
   use_statement_balance({ accountId }) {
     const a = account(accountId);
     if (!a.question) throw "There is no open question about this account.";
-    a.anchor = { date: a.question.date, amount: a.question.statement, typedToday: false };
+    a.anchor = { date: a.question.date, amount: a.question.statement, typedToday: false, fromStatement: true };
     a.question = null;
   },
   save_rate({ from, rate }) {
@@ -820,7 +941,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
     if (a.question?.statementId === id) a.question = null;
     if (a.anchor?.date === plusDays(s.start, -1) && a.anchor.amount === s.opening) {
       const next = state.statements.filter((x) => x.accountId === a.id && x.status === "verified").sort((x, y) => x.start.localeCompare(y.start))[0];
-      a.anchor = next ? { date: plusDays(next.start, -1), amount: next.opening!, typedToday: false } : null;
+      a.anchor = next ? { date: plusDays(next.start, -1), amount: next.opening!, typedToday: false, fromStatement: true } : null;
     }
   },
   mark_checked: ({ id }) => void (get(state.statements, id, "statement").checked = true),
@@ -887,26 +1008,56 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
   },
   confirm_matches({ ids }) {
     for (const m of waiting(ids)) {
+      const named = state.rows.find((r) => r.id === m.first);
+      // Nothing is decided then, so with several the message says which one it was.
+      const refuse = (why: unknown) => { throw ids.length > 1 && named ? `${called(named)}: ${why}` : why; };
+      if (m.reason === "missing") refuse("Your statement doesn't have this payment. Keep it or remove it.");
       const [first, second] = [m.first, m.second].map((id) => state.rows.find((r) => r.id === id));
       if (!first || !second) continue; // settled by an earlier one in the list
       if (m.kind === "transfer") {
         pairUp(first, second);
         continue;
       }
-      // What the user typed comes first; the other one fills what is missing.
-      const [a, b] = second.source === "manual" ? [second, first] : [first, second];
-      const { category, categoryBy } = a.category ? a : b;
-      Object.assign(first, { source: a.source, note: a.note || b.note, excluded: a.excluded ?? b.excluded, category, categoryBy });
-      first.statements.push(...second.statements);
-      // The transfer goes to the one that stays. If both have one, the other one comes apart.
-      if (second.pair && !first.pair) {
-        first.pair = second.pair;
-        first.excluded = second.pair = null;
+      const mine = otherSide(first), theirs = otherSide(second);
+      if (mine && theirs) {
+        try {
+          checkTransfers(mine, theirs);
+        } catch (why) {
+          refuse(why);
+        }
       }
-      removeRows(new Set([second.id]));
+      // "Same payment" of a typed one takes the amount and date of the statement. So does the
+      // other side of its transfer, from the side that a file says.
+      const stated = (r: Row) => ({ amount: r.amount, date: r.date, afterAnchor: r.afterAnchor });
+      // What moves to another day counts for the balance as the one whose day it takes did.
+      const restate = (r: Row, to: ReturnType<typeof stated>) =>
+        Object.assign(r, to, { afterAnchor: r.date === to.date ? r.afterAnchor || to.afterAnchor : to.afterAnchor });
+      const bank = m.reason === "statement" ? stated(second) : null;
+      const other = bank && mine && theirs && !isDeposit(theirs.accountId) ? { row: mine, values: stated(mine.statements.length ? mine : theirs) } : null;
+      merge(first, second);
+      if (bank) {
+        restate(first, bank);
+        // The row of a deposit is only a copy.
+        const there = otherSide(first);
+        if (there && isDeposit(there.accountId) && account(there.accountId).currency === account(first.accountId).currency) there.amount = bank.amount;
+      }
+      if (other) restate(other.row, other.values);
     }
   },
-  reject_matches: ({ ids }) => void waiting(ids),
+  reject_matches({ ids }) {
+    for (const m of waiting(ids)) if (m.kind === "same") state.answered.push(m.first, m.second);
+  },
+  remove_typed({ ids }) {
+    for (const m of waiting(ids)) {
+      if (!isTyped(m)) throw "Neither of these was only typed.";
+      const typed = state.rows.find((r) => r.id === m.first);
+      if (!typed) continue;
+      const other = otherSide(typed);
+      if (typed.pair) unlink(typed.pair);
+      // The other side goes too if it was typed: the money never moved. A deposit's row is gone.
+      removeRows(new Set(other && !other.statements.length ? [typed.id, other.id] : [typed.id]));
+    }
+  },
   save_money_settings({ currency, monthlyIncome }) {
     if (currency && currency !== state.currency) Object.assign(state, { currency, monthlyIncome: null, rates: [] });
     if (monthlyIncome !== undefined) state.monthlyIncome = monthlyIncome;
@@ -919,6 +1070,7 @@ function recorded<T>(label: string, isImport: boolean, f: () => T): { change: nu
   let out: T;
   try {
     out = f();
+    askTyped();
   } catch (e) {
     state = before;
     throw e;
@@ -968,6 +1120,7 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 //   nobalance                          no balances; with typed ones (1000 and 903.80) it is checked
 //   overlap                            one payment is there already, one is maybe
 //   pending                            3 left out, the first rows of the file
+//   paid-off-september, -november      starts or ends at 0, as a card that is paid off
 //   known                              read with a remembered layout, which also suggests the account
 // Anything else is fine.
 
@@ -988,6 +1141,12 @@ function fileRows(path: string): FileRow[] {
       { ...out("2026-11-17", "FIZZWOCK CAFE", 7.85), real: 8.75 },
       out("2026-11-30", "GLUGALOT FUEL", 36),
     ];
+  // Spec 14: what was typed for the 13th, and the bank booked on the 17th. From 5000 to 3993.
+  if (path.includes("paid-off")) {
+    const [month, first] = path.includes("september") ? ["09", "out" as const] : ["11", "in" as const];
+    return [{ ...out(`2026-${month}-01`, "FEE", 100), direction: first }, out(`2026-${month}-30`, "FEE", 100)];
+  }
+  if (path.includes("balance-check")) return [out("2026-11-01", "FEE", 2), out("2026-11-17", "TRF 88", 1000), out("2026-11-30", "FEE", 5)];
   if (path.includes("overlap")) return [out("2026-12-12", "GREEN BASKET 1212", 81.9), out("2026-12-17", "KIOSK AT THE CORNER", 17.3)];
   return [
     ...(path.includes("pending") ? [1, 2, 3].map((n) => out("2026-12-20", `PENDING ${n}`, n, "pending")) : []),
@@ -1061,7 +1220,9 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   };
   if (!mine || asks.length) return head;
 
-  let running = 1000;
+  // September goes from 200 to 0, November from 0 to 0.
+  const paidOff = name.includes("september") ? 200 : 0;
+  let running = name.includes("balance-check") ? 5000 : name.includes("paid-off") ? paidOff : 1000;
   const stored: StoredStatement = {
     id: 0, file: name, accountId: mine.id, start: rows[0].date, end: rows.at(-1)!.date, status: "held", checked: false,
     opening: noBalance ? (a.balances?.opening ?? null) : running, closing: noBalance ? (a.balances?.closing ?? null) : null,

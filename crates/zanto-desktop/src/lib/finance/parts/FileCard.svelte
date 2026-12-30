@@ -175,7 +175,7 @@
           imported.status === "held" ? "Its payments are in your list now" : `${imported.added} added`,
           imported.alreadyThere && `${imported.alreadyThere} already there`,
           imported.categorized && `${imported.categorized} sorted by your rules`,
-          imported.toReview && `${some(imported.toReview, "pair")} to decide`,
+          imported.toReview && `${some(imported.toReview, "question")} for you`,
         ].filter(Boolean).join(", ")}{account ? `, in ${account.name}` : ""}.
       </p>
       {#if imported.sameEndAs}

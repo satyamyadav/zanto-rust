@@ -201,6 +201,76 @@ async fn wrong_names_and_ids_change_nothing() {
     assert!(text.contains("999"), "{text}");
 }
 
+/// A typed payment that a checked statement doesn't have: there is nothing to make one of.
+#[tokio::test]
+async fn a_typed_payment_without_a_row_is_kept_or_deleted_not_merged() {
+    let t = setup();
+    let file = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n\
+                2026-10-01,Fee,1.00,,99.00\n2026-10-30,Fee,1.00,,98.00\n";
+    crate::apps::finance::tests::import(&t.f.1, t.account, file, json!({}));
+    let listed = t.ok("list_reviews", json!({})).await;
+    assert!(
+        listed.contains("typed, not in the statement") && !listed.contains("AND"),
+        "{listed}"
+    );
+    let open = crate::apps::finance::matching::tests::reviews(&t.f);
+    let id = open[0]["id"].clone();
+    let error = t
+        .err("answer_review", json!({ "id": id, "same": true }))
+        .await;
+    assert!(error.contains("delete the payment"), "{error}");
+    assert_eq!(t.count(), 5);
+    t.ok("answer_review", json!({ "id": id, "same": false }))
+        .await;
+    let left = crate::apps::finance::matching::tests::reviews(&t.f);
+    assert_eq!((left.len(), t.count()), (open.len() - 1, 5));
+}
+
+/// What the yes/no card asks for `answer_review`, for each kind of question and both answers.
+#[tokio::test]
+async fn each_answer_to_a_question_is_asked_in_a_sentence() {
+    let file = "Opening balance,100.00\nDate,Description,Debit,Credit,Balance\n\
+                2026-10-01,Fee,1.00,,99.00\n2026-10-30,Fee,1.00,,98.00\n";
+    let import = crate::apps::finance::tests::import;
+    let reviews = crate::apps::finance::matching::tests::reviews;
+    for (case, same, question) in [
+        ("missing", false, "Keep the payment you typed?"),
+        (
+            "statement",
+            true,
+            "Count these as one payment, with the statement's amount and date?",
+        ),
+        ("statement", false, "Keep both, as two different payments?"),
+        ("near", true, "Count these as one payment?"),
+        ("near", false, "Keep both, as two different payments?"),
+        ("transfer", true, "Mark these two as a transfer?"),
+        ("transfer", false, "Mark these two as not a transfer?"),
+    ] {
+        let t = setup();
+        if case == "transfer" {
+            let cash = save_account(&t.f.0, &t.f.1, json!({ "name": "Cash", "type": "cash" }));
+            typed(&t.f, t.account, "2026-10-15", "Out", -30.0);
+            typed(&t.f, cash, "2026-10-15", "In", 30.0);
+        } else {
+            match case {
+                "statement" => typed(&t.f, t.account, "2026-10-20", "Fee", -1.0),
+                "near" => typed(&t.f, t.account, "2026-10-29", "Fee", -1.0),
+                _ => Value::Null,
+            };
+            import(&t.f.1, t.account, file, json!({}));
+        }
+        let open = reviews(&t.f);
+        let found = open.iter().find(|m| m["reason"] == case).unwrap();
+        let args = json!({ "id": found["id"], "same": same });
+        let (out, asked) = t
+            .run_as("answer_review", args, vec![Answer::No], false)
+            .await;
+        assert!(out.is_err() || asked.count() == 1, "{case} {same}");
+        let shown = format!("{:?}", asked.asked.lock().unwrap());
+        assert!(shown.contains(&format!("{question}\\n")), "{case}: {shown}");
+    }
+}
+
 #[tokio::test]
 async fn small_changes_run_at_once_but_ask_after_a_web_page() {
     let t = setup();
@@ -2442,7 +2512,7 @@ fn the_lines_of_zanto() {
             vec![saved("delete_transactions")],
             "Deleted from your payments.",
         ),
-        (vec![saved("answer_review")], "Answered the pair."),
+        (vec![saved("answer_review")], "Answered the question."),
         (vec![saved("undo_last")], "The last change was undone."),
         (
             vec![saved("undo_last"), saved("undo_last")],

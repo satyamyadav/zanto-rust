@@ -798,3 +798,35 @@ fn a_payment_after_the_typed_balance_stays_after_it_when_merged() {
         assert_eq!(after, 1);
     }
 }
+
+#[test]
+fn what_checked_statements_list() {
+    let file = |start, end, opening, closing| Checked {
+        start,
+        end,
+        opening: Some(opening),
+        closing: Some(closing),
+    };
+    // One after the other count as one; the first day of the first may be cut.
+    let two = [file(1, 10, 5, 7), file(11, 20, 7, 9)];
+    assert_eq!(covered(&two, None), [(2, 20)]);
+    // One day between them: each alone, unless the balance stayed the same.
+    let apart = [file(1, 10, 5, 7), file(12, 20, 8, 9)];
+    assert_eq!(covered(&apart, None), [(2, 10), (13, 20)]);
+    assert_eq!(
+        covered(&[file(1, 10, 5, 7), file(15, 20, 7, 9)], None),
+        [(2, 20)]
+    );
+    // One inside another keeps the end and balance of the longer one.
+    assert_eq!(
+        covered(
+            &[file(1, 30, 5, 7), file(5, 10, 6, 6), file(40, 50, 7, 9)],
+            None
+        ),
+        [(2, 50)]
+    );
+    // A typed balance before the start, equal to it.
+    assert_eq!(covered(&[file(10, 20, 5, 7)], Some((3, 5))), [(4, 20)]);
+    assert_eq!(covered(&[file(10, 20, 5, 7)], Some((3, 6))), [(11, 20)]);
+    assert_eq!(covered(&[file(10, 20, 5, 7)], Some((10, 5))), [(11, 20)]);
+}

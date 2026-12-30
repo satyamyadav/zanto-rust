@@ -1,6 +1,7 @@
 // @ts-nocheck: the globals of WebdriverIO have no types without another package.
 // The joined flow of the forms: the real window, Rust code and database, with a scripted model.
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { button, changes, choose, field, idle, lines, menu, payments, put, query, question, said, say, setUp, shot, stop, today } from "./app.js";
 import { CLAIM } from "./fake-ollama.js";
 
@@ -343,5 +344,64 @@ describe("asking for values, from the window to the database", () => {
     assert.equal(cents(shown.together), 1_451_709);
     assert.equal(shown.line, true);
     await shot("deposit-by-itself");
+  });
+
+  // Spec 14: 5,000 on 31 October, 1,000 typed for 13 November, booked by the bank on the 17th.
+  it("8. asks about a payment that was typed and is in the statement days later", async () => {
+    const sheet = () => $('[role="dialog"]');
+    const gone = () => sheet().waitForExist({ reverse: true });
+    const balance = () =>
+      browser.execute(() => {
+        const li = [...document.querySelectorAll("main li")].find((li) => li.querySelector("h3")?.textContent === "Rent");
+        return Number((li?.querySelector("button.font-display").textContent ?? "").replace(/\D/g, ""));
+      });
+    const rent = () =>
+      payments()
+        .filter((p) => p.account === "Rent")
+        .map((p) => `${p.date} ${p.name} ${p.minor}`)
+        .sort();
+
+    await menu("Accounts").click();
+    await button("Add an account").click();
+    await field(sheet(), "Name").setValue("Rent");
+    await choose(field(sheet(), "Currency"), "USD");
+    await field(sheet(), "Balance").setValue("5000");
+    await put(field(sheet(), "On"), "2026-10-31");
+    await button("Add", sheet()).click();
+    await gone();
+
+    await menu("Transactions").click();
+    await button("Add a payment").click();
+    await choose(field(sheet(), "Account"), "Rent");
+    await field(sheet(), "Amount (USD)").setValue("1000");
+    await field(sheet(), "Name").setValue("Landlord");
+    await put(field(sheet(), "Date"), "2026-11-13");
+    await button("Add", sheet()).click();
+    await gone();
+
+    await menu("Import").click();
+    await $("h1=Import").waitForDisplayed();
+    const csv = fileURLToPath(new URL("./rent.csv", import.meta.url));
+    await browser.execute((path) => window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "tauri://drag-drop", payload: { paths: [path], position: { x: 0, y: 0 } } }), csv);
+    const file = () => $('section[aria-label="rent.csv"]');
+    await file().waitForDisplayed();
+    await choose(field(file(), "Which account is this from?"), "Rent (USD)");
+    await button("Continue", file()).click();
+    await $('[aria-label="Next step"]').$("button=Import").click();
+    await file().$("p*=1 question for you").waitForDisplayed();
+    await shot("rent-one-question");
+
+    await button("Decide 1 question").click();
+    const card = () => $('[role="group"][aria-label^="Is this the same payment? The statement has it differently."]');
+    await card().waitForDisplayed();
+    assert.deepEqual(rent(), ["2026-11-01 FEE 200", "2026-11-13 Landlord 100000", "2026-11-17 TRF 88 100000", "2026-11-30 FEE 500"]);
+    await shot("rent-the-question");
+    await button("Same payment", card()).click();
+    await card().waitForExist({ reverse: true });
+    assert.deepEqual(rent(), ["2026-11-01 FEE 200", "2026-11-17 Landlord 100000", "2026-11-30 FEE 500"]);
+
+    await menu("Accounts").click();
+    await browser.waitUntil(async () => (await balance()) === 399_300);
+    await shot("rent-counted-once");
   });
 });

@@ -251,13 +251,13 @@ const TOOLS: &[Row] = &[
     ("list_reviews", true, || {
         tool::<Nothing>(
             "list_reviews",
-            "Pairs of payments that may be the same or a transfer.",
+            "Open questions: payments that may be the same or a transfer, or aren't in the statement.",
         )
     }),
     ("answer_review", false, || {
         tool::<AnswerReview>(
             "answer_review",
-            "Answer such a pair. The user is asked first.",
+            "Answer such a question. The user is asked first.",
         )
     }),
     ("undo_last", false, || {

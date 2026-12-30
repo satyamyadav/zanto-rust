@@ -112,3 +112,52 @@ fn every_query_is_fast_with_20000_payments() {
     println!("{:>5} ms  export", start.elapsed().as_millis());
     assert_eq!(slow, Vec::<String>::new());
 }
+
+/// 20,000 payments of 24 checked statements and 200 typed ones: typing and importing stay quick.
+#[test]
+fn typing_and_importing_are_fast_with_typed_payments_to_check() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    f.1.with_conn(|c| {
+        c.execute_batch(&format!(
+            "BEGIN;
+             CREATE TEMP TABLE m AS WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 23)
+               SELECT i, date('2024-01-01', i || ' months') AS first FROM n;
+             INSERT INTO fin_statements (id, workspace, account_id, file_name, file_sha256, period_start, period_end,
+                                         opening_minor, closing_minor, status, created_at)
+               SELECT i + 1, '/ws', {bank}, 'f' || i, 'h' || i, first, date(first, '+1 month', '-1 day'), i, i + 1,
+                      'verified', 0 FROM m;
+             CREATE TEMP TABLE p AS WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 19999)
+               SELECT i + 1 AS id, i % 24 + 1 AS statement, date('2024-01-01', (i % 24) || ' months', (i % 28) || ' days') AS day,
+                      1000 + i * 7919 % 900000 AS amount FROM n;
+             INSERT INTO fin_transactions (id, workspace, account_id, amount_minor, direction, merchant, transaction_date, source, created_at)
+               SELECT id, '/ws', {bank}, amount, 'out', 'Shop ' || id % 90, day, 'import', 0 FROM p;
+             INSERT INTO fin_statement_rows (statement_id, position, page, line, raw_json, row_date, description, amount_minor, direction, transaction_id)
+               SELECT statement, id, 1, id, '[]', day, 'Shop ' || id % 90, amount, 'out', id FROM p;
+             INSERT INTO fin_transactions (workspace, account_id, amount_minor, direction, merchant, transaction_date, created_at)
+               SELECT '/ws', {bank}, amount + 1, 'out', 'Typed', day, 0 FROM p WHERE id % 100 = 0;
+             COMMIT;"
+        ))
+    })
+    .unwrap();
+    let timed = |what: &str, work: &dyn Fn()| {
+        let start = CpuTime::start();
+        work();
+        let ms = start.elapsed().as_millis();
+        println!("{ms:>5} ms  {what}");
+        ms
+    };
+    let typing = timed("type a payment", &|| {
+        typed(&f, bank, "2025-06-10", "New", -12.34);
+    });
+    assert!(!reviews(&f).is_empty());
+    let mut file = "Date,Description,Amount\n".to_string();
+    for i in 0..800 {
+        file += &format!("2026-01-{:02},New shop {i},-{}.00\n", i % 28 + 1, 100 + i);
+    }
+    let importing = timed("import 800 rows", &|| {
+        import(&f.1, bank, &file, json!({}));
+    });
+    assert!(typing < 1000, "typing: {typing} ms");
+    assert!(importing < 5000, "importing: {importing} ms");
+}

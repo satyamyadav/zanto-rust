@@ -502,12 +502,13 @@ pub(super) fn delete(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
             }
         }
     }
+    matching::ask_typed_all(c, ws)?;
     Ok(json!({ "count": count }))
 }
 
 /// One with a statement row keeps answering for it, so that no later file brings it back.
 /// Its open questions end as "not the same".
-fn delete_payment(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+pub(super) fn delete_payment(c: &Connection, id: i64) -> rusqlite::Result<usize> {
     c.prepare_cached(
         "UPDATE fin_matches SET status = 'rejected' WHERE ?1 IN (first_id, second_id)",
     )?
@@ -671,6 +672,7 @@ pub(super) fn unlink_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Val
     if let [from, to] = parts.stay[..] {
         matching::insert_match(c, ws, "transfer", "rejected", from, to, "transfer")?;
     }
+    matching::ask_typed_all(c, ws)?;
     Ok(match parts.removed_from {
         Some((id, name)) => json!({ "removedFrom": { "id": id, "name": name } }),
         None => json!({}),

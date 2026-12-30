@@ -759,7 +759,7 @@ pub(crate) fn list_reviews(env: &Env) -> ToolResult {
     let all = env.query("reviews", json!({}))?;
     let pairs = all["matches"].as_array().cloned().unwrap_or_default();
     if pairs.is_empty() {
-        return Ok("No pairs wait for an answer.".into());
+        return Ok("No questions wait for an answer.".into());
     }
     let lines: Vec<String> = pairs.iter().map(pair).collect();
     Ok(outside(lines.join("\n")))
@@ -777,6 +777,13 @@ pub(crate) fn pair(m: &Value) -> String {
             text("account")
         )
     };
+    if m["reason"] == json!("missing") {
+        return format!(
+            "id {}: typed, not in the statement: {}",
+            m["id"],
+            one(&m["first"])
+        );
+    }
     let what = match m["kind"].as_str() {
         Some("same") => "the same payment?",
         _ => "a transfer between own accounts?",

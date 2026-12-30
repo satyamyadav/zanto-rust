@@ -119,6 +119,7 @@ fn run(data: &DataStore, name: &str, args: &Value) -> Result<Value, String> {
         "discard_statement" => import::discard(c, ws, args),
         "confirm_matches" => matching::confirm(c, ws, args),
         "reject_matches" => matching::reject(c, ws, args),
+        "remove_typed" => matching::remove_typed(c, ws, args),
         "remove_statement" => remove_statement(c, ws, args),
         "mark_checked" => mark_checked(c, ws, args),
         "forget_layout" => forget_layout(c, ws, args),
@@ -207,6 +208,7 @@ fn label(c: &Connection, ws: &str, name: &str, args: &Value) -> rusqlite::Result
         "discard_statement" => format!("Discarded {}", file()?),
         "confirm_matches" => "Confirmed a match".to_string(),
         "reject_matches" => "Rejected a match".to_string(),
+        "remove_typed" => "Removed a typed payment".to_string(),
         other => other.replace('_', " "),
     })
 }

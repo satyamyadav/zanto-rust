@@ -69,6 +69,7 @@ pub(super) fn remove_statement(c: &Connection, ws: &str, args: &Value) -> Res<Va
             .execute([e.id])?;
     }
     import::restore_anchor(c, account_id)?;
+    matching::ask_typed_all(c, ws)?;
     Ok(json!({}))
 }
 

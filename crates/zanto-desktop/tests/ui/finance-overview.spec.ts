@@ -85,7 +85,7 @@ test("one line opens the list, and every row leads to exactly its thing", async 
   const places = [
     ["1 statement is not counted yet", "Check", () => expect(title(page)).toHaveText("everyday-august.csv")],
     ["Euro account: your balance", "Compare", () => expect(button(page, "Use the statement")).toBeVisible()],
-    ["2 pairs of payments", "Decide", () => expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(2)],
+    ["2 questions about your payments", "Decide", () => expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(2)],
     ["1 statement has no checked balance", "Compare", () => expect(button(page, "I checked these payments")).toBeVisible()],
     ["Rainy day: your statements end", "Import November 2026", () => expect(main).toContainText("Drop the statements of Rainy day here.")],
     ["payments without a category", "Sort by shop", () => expect(title(page)).toHaveText("Sort by shop")],

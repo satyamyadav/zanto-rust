@@ -158,6 +158,30 @@ fn a_scan_counts_only_after_a_yes_for_every_payment_and_both_balances() {
     assert_eq!(statement()["scan"], true, "it stays marked as from a scan");
 }
 
+/// A scan that was confirmed is a checked statement like any file.
+#[test]
+fn a_confirmed_scan_lists_its_days_like_a_file() {
+    let f = app_and_store();
+    let account = save_account(&f.0, &f.1, json!({ "name": "Everyday" }));
+    typed(&f, account, "2026-11-04", "Novel", -10.2);
+    let id = import_scan(&f, account)["imported"]["statementId"].clone();
+    let rows = ask(&f, "statement", json!({ "id": id }))["rows"].clone();
+    for row in rows.as_array().unwrap() {
+        act(&f, "confirm_statement_row", json!({ "id": row["id"] }));
+    }
+    for (which, amount) in [("opening", 100), ("closing", 85)] {
+        let args = json!({ "id": id, "which": which, "amount": amount });
+        act(&f, "confirm_statement_balance", args);
+    }
+    assert_eq!(reviews(&f).len(), 0, "a held statement proves nothing");
+    let done = act(&f, "finish_statement", json!({ "id": id }));
+    assert_eq!(
+        (&done["status"], &done["toReview"]),
+        (&json!("verified"), &json!(1))
+    );
+    assert_eq!(reviews(&f)[0]["reason"], "statement");
+}
+
 /// The expected payments as (date, cents), with the words of the name.
 type Payment = (String, i64, String);
 

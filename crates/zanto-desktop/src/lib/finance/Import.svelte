@@ -43,6 +43,7 @@
       asked: accounts.filter((a) => a.question),
       open: statements.filter(unchecked),
       code: new Set(accounts.map((a) => a.currency)).size > 1,
+      deposits: accounts.filter((a) => !hasPayments(a)).map((a) => a.name),
     };
   }, "finance");
   const d = $derived(data.data);
@@ -67,7 +68,7 @@
   /** After an import. */
   const next = $derived.by(() => {
     if (d?.held.length) return { text: `Check ${some(d.held.length, "statement")}`, go: () => (d.held.length === 1 ? open(d.held[0].id) : nav.replace({ kind: "import", tab: "todo", group: "statements" })) };
-    if (d?.matches.length) return { text: `Decide ${some(d.matches.length, "pair")}`, go: () => nav.replace({ kind: "import", tab: "todo", group: "pairs" }) };
+    if (d?.matches.length) return { text: `Decide ${some(d.matches.length, "question")}`, go: () => nav.replace({ kind: "import", tab: "todo", group: "pairs" }) };
     return { text: "See your overview", go: overview };
   });
 
@@ -124,9 +125,9 @@
   {/if}
   <Loaded from={data}>
     {#snippet loading()}{#if tab !== "files"}<Rows />{/if}{/snippet}
-    {#snippet children({ held, asked, matches, open: compare, done, gaps, code })}
+    {#snippet children({ held, asked, matches, open: compare, done, gaps, code, deposits })}
       {#if tab === "todo"}
-        <NeedsYou group={page.group} {held} {asked} {matches} open={compare} {code} done={overview} />
+        <NeedsYou group={page.group} {held} {asked} {matches} open={compare} {code} {deposits} done={overview} />
       {:else if tab === "imported"}
         <div class="space-y-4">
           <Attention label="Missing statements" text={(n) => `${n} statements may be missing.`} todos={gapTodos(nav, gaps)} />

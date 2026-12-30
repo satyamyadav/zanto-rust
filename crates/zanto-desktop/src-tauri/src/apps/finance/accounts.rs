@@ -76,7 +76,8 @@ pub(super) fn account(c: &Connection, ws: &str, id: i64) -> Res<Account> {
 /// transfers after the typed day. A typed balance covers its whole day. Before the first one
 /// it is 0, whatever the transfers (`typed_day` says whether there is one). All others:
 /// the known balance (anchor) plus what came after its day. Of that day itself only what was
-/// typed later, or what the user said wasn't in it. Without a known balance: all rows.
+/// typed later, or what the user said wasn't in it (`matching::restate` ends "typed later" for a
+/// payment that it moves to another day). Without a known balance: all rows.
 pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<HashMap<i64, i64>> {
     c.prepare_cached(
         "SELECT id, COALESCE(anchor_minor, 0) + COALESCE(SUM(CASE
@@ -382,6 +383,7 @@ pub(super) fn use_statement_balance(c: &Connection, ws: &str, args: &Value) -> R
     )?;
     let q = balance_question(c, ws, &a)?.ok_or("There is no open question about this account.")?;
     set_balance(c, a.id, q.statement, &q.date, None, Some(q.statement_id))?;
+    matching::ask_typed_all(c, ws)?;
     Ok(json!({}))
 }
 
@@ -451,6 +453,8 @@ pub(super) fn save_account(c: &Connection, ws: &str, args: &Value) -> Res<Value>
         } else {
             let now = (date == today()).then(|| unix_now() as i64);
             set_balance(c, id, minor, &date, now, None)?;
+            // A typed balance can say since when the statements are complete.
+            matching::ask_typed_all(c, ws)?;
         }
     }
     Ok(json!({ "id": id }))
