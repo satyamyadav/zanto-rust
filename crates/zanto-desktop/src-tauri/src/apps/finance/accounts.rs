@@ -76,8 +76,8 @@ pub(super) fn account(c: &Connection, ws: &str, id: i64) -> Res<Account> {
 /// transfers after the typed day. A typed balance covers its whole day. Before the first one
 /// it is 0, whatever the transfers (`typed_day` says whether there is one). All others:
 /// the known balance (anchor) plus what came after its day. Of that day itself only what was
-/// typed later, or what the user said wasn't in it (`matching::restate` ends "typed later" for a
-/// payment that it moves to another day). Without a known balance: all rows.
+/// typed later, or what the user said wasn't in it (`matching::restate` and `keep_counted` end
+/// "typed later" where two payments become one). Without a known balance: all rows.
 pub(super) fn balances(c: &Connection, ws: &str, day: &str) -> rusqlite::Result<HashMap<i64, i64>> {
     c.prepare_cached(
         "SELECT id, COALESCE(anchor_minor, 0) + COALESCE(SUM(CASE

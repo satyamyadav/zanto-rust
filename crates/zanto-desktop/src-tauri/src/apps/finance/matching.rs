@@ -472,7 +472,7 @@ pub(super) fn link_statement(
     let mut pairs = same(&new, &old);
     pairs.extend(deleted(&new, &old, &pairs));
     for (keep, extra) in &pairs {
-        merge(c, *keep, *extra)?;
+        merge(c, *keep, *extra, false)?;
     }
     let done: HashSet<i64> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
     new.retain(|f| !done.contains(&f.txn));
@@ -902,9 +902,45 @@ fn keep_corrections(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<(
     Ok(())
 }
 
-/// Two entries are one transaction: keep the first, and let it stand for the rows of both.
-fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
+/// `keep_corrections` for two entries that the user said are one. On top of a typed balance, as
+/// `balances` counts, the one that stays is what either of them was, or what its day says: if
+/// either was and its day is not after the balance's, it takes that day, marked. If neither was,
+/// its mark and the time it was typed say nothing any more (as in `restate`).
+fn keep_counted(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
+    // Read first: the corrections change the day, and who typed it.
+    let on_top: Vec<i64> = c
+        .prepare_cached(
+            "SELECT t.account_id FROM fin_transactions t JOIN fin_accounts a ON a.id = t.account_id
+             WHERE t.id IN (?1, ?2) AND (t.transaction_date > a.anchor_date
+               OR (t.transaction_date = a.anchor_date
+                   AND (t.after_anchor OR COALESCE(t.source = 'manual' AND t.created_at > a.anchor_at, 0))))",
+        )?
+        .query_map([keep, extra], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     keep_corrections(c, keep, extra)?;
+    // Not for the balance of a statement: the user didn't type that one.
+    c.prepare_cached(
+        "UPDATE fin_transactions AS t SET
+           transaction_date = CASE WHEN t.account_id IS ?2 OR t.account_id IS ?3 THEN a.anchor_date
+                              ELSE t.transaction_date END,
+           after_anchor = t.account_id IS ?2 OR t.account_id IS ?3,
+           created_at = CASE WHEN t.account_id IS ?2 OR t.account_id IS ?3 THEN t.created_at ELSE 0 END
+         FROM fin_accounts a
+         WHERE t.id = ?1 AND a.id = t.account_id AND a.anchor_statement_id IS NULL
+           AND t.transaction_date <= a.anchor_date",
+    )?
+    .execute(params![keep, on_top.first(), on_top.get(1)])?;
+    Ok(())
+}
+
+/// Two entries are one transaction: keep the first, and let it stand for the rows of both.
+/// `asked`: the user said so (`keep_counted`). Without that no day that the user typed or
+/// corrected is moved.
+fn merge(c: &Connection, keep: i64, extra: i64, asked: bool) -> rusqlite::Result<()> {
+    match asked {
+        true => keep_counted(c, keep, extra)?,
+        false => keep_corrections(c, keep, extra)?,
+    }
     c.prepare_cached(
         "UPDATE fin_statement_rows SET transaction_id = ?1 WHERE transaction_id = ?2",
     )?
@@ -927,7 +963,7 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
             unlink(c, transfer)?;
             if let (Some(stays), Some(goes)) = sides {
                 if !goes.deposit {
-                    merge(c, stays.txn, goes.txn)?;
+                    merge(c, stays.txn, goes.txn, asked)?;
                 }
             }
         }
@@ -1117,7 +1153,7 @@ pub(super) fn confirm(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
             }
             ("same", _) => {
                 check_transfers(c, first, second)?;
-                merge(c, first, second)?
+                merge(c, first, second, true)?
             }
             _ => make_transfer(c, ws, first, second)?,
         }
@@ -1201,7 +1237,8 @@ fn same_payment(c: &Connection, ws: &str, first: i64, second: i64) -> rusqlite::
         }
         _ => None,
     };
-    merge(c, typed, row)?;
+    // `restate` says what counts for the balance.
+    merge(c, typed, row, false)?;
     restate(c, typed, &was, &shown)?;
     if let Some((other, was, to)) = others {
         restate(c, other, &was, &to)?;

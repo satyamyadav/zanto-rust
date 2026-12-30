@@ -1171,3 +1171,335 @@ fn a_payment_moved_to_the_day_of_the_balance_stays_in_it() {
     );
     assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0);
 }
+
+/// The days around the day of the typed balance.
+const AROUND: [&str; 3] = ["2026-11-14", DAY, "2026-11-16"];
+
+/// "Same" of two entries: the one that stays is on top of the typed balance if and only if one
+/// of them was, and then not dated before it. Two that are joined without asking keep the day
+/// that the user typed or corrected.
+#[test]
+fn after_same_the_balance_has_what_was_on_top_of_it_before() {
+    // In this order: the balance is typed ("B"); a payment is typed ("T"); a file with one row
+    // is imported ("R", "S"). The first entry is the one that stays.
+    let near: [&[&str]; 9] = [
+        &["B", "T", "R"],
+        &["T", "B", "R"],
+        &["T", "R", "B"],
+        &["B", "R", "T"],
+        &["R", "B", "T"],
+        &["R", "T", "B"],
+        &["B", "R", "S"],
+        &["R", "B", "S"],
+        &["R", "S", "B"],
+    ];
+    // The same two files with a reference: joined by itself.
+    let exact: [&[&str]; 3] = [&["B", "R", "E"], &["R", "B", "E"], &["R", "E", "B"]];
+    let mut wrong = Vec::new();
+    for order in near.into_iter().chain(exact) {
+        let by_itself = order.contains(&"E");
+        let two_files = by_itself || order.contains(&"S");
+        for first_day in AROUND {
+            for second_day in AROUND {
+                if by_itself && first_day != second_day {
+                    continue;
+                }
+                let days = [first_day, second_day];
+                // The user moves one of them to another day, right after it was made. Of two
+                // that are joined by themselves only the first is there to be moved.
+                let mut moves = vec![None];
+                for (i, day) in days.iter().enumerate().take(2 - usize::from(by_itself)) {
+                    let to = AROUND.iter().filter(|d| *d != day);
+                    moves.extend(to.map(|d| Some((i, *d))));
+                }
+                for moved in moves {
+                    for marks in [[false, false], [false, true], [true, false], [true, true]] {
+                        let (f, bank) = bank();
+                        let entries: Vec<&str> =
+                            order.iter().copied().filter(|s| *s != "B").collect();
+                        // Of the balance's day, but not in it: the mark, or typed later.
+                        let mut later = [false; 2];
+                        // Only a row of that day, imported after the balance, can be marked.
+                        let can = |i: usize| {
+                            let at = |s: &str| order.iter().position(|x| *x == s);
+                            entries[i] != "T" && days[i] == DAY && at("B") < at(entries[i])
+                        };
+                        if (0..2).any(|i| marks[i] && !can(i)) {
+                            continue;
+                        }
+                        let case =
+                            format!("{order:?} {first_day} {second_day} {moved:?} {marks:?}");
+                        // The day of each now.
+                        let mut now = days;
+                        let (mut balance_typed, mut i) = (false, 0);
+                        for step in order {
+                            if *step == "B" {
+                                balance_on(&f, bank, "Bank", 3000.0, DAY);
+                                balance_typed = true;
+                                // A new balance takes the marks away.
+                                later = [false; 2];
+                                continue;
+                            }
+                            let day = days[i];
+                            let id = if *step == "T" {
+                                later[i] = balance_typed;
+                                Some(typed(&f, bank, day, "Landlord", -1000.0))
+                            } else {
+                                // Two files share days only if each starts before both rows.
+                                // The fee is before the balance's day, so it never counts.
+                                let fee = match *step {
+                                    "R" if two_files => "2026-11-01,Fee R,,-1.00\n",
+                                    "S" | "E" if two_files => "2026-11-02,Fee S,,-2.00\n",
+                                    _ => "",
+                                };
+                                let reference = if by_itself { "FT-883120" } else { "" };
+                                let text = format!(
+                                    "Date,Description,Reference,Amount\n{day},TRF {step},{reference},-1000.00\n{fee}"
+                                );
+                                let choices = match balance_typed && day == DAY {
+                                    true if marks[i] => json!({ "afterBalance": [0] }),
+                                    true => json!({ "afterBalance": [] }),
+                                    false => json!({}),
+                                };
+                                import(&f.1, bank, &text, choices);
+                                later[i] = marks[i];
+                                let row = found(&f, json!({ "text": format!("TRF {step}") }));
+                                row.first().map(|r| r["id"].clone())
+                            };
+                            if let Some((_, to)) = moved.filter(|m| m.0 == i) {
+                                let args = json!({ "id": id, "set": { "date": to } });
+                                act(&f, "update_transaction", args);
+                                now[i] = to;
+                            }
+                            i += 1;
+                        }
+                        let counts = |i: usize| now[i] > DAY || (now[i] == DAY && later[i]);
+                        // A day that was typed or corrected stays, else the first one's.
+                        let by_user =
+                            |i: usize| entries[i] == "T" || moved.is_some_and(|m| m.0 == i);
+                        let kept = usize::from(!by_user(0) && by_user(1));
+                        let (counted, date) = if by_itself {
+                            // As if nothing was said: the day stays, a mark of either one too.
+                            let marked = marks[0] || marks[1];
+                            (now[0] > DAY || (now[0] == DAY && marked), now[0])
+                        } else {
+                            let counted = counts(0) || counts(1);
+                            let date = match counted && now[kept] <= DAY {
+                                true => DAY,
+                                false => now[kept],
+                            };
+                            (counted, date)
+                        };
+                        let expected = 300000 - 100000 * i64::from(counted);
+                        let same = (!by_itself).then(|| {
+                            let on_top = (0..2).filter(|i| counts(*i)).count() as i64;
+                            let before = 300000 - 100000 * on_top;
+                            assert_eq!(cents(&f, "Bank"), before, "{case}");
+                            assert_eq!(reviews(&f).len(), 1, "{case}");
+                            (before, answer(&f, "confirm_matches"))
+                        });
+                        let all = found(&f, json!({}));
+                        assert_eq!(all.len(), 1 + 2 * usize::from(two_files), "{case}");
+                        let stays = all.iter().find(|r| r["amount"] == 1000.0).expect(&case);
+                        let after = cents(&f, "Bank");
+                        if (after, stays["date"].as_str()) != (expected, Some(date)) {
+                            let got = &stays["date"];
+                            wrong.push(format!("{case}: {after} {got}, not {expected} {date}"));
+                        }
+                        if let Some((before, same)) = same {
+                            undo(&f, &same);
+                            assert_eq!(cents(&f, "Bank"), before, "{case}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A file's row of yesterday that the user says was today, and a payment typed for yesterday:
+/// both are in the balance typed for today, and so is the one that stays.
+#[test]
+fn two_that_are_in_the_balance_stay_in_it_after_same() {
+    let (f, bank) = bank();
+    balance_on(&f, bank, "Bank", 3000.0, DAY);
+    let text = "Date,Description,Amount\n2026-11-14,TRF 88,-1000.00\n";
+    import(&f.1, bank, text, json!({}));
+    let row = found(&f, json!({ "text": "TRF" }))[0]["id"].clone();
+    act(
+        &f,
+        "update_transaction",
+        json!({ "id": row, "set": { "date": DAY } }),
+    );
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0);
+    typed(&f, bank, "2026-11-14", "Landlord", -1000.0);
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0);
+    answer(&f, "confirm_matches");
+    assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0);
+}
+
+/// Two files have the same row. The first one's was moved to the day before the balance's and
+/// renamed; the second one's is said to have come later. Nobody is asked, so the day stays.
+/// With `typed_first` a typed payment was made one with the first file's row before that.
+#[test]
+fn joining_by_itself_leaves_the_day_that_the_user_set() {
+    for typed_first in [false, true] {
+        let (f, bank) = bank();
+        balance_on(&f, bank, "Bank", 3000.0, DAY);
+        let file = |fee: &str| {
+            format!("Date,Description,Reference,Amount\n{DAY},TRF 88,FT-883120,-1000.00\n{fee}")
+        };
+        if typed_first {
+            typed(&f, bank, "2026-11-14", "Landlord", -1000.0);
+        }
+        import(
+            &f.1,
+            bank,
+            &file("2026-11-01,Fee A,,-1.00\n"),
+            json!({ "afterBalance": [] }),
+        );
+        if typed_first {
+            answer(&f, "confirm_matches");
+        } else {
+            let row = found(&f, json!({ "text": "TRF" }))[0]["id"].clone();
+            let set = json!({ "date": "2026-11-14", "name": "Landlord" });
+            act(&f, "update_transaction", json!({ "id": row, "set": set }));
+        }
+        assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0, "{typed_first}");
+        import(
+            &f.1,
+            bank,
+            &file("2026-11-02,Fee B,,-2.00\n"),
+            json!({ "afterBalance": [0] }),
+        );
+        let kept = found(&f, json!({ "text": "Landlord" }));
+        assert_eq!(kept[0]["date"], json!("2026-11-14"), "{typed_first}");
+        assert_eq!(found(&f, json!({})).len(), 3, "{typed_first}");
+        assert_eq!(balance(&f.0, &f.1, "Bank"), 3000.0, "{typed_first}");
+    }
+}
+
+/// The two other sides of a "near" pair of transfers are one too, with the same rule.
+#[test]
+fn after_same_the_other_side_keeps_what_was_not_in_its_balance() {
+    // "B": the balance of Savings is typed. "T": the typed payment is made a transfer to it,
+    // "R": the statement's one is. "L": the same, with a line of a file of Savings.
+    let orders = [
+        ["B", "T", "R"],
+        ["B", "R", "T"],
+        ["T", "B", "R"],
+        ["R", "B", "T"],
+        ["T", "R", "B"],
+        ["B", "T", "L"],
+        ["B", "L", "T"],
+        ["T", "B", "L"],
+        ["L", "B", "T"],
+        ["T", "L", "B"],
+    ];
+    let mut wrong = Vec::new();
+    for order in orders {
+        let line = order.contains(&"L");
+        for typed_day in AROUND {
+            for row_day in AROUND {
+                for row_first in [false, true] {
+                    for marked in [false, true] {
+                        let at = |s: &str| order.iter().position(|x| *x == s);
+                        if marked && !(line && row_day == DAY && at("B") < at("L")) {
+                            continue;
+                        }
+                        let case = format!("{order:?} {typed_day} {row_day} {row_first} {marked}");
+                        let (f, bank_) = bank();
+                        let savings = save_account(
+                            &f.0,
+                            &f.1,
+                            json!({ "name": "Savings", "type": "savings" }),
+                        );
+                        let row = || {
+                            let text =
+                                format!("Date,Description,Amount\n{row_day},TRF 88,-1000.00\n");
+                            import(&f.1, bank_, &text, json!({}));
+                            found(&f, json!({ "text": "TRF" }))[0]["id"].clone()
+                        };
+                        let typed_one = || typed(&f, bank_, typed_day, "Move", -1000.0);
+                        let (sent, row) = match row_first {
+                            true => {
+                                let row = row();
+                                (typed_one(), row)
+                            }
+                            false => (typed_one(), row()),
+                        };
+                        // The other sides of `sent` and `row`: of the day, but not in it.
+                        let mut later = [false; 2];
+                        let mut balance_typed = false;
+                        for step in order {
+                            match step {
+                                "B" => {
+                                    balance_on(&f, savings, "Savings", 500.0, DAY);
+                                    balance_typed = true;
+                                    later = [false; 2];
+                                }
+                                "L" => {
+                                    let text = format!(
+                                        "Date,Description,Amount\n{row_day},IN A,1000.00\n"
+                                    );
+                                    let mut choices = json!({ "unsignedIs": "in" });
+                                    if balance_typed && row_day == DAY {
+                                        choices["afterBalance"] =
+                                            if marked { json!([0]) } else { json!([]) };
+                                    }
+                                    import(&f.1, savings, &text, choices);
+                                    later[1] = marked;
+                                    let other =
+                                        found(&f, json!({ "text": "IN A" }))[0]["id"].clone();
+                                    act(
+                                        &f,
+                                        "link_transfer",
+                                        json!({ "id": row, "otherId": other }),
+                                    );
+                                }
+                                _ => {
+                                    let (i, id, day) = match step {
+                                        "T" => (0, &sent, typed_day),
+                                        _ => (1, &row, row_day),
+                                    };
+                                    later[i] = balance_typed && day == DAY;
+                                    let args = json!({ "id": id, "accountId": savings });
+                                    act(&f, "link_transfer", args);
+                                }
+                            }
+                        }
+                        let days = [typed_day, row_day];
+                        let counts = |i: usize| days[i] > DAY || (days[i] == DAY && later[i]);
+                        // The other side of the payment that stays; of it and a typed copy the
+                        // line's day gives way to the typed one.
+                        let kept = usize::from(row_first && !line);
+                        let counted = counts(0) || counts(1);
+                        let expected = 50000 + 100000 * i64::from(counted);
+                        let date = match counted && days[kept] <= DAY {
+                            true => DAY,
+                            false => days[kept],
+                        };
+                        let before = 50000 + 100000 * (0..2).filter(|i| counts(*i)).count() as i64;
+                        assert_eq!(cents(&f, "Savings"), before, "{case}");
+                        let open = reviews(&f);
+                        let near = open.iter().find(|m| m["reason"] == "near").expect(&case);
+                        act(&f, "confirm_matches", json!({ "ids": [near["id"]] }));
+                        let both = found(&f, json!({}));
+                        assert_eq!(both.len(), 2, "{case}");
+                        let there = both
+                            .iter()
+                            .find(|r| r["account"] == "Savings")
+                            .expect(&case);
+                        let after = cents(&f, "Savings");
+                        if (after, there["date"].as_str()) != (expected, Some(date)) {
+                            let got = &there["date"];
+                            wrong.push(format!("{case}: {after} {got}, not {expected} {date}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}

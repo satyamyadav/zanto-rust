@@ -718,11 +718,21 @@ function called(r: Row) {
   return `${r.name ? `${r.name}, ` : ""}${Number(r.date.slice(8))} ${month}, ${amount}`;
 }
 
-/** Two entries are one payment: `first` stays. */
-function merge(first: Row, second: Row) {
+/**
+ * Two entries are one payment: `first` stays. `asked`: the user said so, so on top of a typed
+ * balance it is what either of them was. A row here doesn't keep when it was typed: only its mark
+ * says that it came after the balance, so a payment typed after it for an earlier day and then
+ * moved to its day is not counted, as it is in the app.
+ */
+function merge(first: Row, second: Row, asked: boolean) {
   // What the user typed comes first; the other one fills what is missing.
   const [a, b] = second.source === "manual" ? [second, first] : [first, second];
   const { category, categoryBy } = a.category ? a : b;
+  const { anchor } = account(first.accountId);
+  if (asked && anchor && !anchor.fromStatement && first.date <= anchor.date) {
+    const counted = [first, second].some((r) => r.accountId === first.accountId && (r.date > anchor.date || (r.date === anchor.date && r.afterAnchor)));
+    Object.assign(first, { date: counted ? anchor.date : first.date, afterAnchor: counted });
+  }
   Object.assign(first, { source: a.source, note: a.note || b.note, excluded: a.excluded ?? b.excluded, category, categoryBy });
   first.statements.push(...second.statements);
   // The transfer goes to the one that stays. If both have one, their other sides are one too.
@@ -733,7 +743,7 @@ function merge(first: Row, second: Row) {
     const stays = otherSide(first)!, goes = otherSide(second)!;
     const copy = isDeposit(goes.accountId);
     unlink(second.pair);
-    if (!copy) merge(stays, goes);
+    if (!copy) merge(stays, goes, asked);
   }
   removeRows(new Set([second.id]));
 }
@@ -1034,7 +1044,7 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
         Object.assign(r, to, { afterAnchor: r.date === to.date ? r.afterAnchor || to.afterAnchor : to.afterAnchor });
       const bank = m.reason === "statement" ? stated(second) : null;
       const other = bank && mine && theirs && !isDeposit(theirs.accountId) ? { row: mine, values: stated(mine.statements.length ? mine : theirs) } : null;
-      merge(first, second);
+      merge(first, second, !bank); // `restate` says what counts after "Same payment"
       if (bank) {
         restate(first, bank);
         // The row of a deposit is only a copy.

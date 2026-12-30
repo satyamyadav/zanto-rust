@@ -75,6 +75,25 @@ test("a rent the bank booked days later: one question, and Same payment counts i
   expect(await balanceOf(page, "Rent")).toBe(2993);
 });
 
+test("Same of one marked as not in the typed balance: the one that stays is still not in it", async ({ page }) => {
+  await act(page, "save_account", { id: rent, name: "Rent", type: "checking", currency: "USD", balance: { amount: 2000, date: "2026-11-17" } });
+  await type(page, rent, "Landlord", 1000, "2026-11-16");
+  await go(page, { kind: "import" });
+  await choose(page, "balance-check.csv");
+  await expect(file(page, "balance-check.csv")).toContainText(/Balance checked|A question for you/);
+  // The row of the 17th came after that balance.
+  await page.evaluate(
+    (id) => (window as any).app.ipc.importStatement("/files/balance-check.csv", id, { afterBalance: [1] }, null, null),
+    rent,
+  );
+  expect(await balanceOf(page, "Rent")).toBe(995);
+  await needsYou(page);
+  await button(page.getByRole("group", { name: /^Is this the same payment twice/ }), "Same, count it once").click();
+  await expect(page.getByText("Nothing needs you.")).toBeVisible();
+  expect(await balanceOf(page, "Rent")).toBe(995);
+  expect(await payments(page)).toContain("2026-11-17 Landlord 1000");
+});
+
 test("another amount: Same payment takes the statement's, Both are right is never asked again", async ({ page }) => {
   const id = await type(page, rent, "Landlord", 999.5);
   await importNovember(page);
