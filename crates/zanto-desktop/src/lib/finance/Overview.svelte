@@ -192,7 +192,7 @@
         <div class="grid items-start gap-4 *:min-w-0 @xl:grid-cols-2">
           <div class="space-y-4">
             {#if months.length > 1}
-              <MonthsChart {months} month={o.month} running={o.month === o.thisMonth} show={(v) => money(v)} onpick={(m) => go(m)} onrows={(m, counts) => rows({ counts }, m)} />
+              <MonthsChart {months} month={o.month} opened={o} before={o.before} running={o.month === o.thisMonth} show={(v) => money(v)} onpick={(m) => go(m)} onrows={(m, counts) => rows({ counts }, m)} />
             {/if}
 
             {#if parts.length}

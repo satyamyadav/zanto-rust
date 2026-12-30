@@ -349,3 +349,130 @@ fn totals_equal_their_rows_in_1000_random_ledgers() {
         assert_eq!(ov["uncategorized"], without, "{context}");
     }
 }
+
+/// The month `back` months before this one.
+fn ago(back: usize) -> String {
+    last_n_months(&today()[..7], back + 1).swap_remove(0)
+}
+
+/// The first and last month of the chart when `month` is open.
+fn chart(f: &Finance, month: &str, currency: &str) -> (String, String) {
+    let shown = overview(f, json!({ "month": month, "currency": currency }));
+    let six = shown["byMonth"].as_array().unwrap();
+    assert_eq!(six.len(), 6);
+    let at = |i: usize| six[i]["month"].as_str().unwrap().to_string();
+    (at(0), at(5))
+}
+
+fn paid(f: &Finance, account: i64, back: usize, amount: f64) {
+    typed(f, account, &format!("{}-01", ago(back)), "Tea", amount);
+}
+
+/// The six months of the chart when `month` is open.
+fn six(f: &Finance, month: &str) -> Vec<String> {
+    let shown = overview(f, json!({ "month": month }));
+    let six = shown["byMonth"].as_array().unwrap();
+    six.iter()
+        .map(|m| m["month"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Opens `month`, then every month of its chart.
+fn stays(f: &Finance, month: &str) {
+    let shown = six(f, month);
+    assert!(shown.contains(&month.to_string()), "{month} in {shown:?}");
+    for other in &shown {
+        assert_eq!(six(f, other), shown, "{month}, then {other}");
+    }
+}
+
+/// The month `n` months after this one.
+fn ahead(n: i32) -> String {
+    let today = today();
+    let at = today[..4].parse::<i32>().unwrap() * 12 + today[5..7].parse::<i32>().unwrap() - 1 + n;
+    format!("{:04}-{:02}", at / 12, at % 12 + 1)
+}
+
+#[test]
+fn opening_a_month_of_the_chart_never_moves_it() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    for back in 0..20 {
+        paid(&f, bank, back, -10.0);
+    }
+    // Typed ahead, more than a year away.
+    typed(&f, bank, &format!("{}-01", ahead(14)), "Tea", -1.0);
+    for back in 0..20 {
+        stays(&f, &ago(back));
+    }
+    for n in 1..=14 {
+        stays(&f, &ahead(n));
+    }
+    // Blocks of six, counted back from this month; across the turn of the year.
+    for (open, first, last) in [(0, 5, 0), (5, 5, 0), (6, 11, 6), (11, 11, 6), (12, 17, 12)] {
+        assert_eq!(
+            chart(&f, &ago(open), "USD"),
+            (ago(first), ago(last)),
+            "{open}"
+        );
+    }
+    // Typed ahead: blocks counted forward from this month.
+    for (open, first, last) in [(1, 1, 6), (6, 1, 6), (7, 7, 12), (14, 13, 18)] {
+        assert_eq!(
+            chart(&f, &ahead(open), "USD"),
+            (ahead(first), ahead(last)),
+            "{open} ahead"
+        );
+    }
+}
+
+#[test]
+fn with_old_data_the_blocks_are_counted_from_the_newest_payments() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    for back in 4..24 {
+        paid(&f, bank, back, -10.0);
+    }
+    for back in 4..24 {
+        stays(&f, &ago(back));
+    }
+    assert_eq!(chart(&f, &ago(10), "USD"), (ago(15), ago(10)));
+    // Nothing yet in the months after them: they show the newest six.
+    for back in 0..4 {
+        assert_eq!(chart(&f, &ago(back), "USD"), (ago(9), ago(4)), "{back}");
+    }
+}
+
+#[test]
+fn old_data_ends_the_chart_only_once_half_of_it_would_be_empty() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    let euro = save_account(&f.0, &f.1, json!({ "name": "Euro", "currency": "EUR" }));
+    assert_eq!(chart(&f, &ago(0), "USD"), (ago(5), ago(0)), "no data");
+    // Each currency by its own payments.
+    paid(&f, bank, 2, -10.0);
+    paid(&f, euro, 3, -10.0);
+    paid(&f, euro, 5, -10.0);
+    assert_eq!(chart(&f, &ago(0), "USD"), (ago(5), ago(0)), "two empty");
+    assert_eq!(chart(&f, &ago(2), "USD"), (ago(5), ago(0)));
+    for back in [0, 3, 5, 8] {
+        assert_eq!(chart(&f, &ago(back), "EUR"), (ago(8), ago(3)), "{back}");
+    }
+    assert_eq!(chart(&f, &ago(9), "EUR"), (ago(14), ago(9)));
+}
+
+#[test]
+fn the_month_before_is_known_also_for_the_first_column() {
+    let f = app_and_store();
+    let bank = save_account(&f.0, &f.1, json!({ "name": "Bank" }));
+    paid(&f, bank, 7, -30.0);
+    paid(&f, bank, 5, -20.0);
+    paid(&f, bank, 0, -10.0);
+    let before = |back| overview(&f, json!({ "month": ago(back) }))["before"].clone();
+    let month = |back, spent: f64| json!({ "month": ago(back), "income": 0.0, "spent": spent });
+    // The first column: its month before isn't in the chart, and is empty here.
+    assert_eq!(before(5), month(6, 0.0));
+    assert_eq!(before(6), month(7, 30.0));
+    assert_eq!(before(0), month(1, 0.0));
+    assert_eq!(before(7), Value::Null, "before the first payment");
+}

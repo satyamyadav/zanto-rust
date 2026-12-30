@@ -10,7 +10,7 @@ export type FinancePage =
   | { kind: "transactions"; filter?: TxFilter; part?: number }
   | { kind: "accounts"; accountId?: number }
   | { kind: "budgets"; month?: string }
-  | { kind: "import"; statementId?: number; tab?: "todo" | "imported"; group?: "statements" | "balances" | "pairs" | "unchecked" }
+  | { kind: "import"; statementId?: number; tab?: "todo" | "imported"; group?: "statements" | "balances" | "pairs" | "unchecked"; back?: "files" | "first_start" }
   | { kind: "categories"; section?: "shops" };
 
 /** A card of a chat, on a page of its own. */

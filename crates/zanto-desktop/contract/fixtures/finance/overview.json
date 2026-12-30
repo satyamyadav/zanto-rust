@@ -22,6 +22,7 @@
       {"month": "2026-11", "income": 2603.1, "spent": 1417.93},
       {"month": "2026-12", "income": 2600, "spent": 1499.6}
     ],
+    "before": {"month": "2026-11", "income": 2603.1, "spent": 1417.93},
     "categories": [
       {"category": "Home", "amount": 900},
       {"category": null, "amount": 230.5},

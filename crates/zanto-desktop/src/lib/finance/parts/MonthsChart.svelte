@@ -5,10 +5,14 @@
   import Block from "./Block.svelte";
 
   /** Income and spending of some months, side by side. */
-  let { months, month, running, show, onpick, onrows }: {
+  let { months, month, opened, before, running, show, onpick, onrows }: {
     months: Overview["byMonth"];
     /** The one that is open. */
     month: string;
+    /** Its numbers: it need not be among `months`. */
+    opened: { income: number; spent: number };
+    /** The month before it, if there is one to compare with. */
+    before: Overview["before"];
     /** This month isn't over yet. */
     running: boolean;
     /** An amount as text. */
@@ -23,9 +27,10 @@
 
   const top = $derived(Math.max(1, ...months.flatMap((m) => [m.income, m.spent])));
   const read = $derived(months.find((m) => m.month === over) ?? months.find((m) => m.month === month) ?? months[months.length - 1]);
+  /** The open month against the one before it, not the last two columns. */
   const summary = $derived.by(() => {
-    const [before, now] = months.slice(-2);
-    const more = now.spent - before.spent;
+    if (!before || ![before, opened].some((m) => m.income || m.spent)) return null;
+    const more = opened.spent - before.spent;
     const you = running ? "So far you spent" : "You spent";
     const than = `than in ${monthName(before.month)}`;
     return Math.abs(more) < 0.005
@@ -48,7 +53,7 @@
   {#snippet action()}
     <Button variant="ghost" size="sm" onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
   {/snippet}
-  <p class="mb-3 text-muted-foreground">{summary}</p>
+  {#if summary}<p class="mb-3 text-muted-foreground">{summary}</p>{/if}
   {#if asTable}
     <table class="w-full">
       <thead class="text-xs text-muted-foreground">

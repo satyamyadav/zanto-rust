@@ -3,13 +3,14 @@
   import { Input } from "$lib/components/ui/input";
   import { amount, day } from "$lib/format";
   import { ipc, type Account, type StatementInfo } from "$lib/ipc";
-  import { usePlace } from "$lib/stores/nav.svelte";
+  import { tick } from "svelte";
+  import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import FileText from "@lucide/svelte/icons/file-text";
   import X from "@lucide/svelte/icons/x";
   import { tryAct } from "./act";
   import Field from "./Field.svelte";
   import FileQuestions from "./FileQuestions.svelte";
-  import { files, resultOf, type Item } from "./files.svelte";
+  import { doesntAddUp, files, resultOf, type Item } from "./files.svelte";
   import { AMOUNT_HINT, parseAmount } from "./money";
   import { steady } from "./steady";
   import Select from "./Select.svelte";
@@ -45,6 +46,33 @@
     : result ? { text: result.status === "held" ? "Doesn't add up" : "Not checked", colour: "bg-warning-soft text-warning-soft-foreground" }
     : null,
   );
+
+  // ── A balance that doesn't add up ──
+  /** Which payment it is, in the words of the page that corrects it. */
+  const wrong = $derived.by(() => {
+    if (!doesntAddUp(item)) return "";
+    const { row, expected } = result!.break!;
+    if (row === null) return "The last balance doesn't fit. A payment may be missing or wrong.";
+    const { description, date } = result!.rows[row];
+    const at = `${description || "No name"}, ${day(date)}`;
+    return expected === null ? `${at} doesn't say if money came in or went out.` : `The balance stops adding up at ${at}.`;
+  });
+  type Back = Extract<Page, { kind: "import" }>["back"];
+  const open = (statementId: number, back: Back = nav.page.kind === "first_start" ? "first_start" : undefined) =>
+    nav.go({ kind: "import", statementId, ...(back && { back }) });
+  let section = $state<HTMLElement>();
+  /** Imports this file alone, held, and opens the page that corrects it. */
+  async function correct() {
+    if (files.reading || files.importing) return;
+    const from = nav.page;
+    const done = await files.importOne(item);
+    // The user has gone elsewhere meanwhile.
+    if (nav.page !== from) return;
+    if (done?.status === "held") return open(done.statementId, from.kind === "first_start" ? "first_start" : "files");
+    // The button is gone: on to what the card says now.
+    await tick();
+    section?.querySelector<HTMLElement>("[role=alert] button, select, input, [data-go-on]")?.focus();
+  }
 
   /** The other files with the same question. */
   const withoutAccount = () => files.items.filter((i) => i.path !== item.path && !i.busy && i.answer && !i.answer.problem && i.answer.asks.includes("account"));
@@ -83,7 +111,7 @@
   }
 </script>
 
-<section use:steady aria-label={item.name} data-file={item.path} class="space-y-3 rounded-xl border bg-card p-4 dark:scheme-dark">
+<section use:steady bind:this={section} aria-label={item.name} data-file={item.path} class="space-y-3 rounded-xl border bg-card p-4 dark:scheme-dark">
   <div class="flex items-center gap-3">
     <FileText class="size-4 shrink-0 text-muted-foreground" />
     <h3 class="min-w-0 flex-1 truncate text-sm font-medium" title={item.name}>{item.name}</h3>
@@ -96,6 +124,13 @@
       <Button variant="ghost" size="icon-sm" aria-label="{imported ? 'Hide' : 'Remove'} {item.name}" title={imported ? "Hide" : "Remove from this list"} onclick={() => files.remove(item)}><X /></Button>
     {/if}
   </div>
+
+  {#snippet correction()}
+    <div class="space-y-2">
+      <p>{wrong} {changing ? "A wrong column can cause this too." : "Until it is corrected, nothing of this file counts."}</p>
+      <Button variant="outline" size="sm" disabled={files.reading > 0 || files.importing} onclick={correct}>Correct it</Button>
+    </div>
+  {/snippet}
 
   {#snippet notes()}
     {#if result?.pending}<p>{some(result.pending, "pending payment")} left out. {result.pending === 1 ? "It comes" : "They come"} with your next file.</p>{/if}
@@ -133,7 +168,7 @@
     {@render notes()}
     {#if held}
       <p>{read?.scan ? "It is from a scan, so nothing is counted until you have said yes to every payment." : "Its balance doesn't add up, so nothing is counted until you have looked at it."}</p>
-      <Button size="sm" onclick={() => nav.go({ kind: "import", statementId: imported.statementId })}>Check it</Button>
+      <Button size="sm" data-go-on onclick={() => open(imported.statementId)}>Check it</Button>
     {:else}
       <p>
         {[
@@ -146,7 +181,7 @@
       {#if imported.sameEndAs}
         <p>Very probably these are the same payments as in {imported.sameEndAs}: both files end with the same balance. They count twice until you decide.</p>
       {/if}
-      <Button variant="outline" size="sm" onclick={() => nav.go({ kind: "transactions", filter: { statementId: imported.statementId } })}>View payments</Button>
+      <Button variant="outline" size="sm" data-go-on onclick={() => nav.go({ kind: "transactions", filter: { statementId: imported.statementId } })}>View payments</Button>
     {/if}
   {:else if read && (read.asks.length || changing)}
     {#key read}
@@ -169,6 +204,7 @@
         }}
       />
     {/key}
+    {#if wrong}{@render correction()}{/if}
   {:else if read && result}
     <dl class="flex flex-wrap gap-x-8 gap-y-2">
       {#each [["Account", read.account], ["Payments", `${result.rows.length}, ${day(result.start)} to ${day(result.end)}`], ["Money in", money(result.moneyIn)], ["Money out", money(result.moneyOut)], ...(result.closing === null ? [] : [[card ? "You owe at the end" : "Balance at the end", balance(result.closing)]])] as [name, value] (name)}
@@ -177,8 +213,8 @@
     </dl>
     {#if read.scan}
       <p>This is a scan. After importing it you check every payment beside the picture of the page. Until then it doesn't count.</p>
-    {:else if result.status === "held"}
-      <p>The balance doesn't add up. You can import the file and correct it then. Until that is done, it doesn't count.</p>
+    {:else if wrong}
+      {@render correction()}
     {:else if result.status === "verified" && !result.openingConfirmed}
       <p>The file has no balance at its start, so a mistake above its first balance can't be noticed.</p>
     {/if}

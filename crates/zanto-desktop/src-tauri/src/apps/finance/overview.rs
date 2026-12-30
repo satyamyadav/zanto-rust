@@ -12,10 +12,6 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     let major = |minor: i64| to_major(minor, dec);
     let (_, to) = month_days(month)?;
 
-    let six = last_n_months(month, 6);
-    let by_month = income_and_spending(c, ws, &currency, &format!("{}-01", six[0]), &to)?;
-    let of = |month: &str| by_month.get(month).copied().unwrap_or_default();
-    let (income, spent) = of(month);
     let all = Filter {
         currency: Some(currency.clone()),
         ..Default::default()
@@ -26,6 +22,30 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         &format!("{NOT_ON_DEPOSIT} GROUP BY 1 ORDER BY 1 DESC"),
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // The chart: six months up to this one. Once half of them would be empty, they end with the
+    // newest payments instead. Older months are in blocks of six counted back from there, months
+    // after this one in blocks counted forward from it: opening a month never moves the chart.
+    let newest = with_data.iter().map(|m| m.0.as_str());
+    let end = newest
+        .filter(|m| *m <= this_month)
+        .max()
+        .filter(|m| *m < last_n_months(this_month, 3)[0].as_str())
+        .unwrap_or(this_month);
+    let last = if month > this_month {
+        number(this_month) + (number(month) - number(this_month) + 5) / 6 * 6
+    } else {
+        number(end) - (number(end) - number(month)).max(0) / 6 * 6
+    };
+    let six = last_n_months(&format!("{:04}-{:02}", last / 12, last % 12 + 1), 6);
+    let before = last_n_months(month, 2).swap_remove(0);
+    let from = format!("{}-01", (&six[0]).min(&before));
+    let until = month_days(&six[5])?.1.max(to);
+    let by_month = income_and_spending(c, ws, &currency, &from, &until)?;
+    let of = |month: &str| by_month.get(month).copied().unwrap_or_default();
+    let (income, spent) = of(month);
+    let in_month =
+        |m: &str| json!({ "month": m, "income": major(of(m).0), "spent": major(of(m).1) });
+
     let mut months: Vec<&str> = with_data.iter().map(|m| m.0.as_str()).collect();
     if !months.contains(&this_month) {
         months.push(this_month);
@@ -78,10 +98,10 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     out["income"] = json!(major(income));
     out["net"] = json!(major(income - spent));
     out["leftToSpend"] = left;
-    out["byMonth"] = six
-        .iter()
-        .map(|m| json!({ "month": m, "income": major(of(m).0), "spent": major(of(m).1) }))
-        .collect();
+    out["byMonth"] = six.iter().map(|m| in_month(m)).collect();
+    // Before the first payment there is nothing to compare with.
+    let known = with_data.last().is_some_and(|first| first.0 <= before);
+    out["before"] = json!(known.then(|| in_month(&before)));
     out["categories"] = categories
         .iter()
         .map(|(category, minor)| json!({ "category": category, "amount": major(*minor) }))
@@ -99,6 +119,12 @@ pub(super) fn overview(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     out["uncategorized"] = json!(uncategorized);
     out["quality"] = quality(c, ws, Some(&currency))?;
     Ok(out)
+}
+
+/// Months since year 0, of a `YYYY-MM` that `month_days` accepts.
+fn number(month: &str) -> i32 {
+    let part = |of: std::ops::Range<usize>| month[of].parse::<i32>().unwrap_or(0);
+    part(0..4) * 12 + part(5..7) - 1
 }
 
 /// By month `YYYY-MM`. The same rows as the filters `counts: income` and `counts: spending`.
