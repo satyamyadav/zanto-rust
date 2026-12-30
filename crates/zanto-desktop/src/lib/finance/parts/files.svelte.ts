@@ -2,7 +2,7 @@ import { ipc, type Balances, type Choices, type ImportAnswer, type Imported, typ
 import type { Place } from "$lib/stores/nav.svelte";
 import { say } from "$lib/stores/toast.svelte";
 import { undo } from "./act";
-import { some } from "./words";
+import { hasPayments, some } from "./words";
 
 export type Item = {
   path: string;
@@ -45,7 +45,7 @@ class Files {
       const picked = await choose();
       if (!picked.length) return;
       this.last = null;
-      const open = (await ipc.financeQuery("accounts")).accounts.filter((a) => !a.closed);
+      const open = (await ipc.financeQuery("accounts")).accounts.filter((a) => !a.closed && hasPayments(a));
       const accountId = open.find((a) => a.id === this.account)?.id ?? (open.length === 1 ? open[0].id : null);
       // A file imported earlier is read again, in place of its old result.
       const fresh = new Map(picked.filter((f) => !this.items.some((i) => i.path === f.path && !i.imported)).map((f) => [f.path, f.name]));

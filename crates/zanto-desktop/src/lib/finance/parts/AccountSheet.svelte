@@ -14,15 +14,16 @@
   import Select from "./Select.svelte";
   import { ACCOUNT_TYPES } from "./words";
 
-  /** Mount it again for the next account. */
-  let { account, title, onsaved }: { account?: Account; title?: string; onsaved?: (id: number) => void } = $props();
+  /** Mount it again for the next account. `deposits`: a new one may be a deposit or investment,
+   * which only the Accounts page offers. */
+  let { account, deposits = false, title, onsaved }: { account?: Account; deposits?: boolean; title?: string; onsaved?: (id: number) => void } = $props();
 
   type Form = { name: string; type: AccountType; currency: string; balance: string; date: string };
   const fields = (a?: Account, currency = currencyHere()): Form => ({
     name: a?.name ?? "", type: a?.type ?? "checking", currency: a?.currency ?? currency, balance: "", date: today(),
   });
   // svelte-ignore state_referenced_locally
-  const key = `account:${account?.id ?? "new"}`;
+  const key = `account:${account?.id ?? (deposits ? "new" : "new-with-payments")}`;
   // svelte-ignore state_referenced_locally
   const form = draft(key, fields(account));
   let open = $state(true);
@@ -37,10 +38,16 @@
 
   const now = live(async () => account && (await ipc.financeQuery("accounts")).accounts.find((a) => a.id === account.id), "finance");
   const card = $derived(form.value.type === "credit");
+  const deposit = $derived(form.value.type === "investment");
+  /** Its balance is typed here only when it is added; later in "Change balance". */
+  const balances = $derived(!(deposit && account));
+  const fixed = $derived(deposit ? (account?.balanceDate ? "a balance is typed in it" : account?.inUse && "the account is in use") : account?.inUse && "the account has payments");
   // A card shows what is owed as a number above 0; it is stored below 0.
   const sign = $derived(card ? -1 : 1);
-  const typed = $derived(form.value.balance.trim() ? parseAmount(form.value.balance, form.value.currency || "USD") : null);
-  const bad = $derived(!!form.value.balance.trim() && typed === null);
+  const typed = $derived(balances && form.value.balance.trim() ? parseAmount(form.value.balance, form.value.currency || "USD") : null);
+  const bad = $derived(balances && !!form.value.balance.trim() && typed === null);
+  /** Without a balance the day says nothing. */
+  const late = $derived(!!form.value.balance.trim() && form.value.date > today());
   const canSave = $derived(!!form.value.name.trim() && !!form.value.currency && !bad && (typed === null || (isDay(form.value.date) && form.value.date <= today())));
 
   const expected = live(async () => {
@@ -65,7 +72,8 @@
     onsaved?.(id);
   }
   async function leave(name: "close_account" | "delete_account") {
-    const text = name === "close_account" ? `Closed ${account!.name}. Its payments and its balance still count.` : `Deleted ${account!.name}`;
+    const stays = deposit ? "Its balance is 0 as of today." : "Its payments and its balance still count.";
+    const text = name === "close_account" ? `Closed ${account!.name}. ${stays}` : `Deleted ${account!.name}`;
     if (await tryAct(name, { id: account!.id }, text)) {
       clearDraft(key);
       open = false;
@@ -90,21 +98,36 @@
         {#snippet actions()}<Button variant="outline" size="sm" onclick={() => form.reset(fields(now.data))}>Load the new version</Button>{/snippet}
       </Line>
     {/if}
-    <Field label="Name"><Input bind:value={form.value.name} autocomplete="off" placeholder="For example My bank" /></Field>
-    <Field label="Kind">
-      <Select bind:value={form.value.type}>
+    <Field label="Name"><Input bind:value={form.value.name} autocomplete="off" placeholder={deposit ? "For example Fixed deposit" : "For example My bank"} /></Field>
+    <Field label="Kind" hint={account && deposit ? "This kind can't be changed." : undefined}>
+      <Select bind:value={form.value.type} disabled={!!account && deposit}>
         {#each Object.entries(ACCOUNT_TYPES) as [value, label] (value)}
-          {#if value !== "investment" || account?.type === value}<option {value}>{label}</option>{/if}
+          {#if account ? (value === "investment") === (account.type === "investment") : deposits || value !== "investment"}<option {value}>{label}</option>{/if}
         {/each}
       </Select>
     </Field>
-    <Field label="Currency" hint={account?.inUse ? "This can't change, because the account has payments." : undefined}>
-      <Select bind:value={form.value.currency} disabled={account?.inUse}>
+    <Field label="Currency" hint={fixed ? `This can't change, because ${fixed}.` : undefined}>
+      <Select bind:value={form.value.currency} disabled={!!fixed}>
         {#if !form.value.currency}<option value="" disabled>Choose a currency</option>{/if}
         {#each CURRENCIES as c (c.code)}<option value={c.code}>{c.code} · {c.name}</option>{/each}
       </Select>
     </Field>
 
+    {#if deposit}
+      {#if !account}
+        <div class="grid grid-cols-2 gap-3">
+          <Field label="What it is worth" error={bad && AMOUNT_HINT}>
+            <Input bind:value={form.value.balance} inputmode="decimal" autocomplete="off" class="text-right tabular-nums" />
+          </Field>
+          <Field label="On" error={late && "This day is still to come."}>
+            <Input type="date" max={today()} bind:value={form.value.date} />
+          </Field>
+        </div>
+        <p class="text-xs text-muted-foreground">Your bank or broker shows it. You can leave this empty and type it later.</p>
+      {:else if !account.closed}
+        <p class="text-muted-foreground">Closing it sets its balance to 0 today.</p>
+      {/if}
+    {:else}
     <fieldset class="space-y-3 rounded-lg border px-3 pt-1 pb-3">
       <legend class="px-1 font-medium">{card ? "What you owe" : "What is in it"}</legend>
       <p class="text-xs text-muted-foreground">
@@ -118,17 +141,21 @@
         <Field label={card ? "You owe" : "Balance"} error={bad && AMOUNT_HINT}>
           <Input bind:value={form.value.balance} inputmode="decimal" autocomplete="off" class="text-right tabular-nums" />
         </Field>
-        <Field label="On" error={form.value.date > today() && "This day is still to come."}>
+        <Field label="On" error={late && "This day is still to come."}>
           <Input type="date" max={today()} bind:value={form.value.date} />
         </Field>
       </div>
       {#if difference}<p role="status">{difference}</p>{/if}
     </fieldset>
+    {/if}
   </div>
 </Sheet>
 
 {#snippet leaving()}
-  {#if account!.inUse}
+  {#if deposit}
+    <Button variant="outline" onclick={() => leave("close_account")}>Close account</Button>
+    {#if !account!.inUse}<Button variant="destructive" onclick={() => leave("delete_account")}>Delete</Button>{/if}
+  {:else if account!.inUse}
     <Button variant="outline" onclick={() => leave("close_account")}>Close account</Button>
   {:else}
     <Button variant="destructive" onclick={() => leave("delete_account")}>Delete</Button>

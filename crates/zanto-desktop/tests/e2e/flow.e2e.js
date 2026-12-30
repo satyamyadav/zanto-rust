@@ -1,7 +1,7 @@
 // @ts-nocheck: the globals of WebdriverIO have no types without another package.
 // The joined flow of the forms: the real window, Rust code and database, with a scripted model.
 import assert from "node:assert/strict";
-import { button, changes, choose, field, idle, lines, menu, payments, query, question, said, say, setUp, shot, stop, today } from "./app.js";
+import { button, changes, choose, field, idle, lines, menu, payments, put, query, question, said, say, setUp, shot, stop, today } from "./app.js";
 import { CLAIM } from "./fake-ollama.js";
 
 const tea = { name: "tea", account: "Travel", currency: "EUR", direction: "out", minor: 460, date: today, transfer: 0 };
@@ -171,5 +171,124 @@ describe("asking for values, from the window to the database", () => {
     assert.deepEqual(shown.map(key).sort(), held.map(key).sort());
     const ways = shown.filter((row) => row.name.startsWith("Transfer ")).map((row) => `${row.account}: ${row.way}`);
     assert.deepEqual(ways.sort(), ["Everyday: To Travel", "Travel: From Everyday"]);
+  });
+
+  // The example of spec 13, on top of what the steps before have saved.
+  it("6. keeps a deposit in another currency beside the payments", async () => {
+    const sheet = () => $('[role="dialog"]');
+    const gone = () => sheet().waitForExist({ reverse: true });
+    await menu("Accounts").click();
+    await button("Add an account").click();
+    await field(sheet(), "Name").setValue("Pune deposit");
+    await choose(field(sheet(), "Kind"), "Deposit or investment");
+    await choose(field(sheet(), "Currency"), "INR");
+    await field(sheet(), "What it is worth").setValue("200000");
+    await shot("deposit-add");
+    await button("Add", sheet()).click();
+    await gone();
+
+    // Yesterday, so that every payment of today comes after it.
+    await $('button[aria-label="Type the balance of Everyday"]').click();
+    await field(sheet(), "Balance").setValue("5000");
+    const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+    await put(field(sheet(), "On"), yesterday);
+    await button("Save", sheet()).click();
+    await gone();
+    await put($('input[aria-label="Rate of EUR in USD"]'), "1.1");
+    await put($('input[aria-label="Rate of INR in USD"]'), "0.012");
+    await browser.waitUntil(() => query("SELECT * FROM fin_rates").length === 2);
+
+    await menu("Transactions").click();
+    await button("Add a payment").click();
+    await choose(field(sheet(), "Account"), "Everyday");
+    await field(sheet(), "Amount (USD)").setValue("1000");
+    await field(sheet(), "Name").setValue("NEFT TD 4471");
+    await button("Add", sheet()).click();
+    await gone();
+
+    /** What the database holds, in cents: what each account should show, and the sums. */
+    const expected = () => {
+      const signed = (p) => (p.direction === "in" ? p.minor : -p.minor);
+      const of = (account) => payments().filter((p) => p.account === account).reduce((n, p) => n + signed(p), 0);
+      const [typed] = query("SELECT amount_minor AS minor FROM fin_balances ORDER BY balance_date DESC LIMIT 1");
+      const all = { Everyday: 500_000 + of("Everyday"), Travel: of("Travel"), "Pune deposit": typed.minor };
+      const everything = all.Everyday + Math.round(all.Travel * 1.1) + Math.round(all["Pune deposit"] * 0.012);
+      // Spent: dollars out that no transfer took.
+      const spent = query(`SELECT COALESCE(SUM(t.amount_minor), 0) AS minor FROM fin_ledger t JOIN fin_accounts a ON a.id = t.account_id
+        WHERE a.currency = 'USD' AND t.direction = 'out' AND t.transfer_id IS NULL AND t.excluded IS NULL`)[0].minor;
+      return { all, everything, spent };
+    };
+    /** Every amount has two decimals, in any number format of the Mac. */
+    const cents = (text) => (text.includes("−") ? -1 : 1) * Number(text.replace(/\D/g, ""));
+    async function compare(when) {
+      const { all, everything, spent } = expected();
+      await menu("Accounts").click();
+      await $("h3=Pune deposit").waitForDisplayed();
+      const accounts = () =>
+        browser.execute(() => ({
+          cards: [...document.querySelectorAll("main li")]
+            .filter((li) => li.querySelector("h3"))
+            .map((li) => [li.querySelector("h3").textContent, li.querySelector("button.font-display").textContent]),
+          sums: [...document.querySelectorAll('section[aria-label="All accounts together"] > div')].map((d) => [d.children[0].textContent, d.children[1].textContent]),
+        }));
+      const total = (shown) => cents(Object.fromEntries(shown.sums)["Everything, at your rates"] ?? "");
+      await browser.waitUntil(async () => total(await accounts()) === everything);
+      const card = await accounts();
+      assert.deepEqual(Object.fromEntries(card.cards.map(([name, text]) => [name, cents(text)])), all, when);
+      await shot(`deposit-accounts-${when}`);
+
+      await menu("Overview").click();
+      await $("h2=Accounts").waitForDisplayed();
+      const eye = $('button[aria-label="Hide amounts"]');
+      if ((await eye.getAttribute("aria-pressed")) === "true") await eye.click();
+      const overview = () =>
+        browser.execute(() => ({
+          rows: [...document.querySelectorAll("main ul button")]
+            .map((b) => [b.querySelector("span > span")?.textContent, b.lastElementChild.textContent])
+            .filter(([name]) => ["Everyday", "Travel", "Pune deposit"].includes(name)),
+          sums: [...document.querySelectorAll("main dl > div")].map((d) => [d.querySelector("dt").firstChild.textContent, d.querySelector("dd").textContent]),
+          spent: document.querySelector('section[aria-label^="Numbers of"] button > span:nth-child(2)').textContent,
+          currencies: [...document.querySelectorAll('select[aria-label="Currency"] option')].map((o) => o.value),
+        }));
+      await browser.waitUntil(async () => cents((await overview()).spent) === spent);
+      const shown = await overview();
+      assert.deepEqual(Object.fromEntries(shown.rows.map(([name, text]) => [name, cents(text)])), all, when);
+      assert.equal(total(shown), everything, when);
+      assert.equal(cents(Object.fromEntries(shown.sums)["Together in INR"]), all["Pune deposit"], when);
+      // Only a deposit has rupees, so there is no month of them to choose.
+      assert.deepEqual(shown.currencies, ["USD", "EUR"], when);
+      await shot(`deposit-overview-${when}`);
+      return { everything, spent };
+    }
+
+    const before = await compare("before");
+    const rows = payments().length;
+    await menu("Transactions").click();
+    await $('table[aria-label="Payments"]').$("button=NEFT TD 4471").click();
+    await button("This is a transfer…", sheet()).click();
+    await $('input[value="account"]').click();
+    await choose(field(sheet(), "Which account?"), "Pune deposit (INR)");
+    await shot("deposit-where-did-it-go");
+    await button("Save as transfer", sheet()).click();
+    await $("p=Now type the new balance of Pune deposit.").waitForDisplayed();
+    await shot("deposit-now-type");
+    assert.equal(payments().length, rows);
+    assert.deepEqual(query("SELECT excluded, transfer_id FROM fin_transactions WHERE merchant = 'NEFT TD 4471'"), [{ excluded: "transfer", transfer_id: null }]);
+    const marked = expected();
+    assert.equal(marked.spent, before.spent - 100_000);
+    assert.equal(marked.everything, before.everything);
+
+    await button("Type the balance", sheet()).click();
+    const worth = field(sheet(), "What it is worth (INR)");
+    await worth.waitForDisplayed();
+    await worth.setValue("283000");
+    await shot("deposit-type-balance");
+    await button("Save", sheet()).click();
+    await gone();
+
+    const after = await compare("after");
+    assert.equal(after.spent, before.spent - 100_000);
+    assert.equal(after.everything, before.everything + 99_600);
+    assert.deepEqual(query("SELECT amount_minor AS minor, balance_date AS date FROM fin_balances"), [{ minor: 28_300_000, date: today }]);
   });
 });

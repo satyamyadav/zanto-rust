@@ -215,6 +215,9 @@ fn target(data: &DataStore, args: &Value) -> Result<Target, String> {
         Some(id) => Some(in_one_go(data, |c, ws| account(c, ws, id))?),
         None => None,
     };
+    if let Some(a) = &account {
+        takes_payments(a)?;
+    }
     if account.as_ref().is_some_and(|a| a.closed) {
         return Err("This account is closed. Open it again to import into it.".to_string());
     }
@@ -951,6 +954,7 @@ pub(super) fn confirm_balance(c: &Connection, ws: &str, args: &Value) -> Res<Val
 pub(super) fn finish(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
     let id = id_arg(args)?;
     let h = held(c, ws, id)?;
+    takes_payments(&account(c, ws, h.account_id)?)?;
     let rows = load_rows(c, id)?;
     if rows.iter().any(|r| !r.ignored && r.direction.is_none()) {
         return Err("Some rows don't say if money came in or went out.".into());

@@ -400,6 +400,7 @@ pub(super) fn add(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         ws,
         args["accountId"].as_i64().ok_or("Choose an account.")?,
     )?;
+    takes_payments(&account)?;
     let name = text(args, "name").unwrap_or("");
     let category = match text(args, "category") {
         Some(name) => Some((category_id(c, ws, name)?, "user")),
@@ -441,7 +442,9 @@ pub(super) fn update(c: &Connection, ws: &str, args: &Value) -> Res<Value> {
         return Err("Unlink the transfer first.".into());
     }
     if let Some(id) = account_id.filter(|_| moved) {
-        if account(c, ws, id)?.currency != old.currency {
+        let to = account(c, ws, id)?;
+        takes_payments(&to)?;
+        if to.currency != old.currency {
             return Err("That account has another currency.".into());
         }
     }
@@ -558,10 +561,7 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
         return Err("This payment is already part of a transfer.".into());
     }
     if args["outside"] == json!(true) {
-        c.execute(
-            "UPDATE fin_transactions SET excluded = 'transfer' WHERE id = ?1",
-            [p.id],
-        )?;
+        mark_transfer(c, p.id)?;
         return Ok(json!({}));
     }
     let other = if let Some(id) = args["otherId"].as_i64() {
@@ -572,6 +572,14 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
             ws,
             args["accountId"].as_i64().ok_or("Choose an account.")?,
         )?;
+        // It has no payments: only this side is a transfer, and the user types the balance.
+        if to.kind == BALANCE_ONLY {
+            if account(c, ws, p.account_id)?.kind == BALANCE_ONLY {
+                return Err("Type both balances.".into());
+            }
+            mark_transfer(c, p.id)?;
+            return Ok(json!({ "typeBalanceOf": { "id": to.id, "name": to.name } }));
+        }
         let same = to.currency == p.currency;
         if !same && args["otherAmount"].is_null() {
             return Err("The accounts have different currencies. How much arrived?".into());
@@ -621,6 +629,14 @@ pub(super) fn link_transfer(c: &Connection, ws: &str, args: &Value) -> Res<Value
     // The new side can be in a file already.
     matching::recheck(c, ws, other.id)?;
     Ok(json!({}))
+}
+
+/// A transfer of which only this side is a payment.
+fn mark_transfer(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+    c.execute(
+        "UPDATE fin_transactions SET excluded = 'transfer' WHERE id = ?1",
+        [id],
+    )
 }
 
 /// Both sides stay and count again, and are never linked by themselves.

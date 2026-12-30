@@ -5,18 +5,21 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { amount, day, month as monthName } from "$lib/format";
-  import { ipc, type Budget, type Goal } from "$lib/ipc";
+  import { ipc, type Account, type Budget, type Goal } from "$lib/ipc";
   import { draft } from "$lib/stores/drafts.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { usePlace, type Page } from "$lib/stores/nav.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import Target from "@lucide/svelte/icons/target";
+  import AccountSheet from "./parts/AccountSheet.svelte";
   import { tryAct } from "./parts/act";
+  import BalanceSheet from "./parts/BalanceSheet.svelte";
   import Bar from "./parts/Bar.svelte";
   import Block from "./parts/Block.svelte";
   import BudgetSheet from "./parts/BudgetSheet.svelte";
   import { daysOf, today } from "./parts/days";
   import GoalSheet from "./parts/GoalSheet.svelte";
+  import { holdFocus } from "./parts/holdFocus";
   import Line from "./parts/Line.svelte";
   import { AMOUNT_HINT, amountText, parseAmount } from "./parts/money";
   import MonthPicker from "./parts/MonthPicker.svelte";
@@ -25,7 +28,7 @@
   import Quality from "./parts/Quality.svelte";
   import Rows from "./parts/Rows.svelte";
   import { steady } from "./parts/steady";
-  import { budgetState } from "./parts/words";
+  import { budgetState, hasPayments } from "./parts/words";
 
   const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "budgets" }> } = $props();
@@ -38,12 +41,15 @@
       ipc.financeQuery("budgets", { month: asked }), ipc.financeQuery("goals"), ipc.financeQuery("categories"), ipc.financeQuery("accounts"),
       ipc.financeQuery("overview", {}), ipc.financeQuery("money_settings"),
     ]);
-    return { ...budgets, month: asked, goals, categories, accounts: accounts.filter((a) => !a.closed), months, several: currencies.length > 1, currency: settings.currency ?? currencies[0] };
+    const currency = settings.currency ?? currencies[0];
+    // Also closed accounts, and the currencies that only deposits have: no amount stands without its own.
+    const several = new Set([currency, ...accounts.map((a) => a.currency), ...budgets.budgets.map((b) => b.currency)]).size > 1;
+    return { ...budgets, month: asked, goals, categories, accounts: accounts.filter((a) => !a.closed), allAccounts: accounts, months, several, currency };
   }, "finance");
   const several = $derived(data.data?.several ?? false);
   const money = (value: number, currency: string) => amount(value, currency, { code: several });
 
-  type Open = { kind: "budget"; category?: string; limit?: number } | { kind: "goal"; goal?: Goal };
+  type Open = { kind: "budget"; category?: string; limit?: number } | { kind: "goal"; goal?: Goal } | { kind: "balance"; account: Account };
   let sheet = $state.raw<Open | null>(null);
 
   const rows = (b: Budget) =>
@@ -65,6 +71,9 @@
     if (fresh) el.querySelector("input")?.select();
     fresh = false;
   }
+
+  /** For a goal whose account has no known balance. Also a closed account can be the one. */
+  const typeBalance = (id: number) => (sheet = { kind: "balance", account: data.data!.allAccounts.find((a) => a.id === id)! });
 
   const PROBLEM = { no_account: "Choose the account this goal is about.", not_counted: "Only one goal per account counts. Delete this one, or choose another account." };
 </script>
@@ -145,8 +154,8 @@
         {#if goals.length}
           <ul use:steady class="-my-3 divide-y">
             {#each goals as g (g.id)}
-              {@const share = g.target ? g.reached / g.target : 0}
-              <li class="space-y-2 py-4">
+              {@const share = g.reached !== null && g.target ? g.reached / g.target : 0}
+              <li use:holdFocus class="space-y-2 py-4">
                 <div class="flex items-center gap-3">
                   <div class="min-w-0 flex-1">
                     <div class="truncate font-medium" title={g.name}>{g.name}</div>
@@ -154,7 +163,9 @@
                       <button type="button" class="max-w-full truncate rounded-sm text-xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={() => nav.go({ kind: "accounts", accountId: g.accountId! })}>{g.kind === "debt" ? "Debt in" : "Saved in"} {g.account}</button>
                     {/if}
                   </div>
-                  <span class="text-xs {share >= 1 ? 'font-medium text-success-soft-foreground' : 'text-muted-foreground'}">{share >= 1 ? "Reached" : `${Math.floor(share * 100)} %`}</span>
+                  {#if g.reached !== null}
+                    <span class="text-xs {share >= 1 ? 'font-medium text-success-soft-foreground' : 'text-muted-foreground'}">{share >= 1 ? "Reached" : `${Math.floor(share * 100)} %`}</span>
+                  {/if}
                   <More
                     small
                     label="More for {g.name}"
@@ -166,14 +177,22 @@
                 </div>
                 {#if g.problem}
                   <Line warn>{PROBLEM[g.problem]}</Line>
+                {:else if g.reached === null}
+                  <p class="text-muted-foreground tabular-nums">
+                    {g.kind === "debt" ? "To pay off" : "To save"}: <span class="text-foreground">{money(g.target, g.currency)}</span>{g.targetDate ? ` by ${day(g.targetDate)}` : ""}.
+                  </p>
+                  <Line warn>
+                    The balance of {g.account} is unknown. Type it to see how far you are.
+                    {#snippet actions()}<Button variant="outline" size="sm" aria-label="Type the balance of {g.account}" onclick={() => typeBalance(g.accountId!)}>Type the balance</Button>{/snippet}
+                  </Line>
                 {:else}
                   <Bar {share} tone="good" />
                   <p class="text-muted-foreground tabular-nums">
                     <span class="text-foreground">{money(g.reached, g.currency)}</span>
                     {g.kind === "debt" ? "paid off" : "saved"} of {money(g.target, g.currency)}.
                     {#if g.monthly !== null && g.targetDate}Needs {money(g.monthly, g.currency)} a month until {monthName(g.targetDate.slice(0, 7))}.
-                    {:else if share < 1 && g.targetDate && g.targetDate <= today()}{money(g.rest, g.currency)} missing. The day was {day(g.targetDate)}.
-                    {:else if share < 1}{money(g.rest, g.currency)} to go.{/if}
+                    {:else if share < 1 && g.targetDate && g.targetDate <= today()}{money(g.rest!, g.currency)} missing. The day was {day(g.targetDate)}.
+                    {:else if share < 1}{money(g.rest!, g.currency)} to go.{/if}
                   </p>
                 {/if}
               </li>
@@ -192,5 +211,7 @@
     <BudgetSheet categories={data.data!.categories.filter((c) => c.type === "expense" && !data.data!.budgets.some((b) => b.category === c.name && b.currency === data.data!.currency))} currency={data.data!.currency} category={sheet.category} limit={sheet.limit} />
   {:else if sheet?.kind === "goal"}
     <GoalSheet goal={sheet.goal} goals={data.data!.goals} accounts={data.data!.accounts} />
+  {:else if sheet?.kind === "balance"}
+    {#if hasPayments(sheet.account)}<AccountSheet account={sheet.account} />{:else}<BalanceSheet account={sheet.account} />{/if}
   {/if}
 {/key}

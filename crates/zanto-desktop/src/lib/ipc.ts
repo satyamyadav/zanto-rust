@@ -47,7 +47,7 @@ export type Tx = {
   account: string;
   category: string | null;
   categoryBy: "user" | "rule" | "ai" | "file" | null;
-  /** Not counted. "transfer": to a place that isn't in zanto. */
+  /** Not counted. "transfer": zanto has no payment for the other side. */
   excluded: "transfer" | "other" | null;
   edited: boolean;
   source: "manual" | "import";
@@ -73,7 +73,8 @@ export type Account = {
   currency: string;
   /** Below 0: owed, also on a card. */
   balance: number;
-  /** The day the known balance belongs to. null: unknown, `balance` is only the sum of the rows. */
+  /** The day the known balance belongs to. null: unknown, `balance` is only the sum of the rows,
+   * or 0 for a deposit or investment (there it is the day of the last typed balance). */
   balanceDate: string | null;
   /** The last day with data. */
   asOf: string | null;
@@ -83,6 +84,8 @@ export type Account = {
   lastStatement: { id: number; file: string; end: string } | null;
   /** The last statement ended more than 35 days ago. */
   importDue: boolean;
+  /** Deposit or investment only: the typed balance is older than 35 days and still counts. */
+  balanceOld?: boolean;
   /** A checked statement says something else than the balance the user typed. */
   question: { key: string; date: string; typed: number | null; statement: number; statementId: number; file: string } | null;
 };
@@ -105,8 +108,9 @@ export type Goal = {
   currency: string;
   /** Savings: what to reach. Debt: what was owed at the start. */
   target: number;
-  reached: number;
-  rest: number;
+  /** null, like `rest` and `monthly`: the balance of the account is unknown. */
+  reached: number | null;
+  rest: number | null;
   targetDate: string | null;
   /** Needed per month until `targetDate`. */
   monthly: number | null;
@@ -457,6 +461,9 @@ export type FinanceAnswers = {
   update_transaction: { count: number };
   delete_transactions: { count: number };
   set_excluded: { count: number };
+  /** `typeBalanceOf`: that account only has a balance. No payment was made there; the user
+   * types its new balance. */
+  link_transfer: { typeBalanceOf?: { id: number; name: string } };
   /** `offer`: "Always for this shop? 23 more payments." */
   set_category: { count: number; offer: { shop: string; name: string; more: number } | null };
   save_account: { id: number };

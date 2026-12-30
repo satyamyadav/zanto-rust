@@ -2684,3 +2684,76 @@ async fn the_largest_payments_of_several_currencies_are_never_compared() {
         .await;
     assert!(!one.contains("currency"), "{one}");
 }
+
+// ---- accounts that only have a balance (spec 13) ----
+
+fn setup_with_deposit() -> (T, i64) {
+    let t = setup();
+    let args = json!({ "name": "Pune deposit", "type": "investment" });
+    let pune = save_account(&t.f.0, &t.f.1, args);
+    (t, pune)
+}
+
+#[tokio::test]
+async fn a_payment_for_an_account_with_only_a_balance_is_a_clear_error() {
+    let (t, _) = setup_with_deposit();
+    let text = "Pune deposit only has a balance. Type a new one instead.";
+    let add =
+        json!({ "name": "Fee", "amount": 500, "direction": "out", "account": "Pune deposit" });
+    assert!(t.err("add_transaction", add).await.contains(text));
+    let from = json!({ "from_account": "Pune deposit", "to_account": "Everyday", "amount": 40, "date": "2026-10-26" });
+    assert!(t.err("add_transfer", from).await.contains(text));
+    let ids = [t.id("Corner Bakery"), t.id("Metro Card")];
+    for ids in [&ids[..1], &ids[..]] {
+        let args = json!({ "ids": ids, "set": { "account": "Pune deposit" } });
+        assert!(t.err("change_transactions", args).await.contains(text));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mine.csv");
+    std::fs::write(&file, "Date,Description,Amount\n2026-11-13,Tea,-5.00\n").unwrap();
+    t.picked
+        .add(vec![file.clone()], crate::ipc::files::Purpose::Attach)
+        .unwrap();
+    let args = json!({ "path": file, "account": "Pune deposit" });
+    assert!(t.err("import_statement", args).await.contains(text));
+    assert_eq!(t.count(), 3);
+    let all = t.f.0.query(&t.f.1, "accounts", json!({})).unwrap();
+    let everyday = crate::apps::finance::tests::find(&all["accounts"], "id", t.account);
+    assert_eq!(everyday["lastStatement"], Value::Null);
+    let q = json!({ "filter": { "accountIds": [t.account] }, "offset": 0, "limit": 10 });
+    assert_eq!(t.f.0.query(&t.f.1, "transactions", q).unwrap()["total"], 3);
+}
+
+/// Acceptance 6: typed in chat, then the statement with it.
+#[tokio::test]
+async fn a_transfer_typed_in_chat_and_then_imported_is_one_payment() {
+    let (t, _) = setup_with_deposit();
+    let args = json!({ "from_account": "Everyday", "to_account": "Pune deposit", "amount": 40, "date": "2026-10-26" });
+    t.ok("add_transfer", args).await;
+    assert_eq!(t.count(), 4);
+    let statement = "Date,Description,Amount\n2026-10-27,NEFT TD 4471,-40.00\n";
+    crate::apps::finance::tests::import(&t.f.1, t.account, statement, json!({}));
+    let reviews = t.f.0.query(&t.f.1, "reviews", json!({})).unwrap();
+    for question in reviews["matches"].as_array().unwrap() {
+        let args = json!({ "ids": [question["id"]] });
+        t.f.0.action(&t.f.1, "confirm_matches", args).unwrap();
+    }
+    let q = json!({ "filter": { "min": 40, "max": 40 }, "offset": 0, "limit": 10 });
+    let found = t.f.0.query(&t.f.1, "transactions", q).unwrap();
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["rows"][0]["excluded"], "transfer");
+}
+
+#[tokio::test]
+async fn facts_give_no_progress_for_a_goal_on_an_unknown_balance() {
+    let t = setup();
+    let jar = save_account(&t.f.0, &t.f.1, json!({ "name": "Jar", "type": "cash" }));
+    let goal = json!({ "name": "Jar", "kind": "savings", "accountId": jar, "target": 900 });
+    t.f.0.action(&t.f.1, "save_goal", goal).unwrap();
+    let facts = t.ok("finance_facts", json!({})).await;
+    assert!(
+        facts.contains("\n- Jar: target 900.00 USD. The balance of Jar is unknown."),
+        "{facts}"
+    );
+    assert!(!facts.contains("Jar: reached"), "{facts}");
+}

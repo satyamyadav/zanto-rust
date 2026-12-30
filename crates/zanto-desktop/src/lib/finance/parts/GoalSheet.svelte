@@ -29,9 +29,9 @@
   const taken = $derived(goals.find((g) => g.accountId === form.value.accountId && g.id !== goal?.id && g.accountId !== null));
   const late = $derived(!!form.value.date && form.value.date <= today());
 
-  /** What is owed today is where a debt begins. */
+  /** What is owed today is where a debt begins. Payments added up without a balance don't say it. */
   function pickAccount() {
-    if (debt && account && account.balance < 0 && !form.value.target) form.value.target = amountText(-account.balance, account.currency);
+    if (debt && account && account.balanceDate !== null && account.balance < 0 && !form.value.target) form.value.target = amountText(-account.balance, account.currency);
   }
   async function save() {
     const { kind, name, accountId, date } = form.value;

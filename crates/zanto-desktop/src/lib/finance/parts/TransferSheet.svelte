@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Sheet from "$lib/components/Sheet.svelte";
   import { Input } from "$lib/components/ui/input";
   import { ipc, type Account, type Tx } from "$lib/ipc";
@@ -9,9 +10,10 @@
   import { AMOUNT_HINT, parseAmount } from "./money";
   import PaymentLine from "./PaymentLine.svelte";
   import Select from "./Select.svelte";
+  import { hasPayments } from "./words";
 
-  /** Says where a payment went, or came from. */
-  let { tx, accounts, onclosed }: { tx: Tx; accounts: Account[]; onclosed: () => void } = $props();
+  /** Says where a payment went, or came from. `due`: an account whose balance is to be typed now. */
+  let { tx, accounts, onclosed }: { tx: Tx; accounts: Account[]; onclosed: (due?: { account: { id: number; name: string }; out: boolean }) => void } = $props();
 
   // svelte-ignore state_referenced_locally
   const out = tx.direction === "out";
@@ -19,8 +21,9 @@
   const others = accounts.filter((a) => a.id !== tx.accountId && !a.closed);
 
   let open = $state(true);
+  let due: { id: number; name: string } | undefined;
   $effect(() => {
-    if (!open) onclosed();
+    if (!open) untrack(() => onclosed(due && { account: due, out }));
   });
   /** The id of a payment, "account" or "outside". */
   let choice = $state<number | "account" | "outside" | null>(null);
@@ -28,7 +31,9 @@
   let arrived = $state("");
 
   const target = $derived(others.find((a) => a.id === accountId));
-  const foreign = $derived(!!target && target.currency !== tx.currency);
+  // A deposit or investment gets no payment, so nothing is asked about what arrives.
+  const typedOnly = $derived(!!target && !hasPayments(target));
+  const foreign = $derived(!!target && !typedOnly && target.currency !== tx.currency);
   const amount = $derived(target ? parseAmount(arrived, target.currency) : null);
   const canSave = $derived(choice !== null && (choice !== "account" || (!!target && (!foreign || (amount ?? 0) > 0))));
 
@@ -44,13 +49,14 @@
       .slice(0, 5);
   });
 
-  function save() {
+  async function save() {
     const id = tx.id;
     const args =
       choice === "outside" ? { id, outside: true as const }
       : choice === "account" ? { id, accountId: accountId!, ...(foreign && { otherAmount: amount! }) }
       : { id, otherId: choice! };
-    return act("link_transfer", args, "Saved as a transfer. It counts neither as income nor as spending.");
+    const done = await act("link_transfer", args, "Saved as a transfer. It counts neither as income nor as spending.");
+    due = done.typeBalanceOf;
   }
   const row = "flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-checked:border-ring has-checked:bg-accent/50 has-focus-visible:ring-2 has-focus-visible:ring-ring";
 </script>
@@ -74,7 +80,7 @@
       {#if others.length}
         <label class={row}>
           <input type="radio" class="mt-1 accent-primary dark:scheme-dark" value="account" bind:group={choice} />
-          <span><span class="block">Another account of mine</span><span class="block text-xs text-muted-foreground">zanto adds the other side there</span></span>
+          <span><span class="block">Another account of mine</span><span class="block text-xs text-muted-foreground">{typedOnly || !others.some(hasPayments) ? "You type its balance yourself" : "zanto adds the other side there"}</span></span>
         </label>
         {#if choice === "account"}
           <div class="space-y-3 pl-8">

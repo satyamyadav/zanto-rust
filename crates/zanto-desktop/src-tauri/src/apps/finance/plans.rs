@@ -138,6 +138,7 @@ pub(super) fn save_budget(c: &Connection, ws: &str, args: &Value) -> Res<Value> 
 pub(super) fn goals(c: &Connection, ws: &str) -> Res<Value> {
     let now = today();
     let balances = balances(c, ws, &now)?;
+    let known = known_balances(c, ws, &now)?;
     let list: Vec<Value> = c
         .prepare_cached(
             "SELECT g.id, g.name, g.kind, g.account_id, a.name, COALESCE(a.currency, g.currency), g.target_minor, g.target_date,
@@ -154,21 +155,27 @@ pub(super) fn goals(c: &Connection, ws: &str) -> Res<Value> {
                 _ => None,
             };
             // Two goals can't use the same money: the second one has nothing.
-            let balance = account_id.filter(|_| problem.is_none()).map(|id| balances[&id]);
-            let (reached, rest) = match balance {
-                None => (0, target),
-                Some(b) if kind == "debt" => ((target - (-b).max(0)).max(0), (-b).max(0)),
-                Some(b) => (b.max(0), (target - b).max(0)),
+            let counted = account_id.filter(|_| problem.is_none());
+            // How far it is can't be said from a balance that nobody knows: no number at all.
+            let progress = match counted {
+                None => Some((0, target)),
+                Some(id) if !known.contains(&id) => None,
+                Some(id) if kind == "debt" => {
+                    let owed = (-balances[&id]).max(0);
+                    Some(((target - owed).max(0), owed))
+                }
+                Some(id) => Some((balances[&id].max(0), (target - balances[&id]).max(0))),
             };
             let monthly = date
                 .as_deref()
-                .filter(|d| balance.is_some() && rest > 0 && *d > now.as_str())
-                .map(|d| divide_up(rest, full_months(&now, d)));
+                .filter(|d| counted.is_some() && *d > now.as_str())
+                .zip(progress.map(|p| p.1).filter(|rest| *rest > 0))
+                .map(|(d, rest)| divide_up(rest, full_months(&now, d)));
             let dec = decimals(&currency);
             Ok(json!({
                 "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "kind": kind, "accountId": account_id,
                 "account": r.get::<_, Option<String>>(4)?, "currency": currency, "target": to_major(target, dec),
-                "reached": to_major(reached, dec), "rest": to_major(rest, dec), "targetDate": date,
+                "reached": progress.map(|p| to_major(p.0, dec)), "rest": progress.map(|p| to_major(p.1, dec)), "targetDate": date,
                 "monthly": monthly.map(|m| to_major(m, dec)), "problem": problem,
             }))
         })?

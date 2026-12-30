@@ -15,6 +15,7 @@
   import { AMOUNT_HINT, amountText, parseAmount } from "./money";
   import PaymentLine from "./PaymentLine.svelte";
   import Select from "./Select.svelte";
+  import { hasPayments } from "./words";
 
   /** Everything about one payment, or a new one. Mount it again for the next. */
   let { tx, accounts, categories, onother, ontransfer, onclosed }: {
@@ -29,7 +30,7 @@
 
   type Form = { direction: Direction; amount: string; name: string; date: string; accountId: number | null; category: string | null; note: string };
   // svelte-ignore state_referenced_locally
-  const isOpen = accounts.filter((a) => !a.closed);
+  const isOpen = accounts.filter((a) => !a.closed && hasPayments(a));
   const fields = (t?: Tx): Form =>
     t
       ? { direction: t.direction, amount: amountText(t.amount, t.currency), name: t.name, date: t.date, accountId: t.accountId, category: t.category, note: t.note }
@@ -55,7 +56,7 @@
   const account = $derived(accounts.find((a) => a.id === form.value.accountId));
   const currency = $derived(account?.currency ?? now?.currency ?? isOpen[0]?.currency ?? "USD");
   // Another currency would change what the amount means.
-  const choices = $derived(accounts.filter((a) => a.id === now?.accountId || (!a.closed && (!now || a.currency === now.currency))));
+  const choices = $derived(accounts.filter((a) => a.id === now?.accountId || (!a.closed && hasPayments(a) && (!now || a.currency === now.currency))));
   const amount = $derived(parseAmount(form.value.amount, currency));
   const linked = $derived(!!now?.transfer);
   const transfer = $derived(linked || now?.excluded === "transfer");
@@ -182,7 +183,7 @@
               <PaymentLine payment={side} code={side.currency !== now.currency} />
             </button>
           {:else if !linked}
-            <p>A transfer {now.direction === "out" ? "to" : "from"} a place that isn't in zanto. It counts neither as income nor as spending.</p>
+            <p>A transfer with no payment on the other side. It counts neither as income nor as spending.</p>
           {/if}
           {@render action("Not a transfer", () => tryAct("unlink_transfer", { id: now!.id }, "No longer a transfer. It counts again."))}
         </div>
