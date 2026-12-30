@@ -1,5 +1,6 @@
-import { day } from "$lib/format";
-import type { Account, AccountType, Budget, StatementInfo } from "$lib/ipc";
+import { amount, day } from "$lib/format";
+import type { Account, AccountType, Budget, FinanceAnswers, StatementInfo } from "$lib/ipc";
+import { today } from "./days";
 
 /** "1 payment", "1,204 payments". */
 export const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -32,7 +33,7 @@ export const ACCOUNT_TYPES: Record<AccountType, string> = {
   investment: "Deposit or investment",
 };
 
-/** A deposit or investment has no payments, only balances that the user types. */
+/** A deposit or investment takes no payments: it has typed balances and its side of transfers. */
 export const hasPayments = (a: { type: AccountType }) => a.type !== "investment";
 
 /** Next to a total: which balances in it nobody knows. "": all are known. */
@@ -46,8 +47,20 @@ export function notExact(accounts: Account[], currency?: string): string {
 export const oldBalances = (accounts: Account[], currency?: string) =>
   accounts
     .filter((a) => a.balanceOld && a.balanceDate && (!currency || a.currency === currency))
-    .map((a) => `Includes ${a.name} as of ${day(a.balanceDate!)}.`)
+    .map((a) => `Includes ${a.name}, last typed on ${day(a.balanceDate!)}.`)
     .join(" ");
+
+/** After a payment dated `date` was marked as a transfer, to or from a deposit or not. */
+export function transferSaved(deposit: FinanceAnswers["link_transfer"]["deposit"], date: string): string {
+  if (!deposit) return "Saved as a transfer. It counts neither as income nor as spending.";
+  const { name, balance, coveredBy, currency } = deposit;
+  if (balance === null) return `Saved as a transfer. Type the balance of ${name} once, and zanto counts from there.`;
+  const value = amount(balance, currency, { code: true });
+  if (coveredBy) return `Saved as a transfer. Your balance of ${day(coveredBy)} already has it, so ${name} stays ${value}. If not, change the balance.`;
+  if (date > today()) return `Saved as a transfer. It is dated ${day(date)}, so ${name} is still ${value}. zanto counts it from that day.`;
+  if (balance < 0) return `Saved as a transfer. ${name} is now ${value}. Type what is left in it, or close it.`;
+  return `Saved as a transfer. ${name} is now ${value}.`;
+}
 
 export const statementState = (s: Pick<StatementInfo, "status" | "checked" | "scan">) =>
   s.scan ? (s.status === "held" ? "From a scan, to check" : "From a scan")

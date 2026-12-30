@@ -42,7 +42,7 @@ fn months(env: &Env) -> Result<Vec<String>, ToolError> {
         Ok(Found::new(c, ws, &Filter::default())?.read(
             c,
             "DISTINCT substr(date, 1, 7)",
-            "ORDER BY 1 DESC",
+            &format!("{NOT_ON_DEPOSIT} ORDER BY 1 DESC"),
             |r| r.get(0),
         )?)
     })
@@ -52,6 +52,15 @@ fn period(months: &[String]) -> String {
     match (months.last(), months.first()) {
         (Some(from), Some(to)) => format!("Data from {from} to {to}."),
         _ => "There are no payments yet.".into(),
+    }
+}
+
+/// The balance of an account, as `accounts` has it. One that nobody knows (`known_balances`)
+/// is not said: its payments added up, or 0, would be false.
+pub(super) fn balance_text(a: &Value) -> String {
+    match a["balanceDate"].is_null() {
+        true => "unknown".into(),
+        false => money(&a["balance"], a["currency"].as_str().unwrap_or("")),
     }
 }
 
@@ -73,20 +82,28 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
         today()
     );
     for a in list(&accounts["accounts"]) {
-        let cur = text(&a["currency"]);
+        let deposit = a["type"] == BALANCE_ONLY;
         out += &format!(
-            "\n- {} (id {}, {}{}): balance {}, data until {}",
+            "\n- {} (id {}, {}{}): balance {}",
             text(&a["name"]),
             a["id"],
-            text(&a["type"]),
+            match deposit {
+                true => "deposit or investment".to_string(),
+                false => text(&a["type"]),
+            },
             if a["closed"] == json!(true) {
                 ", closed"
             } else {
                 ""
             },
-            money(&a["balance"], &cur),
-            a["asOf"].as_str().unwrap_or("nothing"),
+            balance_text(&a),
         );
+        out += &match (deposit, a["balanceDate"].as_str()) {
+            (true, Some(typed)) => format!(", last typed {typed}"),
+            // Said here, or a model answers "import a statement".
+            (true, None) => ", which the user types (no payments, no statement import)".into(),
+            (false, _) => format!(", data until {}", a["asOf"].as_str().unwrap_or("nothing")),
+        };
     }
     let names = list(&categories["categories"]);
     let of = |kind: &str| {
@@ -99,6 +116,18 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
             "\nAll accounts together, debts subtracted: {}",
             money(&total["amount"], &cur)
         );
+        let unknown: Vec<String> = list(&accounts["accounts"])
+            .iter()
+            .filter(|a| a["currency"] == total["currency"] && a["balanceDate"].is_null())
+            .map(|a| text(&a["name"]))
+            .collect();
+        if !unknown.is_empty() {
+            let of = match unknown.len() {
+                1 => "balance of",
+                _ => "balances of",
+            };
+            out += &format!(", not exact: unknown {of} {}", unknown.join(", "));
+        }
     }
     out += &format!("\nSpending categories: {}", of("expense"));
     out += &format!("\nIncome categories: {}", of("income"));
@@ -112,6 +141,12 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
         let cur = text(&g["currency"]);
         let name = text(&g["name"]);
         let target = money(&g["target"], &cur);
+        if g["problem"] == "not_counted" {
+            out += &format!(
+                "\n- {name}: target {target}, not counted, another goal uses this account"
+            );
+            continue;
+        }
         out += &match g["reached"].is_null() {
             true => format!(
                 "\n- {name}: target {target}. The balance of {} is unknown.",

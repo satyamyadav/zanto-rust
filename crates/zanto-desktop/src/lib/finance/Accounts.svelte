@@ -24,7 +24,7 @@
   import Rows from "./parts/Rows.svelte";
   import { parseNumber } from "./parts/money";
   import { steady } from "./parts/steady";
-  import { ACCOUNT_TYPES, hasPayments, notExact, oldBalances } from "./parts/words";
+  import { ACCOUNT_TYPES, hasPayments, notExact, oldBalances, some } from "./parts/words";
 
   const nav = usePlace();
   let { page }: { page: Extract<Page, { kind: "accounts" }> } = $props();
@@ -41,6 +41,9 @@
   /** The day its payments are shown from. Without one since then, all are shown. */
   const from = (a: Account) => (a.balanceDate && a.asOf && a.asOf >= a.balanceDate ? a.balanceDate : null);
   const rows = (a: Account) => nav.go({ kind: "transactions", filter: { accountIds: [a.id], ...(from(a) && { from: from(a)! }) } });
+
+  /** All transfers of a deposit or investment. */
+  const transfersOf = (a: Account) => nav.go({ kind: "transactions", filter: { accountIds: [a.id] } });
 
   /** The one the user came for is brought into view. */
   function show(el: HTMLElement, id: number) {
@@ -89,6 +92,7 @@
               ]
             : [
                 { label: "Change balance…", onselect: () => (sheet = { account: a, balance: true }) },
+                { label: "Show transfers", onselect: () => transfersOf(a) },
                 { label: "Change…", onselect: () => (sheet = { account: a }) },
               ]}
         />
@@ -96,12 +100,17 @@
     </div>
     {#if !hasPayments(a)}
       {#if a.balanceDate}
-        <button type="button" class="max-w-full rounded-md text-left font-display text-xl font-semibold wrap-anywhere tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title="Change the balance" aria-label="{a.name}: {money(a.balance, a.currency)} as of {day(a.balanceDate)}, change the balance" onclick={() => (sheet = { account: a, balance: true })}>
+        <button type="button" class="max-w-full rounded-md text-left font-display text-xl font-semibold wrap-anywhere tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title="Change the balance" aria-label="{a.name}: {money(a.balance, a.currency)} as of {day(a.asOf!)}, change the balance" onclick={() => (sheet = { account: a, balance: true })}>
           {money(a.balance, a.currency)}
         </button>
+        {#if a.transfers}
+          <button type="button" class="block rounded-md text-left text-xs text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" title="Show the transfers" onclick={() => transfersOf(a)}>
+            Your balance on {day(a.balanceDate)}, and {some(a.transfers, "transfer")} after it
+          </button>
+        {/if}
       {:else}
         <Line warn>
-          No balance yet.
+          No balance yet.{a.transfers ? ` It has ${some(a.transfers, "transfer")}.` : ""}
           {#snippet actions()}<Button variant="outline" size="sm" aria-label="Type the balance of {a.name}" onclick={() => (sheet = { account: a, balance: true })}>Type the balance</Button>{/snippet}
         </Line>
       {/if}

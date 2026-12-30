@@ -95,6 +95,14 @@
       open = false;
     }
   }
+  async function notATransfer() {
+    const t = now!;
+    const done = await tryAct("unlink_transfer", { id: t.id }, (a) =>
+      a.removedFrom ? `No longer a transfer. The line on ${a.removedFrom.name} is removed.` : "No longer a transfer. It counts again.",
+    );
+    // This was that line.
+    if (done?.removedFrom?.id === t.accountId) open = false;
+  }
   async function monthlyBill() {
     const done = await tryAct("dismiss", { kind: "bill", key: String(now!.id) }, `${now!.name} is now one of your subscriptions`);
     if (done && done.change === null) say("This is one of your subscriptions already.");
@@ -185,7 +193,13 @@
           {:else if !linked}
             <p>A transfer with no payment on the other side. It counts neither as income nor as spending.</p>
           {/if}
-          {@render action("Not a transfer", () => tryAct("unlink_transfer", { id: now!.id }, "No longer a transfer. It counts again."))}
+          <div class="flex flex-wrap gap-2">
+            <!-- Marked without another side: one can still be chosen. -->
+            {#if !linked && accounts.some((a) => a.id !== now!.accountId && !a.closed)}
+              {@render action("Choose the account…", () => { open = false; ontransfer(now!); })}
+            {/if}
+            {@render action("Not a transfer", notATransfer)}
+          </div>
         </div>
       {:else}
         <div class="space-y-2">

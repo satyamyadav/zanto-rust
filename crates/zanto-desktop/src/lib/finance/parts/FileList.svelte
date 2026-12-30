@@ -6,7 +6,7 @@
   import Upload from "@lucide/svelte/icons/upload";
   import AccountSheet from "./AccountSheet.svelte";
   import FileCard from "./FileCard.svelte";
-  import { files, needsAnswer } from "./files.svelte";
+  import { doesntAddUp, files, needsAnswer } from "./files.svelte";
   import { steady } from "./steady";
   import { some } from "./words";
 
@@ -24,9 +24,15 @@
 
   const target = $derived(accounts.find((a) => a.id === files.account));
   const ready = $derived(files.ready.length);
-  const reading = $derived(files.items.filter((i) => i.busy).length);
+  /** "ready" isn't the word for a file whose balance doesn't add up. */
+  const readyText = $derived.by(() => {
+    const wrong = files.ready.filter(doesntAddUp).length;
+    if (!wrong) return `${some(ready, "file")} ready`;
+    const which = wrong < ready ? `${wrong} ${wrong === 1 ? "doesn't" : "don't"} add up` : ready === 1 ? "its balance doesn't add up" : "their balances don't add up";
+    return `${some(ready, "file")} to import, ${which}`;
+  });
   const asked = $derived(files.items.filter(needsAnswer));
-  const over = $derived(!ready && !reading && !asked.length ? files.last : null);
+  const over = $derived(!ready && !files.reading && !asked.length ? files.last : null);
 
   let list = $state<HTMLElement>();
   let result = $state<HTMLElement>();
@@ -70,23 +76,23 @@
     <FileCard bind:item={() => item, () => {}} {accounts} statement={statements.find((s) => s.id === item.imported?.statementId)} onaccount={() => (forNew = { path: item.path })} />
   {/each}
 
-  {#if ready || reading || asked.length || (over && next) || other}
+  {#if ready || files.reading || asked.length || (over && next) || other}
     <PageBar>
       {@render other?.()}
       <p bind:this={result} tabindex="-1" class="flex min-w-40 flex-1 flex-wrap items-center gap-x-1.5 outline-none">
         {#if files.importing}
           Importing…
-        {:else if reading}
-          Reading {some(reading, "file")}…
+        {:else if files.reading}
+          Reading {some(files.reading, "file")}…
         {:else if over}
           {over.added ? `${some(over.added, "payment")} added.` : over.held ? "Nothing is counted yet." : "No new payments."}
         {:else}
-          {#if ready}<span>{some(ready, "file")} ready{asked.length ? "," : "."}</span>{/if}
+          {#if ready}<span>{readyText}{asked.length ? "," : "."}</span>{/if}
           {#if asked.length}<Button variant="link" class="h-auto px-0" onclick={answer}>{ready ? asked.length : some(asked.length, "file")} {asked.length === 1 ? "needs" : "need"} an answer</Button>{/if}
         {/if}
       </p>
       {#if ready || files.importing}
-        <Button size="lg" class="px-6" disabled={files.importing || reading > 0} onclick={run}>
+        <Button size="lg" class="px-6" disabled={files.importing || files.reading > 0} onclick={run}>
           {files.importing ? "Importing…" : ready === 1 ? "Import" : `Import ${some(ready, "file")}`}
         </Button>
       {:else if over && next}

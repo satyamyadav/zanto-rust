@@ -74,10 +74,14 @@ export type Account = {
   /** Below 0: owed, also on a card. */
   balance: number;
   /** The day the known balance belongs to. null: unknown, `balance` is only the sum of the rows,
-   * or 0 for a deposit or investment (there it is the day of the last typed balance). */
+   * or 0 for a deposit or investment. There it is the day of the last typed balance, and
+   * `balance` is that one plus the transfers after its day. */
   balanceDate: string | null;
-  /** The last day with data. */
+  /** The last day with data. Deposit or investment: the later of the typed day and the last
+   * transfer counted, null without a typed balance. */
   asOf: string | null;
+  /** Deposit or investment only: the transfers after the typed day, or all without one. */
+  transfers?: number;
   closed: boolean;
   /** Can't be deleted, only closed, and keeps its currency. */
   inUse: boolean;
@@ -162,8 +166,11 @@ export type Overview = AccountTotals & {
   net: number;
   /** null: another month or currency, where it has no meaning. */
   leftToSpend: LeftToSpend | null;
-  /** Six months up to `month`, oldest first. */
+  /** For the chart: six months, oldest first. The block `month` is in, the same for all six. See
+   * overview.rs. */
   byMonth: { month: string; income: number; spent: number }[];
+  /** The month before the open one. null: it is before the first payment. */
+  before: { month: string; income: number; spent: number } | null;
   /** The 5 largest. With `others` they add up to `spent`. */
   categories: { category: string | null; amount: number }[];
   others: { categories: (string | null)[]; amount: number } | null;
@@ -410,7 +417,8 @@ export type FinanceActions = {
   delete_transactions: Ids;
   set_category: Ids & { category: string | null };
   set_excluded: Ids & { value: Tx["excluded"] };
-  /** `id`: a payment, here and in `unlink_transfer`. `otherAmount`: only if the currencies differ. */
+  /** `id`: a payment, here and in `unlink_transfer`. `otherAmount`: only if the currencies differ.
+   * `accountId` also gives a payment marked earlier without another side one. */
   link_transfer: Id & ({ otherId: number } | { accountId: number; otherAmount?: number } | { outside: true });
   unlink_transfer: Id;
   /** `balance`: below 0 is owed, also on a card. The page turns the sign. */
@@ -461,9 +469,11 @@ export type FinanceAnswers = {
   update_transaction: { count: number };
   delete_transactions: { count: number };
   set_excluded: { count: number };
-  /** `typeBalanceOf`: that account only has a balance. No payment was made there; the user
-   * types its new balance. */
-  link_transfer: { typeBalanceOf?: { id: number; name: string } };
+  /** `deposit`: the other side was put on a deposit or investment. `balance` is today's, null
+   * while none is typed. `coveredBy`: the typed day that has the transfer already. */
+  link_transfer: { deposit?: { id: number; name: string; currency: string; balance: number | null; coveredBy: string | null } };
+  /** `removedFrom`: the side of this deposit or investment was removed with the transfer. */
+  unlink_transfer: { removedFrom?: { id: number; name: string } };
   /** `offer`: "Always for this shop? 23 more payments." */
   set_category: { count: number; offer: { shop: string; name: string; more: number } | null };
   save_account: { id: number };

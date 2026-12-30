@@ -1465,3 +1465,37 @@ fn what_was_not_read_keeps_a_corrected_statement_from_being_checked() {
     let done = act(&f, "finish_statement", json!({ "id": id }));
     assert_eq!(done["status"], "unverified");
 }
+
+/// What the card of a file says and what "Correct it" leads to. The window's mock holds the
+/// same four payments.
+#[test]
+fn the_payment_where_a_balance_stops_adding_up_is_named_and_can_be_corrected() {
+    let (app, ds, _dir) = app_and_store();
+    let bank = save_account(&app, &ds, json!({ "name": "Bank" }));
+    let csv = include_str!("../../../../../../../testdata/edge/balance-does-not-add-up.csv");
+    let r = import(&ds, bank, csv, json!({}));
+    let row = r["break"]["row"].as_u64().unwrap() as usize;
+    assert_eq!(
+        (
+            &r["status"],
+            &r["rows"][row]["description"],
+            &r["rows"][row]["date"]
+        ),
+        (
+            &json!("held"),
+            &json!("FIZZWOCK CAFE"),
+            &json!("2026-11-17")
+        )
+    );
+    let id = r["statementId"].as_i64().unwrap();
+    let held = app.query(&ds, "statement", json!({ "id": id })).unwrap();
+    let marked = &held["break"]["rowId"];
+    app.action(
+        &ds,
+        "fix_statement_row",
+        json!({ "id": marked, "amount": 8.75 }),
+    )
+    .unwrap();
+    let fixed = app.query(&ds, "statement", json!({ "id": id })).unwrap();
+    assert_eq!(fixed["check"], "verified");
+}

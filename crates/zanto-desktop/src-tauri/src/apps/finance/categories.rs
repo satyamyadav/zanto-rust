@@ -191,10 +191,12 @@ pub(super) fn categories(c: &Connection, ws: &str) -> Res<Value> {
 
 /// The rules, and the shops that have payments without a category.
 pub(super) fn rules(c: &Connection, ws: &str) -> Res<Value> {
-    let names: Vec<(String, i64)> =
-        Found::new(c, ws, &Filter::default())?.read(c, "name, COUNT(*)", "GROUP BY name", |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+    let names: Vec<(String, i64)> = Found::new(c, ws, &Filter::default())?.read(
+        c,
+        "name, COUNT(*)",
+        &format!("{NOT_ON_DEPOSIT} GROUP BY name"),
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let names: Vec<(String, String, i64)> = names
         .into_iter()
         .map(|(name, count)| (name.to_lowercase(), shop(&name), count))

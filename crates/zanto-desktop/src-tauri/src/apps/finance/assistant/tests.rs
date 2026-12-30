@@ -2700,13 +2700,15 @@ async fn a_payment_for_an_account_with_only_a_balance_is_a_clear_error() {
     let text = "Pune deposit only has a balance. Type a new one instead.";
     let add =
         json!({ "name": "Fee", "amount": 500, "direction": "out", "account": "Pune deposit" });
-    assert!(t.err("add_transaction", add).await.contains(text));
-    let from = json!({ "from_account": "Pune deposit", "to_account": "Everyday", "amount": 40, "date": "2026-10-26" });
-    assert!(t.err("add_transfer", from).await.contains(text));
+    let words = "add a 500 Fee to Pune deposit";
+    let (out, _) = t.told(words, "add_transaction", add, vec![]).await;
+    assert!(out.unwrap_err().text.contains(text));
     let ids = [t.id("Corner Bakery"), t.id("Metro Card")];
     for ids in [&ids[..1], &ids[..]] {
         let args = json!({ "ids": ids, "set": { "account": "Pune deposit" } });
-        assert!(t.err("change_transactions", args).await.contains(text));
+        let words = "move it to Pune deposit";
+        let (out, _) = t.told(words, "change_transactions", args, vec![]).await;
+        assert!(out.unwrap_err().text.contains(text));
     }
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("mine.csv");
@@ -2715,7 +2717,9 @@ async fn a_payment_for_an_account_with_only_a_balance_is_a_clear_error() {
         .add(vec![file.clone()], crate::ipc::files::Purpose::Attach)
         .unwrap();
     let args = json!({ "path": file, "account": "Pune deposit" });
-    assert!(t.err("import_statement", args).await.contains(text));
+    let words = "import this into Pune deposit";
+    let (out, _) = t.told(words, "import_statement", args, vec![]).await;
+    assert!(out.unwrap_err().text.contains(text));
     assert_eq!(t.count(), 3);
     let all = t.f.0.query(&t.f.1, "accounts", json!({})).unwrap();
     let everyday = crate::apps::finance::tests::find(&all["accounts"], "id", t.account);
@@ -2730,7 +2734,8 @@ async fn a_transfer_typed_in_chat_and_then_imported_is_one_payment() {
     let (t, _) = setup_with_deposit();
     let args = json!({ "from_account": "Everyday", "to_account": "Pune deposit", "amount": 40, "date": "2026-10-26" });
     t.ok("add_transfer", args).await;
-    assert_eq!(t.count(), 4);
+    // Both sides.
+    assert_eq!(t.count(), 5);
     let statement = "Date,Description,Amount\n2026-10-27,NEFT TD 4471,-40.00\n";
     crate::apps::finance::tests::import(&t.f.1, t.account, statement, json!({}));
     let reviews = t.f.0.query(&t.f.1, "reviews", json!({})).unwrap();
@@ -2740,8 +2745,33 @@ async fn a_transfer_typed_in_chat_and_then_imported_is_one_payment() {
     }
     let q = json!({ "filter": { "min": 40, "max": 40 }, "offset": 0, "limit": 10 });
     let found = t.f.0.query(&t.f.1, "transactions", q).unwrap();
-    assert_eq!(found["total"], 1, "{found}");
-    assert_eq!(found["rows"][0]["excluded"], "transfer");
+    // One payment, and the deposit's side of it.
+    assert_eq!(found["total"], 2, "{found}");
+    assert_eq!(t.count(), 5);
+    assert!(
+        found["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["kind"] == "transfer"),
+        "{found}"
+    );
+}
+
+#[tokio::test]
+async fn facts_call_an_untyped_deposit_balance_unknown() {
+    let (t, pune) = setup_with_deposit();
+    let args = json!({ "from_account": "Everyday", "to_account": "Pune deposit", "amount": 40, "date": "2026-10-26" });
+    t.ok("add_transfer", args).await;
+    let facts = t.ok("finance_facts", json!({})).await;
+    let line = format!("Pune deposit (id {pune}, deposit or investment): balance unknown");
+    assert!(facts.contains(&line), "{facts}");
+    let typed = json!({ "id": pune, "name": "Pune deposit", "type": "investment", "currency": "USD",
+        "balance": { "amount": 500, "date": "2026-10-01" } });
+    t.f.0.action(&t.f.1, "save_account", typed).unwrap();
+    let facts = t.ok("finance_facts", json!({})).await;
+    let line = format!("Pune deposit (id {pune}, deposit or investment): balance 540.00 USD, last typed 2026-10-01");
+    assert!(facts.contains(&line), "{facts}");
 }
 
 #[tokio::test]
@@ -2756,4 +2786,384 @@ async fn facts_give_no_progress_for_a_goal_on_an_unknown_balance() {
         "{facts}"
     );
     assert!(!facts.contains("Jar: reached"), "{facts}");
+}
+
+#[tokio::test]
+async fn money_back_typed_in_chat_and_then_imported_is_one_payment() {
+    let (t, _) = setup_with_deposit();
+    let args = json!({ "from_account": "Pune deposit", "to_account": "Everyday", "amount": 40, "date": "2026-10-26" });
+    t.ok("add_transfer", args).await;
+    assert_eq!(t.count(), 5);
+    let statement = "Date,Description,Amount\n2026-10-27,NEFT TD 4471,40.00\n";
+    crate::apps::finance::tests::import(&t.f.1, t.account, statement, json!({}));
+    let reviews = t.f.0.query(&t.f.1, "reviews", json!({})).unwrap();
+    for m in reviews["matches"].as_array().unwrap() {
+        let args = json!({ "matchId": m["id"], "same": true });
+        t.f.0.action(&t.f.1, "answer_match", args).unwrap();
+    }
+    assert_eq!(t.count(), 5);
+}
+
+/// A deposit's name, or the words for one: the form, never a refusal or a save alone.
+const MAYBE: &[&str] = &[
+    "I paid 500 to the deposit protection scheme",
+    "I got 500 back from the deposit on the bottles",
+    "I paid 500 for tea and moved 100 to the deposit",
+    "received 500 from a deposit",
+    "I got 100 back from the deposit",
+    "put 500 into my deposit",
+    "I spent 60 on the deposit for the hall",
+    "I spent 500 on investment advice",
+    "{name} paid me back 500",
+    "{name} gave me 500",
+    "I cashed {name}, 500",
+    "{name} 500",
+    "I put 500 in {name}",
+    "I spent 500 on the {name}",
+    "I got 500 back from my fixed deposit",
+];
+
+/// Ordinary payments: as without a deposit. But "car" is the name of one of the deposits.
+const PLAIN: &[&str] = &[
+    "I spent 500 on the car",
+    "I paid 500 from Deposit box",
+    "I spent 4 on tea",
+];
+
+const NAMES: [&str; 6] = ["Pot", "Car", "Gold", "House", "Holiday", "HDFC"];
+
+/// The amount of a sentence, and whether it is money in.
+fn meant(words: &str) -> (i64, bool) {
+    let amount = [("tea and", 500), ("100 back", 100), ("60 ", 60), (" 4 ", 4)];
+    let amount = amount.iter().find(|a| words.contains(a.0));
+    let incoming = ["got ", "received", "paid me", "gave me", "cashed"];
+    (
+        amount.map_or(500, |a| a.1),
+        incoming.iter().any(|w| words.contains(w)),
+    )
+}
+
+/// One ordinary account or two, a deposit of each name, open or closed, and every account that
+/// the model can give. Then what each sentence does.
+#[tokio::test]
+async fn words_about_a_deposit_never_refuse_and_never_save_alone() {
+    for (name, closed, two) in NAMES.iter().flat_map(|n| {
+        [(false, false), (false, true), (true, false), (true, true)].map(|(c, t)| (*n, c, t))
+    }) {
+        let t = setup();
+        if two {
+            save_account(
+                &t.f.0,
+                &t.f.1,
+                json!({ "name": "Deposit box", "type": "cash" }),
+            );
+        }
+        let args = json!({ "name": name, "type": "investment" });
+        let deposit = save_account(&t.f.0, &t.f.1, args);
+        if closed {
+            let args = json!({ "id": deposit });
+            t.f.0.action(&t.f.1, "close_account", args).unwrap();
+        }
+        let line = |of: &str| {
+            format!("If this money moved to or from {of}, skip this and say it is a transfer.")
+        };
+        for (sentence, maybe) in MAYBE
+            .iter()
+            .map(|s| (s, true))
+            .chain(PLAIN.iter().map(|s| (s, false)))
+        {
+            let words = sentence.replace("{name}", name);
+            let (amount, incoming) = meant(&words);
+            let lower = words.to_lowercase();
+            let named = lower
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w == name.to_lowercase());
+            for model in [None, Some("Nowhere Bank"), Some(name)] {
+                // With two accounts a name that fits none is asked for, as before.
+                if !two && words.contains("Deposit box") {
+                    continue;
+                }
+                let why = format!("{words}: {name}, closed {closed}, two {two}, {model:?}");
+                let direction = if incoming { "in" } else { "out" };
+                let mut args = json!({ "name": "it", "amount": amount, "direction": direction });
+                if let Some(model) = model {
+                    args["account"] = json!(model);
+                }
+                // The deposit given for a payment is never saved by itself either.
+                let hinted = maybe || named || model == Some(name);
+                let asks = hinted || two;
+                let before = t.count();
+                let words_said = format!("{words} (it)");
+                let answers = if asks { vec![Answer::No] } else { vec![] };
+                let (out, asked) = t
+                    .told(&words_said, "add_transaction", args.clone(), answers)
+                    .await;
+                assert_eq!(asked.count(), usize::from(asks), "{why}: {out:?}");
+                if !asks {
+                    out.unwrap_or_else(|e| panic!("{why}: {}", e.text));
+                    assert_eq!(t.count(), before + 1, "{why}");
+                    continue;
+                }
+                assert!(out.unwrap_err().text.contains("skipped"), "{why}");
+                assert_eq!(t.count(), before, "{why}");
+                assert_eq!(heading(&asked, 0).contains("skip this"), hinted, "{why}");
+                if hinted {
+                    let unnamed = model != Some(name) && !named;
+                    let of = if unnamed { "a deposit" } else { name };
+                    let title = heading(&asked, 0);
+                    assert!(title.contains(&line(of)), "{why}: {title}");
+                }
+                if let Some(Ask::Form { fields, .. }) = asked.asked.lock().unwrap().first() {
+                    let account = fields.iter().find(|f| f.name == "account");
+                    assert_eq!(account.is_some(), two, "{why}");
+                    assert!(
+                        account.is_none_or(|f| f.options == ["Everyday", "Deposit box"]),
+                        "{why}"
+                    );
+                }
+                let mut sent = json!({ "name": "it", "amount": amount.to_string(),
+                    "direction": if incoming { "Income" } else { "Expense" }, "date": today() });
+                if two {
+                    sent["account"] = json!("Everyday");
+                }
+                let (out, _) = t
+                    .told(
+                        &words_said,
+                        "add_transaction",
+                        args,
+                        vec![Answer::Form(sent)],
+                    )
+                    .await;
+                let text = out.unwrap_or_else(|e| panic!("{why}: {}", e.text));
+                assert!(text.contains("Added: it"), "{why}: {text}");
+                assert_eq!(t.count(), before + 1, "{why}");
+                // On the ordinary account, not beside it.
+                let q = json!({ "filter": { "accountIds": [t.account] }, "offset": 0, "limit": 1 });
+                let own = t.f.0.query(&t.f.1, "transactions", q).unwrap();
+                assert_eq!(own["total"].as_i64(), Some(t.count()), "{why}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn without_a_deposit_its_words_change_nothing() {
+    for name in NAMES {
+        let t = setup();
+        for sentence in MAYBE.iter().chain(PLAIN) {
+            let words = sentence.replace("{name}", name);
+            let (amount, _) = meant(&words);
+            let args = json!({ "name": "it", "amount": amount, "direction": "out" });
+            let before = t.count();
+            // Both directions are said, so none is asked for.
+            let words = format!("{words} (it, spent, received)");
+            let (out, asked) = t.told(&words, "add_transaction", args, vec![]).await;
+            out.unwrap_or_else(|e| panic!("{words}: {}", e.text));
+            assert_eq!(asked.count(), 0, "{words}");
+            assert_eq!(t.count(), before + 1, "{words}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_account_named_after_a_deposit_is_not_the_deposit() {
+    let t = setup();
+    for (name, kind) in [("Pot savings card", "credit"), ("Pot", "investment")] {
+        save_account(&t.f.0, &t.f.1, json!({ "name": name, "type": kind }));
+    }
+    let args = json!({ "name": "tea", "amount": 40, "direction": "out",
+        "account": "Pot savings card" });
+    let words = "I spent 40 on tea from Pot savings card";
+    let (out, asked) = t.told(words, "add_transaction", args.clone(), vec![]).await;
+    assert!(out.unwrap().contains("Added: tea"));
+    assert_eq!(asked.count(), 0);
+    let words = "I spent 40 on tea, Pot savings card to Pot";
+    let (out, asked) = t
+        .told(words, "add_transaction", args, vec![Answer::No])
+        .await;
+    assert!(out.unwrap_err().text.contains("skipped"));
+    assert!(heading(&asked, 0).contains("from Pot, skip"));
+}
+
+/// A deposit of an earlier message, a second thing in the message, and a moved payment.
+#[tokio::test]
+async fn a_deposit_that_is_not_the_only_thing_meant_gets_a_form() {
+    let (t, _) = setup_with_deposit();
+    let pot = json!({ "name": "Pot", "type": "investment" });
+    save_account(&t.f.0, &t.f.1, pot);
+    let fee = json!({ "name": "tea", "amount": 40, "direction": "out", "account": "Pot" });
+    for (earlier, words) in [
+        (vec![], "I spent 40 on tea and moved 100 to Pot"),
+        (vec![], "move 40 from Everyday to Pot, tea"),
+        (vec!["what is in Pot"], "I spent 40 on tea"),
+    ] {
+        let (out, asked) = t
+            .told_after(
+                &earlier,
+                words,
+                "add_transaction",
+                fee.clone(),
+                vec![Answer::No],
+            )
+            .await;
+        assert!(out.unwrap_err().text.contains("skipped"), "{words}");
+        assert!(heading(&asked, 0).contains("from Pot, skip"), "{words}");
+    }
+    assert_eq!(t.count(), 3);
+    // Moving a payment: the model gives another account than the deposit that is meant.
+    let args = json!({ "ids": [t.id("Metro Card")], "set": { "account": "Everyday" } });
+    let words = "move the Everyday one into my deposit";
+    let (_, asked) = t
+        .told(words, "change_transactions", args, vec![Answer::No])
+        .await;
+    assert!(heading(&asked, 0).contains("a deposit, skip this"));
+}
+
+/// The line of a payment form names the deposit that is meant, not the first of the accounts.
+#[tokio::test]
+async fn the_line_of_a_form_names_the_deposit_that_is_meant() {
+    let t = setup();
+    for name in ["Car", "Gold", "Gold bond", "Pot", "House"] {
+        let args = json!({ "name": name, "type": "investment" });
+        save_account(&t.f.0, &t.f.1, args);
+    }
+    let two = "I spent 20 on car wash and put 100 into Gold";
+    for (words, model, of) in [
+        (two, Some("Gold"), "Gold"),
+        (two, Some("car"), "Car"),
+        (two, None, "Car or Gold"),
+        (two, Some("Everyday"), "Car or Gold"),
+        (two, Some("Pot"), "Car or Gold"),
+        ("I spent 100 on car wash", Some("Gold"), "Car"),
+        ("I spent 100 on tea", Some("Gold"), "Gold"),
+        ("put 100 into Gold bond", None, "Gold bond"),
+        ("100 for Gold and Gold bond", None, "Gold or Gold bond"),
+        ("100 for car, Gold, Pot", None, "Car, Gold or Pot"),
+        ("100 for car, Gold, Pot, House", None, "a deposit"),
+        ("100 for car, Gold, Pot, House", Some("Pot"), "Pot"),
+    ] {
+        let mut args = json!({ "name": "it", "amount": 100, "direction": "out" });
+        if let Some(model) = model {
+            args["account"] = json!(model);
+        }
+        let (_, asked) = t
+            .told(words, "add_transaction", args, vec![Answer::No])
+            .await;
+        let title = heading(&asked, 0);
+        let line =
+            format!("If this money moved to or from {of}, skip this and say it is a transfer.");
+        assert!(title.ends_with(&line), "{words}, {model:?}: {title}");
+    }
+}
+
+/// A form that comes back says what is wrong, and still has the deposit hint.
+#[tokio::test]
+async fn a_form_shown_again_keeps_the_deposit_hint() {
+    let (t, _) = setup_with_deposit();
+    let args = json!({ "name": "tea", "amount": 40, "direction": "out" });
+    let sent = json!({ "name": "tea", "amount": "abc", "direction": "Expense", "date": today() });
+    let (_, asked) = t
+        .told(
+            "I spent 40 on tea and put 100 into Pune deposit",
+            "add_transaction",
+            args,
+            vec![Answer::Form(sent), Answer::No],
+        )
+        .await;
+    let hint = "If this money moved to or from Pune deposit, skip this and say it is a transfer.";
+    let first = heading(&asked, 0);
+    assert!(first.ends_with(hint), "{first}");
+    let again = heading(&asked, 1);
+    assert!(
+        again.starts_with(&format!("{first} ")) && again.len() > first.len() + 1,
+        "{again}"
+    );
+}
+
+/// The reason about a currency is for the first form: the currency can be another one by then.
+#[tokio::test]
+async fn a_form_shown_again_drops_the_reason_about_the_currency() {
+    let budget = json!({ "category": "Groceries", "limit": "abc", "currency": "EUR" });
+    let jar = json!({ "name": "Jar", "type": "Cash", "currency": "EUR", "balance": "abc",
+        "balance_date": today() });
+    let everyday = json!({ "currency": "EUR", "balance": "abc", "balance_date": today() });
+    for (words, tool, args, sent) in [
+        (
+            "budget of 300 euros for Groceries",
+            "set_budget",
+            json!({ "category": "Groceries", "limit": 300 }),
+            budget,
+        ),
+        (
+            "open a cash account Jar with 100 euros",
+            "save_account",
+            json!({ "name": "Jar", "type": "cash", "balance": 100 }),
+            jar,
+        ),
+        (
+            "Everyday has 100 euros",
+            "save_account",
+            json!({ "id": 0, "balance": 100 }),
+            everyday,
+        ),
+    ] {
+        let t = setup();
+        let mut args = args;
+        if args.get("id").is_some() {
+            args["id"] = json!(t.account);
+        }
+        let answers = vec![Answer::Form(sent), Answer::No];
+        let (_, asked) = t.told(words, tool, args, answers).await;
+        let first = heading(&asked, 0);
+        assert!(first.contains("but you wrote euros."), "{words}: {first}");
+        let again = heading(&asked, 1);
+        assert!(!again.contains("but you wrote"), "{words}: {again}");
+        assert!(again.contains("abc"), "{words}: {again}");
+    }
+}
+
+/// A payment form with both: the hint stays, the reason about the currency goes.
+#[tokio::test]
+async fn a_form_shown_again_keeps_the_hint_without_the_currency_reason() {
+    let (t, _) = setup_with_deposit();
+    let args = json!({ "name": "tea", "amount": 40, "direction": "out", "account": "Everyday" });
+    let sent = json!({ "name": "tea", "amount": "abc", "direction": "Expense", "date": today() });
+    let (_, asked) = t
+        .told(
+            "I spent 40 euros on tea and put 100 into Pune deposit",
+            "add_transaction",
+            args,
+            vec![Answer::Form(sent), Answer::No],
+        )
+        .await;
+    let hint = "If this money moved to or from Pune deposit, skip this and say it is a transfer.";
+    let first = heading(&asked, 0);
+    assert!(first.contains(hint), "{first}");
+    assert!(first.contains("but you wrote euros."), "{first}");
+    let again = heading(&asked, 1);
+    assert!(again.contains(hint), "{again}");
+    assert!(!again.contains("but you wrote"), "{again}");
+    assert!(again.contains("abc"), "{again}");
+}
+
+/// "into Gold bond" is not "into Gold": that one isn't refused by name.
+#[tokio::test]
+async fn a_longer_deposit_name_is_not_the_shorter_deposit() {
+    let t = setup();
+    for name in ["Gold", "Gold bond"] {
+        let args = json!({ "name": name, "type": "investment" });
+        save_account(&t.f.0, &t.f.1, args);
+    }
+    let args = json!({ "name": "it", "amount": 100, "direction": "out", "account": "Gold" });
+    let (out, asked) = t
+        .told(
+            "put 100 into Gold bond",
+            "add_transaction",
+            args,
+            vec![Answer::No],
+        )
+        .await;
+    assert!(out.unwrap_err().text.contains("skipped"));
+    let title = heading(&asked, 0);
+    assert!(title.contains("from Gold bond, skip"), "{title}");
 }

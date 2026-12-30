@@ -183,14 +183,15 @@ describe("asking for values, from the window to the database", () => {
     await choose(field(sheet(), "Kind"), "Deposit or investment");
     await choose(field(sheet(), "Currency"), "INR");
     await field(sheet(), "What it is worth").setValue("200000");
+    // Yesterday, so that every payment of today comes after the typed balances.
+    const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+    await put(field(sheet(), "On"), yesterday);
     await shot("deposit-add");
     await button("Add", sheet()).click();
     await gone();
 
-    // Yesterday, so that every payment of today comes after it.
     await $('button[aria-label="Type the balance of Everyday"]').click();
     await field(sheet(), "Balance").setValue("5000");
-    const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
     await put(field(sheet(), "On"), yesterday);
     await button("Save", sheet()).click();
     await gone();
@@ -211,7 +212,7 @@ describe("asking for values, from the window to the database", () => {
       const signed = (p) => (p.direction === "in" ? p.minor : -p.minor);
       const of = (account) => payments().filter((p) => p.account === account).reduce((n, p) => n + signed(p), 0);
       const [typed] = query("SELECT amount_minor AS minor FROM fin_balances ORDER BY balance_date DESC LIMIT 1");
-      const all = { Everyday: 500_000 + of("Everyday"), Travel: of("Travel"), "Pune deposit": typed.minor };
+      const all = { Everyday: 500_000 + of("Everyday"), Travel: of("Travel"), "Pune deposit": typed.minor + of("Pune deposit") };
       const everything = all.Everyday + Math.round(all.Travel * 1.1) + Math.round(all["Pune deposit"] * 0.012);
       // Spent: dollars out that no transfer took.
       const spent = query(`SELECT COALESCE(SUM(t.amount_minor), 0) AS minor FROM fin_ledger t JOIN fin_accounts a ON a.id = t.account_id
@@ -268,27 +269,79 @@ describe("asking for values, from the window to the database", () => {
     await button("This is a transfer…", sheet()).click();
     await $('input[value="account"]').click();
     await choose(field(sheet(), "Which account?"), "Pune deposit (INR)");
+    await field(sheet(), "How much arrived (INR)?").setValue("83000");
     await shot("deposit-where-did-it-go");
     await button("Save as transfer", sheet()).click();
-    await $("p=Now type the new balance of Pune deposit.").waitForDisplayed();
-    await shot("deposit-now-type");
-    assert.equal(payments().length, rows);
-    assert.deepEqual(query("SELECT excluded, transfer_id FROM fin_transactions WHERE merchant = 'NEFT TD 4471'"), [{ excluded: "transfer", transfer_id: null }]);
-    const marked = expected();
-    assert.equal(marked.spent, before.spent - 100_000);
-    assert.equal(marked.everything, before.everything);
-
-    await button("Type the balance", sheet()).click();
-    const worth = field(sheet(), "What it is worth (INR)");
-    await worth.waitForDisplayed();
-    await worth.setValue("283000");
-    await shot("deposit-type-balance");
-    await button("Save", sheet()).click();
     await gone();
+    await $("span*=Saved as a transfer. Pune deposit is now").waitForDisplayed();
+    await shot("deposit-is-now");
+    assert.equal(payments().length, rows + 1);
+    assert.deepEqual(query("SELECT COUNT(*) AS n, COUNT(DISTINCT transfer_id) AS t FROM fin_transactions WHERE merchant = 'NEFT TD 4471' AND excluded IS NULL"), [{ n: 2, t: 1 }]);
 
+    // Nothing is typed again: the balance of yesterday stays, and the transfer counts on top.
     const after = await compare("after");
     assert.equal(after.spent, before.spent - 100_000);
     assert.equal(after.everything, before.everything + 99_600);
-    assert.deepEqual(query("SELECT amount_minor AS minor, balance_date AS date FROM fin_balances"), [{ minor: 28_300_000, date: today }]);
+    assert.deepEqual(query("SELECT amount_minor AS minor, balance_date AS date FROM fin_balances b JOIN fin_accounts a ON a.id = b.account_id WHERE a.name = 'Pune deposit'"), [
+      { minor: 20_000_000, date: new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10) },
+    ]);
+  });
+
+  // 5,000 typed on a deposit, 400 paid into it later: 5,400, and 14,517.09 with the bank.
+  it("7. moves a deposit's balance when a payment is marked as moved there", async () => {
+    const sheet = () => $('[role="dialog"]');
+    const gone = () => sheet().waitForExist({ reverse: true });
+    const daysAgo = (n) => new Date(Date.parse(today) - n * 86_400_000).toISOString().slice(0, 10);
+    async function add(name, kind, balanceLabel, balance, on) {
+      await button("Add an account").click();
+      await field(sheet(), "Name").setValue(name);
+      await choose(field(sheet(), "Kind"), kind);
+      await choose(field(sheet(), "Currency"), "GBP");
+      await field(sheet(), balanceLabel).setValue(balance);
+      await put(field(sheet(), "On"), on);
+      await button("Add", sheet()).click();
+      await gone();
+    }
+    await menu("Accounts").click();
+    await add("Salary bank", "Bank account", "Balance", "9117.09", today);
+    await add("Fixed deposit", "Deposit or investment", "What it is worth", "5000", daysAgo(56));
+
+    await menu("Transactions").click();
+    await button("Add a payment").click();
+    await choose(field(sheet(), "Account"), "Salary bank");
+    await field(sheet(), "Amount (GBP)").setValue("400");
+    await field(sheet(), "Name").setValue("FD INSTALMENT");
+    await put(field(sheet(), "Date"), daysAgo(31));
+    await button("Add", sheet()).click();
+    await gone();
+
+    await $('table[aria-label="Payments"]').$("button=FD INSTALMENT").click();
+    await button("This is a transfer…", sheet()).click();
+    await $('input[value="account"]').click();
+    await choose(field(sheet(), "Which account?"), "Fixed deposit");
+    await button("Save as transfer", sheet()).click();
+    await gone();
+    await $("span*=Saved as a transfer. Fixed deposit is now").waitForDisplayed();
+
+    await menu("Accounts").click();
+    const card = () =>
+      browser.execute(() => {
+        const li = [...document.querySelectorAll("main li")].find((li) => li.querySelector("h3")?.textContent === "Fixed deposit");
+        const bank = [...document.querySelectorAll("main li")].find((li) => li.querySelector("h3")?.textContent === "Salary bank");
+        const sum = [...document.querySelectorAll('section[aria-label="All accounts together"] > div')].find((d) => d.children[0].textContent === "Together in GBP");
+        return {
+          deposit: li?.querySelector("button.font-display").textContent,
+          bank: bank?.querySelector("button.font-display").textContent,
+          together: sum?.children[1].textContent,
+          line: li?.textContent.includes("and 1 transfer after it"),
+        };
+      });
+    const cents = (text) => Number((text ?? "").replace(/\D/g, ""));
+    await browser.waitUntil(async () => cents((await card()).deposit) === 540_000);
+    const shown = await card();
+    assert.equal(cents(shown.bank), 911_709);
+    assert.equal(cents(shown.together), 1_451_709);
+    assert.equal(shown.line, true);
+    await shot("deposit-by-itself");
   });
 });

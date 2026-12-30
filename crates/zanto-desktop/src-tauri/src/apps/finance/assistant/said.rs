@@ -139,6 +139,29 @@ impl Said {
         self.texts().any(|t| words.iter().any(|w| has_words(t, w)))
     }
 
+    /// The current question has `term`, a deposit's name or kind, and not only inside the name
+    /// of one of `others`, the accounts for payments: "Deposit box".
+    pub(crate) fn mentions_now(&self, term: &str, others: &[String]) -> bool {
+        let term = plain(term);
+        let longer = others.iter().map(|o| plain(o));
+        let longer = longer.filter(|o| has_words(o, &term));
+        let now = longer.fold(self.now.0.clone(), |now, o| now.replace(&o, ","));
+        has_words(&now, &term)
+    }
+
+    /// The current question has `account` as where money goes or comes from, and nothing else
+    /// is meant beside it: none of `others`, no second amount.
+    pub(crate) fn only_side_now(&self, account: &str, others: &[String]) -> bool {
+        let (now, account) = (&self.now.0, plain(account));
+        let side = ["to", "into", "from"].iter().any(|w| {
+            let the = ["", "my ", "the "];
+            the.iter()
+                .any(|the| has_words(now, &format!("{w} {the}{account}")))
+        });
+        let other = others.iter().any(|o| has_words(now, &plain(o)));
+        side && !other && numbers(now).len() <= 1
+    }
+
     /// The user used a word for money in (`true`) or out. If the current question has one,
     /// the earlier ones don't count.
     pub(crate) fn direction(&self, incoming: bool) -> bool {

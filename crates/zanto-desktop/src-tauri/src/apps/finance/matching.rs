@@ -614,13 +614,9 @@ fn merge(c: &Connection, keep: i64, extra: i64) -> rusqlite::Result<()> {
             c.prepare_cached("UPDATE fin_transactions SET transfer_id = ?2 WHERE id = ?1")?
                 .execute([keep, transfer])?;
         } else {
-            // Both were transfers: the other end is a duplicate too, and is asked about on its own.
-            c.prepare_cached(
-                "UPDATE fin_transactions SET transfer_id = NULL WHERE transfer_id = ?1",
-            )?
-            .execute([transfer])?;
-            c.prepare_cached("DELETE FROM fin_transfers WHERE id = ?1")?
-                .execute([transfer])?;
+            // Both were transfers: the other end is a duplicate too, and is asked about on its
+            // own. A deposit's row just goes.
+            unlink(c, transfer)?;
         }
     }
 

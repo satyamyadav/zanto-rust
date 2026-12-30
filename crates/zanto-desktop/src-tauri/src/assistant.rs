@@ -32,7 +32,9 @@ the tool shows a form with their accounts and categories, so never ask for them.
 add_transaction with amount and name. \"move 20 between my accounts\" is add_transfer with amount only. \
 \"I paid the bill\" is add_transaction with name, without looking anything up. Never invent a value. \
 Give dates in the user's words, such as \"yesterday\". For other questions, call ask. \
-No investment or tax advice. A bank statement goes to import_statement.";
+No investment or tax advice. A bank statement goes to import_statement. A deposit or investment takes \
+no payments or statements: money into or out of one is add_transfer. About its interest, returns or \
+prices say: zanto only keeps the balance you type, and your transfers.";
 
 /// The running app, for its data. `lib.rs` sets it at the start.
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -455,6 +457,7 @@ pub enum AccountType {
     Savings,
     Credit,
     Cash,
+    Investment,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

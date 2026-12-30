@@ -4,10 +4,11 @@
 use super::{ask, call, AppTools};
 use crate::apps::finance::assistant::{written, Env};
 use crate::apps::finance::tests::{app_and_store, save_account};
+use crate::apps::finance::FinanceApp;
 use crate::ipc::files::{Picked, Purpose};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use zanto_core::ask::Answer;
+use zanto_core::ask::{Answer, Ask};
 use zanto_core::chat::{
     run_turn, Cancel, ChatError, Done, ErrorCode, Model, Silent, Turn, TurnEnd, UserInput,
 };
@@ -128,14 +129,20 @@ impl Talk {
         text: &str,
         answers: Vec<Answer>,
     ) -> (TurnEnd, String) {
+        self.run_with(cancel, client, text, Script::new(answers))
+            .await
+    }
+
+    /// The text of the answer. `asked` keeps what was asked.
+    async fn run_with(
+        &self,
+        cancel: Cancel,
+        client: &FakeClient,
+        text: &str,
+        asked: Arc<Script>,
+    ) -> (TurnEnd, String) {
         let flags = Arc::new(self.store.flags(&self.chat).unwrap());
-        let turn = Turn::new(
-            self.chat.clone(),
-            cancel,
-            flags,
-            Script::new(answers),
-            Arc::new(Silent),
-        );
+        let turn = Turn::new(self.chat.clone(), cancel, flags, asked, Arc::new(Silent));
         let model = Model::new(client, Provider::Ollama, "m".into(), 8000, &self.settings);
         let input = UserInput {
             text: text.into(),
@@ -680,5 +687,814 @@ async fn when_the_rounds_run_out_without_a_change_nothing_is_added_to_the_answer
     assert_eq!(
         (text.as_str(), client.requests().len()),
         ("Nothing there.", 10)
+    );
+}
+
+// ---- deposits and investments (spec 13) ----
+
+/// The day of the typed balances.
+const TYPED: &str = "2026-10-01";
+
+impl T {
+    fn app<T>(&self, f: impl FnOnce(&FinanceApp) -> Result<T, String>) -> T {
+        f(&FinanceApp::default()).unwrap()
+    }
+
+    fn action(&self, name: &str, args: Value) -> Value {
+        self.app(|app| app.action(&self.data, name, args))
+    }
+
+    fn accounts(&self) -> Value {
+        self.app(|app| app.query(&self.data, "accounts", json!({})))
+    }
+
+    fn account(&self, name: &str) -> Value {
+        let all = self.accounts()["accounts"].as_array().unwrap().clone();
+        all.into_iter().find(|a| a["name"] == name).unwrap()
+    }
+
+    fn add(&self, name: &str, kind: &str, currency: &str, balance: Option<f64>) -> Value {
+        let mut args = json!({ "name": name, "type": kind, "currency": currency });
+        if let Some(amount) = balance {
+            args["balance"] = json!({ "amount": amount, "date": TYPED });
+        }
+        self.action("save_account", args)["id"].clone()
+    }
+
+    /// The rows of an account, the newest first: direction, amount and name.
+    fn rows(&self, name: &str) -> Vec<(String, f64, String)> {
+        let id = self.account(name)["id"].clone();
+        let q = json!({ "filter": { "accountIds": [id] }, "offset": 0, "limit": 20 });
+        let all = self.app(|app| app.query(&self.data, "transactions", q));
+        let rows = all["rows"].as_array().unwrap().iter();
+        rows.map(|r| {
+            let text = |key: &str| r[key].as_str().unwrap().to_string();
+            (
+                text("direction"),
+                r["amount"].as_f64().unwrap(),
+                text("name"),
+            )
+        })
+        .collect()
+    }
+
+    fn balance(&self, name: &str) -> f64 {
+        self.account(name)["balance"].as_f64().unwrap()
+    }
+}
+
+fn row(direction: &str, amount: f64, name: &str) -> (String, f64, String) {
+    (direction.into(), amount, name.into())
+}
+
+fn moves(from: &str, to: &str, amount: f64) -> Step {
+    let args = json!({ "from_account": from, "to_account": to, "amount": amount });
+    Step::call("1", "add_transfer", args)
+}
+
+fn filled(from: &str, to: &str, amount: &str, arrives: Option<&str>, date: &str) -> Answer {
+    let mut form = json!({ "from": from, "to": to, "amount": amount, "date": date });
+    if let Some(arrives) = arrives {
+        form["arrives"] = json!(arrives);
+    }
+    Answer::Form(form)
+}
+
+/// One call of the model, then its words. What zanto showed, the turn's questions, and what
+/// the tool answered.
+struct Did {
+    text: String,
+    asked: Arc<Script>,
+    told: String,
+    saved: String,
+}
+
+async fn does(t: &T, words: &str, call: Step, answers: Vec<Answer>) -> Did {
+    let talk = talk(t);
+    let client = FakeClient::new([vec![call], vec![Step::text(CLAIM)]]);
+    let asked = Script::new(answers);
+    let (end, text) = talk
+        .run_with(Cancel::new().1, &client, words, asked.clone())
+        .await;
+    assert_eq!(end, TurnEnd::Done);
+    let told = client
+        .requests()
+        .get(1)
+        .map_or_else(String::new, |r| format!("{:?}", r.messages.last().unwrap()));
+    let saved = talk.saved();
+    Did {
+        text,
+        asked,
+        told: if told.is_empty() { saved.clone() } else { told },
+        saved,
+    }
+}
+
+/// The words of the change card.
+fn talk_card(saved: &str) -> &str {
+    let (_, card) = saved
+        .split_once("\"text\": String(\"Added a transfer")
+        .expect(saved);
+    card.split_once("\")").expect(saved).0
+}
+
+fn added() -> String {
+    format!("Added the transfer, dated {}.", today())
+}
+
+#[tokio::test]
+async fn a_transfer_to_a_deposit_makes_both_sides_and_says_its_balance() {
+    for (currency, start, amount, now) in [
+        ("JPY", 5000.0, 400.0, "5400 JPY"),
+        ("USD", 5000.0, 400.25, "5400.25 USD"),
+        ("KWD", 5000.0, 400.5, "5400.500 KWD"),
+    ] {
+        let t = setup();
+        t.add("Bank", "checking", currency, None);
+        t.add("Pot", "investment", currency, Some(start));
+        let words = format!("I moved {amount} from Bank to Pot today");
+        let did = does(&t, &words, moves("Bank", "Pot", amount), vec![]).await;
+        assert_eq!(did.asked.count(), 0, "{currency}");
+        assert_eq!(did.text, added());
+        let note = format!("Pot is now {now}.");
+        assert!(did.saved.contains(&note), "{}", did.saved);
+        assert!(did.told.contains(&note), "{}", did.told);
+        // The card says it: after a change the model's words are not shown.
+        let card = talk_card(&did.saved);
+        assert!(card.ends_with(&format!(". {note}")), "{card}");
+        assert_eq!(t.rows("Bank"), [row("out", amount, "Transfer to Pot")]);
+        assert_eq!(t.rows("Pot"), [row("in", amount, "Transfer from Bank")]);
+        assert_eq!(t.balance("Pot"), start + amount);
+    }
+}
+
+#[tokio::test]
+async fn money_back_from_a_deposit_adds_the_receiving_side_first_and_links_it() {
+    for (currency, amount, now, below) in [
+        ("JPY", 100.0, "4900 JPY", "-1100 JPY"),
+        ("USD", 100.5, "4899.50 USD", "-1101.00 USD"),
+        ("KWD", 100.5, "4899.500 KWD", "-1101.000 KWD"),
+    ] {
+        let t = setup();
+        t.add("Bank", "checking", currency, None);
+        t.add("Pot", "investment", currency, Some(5000.0));
+        let words = format!("I got {amount} back from Pot into Bank");
+        let did = does(&t, &words, moves("Pot", "Bank", amount), vec![]).await;
+        assert_eq!((did.asked.count(), did.text), (0, added()), "{currency}");
+        let note = format!("Pot is now {now}.");
+        assert!(did.saved.contains(&note), "{}", did.saved);
+        assert_eq!(t.rows("Bank"), [row("in", amount, "Transfer from Pot")]);
+        assert_eq!(t.rows("Pot"), [row("out", amount, "Transfer to Bank")]);
+        // Both sides are one transfer: no income.
+        let q = json!({ "filter": { "kind": "transfer" }, "offset": 0, "limit": 10 });
+        let found = t.app(|app| app.query(&t.data, "transactions", q));
+        assert_eq!(found["total"], 2, "{found}");
+
+        // More than is there.
+        let more = 5900.0 + amount;
+        let words = format!("I got {more} back from Pot into Bank");
+        let did = does(&t, &words, moves("Pot", "Bank", more), vec![]).await;
+        let note = format!("Pot is now {below}. Type what is left in it, or close it.");
+        assert!(did.saved.contains(&note), "{currency}: {}", did.saved);
+    }
+}
+
+#[tokio::test]
+async fn a_covered_unknown_or_later_transfer_says_why_the_balance_stays() {
+    // On the typed day.
+    for (from, to) in [("Everyday", "Pot"), ("Pot", "Everyday")] {
+        let t = setup();
+        t.add("Pot", "investment", "USD", Some(5000.0));
+        let words = "move 40 between them";
+        let form = filled(from, to, "40", None, TYPED);
+        let call = Step::call("1", "add_transfer", json!({ "amount": 40 }));
+        let did = does(&t, words, call, vec![form]).await;
+        let note = "Your balance of 1 Oct 2026 already has it, so Pot stays 5000.00 USD. \
+                    If not, change the balance.";
+        assert!(did.saved.contains(note), "{}", did.saved);
+        assert_eq!(t.balance("Pot"), 5000.0);
+    }
+    // No typed balance: nothing is added up.
+    for (from, to) in [("Everyday", "Pot"), ("Pot", "Everyday")] {
+        let t = setup();
+        t.add("Pot", "investment", "USD", None);
+        let words = format!("move 40 from {from} to {to}");
+        let did = does(&t, &words, moves(from, to, 40.0), vec![]).await;
+        let note = "Type the balance of Pot once, and zanto counts from there.";
+        assert!(did.saved.contains(note), "{}", did.saved);
+        assert!(!did.saved.contains("is now"), "{}", did.saved);
+        assert_eq!(t.rows("Pot").len(), 1);
+    }
+    // Dated later.
+    let t = setup();
+    t.add("Pot", "investment", "USD", Some(5000.0));
+    let form = filled("Everyday", "Pot", "40", None, "2099-01-05");
+    let call = Step::call("1", "add_transfer", json!({ "amount": 40 }));
+    let did = does(&t, "move 40", call, vec![form]).await;
+    let note =
+        "It is dated 5 Jan 2099, so Pot is still 5000.00 USD. zanto counts it from that day.";
+    assert!(did.saved.contains(note), "{}", did.saved);
+}
+
+#[tokio::test]
+async fn an_ordinary_transfer_says_nothing_about_a_deposit() {
+    let t = setup();
+    t.add("Bank", "savings", "USD", None);
+    let did = does(
+        &t,
+        "move 40 from Everyday to Bank",
+        moves("Everyday", "Bank", 40.0),
+        vec![],
+    )
+    .await;
+    assert!(
+        did.told.contains("Bank, ") && did.told.contains(". The user can undo it."),
+        "{}",
+        did.told
+    );
+    assert!(
+        !did.saved.contains("is now") && !did.saved.contains("balance"),
+        "{}",
+        did.saved
+    );
+}
+
+#[tokio::test]
+async fn what_arrives_in_another_currency_is_asked_for_and_never_made_up() {
+    for (from, to, sent, arrives, note) in [
+        (
+            "Everyday",
+            "Yen pot",
+            "10",
+            "1500",
+            "Yen pot is now 201500 JPY.",
+        ),
+        (
+            "Yen pot",
+            "Everyday",
+            "1500",
+            "10",
+            "Yen pot is now 198500 JPY.",
+        ),
+        (
+            "Everyday",
+            "Dinar pot",
+            "10",
+            "3.5",
+            "Dinar pot is now 203.500 KWD.",
+        ),
+        (
+            "Dinar pot",
+            "Everyday",
+            "3.5",
+            "10",
+            "Dinar pot is now 196.500 KWD.",
+        ),
+    ] {
+        let t = setup();
+        t.add("Yen pot", "investment", "JPY", Some(200_000.0));
+        t.add("Dinar pot", "investment", "KWD", Some(200.0));
+        let amount: f64 = sent.parse().unwrap();
+        // The model makes up what arrives.
+        let args =
+            json!({ "from_account": from, "to_account": to, "amount": amount, "to_amount": 7 });
+        let words = format!("move {sent} from {from} to {to}");
+
+        // Skip saves nothing.
+        let call = Step::call("1", "add_transfer", args.clone());
+        let did = does(&t, &words, call, vec![Answer::No]).await;
+        assert_eq!(did.text, "Nothing was added.");
+        assert!(t.rows("Everyday").is_empty() && t.rows(to).is_empty() && t.rows(from).is_empty());
+
+        let today_is = crate::apps::finance::today();
+        let form = filled(from, to, sent, Some(arrives), &today_is);
+        let call = Step::call("1", "add_transfer", args);
+        let did = does(&t, &words, call, vec![form]).await;
+        match did.asked.asked.lock().unwrap().first() {
+            Some(Ask::Form { fields, .. }) => {
+                let f = fields.iter().find(|f| f.name == "arrives").unwrap();
+                assert_eq!((f.value.clone(), f.required), (None, true));
+            }
+            other => panic!("no form: {other:?}"),
+        }
+        assert!(did.saved.contains(note), "{}", did.saved);
+        let arrived: f64 = arrives.parse().unwrap();
+        let other = if from == "Everyday" { to } else { from };
+        assert_eq!(
+            t.rows("Everyday")[0].1,
+            if from == "Everyday" { amount } else { arrived }
+        );
+        assert_eq!(
+            t.rows(other)[0].1,
+            if from == "Everyday" { arrived } else { amount }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_made_up_amount_is_asked_for() {
+    for (from, to) in [("Everyday", "Pot"), ("Pot", "Everyday")] {
+        let t = setup();
+        t.add("Pot", "investment", "USD", Some(5000.0));
+        let words = format!("move money from {from} to {to}");
+        let did = does(&t, &words, moves(from, to, 999.0), vec![Answer::No]).await;
+        assert_eq!(
+            (did.asked.count(), did.text.as_str()),
+            (1, "Nothing was added.")
+        );
+        assert_eq!(t.balance("Pot"), 5000.0);
+        assert!(t.rows("Everyday").is_empty());
+    }
+}
+
+#[tokio::test]
+async fn from_one_deposit_to_another_is_refused() {
+    let t = setup();
+    t.add("Pot", "investment", "USD", Some(5000.0));
+    t.add("Jar", "investment", "USD", Some(100.0));
+    let did = does(
+        &t,
+        "move 40 from Pot to Jar",
+        moves("Pot", "Jar", 40.0),
+        vec![],
+    )
+    .await;
+    assert_eq!(did.asked.count(), 0);
+    assert!(
+        did.told
+            .contains("Type both balances. Nothing was changed."),
+        "{}",
+        did.told
+    );
+    // Picked in the form: asked again with the reason.
+    let call = Step::call("1", "add_transfer", json!({ "amount": 40 }));
+    let form = filled("Pot", "Jar", "40", None, TYPED);
+    let did = does(&t, "move 40", call, vec![form, Answer::No]).await;
+    match did.asked.asked.lock().unwrap().get(1) {
+        Some(Ask::Form { title, .. }) => assert!(title.contains("Type both balances."), "{title}"),
+        other => panic!("no second form: {other:?}"),
+    }
+    assert!(t.rows("Pot").is_empty() && t.rows("Jar").is_empty() && t.rows("Everyday").is_empty());
+}
+
+#[tokio::test]
+async fn undo_takes_back_both_sides_of_a_transfer_typed_in_chat() {
+    for (from, to) in [("Everyday", "Pot"), ("Pot", "Everyday")] {
+        let t = setup();
+        t.add("Pot", "investment", "USD", Some(5000.0));
+        let words = format!("move 40 from {from} to {to}");
+        does(&t, &words, moves(from, to, 40.0), vec![]).await;
+        assert_ne!(t.balance("Pot"), 5000.0);
+        let undo = Step::call("1", "undo_last", json!({}));
+        does(&t, "undo that", undo, vec![Answer::Yes]).await;
+        assert_eq!(t.balance("Pot"), 5000.0);
+        assert!(t.rows("Pot").is_empty() && t.rows("Everyday").is_empty());
+    }
+}
+
+/// The values that a form offered in the field `name`.
+fn offered(did: &Did, name: &str) -> Vec<String> {
+    match did.asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { fields, .. }) => {
+            let field = fields.iter().find(|f| f.name == name);
+            field.unwrap_or_else(|| panic!("no {name}")).options.clone()
+        }
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn lists_for_payments_and_files_leave_deposits_out() {
+    let t = setup();
+    t.add("Bank", "savings", "USD", None);
+    t.add("Pot", "investment", "USD", Some(5000.0));
+    let both = ["Everyday", "Bank"];
+    let all = ["Everyday", "Bank", "Pot"];
+
+    let did = does(
+        &t,
+        "I spent 4 on tea",
+        adds("1", "tea", 4.0),
+        vec![Answer::No],
+    )
+    .await;
+    assert_eq!(offered(&did, "account"), both);
+    t.imports("1", ROWS);
+    let file = t.dir.path().join("november.csv");
+    let call = Step::call("1", "import_statement", json!({ "path": file }));
+    let did = does(&t, "import my statement", call, vec![Answer::No]).await;
+    assert_eq!(offered(&did, "account"), both);
+    let call = Step::call("1", "add_transfer", json!({ "amount": 4 }));
+    let did = does(&t, "move 4", call, vec![Answer::No]).await;
+    assert_eq!(offered(&did, "from"), all);
+    assert_eq!(offered(&did, "to"), all);
+    let goal = json!({ "name": "Boat", "kind": "save", "target": 5 });
+    let call = Step::call("1", "set_goal", goal);
+    let did = does(&t, "save 5 for Boat", call, vec![Answer::No]).await;
+    assert_eq!(offered(&did, "account"), all);
+    // Moving a payment.
+    does(
+        &t,
+        "I spent 4 on tea from Everyday",
+        tea_from("Everyday"),
+        vec![],
+    )
+    .await;
+    let q = json!({ "filter": {}, "offset": 0, "limit": 10 });
+    let id = t.app(|app| app.query(&t.data, "transactions", q))["rows"][0]["id"].clone();
+    let moved = json!({ "ids": [id], "set": { "account": "Nowhere" } });
+    let talk = talk(&t);
+    let client = FakeClient::new([
+        vec![reads("0")],
+        vec![Step::call("1", "change_transactions", moved)],
+        vec![Step::text(CLAIM)],
+    ]);
+    let asked = Script::new([Answer::No]);
+    talk.run_with(Cancel::new().1, &client, "move it", asked.clone())
+        .await;
+    let did = Did {
+        text: String::new(),
+        asked,
+        told: String::new(),
+        saved: String::new(),
+    };
+    assert_eq!(offered(&did, "account"), both);
+}
+
+fn tea_from(account: &str) -> Step {
+    let args = json!({ "name": "tea", "amount": 4, "direction": "out", "account": account });
+    Step::call("1", "add_transaction", args)
+}
+
+const REFUSED: &str = "Pot only has a balance. Type a new one instead. Money moved to or from it \
+                       is add_transfer. Nothing was changed.";
+
+/// The title of the form that was shown first.
+fn headed(did: &Did) -> String {
+    match did.asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { title, .. }) => title.clone(),
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn money_from_or_to_an_unnamed_deposit_is_asked_about() {
+    for words in [
+        "I got 100 back from the deposit",
+        "I got 100 back from my fixed deposit",
+        "I put 100 into the investment",
+    ] {
+        let t = setup();
+        t.add("Pot", "investment", "USD", Some(5000.0));
+        let did = does(&t, words, adds("1", "back", 100.0), vec![Answer::No]).await;
+        assert!(
+            headed(&did).contains("from a deposit, skip this"),
+            "{words}"
+        );
+        assert!(t.rows("Everyday").is_empty(), "{words}");
+    }
+    // No deposit: saved as before. An account that the user named doesn't end the question.
+    let t = setup();
+    let words = "I paid a 4 fee into my deposit";
+    does(&t, words, adds("1", "fee", 4.0), vec![]).await;
+    assert_eq!(t.rows("Everyday").len(), 1);
+    t.add("Pot", "investment", "USD", None);
+    let words = "I paid 4 for tea from Everyday into my deposit";
+    let did = does(&t, words, tea_from("Everyday"), vec![Answer::No]).await;
+    assert!(headed(&did).contains("skip this"));
+    assert_eq!(t.rows("Everyday").len(), 1);
+}
+
+#[tokio::test]
+async fn only_a_deposit_that_the_model_gives_and_the_user_names_is_refused() {
+    // With one other account and with two.
+    for more in [false, true] {
+        for (words, account) in [
+            ("add a 50 payment to Pot", Some("Pot")),
+            ("add a 50 payment into my Pot", Some("Pot")),
+            // The model names something else, or nothing, or the user didn't name it.
+            ("add a 50 payment to my Pot", None),
+            ("add a 50 payment to my Pot", Some("Everyday")),
+            ("add a 50 payment to my deposit", Some("Pot")),
+        ] {
+            let refused = account == Some("Pot") && words.ends_with("Pot");
+            let t = setup();
+            t.add("Pot", "investment", "USD", Some(5000.0));
+            if more {
+                t.add("Bank", "savings", "USD", None);
+            }
+            let mut args = json!({ "name": "fee", "amount": 50, "direction": "out" });
+            if let Some(account) = account {
+                args["account"] = json!(account);
+            }
+            let call = Step::call("1", "add_transaction", args);
+            let did = does(&t, words, call, vec![Answer::No]).await;
+            assert_eq!(did.asked.count(), usize::from(!refused), "{words}");
+            assert_eq!(did.told.contains(REFUSED), refused, "{words}: {}", did.told);
+            assert!(
+                t.rows("Everyday").is_empty() && t.rows("Pot").is_empty(),
+                "{words}"
+            );
+
+            // A file is always confirmed, so only the refusal is its own.
+            let path = t.dir.path().join("november.csv");
+            t.imports("1", ROWS);
+            let mut args = json!({ "path": path });
+            if let Some(account) = account {
+                args["account"] = json!(account);
+            }
+            let call = Step::call("1", "import_statement", args);
+            let did = does(&t, words, call, vec![Answer::No]).await;
+            assert_eq!(did.told.contains(REFUSED), refused, "{words}: {}", did.told);
+            assert!(t.rows("Everyday").is_empty(), "{words}");
+        }
+    }
+    // A payment that is there, moved.
+    let t = setup();
+    t.add("Pot", "investment", "USD", Some(5000.0));
+    does(&t, "I spent 4 on tea", tea_from("Everyday"), vec![]).await;
+    let q = json!({ "filter": {}, "offset": 0, "limit": 10 });
+    let id = t.app(|app| app.query(&t.data, "transactions", q))["rows"][0]["id"].clone();
+    let talk = talk(&t);
+    let moved = json!({ "ids": [id], "set": { "account": "Pot" } });
+    let client = FakeClient::new([
+        vec![reads("0")],
+        vec![Step::call("1", "change_transactions", moved)],
+        vec![Step::text(CLAIM)],
+    ]);
+    let asked = Script::new([]);
+    talk.run_with(Cancel::new().1, &client, "move it to Pot", asked.clone())
+        .await;
+    assert_eq!(asked.count(), 0);
+    let told = format!("{:?}", client.requests()[2].messages.last().unwrap());
+    assert!(told.contains(REFUSED), "{told}");
+    assert_eq!(t.rows("Everyday").len(), 1);
+}
+
+#[tokio::test]
+async fn the_same_payment_twice_in_one_answer_is_confirmed() {
+    for (answer, rows) in [(Answer::No, 1), (Answer::Yes, 2)] {
+        let t = setup();
+        let talk = talk(&t);
+        let client = FakeClient::new([
+            vec![adds("1", "tea", 4.0)],
+            vec![adds("2", "tea", 4.0)],
+            vec![Step::text(CLAIM)],
+        ]);
+        let asked = Script::new([answer]);
+        talk.run_with(Cancel::new().1, &client, "I spent 4 on tea", asked.clone())
+            .await;
+        match asked.asked.lock().unwrap().first() {
+            Some(Ask::Confirm { text, .. }) => {
+                assert!(text.contains("already added just now"), "{text}")
+            }
+            other => panic!("no card: {other:?}"),
+        }
+        assert_eq!(t.rows("Everyday").len(), rows);
+    }
+    // Asked again in the next message: as before.
+    let t = setup();
+    for _ in 0..2 {
+        let did = does(&t, "I spent 4 on tea", adds("1", "tea", 4.0), vec![]).await;
+        assert_eq!(did.asked.count(), 0);
+    }
+    assert_eq!(t.rows("Everyday").len(), 2);
+}
+
+#[tokio::test]
+async fn a_payment_that_mentions_a_deposit_is_still_added() {
+    let t = setup();
+    t.add("Pot", "investment", "USD", None);
+    let args = json!({ "name": "Pot fee", "amount": 4, "direction": "out", "account": "Everyday" });
+    let call = Step::call("1", "add_transaction", args);
+    let sent = json!({ "name": "Pot fee", "amount": "4", "direction": "Expense",
+        "date": "2026-10-30" });
+    let words = "I paid 4 Pot fee from Everyday";
+    let did = does(&t, words, call, vec![Answer::Form(sent)]).await;
+    match did.asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { title, .. }) => {
+            assert!(title.contains("from Pot, skip this"), "{title}")
+        }
+        other => panic!("no form: {other:?}"),
+    }
+    assert_eq!(t.rows("Everyday").len(), 1);
+}
+
+#[tokio::test]
+async fn only_deposits_are_no_account_for_a_payment() {
+    let (app, data, dir) = app_and_store();
+    save_account(&app, &data, json!({ "name": "Pot", "type": "investment" }));
+    let t = T {
+        dir,
+        data,
+        picked: Arc::default(),
+    };
+    let did = does(&t, "I spent 4 on tea", adds("1", "tea", 4.0), vec![]).await;
+    let text = "There is no bank account, card or cash account yet. Nothing was changed.";
+    assert!(did.told.contains(text), "{}", did.told);
+}
+
+fn saves(args: Value) -> Step {
+    Step::call("1", "save_account", args)
+}
+
+#[tokio::test]
+async fn an_account_is_a_deposit_only_if_the_user_said_so() {
+    for (words, kind) in [
+        ("add my fixed deposit Pot", Some("investment")),
+        ("add my investment Pot", Some("investment")),
+    ] {
+        for (currency, balance, shown) in [
+            ("JPY", 5000.0, "5000 JPY"),
+            ("USD", 5000.5, "5000.50 USD"),
+            ("KWD", 5000.125, "5000.125 KWD"),
+        ] {
+            let t = setup();
+            let mut args = json!({ "name": "Pot", "currency": currency, "balance": balance });
+            if let Some(kind) = kind {
+                args["type"] = json!(kind);
+            }
+            let words = format!("{words} with {balance} {currency}");
+            let did = does(&t, &words, saves(args), vec![Answer::Yes]).await;
+            assert!(did.saved.contains(shown), "{}", did.saved);
+            let pot = t.account("Pot");
+            assert_eq!(
+                (pot["type"].as_str(), t.balance("Pot")),
+                (Some("investment"), balance)
+            );
+        }
+    }
+    // The model names no kind: the form, with the deposit filled in.
+    let t = setup();
+    let form = json!({ "name": "Pot", "type": "Deposit or investment", "currency": "USD" });
+    let args = json!({ "name": "Pot" });
+    let did = does(
+        &t,
+        "add my fixed deposit Pot",
+        saves(args),
+        vec![Answer::Form(form)],
+    )
+    .await;
+    match did.asked.asked.lock().unwrap().first() {
+        Some(Ask::Form { fields, .. }) => {
+            let kind = fields.iter().find(|f| f.name == "type").unwrap();
+            assert_eq!(kind.value.as_deref(), Some("Deposit or investment"));
+        }
+        other => panic!("no form: {other:?}"),
+    }
+    assert_eq!(t.account("Pot")["type"], "investment");
+    // Without a balance it stays unknown.
+    let t = setup();
+    let args = json!({ "name": "Pot", "type": "investment" });
+    does(&t, "add an investment Pot", saves(args), vec![]).await;
+    assert_eq!(t.account("Pot")["balanceDate"], Value::Null);
+    // The model says it, the user didn't: the form, which Skip leaves.
+    let t = setup();
+    let args = json!({ "name": "Pot", "type": "investment" });
+    let did = does(&t, "add an account Pot", saves(args), vec![Answer::No]).await;
+    assert_eq!(
+        (did.asked.count(), did.text.as_str()),
+        (1, "Nothing was changed.")
+    );
+    assert!(offered(&did, "type").contains(&"Deposit or investment".to_string()));
+    assert_eq!(t.accounts()["accounts"].as_array().unwrap().len(), 1);
+    // The user says deposit, the model says checking: the form.
+    let t = setup();
+    let args = json!({ "name": "Pot", "type": "checking" });
+    let form =
+        Answer::Form(json!({ "name": "Pot", "type": "Deposit or investment", "currency": "USD" }));
+    let did = does(&t, "add a deposit Pot", saves(args), vec![form]).await;
+    assert_eq!(did.asked.count(), 1);
+    assert_eq!(t.account("Pot")["type"], "investment");
+}
+
+#[tokio::test]
+async fn a_balance_typed_in_chat_says_what_it_was() {
+    let t = setup();
+    let id = t.add("Pot", "investment", "USD", None);
+    for (words, balance, before) in [
+        ("Pot is worth 700 now", 700, "Balance now: unknown"),
+        ("Pot is worth 800 now", 800, "Balance now: 700.00 USD"),
+    ] {
+        let talk = talk(&t);
+        let args = json!({ "id": id, "balance": balance });
+        let client = FakeClient::new([
+            vec![Step::call("0", "finance_facts", json!({}))],
+            vec![saves(args)],
+            vec![Step::text(CLAIM)],
+        ]);
+        let asked = Script::new([Answer::Yes]);
+        talk.run_with(Cancel::new().1, &client, words, asked.clone())
+            .await;
+        match asked.asked.lock().unwrap().first() {
+            Some(Ask::Confirm { text, .. }) => assert!(text.contains(before), "{text}"),
+            other => panic!("no card: {other:?}"),
+        }
+        assert_eq!(t.balance("Pot"), balance as f64);
+    }
+}
+
+#[tokio::test]
+async fn the_kind_of_an_account_does_not_change_to_or_from_a_deposit() {
+    let t = setup();
+    let pot = t.add("Pot", "investment", "USD", None);
+    let everyday = t.account("Everyday")["id"].clone();
+    for (words, id, kind) in [
+        ("make Pot a savings account", &pot, "savings"),
+        ("make Everyday a fixed deposit", &everyday, "investment"),
+    ] {
+        let talk = talk(&t);
+        let client = FakeClient::new([
+            vec![Step::call("0", "finance_facts", json!({}))],
+            vec![saves(json!({ "id": id, "type": kind }))],
+            vec![Step::text(CLAIM)],
+        ]);
+        let asked = Script::new([]);
+        talk.run_with(Cancel::new().1, &client, words, asked.clone())
+            .await;
+        let told = format!("{:?}", client.requests()[2].messages.last().unwrap());
+        let text = "The kind can't change to or from a deposit or investment. Nothing was changed.";
+        assert!(told.contains(text), "{told}");
+        assert_eq!(asked.count(), 0);
+    }
+    assert_eq!(t.account("Pot")["type"], "investment");
+    assert_eq!(t.account("Everyday")["type"], "checking");
+}
+
+/// What `finance_facts` answers.
+async fn facts(t: &T) -> String {
+    let did = does(
+        t,
+        "what do I have?",
+        Step::call("1", "finance_facts", json!({})),
+        vec![],
+    )
+    .await;
+    did.told
+}
+
+#[tokio::test]
+async fn facts_say_what_is_not_known() {
+    let t = setup();
+    t.add("Pot", "investment", "USD", None);
+    t.add("Card", "credit", "USD", Some(-20.0));
+    let told = facts(&t).await;
+    for text in [
+        "deposit or investment): balance unknown, which the user types (no payments, no statement import)",
+        "checking): balance unknown, data until nothing",
+        "All accounts together, debts subtracted: -20.00 USD, not exact: unknown balances of Everyday, Pot",
+    ] {
+        assert!(told.contains(text), "{text}: {told}");
+    }
+    assert!(!told.contains("balance 0.00"), "{told}");
+    // All known.
+    let t = setup();
+    for (name, currency, balance, shown) in [
+        ("Yen", "JPY", 7.0, "7 JPY"),
+        ("Dollar", "USD", 7.5, "7.50 USD"),
+        ("Dinar", "KWD", 7.125, "7.125 KWD"),
+    ] {
+        t.add(name, "investment", currency, Some(balance));
+        let told = facts(&t).await;
+        let line = format!("deposit or investment): balance {shown}, last typed {TYPED}");
+        assert!(told.contains(&line), "{told}");
+        // Only Everyday, in dollars, is unknown: no other total says so.
+        if currency != "USD" {
+            let total = format!("debts subtracted: {shown}\\n");
+            assert!(told.contains(&total), "{told}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_second_goal_on_one_account_is_not_said_as_reached_nothing() {
+    let t = setup();
+    let pot = t.add("Pot", "investment", "USD", Some(500.0));
+    let other = t.add("Bank", "savings", "USD", Some(1.0));
+    let goal = |name: &str, account: &Value| json!({ "name": name, "kind": "savings", "accountId": account, "target": 900 });
+    t.action("save_goal", goal("Boat", &pot));
+    t.action("save_goal", goal("Bike", &other));
+    // A backup or an older version can hold two goals on one account.
+    let db = zanto_core::rusqlite::Connection::open(t.dir.path().join("test.db")).unwrap();
+    db.execute("UPDATE fin_goals SET account_id = ?1", [pot.as_i64()])
+        .unwrap();
+    let told = facts(&t).await;
+    assert!(
+        told.contains("Boat: reached 500.00 USD of 900.00 USD"),
+        "{told}"
+    );
+    assert!(
+        told.contains("Bike: target 900.00 USD, not counted, another goal uses this account"),
+        "{told}"
+    );
+    assert!(!told.contains("Bike: reached"), "{told}");
+}
+
+#[test]
+fn the_model_is_told_what_zanto_keeps_of_a_deposit() {
+    let text = AppTools.instructions();
+    assert!(text.contains("zanto only keeps the balance you type, and your transfers."));
+    assert!(
+        text.contains("takes no payments or statements: money into or out of one is add_transfer")
     );
 }

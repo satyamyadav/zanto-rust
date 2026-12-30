@@ -76,8 +76,11 @@ function plusDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 /** `n` months, the last one is `end`. */
-function monthsUpTo(end: string, n: number): string[] {
-  const last = Number(end.slice(0, 4)) * 12 + Number(end.slice(5, 7)) - 1;
+/** Months since year 0. */
+const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+/** `by`: so many months after `end`. */
+function monthsUpTo(end: string, n: number, by = 0): string[] {
+  const last = monthNumber(end) + by;
   return Array.from({ length: n }, (_, i) => last - n + 1 + i).map((m) => `${Math.floor(m / 12)}-${`${(m % 12) + 1}`.padStart(2, "0")}`);
 }
 function realDay(date: string): string {
@@ -163,7 +166,9 @@ const account = (id: number) => get(state.accounts, id, "account");
 const mainCurrency = () => state.currency ?? state.accounts[0]?.currency ?? "USD";
 const currencies = () => [...new Set([mainCurrency(), ...state.accounts.map((a) => a.currency)])];
 
-/** A deposit or investment never has payments: whatever would put one there is refused. */
+const isDeposit = (accountId: number) => account(accountId).type === "investment";
+
+/** A deposit or investment takes no payments: whatever would put one there is refused. */
 function takesPayments(a: StoredAccount) {
   if (a.type === "investment") throw `${a.name} only has a balance. Type a new one instead.`;
 }
@@ -202,6 +207,9 @@ function toTx(r: Row): Tx {
 const isIncome = (t: Tx) => !t.excluded && t.kind === "income";
 const isSpending = (t: Tx) => !t.excluded && (t.kind === "expense" || t.kind === "refund");
 
+/** Without the rows of a deposit or investment: month numbers and shops don't see them. */
+const offDeposits = (list: Tx[]) => list.filter((t) => !isDeposit(t.accountId));
+
 /** All rows of a filter, newest first. Every total below is made from this. */
 function find(f: TxFilter): Tx[] {
   const text = f.text?.trim().toLowerCase();
@@ -235,8 +243,14 @@ const spent = (f: TxFilter) => total(find({ ...f, counts: "spending" }).map((t) 
 
 // ── Queries ──────────────────────────────────────────────────────────────────
 
+/** A deposit's transfers after the typed day `typed` (all without one), up to `day`. */
+const transfersAfter = (id: number, typed: string, day: string) => state.rows.filter((r) => r.accountId === id && r.date > typed && r.date <= day);
+
 function balanceOn(a: StoredAccount, day: string): number {
-  if (a.type === "investment") return typedOn(a, day)?.[1] ?? 0;
+  if (a.type === "investment") {
+    const [date, amount] = typedOn(a, day) ?? [];
+    return date === undefined ? 0 : round(amount! + total(transfersAfter(a.id, date, day).map(signed)));
+  }
   const mine = state.rows.filter((r) => r.accountId === a.id);
   const { date, amount } = a.anchor ?? { date: "", amount: 0 };
   if (day < date) return round(amount - total(mine.filter((r) => r.date > day && r.date <= date && !r.afterAnchor).map(signed)));
@@ -256,9 +270,11 @@ function dataUntil(a: StoredAccount): string | null {
 const inUse = (id: number) => [...state.rows, ...state.statements, ...state.goals].some((x) => x.accountId === id);
 
 function typedOnly(a: StoredAccount, day: string) {
-  const [date = null, amount] = typedOn(a, day) ?? [];
+  const [date = null] = typedOn(a, day) ?? [];
+  const after = transfersAfter(a.id, date ?? "", day);
+  const asOf = date && (after.map((r) => r.date).sort().at(-1) ?? date);
   // A closed one that holds 0 is paid out, however long ago.
-  return { balanceDate: date, asOf: date, balanceOld: !!date && date < plusDays(day, -35) && !(a.closed && amount === 0) };
+  return { balanceDate: date, asOf, transfers: after.length, balanceOld: !!date && date < plusDays(day, -35) && !(a.closed && balanceOn(a, day) === 0) };
 }
 
 function accountTotals(day = TODAY) {
@@ -322,22 +338,29 @@ function leftToSpend(month: string, currency: string): LeftToSpend | null {
 function overview({ month = TODAY.slice(0, 7), currency = mainCurrency() }: { month?: string; currency?: string }): Overview {
   const thisMonth = TODAY.slice(0, 7);
   const shown = { ...inMonth(month), currency };
-  const withData = [...new Set(find({ currency }).map((t) => t.date.slice(0, 7)))];
+  const withData = [...new Set(offDeposits(find({ currency })).map((t) => t.date.slice(0, 7)))];
   const byCategory = [...group(find({ ...shown, counts: "spending" }), (t) => t.category ?? "").values()]
     .map((list) => ({ category: list[0].category, amount: total(list.map((t) => -signed(t))) }))
     .sort((a, b) => b.amount - a.amount);
   const rest = byCategory.slice(5);
   const subscriptions = state.subscriptions.filter((s) => s.currency === currency).sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+  const inChart = (m: string) => ({ month: m, income: income({ ...inMonth(m), currency }), spent: spent({ ...inMonth(m), currency }) });
+  // As in Rust: see overview.rs.
+  const newest = withData.filter((m) => m <= thisMonth).sort().at(-1);
+  const end = newest && newest < monthsUpTo(thisMonth, 3)[0] ? newest : thisMonth;
+  const six = month > thisMonth
+    ? monthsUpTo(thisMonth, 6, Math.ceil((monthNumber(month) - monthNumber(thisMonth)) / 6) * 6)
+    : monthsUpTo(end, 6, -Math.floor(Math.max(0, monthNumber(end) - monthNumber(month)) / 6) * 6);
+  const before = monthsUpTo(month, 2)[0];
   return {
     month, thisMonth, months: [...new Set([thisMonth, ...withData])].sort().reverse(), latestMonth: withData[0] ?? null,
     // A currency that only balances are typed in has no month to show; the main one stays.
     currency, currencies: currencies().filter((c) => c === mainCurrency() || state.accounts.some((a) => a.currency === c && a.type !== "investment")),
-    count: find(shown).length,
+    count: offDeposits(find(shown)).length,
     spent: spent(shown), income: income(shown), net: round(income(shown) - spent(shown)),
     leftToSpend: leftToSpend(month, currency),
-    byMonth: monthsUpTo(month, 6).map((m) => ({
-      month: m, income: income({ ...inMonth(m), currency }), spent: spent({ ...inMonth(m), currency }),
-    })),
+    byMonth: six.map(inChart),
+    before: withData.some((m) => m <= before) ? inChart(before) : null,
     categories: byCategory.slice(0, 5),
     others: rest.length ? { categories: rest.map((c) => c.category), amount: total(rest.map((c) => c.amount)) } : null,
     budgets: budgetsOf(month).filter((b) => b.currency === currency).sort((a, b) => b.spent / b.limit - a.spent / a.limit).slice(0, 4),
@@ -429,7 +452,7 @@ const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) 
   budgets({ month }) {
     const currency = mainCurrency();
     const months = monthsUpTo(TODAY, 4).slice(0, 3);
-    const full = months.every((m) => find({ ...inMonth(m), currency }).length);
+    const full = months.every((m) => offDeposits(find({ ...inMonth(m), currency })).length);
     const free = state.categories.filter((c) => c.type === "expense" && !state.budgets.some((b) => b.category === c.name && b.currency === currency));
     const suggestions = free
       .map((c) => ({ category: c.name, currency, amount: round(total(months.map((m) => spent({ ...inMonth(m), currency, categories: [c.name] }))) / 3, currency) }))
@@ -446,7 +469,7 @@ const queries: { [K in keyof FinanceQueries]: (args: FinanceQueries[K]["args"]) 
     })),
   }),
   rules: () => ({
-    rules: state.rules.map((r) => ({ ...r, count: state.rows.filter((t) => named(t.name, r.contains)).length })),
+    rules: state.rules.map((r) => ({ ...r, count: state.rows.filter((t) => !isDeposit(t.accountId) && named(t.name, r.contains)).length })),
     shops: shops(),
   }),
   subscriptions: () => ({
@@ -515,8 +538,20 @@ function addRow(f: TxFields, more: Partial<Row> = {}): Row {
   return row;
 }
 
+/** The one way a transfer comes apart. A deposit takes no payments, so its row goes with the
+ * transfer. Answers the account whose row went. */
+function unlink(pair: number): { id: number; name: string } | undefined {
+  const sides = state.rows.filter((r) => r.pair === pair);
+  for (const r of sides) r.pair = null;
+  const gone = sides.find((r) => isDeposit(r.accountId));
+  if (!gone) return;
+  removeRows(new Set([gone.id]));
+  const { id, name } = account(gone.accountId);
+  return { id, name };
+}
+
 function removeRows(ids: Set<number>) {
-  for (const r of state.rows) if (ids.has(r.id) && r.pair) for (const o of state.rows) if (o !== r && o.pair === r.pair) o.pair = null;
+  for (const r of state.rows.filter((r) => ids.has(r.id))) if (r.pair) unlink(r.pair);
   state.rows = state.rows.filter((r) => !ids.has(r.id));
   state.matches = state.matches.filter((m) => !ids.has(m.first) && !ids.has(m.second));
 }
@@ -527,7 +562,8 @@ function pairUp(a: Row, b: Row) {
   if (account(a.accountId).currency === account(b.accountId).currency && a.amount !== b.amount) throw "Both sides must have the same amount.";
   a.pair = b.pair = state.nextId++;
   a.excluded = b.excluded = null;
-  state.matches = state.matches.filter((m) => ![a.id, b.id].some((id) => id === m.first || id === m.second));
+  // As in Rust, "the same payment?" stays open: a transfer can be in the list twice.
+  state.matches = state.matches.filter((m) => m.kind === "same" || ![a.id, b.id].some((id) => id === m.first || id === m.second));
 }
 
 function renameCategory(from: string, to: string | null) {
@@ -635,12 +671,8 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       pairUp(r, get(state.rows, a.otherId, "payment"));
     } else {
       const to = account(a.accountId);
-      if (to.type === "investment") {
-        if (r.pair) throw "This payment is already part of a transfer.";
-        if (account(r.accountId).type === "investment") throw "Type both balances.";
-        r.excluded = "transfer";
-        return { typeBalanceOf: { id: to.id, name: to.name } };
-      }
+      if (r.pair) throw "This payment is already part of a transfer.";
+      if (to.type === "investment" && isDeposit(r.accountId)) throw "Type both balances.";
       const sameCurrency = account(a.accountId).currency === account(r.accountId).currency;
       if (!sameCurrency && !a.otherAmount) throw "The accounts have different currencies. How much arrived?";
       const direction = r.direction === "in" ? "out" : "in";
@@ -648,15 +680,20 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       const [here, there] = r.direction === "out" ? ["to", "from"] : ["from", "to"];
       const name = r.name === `Transfer ${here} ${account(a.accountId).name}` ? `Transfer ${there} ${account(r.accountId).name}` : r.name;
       pairUp(r, addRow({ accountId: a.accountId, direction, name, amount: sameCurrency ? r.amount : a.otherAmount!, date: r.date }));
+      if (to.type === "investment") {
+        const [date] = typedOn(to, TODAY) ?? [];
+        const balance = date === undefined ? null : balanceOn(to, TODAY);
+        return { deposit: { id: to.id, name: to.name, currency: to.currency, balance, coveredBy: date !== undefined && r.date <= date ? date : null } };
+      }
     }
     return {};
   },
   unlink_transfer({ id }) {
     const r = get(state.rows, id, "payment");
     if (!r.pair && r.excluded !== "transfer") throw "This payment isn't a transfer.";
-    const other = otherSide(r);
-    r.pair = r.excluded = null;
-    if (other) other.pair = null;
+    r.excluded = null;
+    const removedFrom = r.pair ? unlink(r.pair) : undefined;
+    return removedFrom ? { removedFrom } : {};
   },
   save_account({ id, name, type, currency, balance }) {
     if (state.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase() && a.id !== id)) throw `There is already an account "${name}".`;
@@ -861,6 +898,11 @@ const actions: { [K in Exclude<keyof FinanceActions, "undo">]: (args: FinanceAct
       const { category, categoryBy } = a.category ? a : b;
       Object.assign(first, { source: a.source, note: a.note || b.note, excluded: a.excluded ?? b.excluded, category, categoryBy });
       first.statements.push(...second.statements);
+      // The transfer goes to the one that stays. If both have one, the other one comes apart.
+      if (second.pair && !first.pair) {
+        first.pair = second.pair;
+        first.excluded = second.pair = null;
+      }
       removeRows(new Set([second.id]));
     }
   },
@@ -932,17 +974,27 @@ export async function financeAction<K extends keyof FinanceActions>(name: K, arg
 const FIRST_LINE = 2; // the header is line 1
 export type FileArgs = { path: string; accountId: number | null; choices: Choices; password: string | null; balances: Balances | null };
 
-type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" | "back" };
+/** `real`: what the balance knows, where the amount was read wrong. */
+type FileRow = PrintedRow & { special?: "pending" | "foreign" | "total" | "back"; real?: number };
 
 /** All rows of the file. A row's place in here is its position, whatever is left out later. */
 function fileRows(path: string): FileRow[] {
   const out = (date: string, description: string, amount: number, special?: FileRow["special"]): FileRow => ({ date, description, amount, direction: "out", special });
+  // testdata/edge/balance-does-not-add-up.csv
+  if (path.includes("balance-does-not-add-up"))
+    return [
+      out("2026-11-03", "ZORBLAT MARKET", 42.5),
+      { ...out("2026-11-05", "ZIBBLE WORKS PAYROLL", 1500), direction: "in" },
+      { ...out("2026-11-17", "FIZZWOCK CAFE", 7.85), real: 8.75 },
+      out("2026-11-30", "GLUGALOT FUEL", 36),
+    ];
   if (path.includes("overlap")) return [out("2026-12-12", "GREEN BASKET 1212", 81.9), out("2026-12-17", "KIOSK AT THE CORNER", 17.3)];
   return [
     ...(path.includes("pending") ? [1, 2, 3].map((n) => out("2026-12-20", `PENDING ${n}`, n, "pending")) : []),
     ...(path.includes("foreign") ? [out("2026-12-18", "FJORD HOTEL", 40, "foreign")] : []),
     out("2026-12-18", "GREEN BASKET 1812", 31.2),
-    { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), ...(path.includes("nodirection") && { direction: null }) },
+    // "broken": the balance knows that it was 60.
+    { ...out("2026-12-19", "HARBOR DENTAL", path.includes("broken") ? 50 : 60), real: 60, ...(path.includes("nodirection") && { direction: null }) },
     out("2026-12-19", "STREET PIANO", 5),
     ...(path.includes("refunded") ? [out("2026-12-19", "LAMP SHOP", 12, "back")] : []),
     ...(path.includes("totals") ? [out("2026-12-19", "Total", 96.2, "total")] : []),
@@ -963,7 +1015,7 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
     return problem("wrong_currency", `This statement is in AED, but this account is in ${mine.currency}. Choose or add an account in AED.`);
   const [amounts, foreign, totals] = ["amounts", "foreign", "totals"].map((word) => name.includes(word));
   const known = name.includes("known") && state.layouts.includes(1);
-  const all = fileRows(name).map(({ special, ...printed }, position) => ({ special, printed, position }));
+  const all = fileRows(name).map(({ special, real, ...printed }, position) => ({ special, real, printed, position }));
   const left = { pending: true, foreign: a.choices.otherCurrency === "skip", total: a.choices.totalRows !== "import", back: a.choices.takenBack === "skip" };
   const kept = all.filter((r) => !r.special || !left[r.special]);
   const rows = kept.map((r) => r.printed);
@@ -1013,9 +1065,8 @@ function read(a: FileArgs): Preview & { stored?: StoredStatement } {
   const stored: StoredStatement = {
     id: 0, file: name, accountId: mine.id, start: rows[0].date, end: rows.at(-1)!.date, status: "held", checked: false,
     opening: noBalance ? (a.balances?.opening ?? null) : running, closing: noBalance ? (a.balances?.closing ?? null) : null,
-    rows: kept.map(({ printed: r, position }): StatementRow => {
-      // "broken": the balance knows that it was 60.
-      running = round(running + (r.description === "HARBOR DENTAL" ? -60 : signed(r)));
+    rows: kept.map(({ printed: r, position, real }): StatementRow => {
+      running = round(running + signed({ direction: r.direction, amount: real ?? r.amount }));
       return { ...r, id: 0, page: 1, line: position + FIRST_LINE, added: false, ignored: false, changed: false, balance: noBalance ? null : running, printed: r };
     }),
   };
