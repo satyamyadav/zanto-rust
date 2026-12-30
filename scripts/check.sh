@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # All checks that must pass before a merge. "Green" means this script ends with 0.
 #   scripts/check.sh          everything
-#   scripts/check.sh rust     one part: rust | screens | rules
+#   scripts/check.sh rust     one part: rust | screens | rules | lint
+# lint is format, clippy, types and rules without the tests; GitHub runs only that.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,22 +10,26 @@ cd "$(dirname "$0")/.."
 : "${ZANTO_TEST_PORT:=$((20000 + $(pwd -P | cksum | cut -d' ' -f1) % 20000))}"
 export ZANTO_TEST_PORT
 
-rust() {
+rust_lint() {
   cargo fmt --all --check &&
-    cargo clippy --workspace --all-targets --locked -- -D warnings &&
-    cargo test --workspace --locked
+    cargo clippy --workspace --all-targets --locked -- -D warnings
 }
+rust() { rust_lint && cargo test --workspace --locked; }
+# Leaves the shell in the desktop folder.
+screens_lint() { cd crates/zanto-desktop && pnpm install --frozen-lockfile && pnpm check; }
 screens() {
-  cd crates/zanto-desktop && pnpm install --frozen-lockfile && pnpm check &&
+  screens_lint &&
     # No second try: a test that fails now and then isn't green.
     CI=1 pnpm test:ui --retries=0
 }
 rules() { scripts/check-rules.sh; }
+# The rules first: screens_lint changes the folder.
+lint() { rules && rust_lint && screens_lint; }
 
 case "${1:-all}" in
-  rust | screens | rules) "$1"; exit ;;
+  rust | screens | rules | lint) "$1"; exit ;;
   all) ;;
-  *) echo "usage: scripts/check.sh [rust|screens|rules]" >&2; exit 2 ;;
+  *) echo "usage: scripts/check.sh [rust|screens|rules|lint]" >&2; exit 2 ;;
 esac
 
 logs=$(mktemp -d)

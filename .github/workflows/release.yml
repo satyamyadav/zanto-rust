@@ -25,12 +25,13 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    uses: ./.github/workflows/test.yml
+  # Lint only. A release is tested on the Mac with scripts/check.sh before the tag, not here.
+  lint:
+    uses: ./.github/workflows/lint.yml
 
   # ── 1. Build installers per OS/arch (no release; upload artifacts) ───────────
   build:
-    needs: test
+    needs: lint
     strategy:
       fail-fast: true # if one OS fails, don't publish a partial release
       matrix:
