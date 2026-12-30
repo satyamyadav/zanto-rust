@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
+use tokio::sync::Notify;
 
 #[derive(Default)]
 struct Heard(Mutex<Vec<String>>);
@@ -234,11 +235,21 @@ async fn stop_ends_the_wait_for_the_model() {
     let long = Duration::from_secs(60);
     let mut connecting = FakeClient::new([vec![]]);
     connecting.connecting = long;
-    let answering = FakeClient::new([vec![Step::text("It w"), Step::Wait(long)]]);
+    let there = Arc::new(Notify::new());
+    let words = vec![
+        Step::text("It w"),
+        Step::Reached(there.clone()),
+        Step::Wait(long),
+    ];
+    let answering = FakeClient::new([words]);
     for (client, text) in [(connecting, ""), (answering, "It w")] {
         let chat = chat();
         let stopped = async {
-            tokio::time::sleep(Duration::from_millis(30)).await;
+            match text {
+                // No answer begins: there is nothing to wait for.
+                "" => tokio::time::sleep(Duration::from_millis(30)).await,
+                _ => there.notified().await,
+            }
             chat.stop.stop();
         };
         let both = async { tokio::join!(chat.ask(&client, "How much?"), stopped).0 };
@@ -506,6 +517,7 @@ struct Saving {
     store: Arc<Store>,
     delete: bool,
     saved: Arc<Mutex<usize>>,
+    started: Arc<Notify>,
 }
 #[async_trait::async_trait]
 impl ToolSource for Saving {
@@ -518,6 +530,7 @@ impl ToolSource for Saving {
         }]
     }
     async fn run(&self, turn: &Turn, _: &str, _: Value) -> ToolResult {
+        self.started.notify_one();
         tokio::time::sleep(Duration::from_millis(80)).await;
         // Reading a page meanwhile loses nothing.
         let (page, _) = self.store.read_chat(&turn.chat_id, None, 1).unwrap();
@@ -537,6 +550,7 @@ async fn a_change_is_finished_despite_stop_and_rename_or_delete_holds() {
         let chat = chat();
         let store = Arc::new(Store::open_at(&chat._dir.path().join("zanto.db")).unwrap());
         let saved = Arc::new(Mutex::new(0));
+        let started = Arc::new(Notify::new());
         let tools = ToolSet::for_chat(
             Arc::new(PermissionGuard::new(chat.file.clone())),
             &ModelInfo::default(),
@@ -544,6 +558,7 @@ async fn a_change_is_finished_despite_stop_and_rename_or_delete_holds() {
                 store,
                 delete,
                 saved: saved.clone(),
+                started: started.clone(),
             })],
             |_| false,
         );
@@ -557,7 +572,7 @@ async fn a_change_is_finished_despite_stop_and_rename_or_delete_holds() {
             ..Default::default()
         };
         let stop = async {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            started.notified().await;
             if !delete {
                 chat.stop.stop();
             }
@@ -1460,27 +1475,32 @@ async fn words_with_a_shown_card_after_a_change_are_not_shown() {
 
 #[tokio::test]
 async fn stop_after_a_change_shows_the_line_at_once_and_nothing_held_back() {
-    let waits = |words: &str| vec![Step::text(words), Step::Wait(Duration::from_secs(5))];
+    // The last answer never ends by itself: `there` hears when all of it has arrived.
+    let there = Arc::new(Notify::new());
+    let end = [
+        Step::Reached(there.clone()),
+        Step::Wait(Duration::from_secs(5)),
+    ];
+    let waits = |words: &str| [&[Step::text(words)][..], &end].concat();
     let held = vec![calling("1", "save"), waits(FALSE)];
     let kept = vec![calling("1", "look"), calling("2", "save"), waits("You")];
-    let silent = vec![
-        calling("1", "save"),
-        vec![Step::Wait(Duration::from_secs(5))],
-    ];
+    let silent = vec![calling("1", "save"), end.to_vec()];
     for (rounds, text) in [
         (held, ONE.to_string()),
         (kept, format!("{ONE}\n\nYou")),
         (silent, ONE.to_string()),
     ] {
         let chat = books();
+        let asked = rounds.len();
         let client = FakeClient::new(rounds);
         let stopped = async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            there.notified().await;
             chat.stop.stop();
+            std::time::Instant::now()
         };
-        let start = std::time::Instant::now();
-        let result = tokio::join!(chat.ask(&client, "add"), stopped).0;
-        assert!(start.elapsed() < Duration::from_secs(1));
+        let (result, at) = tokio::join!(chat.ask(&client, "add"), stopped);
+        assert!(at.elapsed() < Duration::from_secs(1));
+        assert_eq!(client.requests().len(), asked);
         assert_eq!(
             (result.end, result.text.as_str()),
             (TurnEnd::Stopped, &*text)

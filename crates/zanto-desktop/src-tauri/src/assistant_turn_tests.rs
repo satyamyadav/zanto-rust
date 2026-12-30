@@ -342,11 +342,13 @@ async fn the_second_form_of_a_round_still_comes_after_the_first_is_skipped() {
 async fn stop_while_the_model_goes_on_after_a_save_shows_the_line() {
     let t = setup();
     let talk = talk(&t);
+    let there = std::sync::Arc::new(tokio::sync::Notify::new());
     let wait = Step::Wait(std::time::Duration::from_secs(5));
-    let client = FakeClient::new([vec![adds("1", "tea", 4.6)], vec![wait]]);
+    let going_on = vec![Step::Reached(there.clone()), wait];
+    let client = FakeClient::new([vec![adds("1", "tea", 4.6)], going_on]);
     let (stop, cancel) = Cancel::new();
     let stopped = async {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        there.notified().await;
         stop.stop();
         std::time::Instant::now()
     };

@@ -221,6 +221,67 @@ test("in the smallest window nothing with the focus is covered, and ⌘F shows t
   await expect(page.getByRole("searchbox")).toBeInViewport({ ratio: 1 });
 });
 
+/**
+ * The dialog library listens for a click outside only a moment after a panel opens. This keeps
+ * that moment waiting until the returned function runs, so a panel can be left before it.
+ */
+async function holdBackListening(page: Page) {
+  await page.evaluate(() => {
+    const real = window.setTimeout;
+    const held: (() => void)[] = [];
+    window.setTimeout = ((run: () => void, ms?: number) => (ms === 1 ? held.push(run) : real(run, ms))) as typeof setTimeout;
+    (window as any).__listen = () => {
+      window.setTimeout = real;
+      held.forEach((run) => run());
+      return held.length;
+    };
+  });
+  return () => page.evaluate(() => (window as any).__listen() as number);
+}
+/** Later than the library's own wait after a click. */
+const settled = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+
+test("a panel that was left right after it opened never asks again", async ({ page }) => {
+  await start(page);
+  await go(page, { kind: "transactions" });
+  const listen = await holdBackListening(page);
+  await button(page, "Add a payment").click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Half a payment");
+  await go(page, { kind: "settings" });
+  await expect(title(page)).toHaveText("Settings");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await listen()).toBeGreaterThan(0);
+  await title(page).click();
+  await settled(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // An open panel still asks, and the draft is there.
+  await go(page, { kind: "transactions" });
+  await button(page, "Add a payment").click();
+  const name = page.getByRole("dialog").getByLabel("Name", { exact: true });
+  await expect(name).toHaveValue("Half a payment");
+  await settled(page);
+  await page.mouse.click(10, 10);
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toBeVisible();
+  await button(page, "Keep editing").click();
+  await expect(name).toHaveValue("Half a payment");
+});
+
+test("the question about a panel goes when the panel goes", async ({ page }) => {
+  await start(page);
+  await go(page, { kind: "transactions" });
+  await button(page, "Add a payment").click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Half a payment");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Discard changes?" })).toBeVisible();
+  await go(page, { kind: "settings" });
+  await expect(title(page)).toHaveText("Settings");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await go(page, { kind: "transactions" });
+  await button(page, "Add a payment").click();
+  await expect(page.getByRole("dialog").getByLabel("Name", { exact: true })).toHaveValue("Half a payment");
+});
+
 test("typed text survives another page", async ({ page }) => {
   await start(page);
   const leave = async (to: object) => {

@@ -6,13 +6,16 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Notify;
 
 #[derive(Debug, Clone)]
 pub enum Step {
     Event(ModelEvent),
     Wait(Duration),
+    /// Tells the test that everything before it has arrived.
+    Reached(Arc<Notify>),
     /// The stream breaks here.
     Fail(ChatError),
 }
@@ -86,6 +89,10 @@ impl ModelClient for FakeClient {
                 Step::Fail(e) => Some(Err(e)),
                 Step::Wait(time) => {
                     tokio::time::sleep(time).await;
+                    None
+                }
+                Step::Reached(there) => {
+                    there.notify_one();
                     None
                 }
             }

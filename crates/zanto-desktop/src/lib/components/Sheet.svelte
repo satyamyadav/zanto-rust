@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { Dialog } from "bits-ui";
   import { Button } from "$lib/components/ui/button";
-  import { confirm } from "$lib/stores/confirm.svelte";
+  import { answer, confirm } from "$lib/stores/confirm.svelte";
   import X from "@lucide/svelte/icons/x";
 
   let {
@@ -45,10 +45,29 @@
     first.focus();
   }
 
+  // A panel that is gone never asks, closes or discards. The dialog library can leave its
+  // click-outside listener behind when a panel is left right after it opened.
+  let shown = false;
+  let asking = 0;
+  $effect(() => {
+    if (!open) return;
+    shown = true;
+    return () => {
+      shown = false;
+      // A question about it goes with it.
+      if (asking) answer(false);
+    };
+  });
+
   async function close() {
-    if (saving) return;
-    const leave = { title: "Discard changes?", action: "Discard", cancel: "Keep editing", destructive: true };
-    if (changed && !(await confirm(leave))) return;
+    if (saving || !shown) return;
+    if (changed) {
+      const leave = { title: "Discard changes?", action: "Discard", cancel: "Keep editing", destructive: true };
+      asking++;
+      const yes = await confirm(leave);
+      asking--;
+      if (!yes) return;
+    }
     ondiscard?.();
     open = false;
   }
