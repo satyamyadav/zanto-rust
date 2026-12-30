@@ -2523,3 +2523,12 @@ fn a_period_is_found_without_spaces_and_by_its_first_and_last_day() {
         assert!(days.0 == "verified 25-12-28 26-01-05", "{period}: {days:?}");
     }
 }
+
+#[test]
+fn a_currency_glued_to_every_amount_is_not_taken_for_a_digit() {
+    let text = "Opening balance,R.O.100.000\nDate,Description,Amount,Balance\n\
+                2026-05-05,Alpha,-R.O.20.000,R.O.80.000\n2026-05-06,Bravo,R.O.5.500,R.O.85.500\n\
+                Closing balance,R.O.85.500\n";
+    let found = told("csv", "bank OMR", text, "{}");
+    assert!(found.starts_with("verified -200.00 +55.00"), "{found}");
+}
