@@ -6,8 +6,9 @@ import * as ledger from "./ledger";
 // Tests may set this before the page loads:
 //   __mockSettings  parts of `Settings`, for example {assistant: {on: true, provider: "ollama", model: "mock-small"}}
 //   __mockModels    the models of Ollama; "off": it isn't running
+//   __mockPullHeld  a download waits, until this is false again
 // A server of the user's own has two models; "mock-blind" can't use tools.
-const test = globalThis as { __mockSettings?: Partial<Settings>; __mockModels?: string[] | "off" };
+const test = globalThis as { __mockSettings?: Partial<Settings>; __mockModels?: string[] | "off"; __mockPullHeld?: boolean };
 
 const provider = (online: boolean) => ({ address: null, window: null, keySaved: false, online, host: null });
 export const DEFAULTS: Omit<Settings, "theme" | "density" | "hideAmounts" | "remindBackup" | "lastBackup"> = {
@@ -140,7 +141,9 @@ export const commands = {
   pull_model: async (a: { model: string }) => {
     const mine = ++pulls;
     for (let part = 1; part <= 10; part++) {
-      await new Promise((r) => setTimeout(r, 50));
+      do await new Promise((r) => setTimeout(r, 50));
+      // Held by a test, so that it can't end before the test has seen it run.
+      while (test.__mockPullHeld && mine === pulls);
       // Cancelled, or a newer download took its place.
       if (mine !== pulls) throw "The download was stopped.";
       emit("pull_progress", { model: a.model, done: part * 470_000_000, total: 4_700_000_000 });

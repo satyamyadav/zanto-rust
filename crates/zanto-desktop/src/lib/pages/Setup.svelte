@@ -89,7 +89,10 @@
 
   // ── Download ──
   let pulling = $state<{ done: number; total: number } | null>(null);
+  // A cancelled download answers late, when the next one may run already.
+  let pulls = 0;
   async function pull() {
+    const mine = ++pulls;
     error = null;
     pulling = { done: 0, total: 0 };
     try {
@@ -97,11 +100,12 @@
       await list("ollama");
     } catch (e) {
       // Cancel was pressed: that needs no error.
-      if (pulling) error = String(e);
+      if (mine === pulls) error = String(e);
     }
-    pulling = null;
+    if (mine === pulls) pulling = null;
   }
   function cancel() {
+    pulls++;
     pulling = null;
     ipc.cancelPull();
   }

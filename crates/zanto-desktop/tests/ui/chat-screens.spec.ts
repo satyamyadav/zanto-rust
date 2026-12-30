@@ -136,6 +136,9 @@ test("a new chat: a suggestion sends its own text, and the answer has steps and 
   await expect(page.getByRole("figure", { name: "Groceries" })).toBeVisible();
   await expect(chats(page)).toContainText("What can you do?");
   await expect(button(chatColumn(page), /On this Mac/)).toBeVisible();
+  // At the end of the answer the view follows it down: a click before that can miss what moves.
+  await expect(running(page)).toHaveCount(0);
+  await expect(button(chatColumn(page), "Try again")).toBeAttached();
   await button(page, "Open Groceries beside the chat").click();
   await expect(title(page)).toHaveText("Transactions");
 });
@@ -294,6 +297,39 @@ test("the list: rename, archive, delete at once, with Undo", async ({ page }) =>
   await expect(chats(page)).toContainText("No archived chats.");
   await button(toast(page), "Undo").click();
   await expect(chats(page).getByRole("button", { name: "Food", exact: true })).toBeVisible();
+});
+
+test("a choice from a chat's menu leaves nothing behind that closes the next one", async ({ page }) => {
+  await open(page);
+  await send(page, "first one");
+  await expect(chatColumn(page)).toContainText("You bought groceries.");
+  // As on a busy computer: what the menu sets up 1 ms after it opened comes only after the choice.
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 1 ? 300 : ms)) as typeof setTimeout;
+  });
+  // Waits its turn behind those, then counts the menus that still listen for a click elsewhere.
+  const listening = () =>
+    page.evaluate(async () => {
+      await new Promise((r) => setTimeout(r, 1));
+      return (globalThis as any).bitsDismissableLayers.size as number;
+    });
+  const choose = async (item: string) => {
+    await chats(page).getByRole("button", { name: /^Options for/ }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  const field = chats(page).getByRole("textbox", { name: "New title" });
+  await choose("Rename");
+  await expect(field).toBeFocused();
+  expect(await listening()).toBe(0);
+  await field.press("Escape");
+  await choose("Archive");
+  await expect(chats(page)).toContainText("Your chats appear here.");
+  expect(await listening()).toBe(0);
+  await button(chats(page), "Archived").click();
+  await choose("Delete");
+  await expect(chats(page)).toContainText("No archived chats.");
+  expect(await listening()).toBe(0);
 });
 
 test("assistant off: a chat can be read, and the ask box is replaced", async ({ page }) => {

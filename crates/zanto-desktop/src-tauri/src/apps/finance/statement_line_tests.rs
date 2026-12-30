@@ -3,6 +3,7 @@
 
 use super::tests::{csv, pdf, said};
 use super::*;
+use crate::apps::finance::cpu_time::CpuTime;
 
 /// The page as it is drawn. Two spaces end a cell, "===" ends a page, "~" is half a line.
 fn drawn(text: &str) -> Table {
@@ -581,13 +582,15 @@ fn many_lines_that_look_like_headings_are_read_in_time() {
         "Reference,Date,Description,Amount,Balance\nx,2026-12-01,A,-1.00,99.00\n{}",
         ",,Fees,,\n".repeat(20_000)
     );
-    let start = Instant::now();
-    let _ = read(&csv(&text), &Choices::default(), false, "USD");
+    let start = CpuTime::start();
+    let answer = read(&csv(&text), &Choices::default(), false, "USD");
     assert!(
         start.elapsed() < Duration::from_secs(10),
         "{:?}",
         start.elapsed()
     );
+    // Nor may it have given up, which it does after TIME_LIMIT on the clock.
+    assert_ne!(answer.err().map(|p| p.code), Some("too_slow"));
 }
 
 #[test]

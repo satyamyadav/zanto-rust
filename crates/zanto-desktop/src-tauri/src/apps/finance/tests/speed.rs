@@ -1,7 +1,8 @@
 use super::*;
-use std::time::Instant;
+use crate::apps::finance::cpu_time::CpuTime;
 
-/// With 20,000 payments every query takes less than a second, also in a debug build.
+/// With 20,000 payments every query takes less than a second of processor time, also in a debug
+/// build.
 /// `cargo test --release -- --nocapture speed` prints the times.
 #[test]
 fn every_query_is_fast_with_20000_payments() {
@@ -98,7 +99,7 @@ fn every_query_is_fast_with_20000_payments() {
             json!({ "filter": { "counts": "spending", "categories": [null] }, "offset": 0, "limit": 200 }),
         ),
     ] {
-        let start = Instant::now();
+        let start = CpuTime::start();
         ask(&f, query, args.clone());
         let ms = start.elapsed().as_millis();
         println!("{ms:>5} ms  {query} {args}");
@@ -106,7 +107,7 @@ fn every_query_is_fast_with_20000_payments() {
             slow.push(format!("{query} {args}: {ms} ms"));
         }
     }
-    let start = Instant::now();
+    let start = CpuTime::start();
     export(&f.1, &json!({})).unwrap();
     println!("{:>5} ms  export", start.elapsed().as_millis());
     assert_eq!(slow, Vec::<String>::new());

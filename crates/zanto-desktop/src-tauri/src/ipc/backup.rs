@@ -168,6 +168,7 @@ fn write_copy(
     folder: &Path,
     settings: Option<Settings>,
     to: &Path,
+    date: &str,
 ) -> Result<(), OpenError> {
     remove_database(to)?;
     let write = || {
@@ -183,7 +184,7 @@ fn write_copy(
                 params![name, content],
             )
         };
-        add("date", format_ts_display(unix_now()).as_bytes())?;
+        add("date", date.as_bytes())?;
         if let Some(settings) = settings {
             let text = serde_json::to_vec(&settings.for_backup()).map_err(std::io::Error::from)?;
             add("settings.json", &text)?;
@@ -233,7 +234,8 @@ fn settings_now(base: &Base) -> Option<Settings> {
 /// Keep a copy next to the database. It gets its name only when it is complete.
 fn keep_copy(base: &Base, conn: &Connection, name: &str) -> Result<PathBuf, OpenError> {
     let part = base.path.with_file_name(format!("{name}.part"));
-    write_copy(conn, &base.folder, settings_now(base), &part)?;
+    let date = format_ts_display(unix_now());
+    write_copy(conn, &base.folder, settings_now(base), &part, &date)?;
     let copy = free_path(
         &base
             .path
@@ -257,6 +259,11 @@ fn data_now(base: &Base) -> Result<Connection, String> {
 const BACKUP: &str = "zantobackup";
 
 fn back_up(base: &Base, target: &Path) -> Result<(), String> {
+    back_up_at(base, target, &unix_now)
+}
+
+/// The clock is read once: the file, the settings in it and those here name the same time.
+fn back_up_at(base: &Base, target: &Path, clock: &dyn Fn() -> u64) -> Result<(), String> {
     let _one = base.chosen.lock().unwrap();
     // No file of zanto ends like this, so none can be replaced by mistake.
     if target.extension().is_none_or(|e| e != BACKUP) {
@@ -264,13 +271,14 @@ fn back_up(base: &Base, target: &Path) -> Result<(), String> {
             "Choose a name that ends with .{BACKUP}. Nothing was saved."
         ));
     }
+    let date = format_ts_display(clock());
     let settings = settings_now(base).map(|mut s| {
-        s.backup.last = Some(format_ts_display(unix_now()));
+        s.backup.last = Some(date.clone());
         s
     });
     // Here first: SQLite doesn't work well on every disk a backup may go to.
     let made = base.path.with_file_name("backup.part");
-    write_copy(&data_now(base)?, &base.folder, settings, &made)
+    write_copy(&data_now(base)?, &base.folder, settings, &made, &date)
         .map_err(|e| format!("The backup was not made. {}", plain(&e).1))?;
 
     // An older backup with this name stays until the new one is complete.
@@ -293,10 +301,7 @@ fn back_up(base: &Base, target: &Path) -> Result<(), String> {
         format!("The backup was not saved. {why}")
     })?;
     // The backup is made, also if this fails.
-    if let Err(e) = base
-        .settings
-        .update(|s| s.backup.last = Some(format_ts_display(unix_now())))
-    {
+    if let Err(e) = base.settings.update(|s| s.backup.last = Some(date)) {
         eprintln!("the day of the backup was not saved: {e}");
     }
     Ok(())

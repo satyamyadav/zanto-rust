@@ -394,6 +394,22 @@ async fn next_steps_and_the_line_below_an_answer_fit_the_data() {
 }
 
 #[tokio::test]
+async fn answers_that_run_beside_each_other_keep_their_own_search() {
+    let t = setup();
+    let turns = [turn("1", Script::new([])), turn("2", Script::new([]))];
+    let searches = [json!({ "month": "2026-10" }), json!({ "text": "Bakery" })];
+    for (turn, args) in turns.iter().zip(searches) {
+        call(&t.env(), turn, "find_transactions", args)
+            .await
+            .unwrap();
+    }
+    let used = [("find_transactions".to_string(), true)];
+    let first = |turn| next_steps(&t.env(), turn, &used).swap_remove(0).text;
+    assert_eq!(first(&turns[0]), "Show these 3 payments");
+    assert_eq!(first(&turns[1]), "Show these 1 payment");
+}
+
+#[tokio::test]
 async fn an_answer_knows_what_it_changed_and_can_take_it_back() {
     let t = setup();
     let turn = turn("1", Script::new([]));

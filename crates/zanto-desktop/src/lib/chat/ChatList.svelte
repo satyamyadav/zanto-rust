@@ -56,6 +56,10 @@
       if (chat) chat.info = info;
     });
   }
+  // Every choice takes the row, and its menu with it. A menu taken away just after it opened is
+  // never quite gone, and closes the next one: the library sets it up with a timer of 1 ms, and the
+  // choice waits its turn behind that.
+  const choose = (run: () => unknown) => setTimeout(run, 1);
   const leave = (id: string) => {
     if (nav.chatId === id) nav.replace({ kind: "chat", chatId: null });
   };
@@ -152,9 +156,9 @@
                 </Menu.Trigger>
                 <!-- The dialog and the field for the new title take the focus themselves. -->
                 <Menu.Content class="w-36" onCloseAutoFocus={(e) => renaming && e.preventDefault()}>
-                  <Menu.Item onSelect={() => (renaming = { id: c.id, title: c.title })}>Rename</Menu.Item>
-                  <Menu.Item onSelect={() => archive(c)}>{c.archived ? "Unarchive" : "Archive"}</Menu.Item>
-                  <Menu.Item variant="destructive" onSelect={() => remove(c)}>Delete</Menu.Item>
+                  <Menu.Item onSelect={() => choose(() => (renaming = { id: c.id, title: c.title }))}>Rename</Menu.Item>
+                  <Menu.Item onSelect={() => choose(() => archive(c))}>{c.archived ? "Unarchive" : "Archive"}</Menu.Item>
+                  <Menu.Item variant="destructive" onSelect={() => choose(() => remove(c))}>Delete</Menu.Item>
                 </Menu.Content>
               </Menu.Root>
             {/if}

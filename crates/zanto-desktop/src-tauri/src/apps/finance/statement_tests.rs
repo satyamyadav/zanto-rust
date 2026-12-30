@@ -1,6 +1,7 @@
 //! Made-up statements only: no real bank, name or number.
 
 use super::*;
+use crate::apps::finance::cpu_time::CpuTime;
 use zanto_core::tools::docs::parse_table::read_table;
 
 include!("../../../../../zanto-core/src/tools/docs/testdata/make_pdf.rs");
@@ -1025,13 +1026,18 @@ fn a_reading_ends_by_itself() {
 
 #[test]
 fn a_huge_table_is_refused_quickly() {
-    let start = std::time::Instant::now();
-    let refused = |text: &str| {
-        read(&csv(text), &Choices::default(), false, "USD")
-            .map(|_| ())
-            .unwrap_err()
-            .code
+    let start = CpuTime::start();
+    // Without the limit of a reading on the clock, which a busy computer reaches with correct code:
+    // each reading gets as much processor time instead.
+    let timed = |table: &Table, answer: &str| {
+        let mut choices: Choices = serde_json::from_str(answer).unwrap();
+        choices.started = std::time::Instant::now().checked_add(TIME_LIMIT * 100);
+        let one = CpuTime::start();
+        let read = read(table, &choices, false, "USD");
+        assert!(one.elapsed() < TIME_LIMIT, "{:?}", one.elapsed());
+        read
     };
+    let refused = |text: &str| timed(&csv(text), "{}").map(|_| ()).unwrap_err().code;
     let text = format!(
         "Date,Description,Amount\n2026-11-13,Tea,-5.00\n{}",
         ",more,\n".repeat(MAX_LINES)
@@ -1039,7 +1045,7 @@ fn a_huge_table_is_refused_quickly() {
     assert_eq!(refused(&text), "too_many_rows");
     let largest = "2026-11-13,Tea,-9999999999999.99,9999999999999.99\n";
     let text = |n: usize| format!("Date,Description,Amount,Fee\n{}", largest.repeat(n));
-    let s = answered(&text(MAX_ROWS / 2), r#"{"feeInside":false}"#);
+    let s = timed(&csv(&text(MAX_ROWS / 2)), r#"{"feeInside":false}"#).unwrap();
     assert_eq!((s.rows.len(), status(&s).status), (MAX_ROWS, "unverified"));
     assert_eq!(refused(&text(MAX_ROWS / 2 + 1)), "too_many_rows");
     // As many columns that could be the amount as fit in a line.
@@ -1049,7 +1055,7 @@ fn a_huge_table_is_refused_quickly() {
         wide("Amount", 900),
         format!("2026-11-13,Tea{}\n", wide("-5.00", 900)).repeat(100)
     );
-    let s = read_bank(&csv(&text));
+    let s = timed(&csv(&text), "{}").unwrap();
     assert_eq!(s.asks, ["amountColumn"]);
     let text = format!("Date,Description{}\n", wide("Amount", MAX_COLUMNS));
     assert_eq!(refused(&text), "no_table");
@@ -1067,7 +1073,7 @@ fn a_huge_table_is_refused_quickly() {
             (cell.x0, cell.x1) = (column as f64 * 100.0, column as f64 * 100.0 + 50.0);
         }
     }
-    assert_eq!(read_bank(&table).rows.len(), 1);
+    assert_eq!(timed(&table, "{}").unwrap().rows.len(), 1);
     assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
 }
 

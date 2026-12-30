@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { load } from "./app";
 
 const SHOTS = process.env.SHOTS;
 const button = (page: Page | Locator, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
@@ -24,12 +25,14 @@ test("on this Mac: not running, no model, download with cancel, test, done", asy
   await page.evaluate(() => Object.assign(window, { __mockModels: [] }));
   // It goes on by itself.
   await expect(main(page)).toContainText("It has no model yet.", { timeout: 8000 });
+  await page.evaluate(() => Object.assign(window, { __mockPullHeld: true }));
   await button(page, "Download (6.6 GB)").click();
   await button(page, "Cancel").click();
   await expect(button(page, "Download (6.6 GB)")).toBeVisible();
   await expect(main(page).getByRole("alert")).toHaveCount(0);
   await button(page, "Download (6.6 GB)").click();
   await expect(page.getByRole("progressbar")).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { __mockPullHeld: false }));
   await button(page, "Use qwen3.5:9b").click();
   await expect(main(page)).toContainText("Can use tools: yes");
   expect((await settings(page)).assistant.on, "nothing is saved before Done").toBe(false);
@@ -37,6 +40,26 @@ test("on this Mac: not running, no model, download with cancel, test, done", asy
   await button(page, "Done").click();
   expect((await settings(page)).assistant).toEqual({ on: true, provider: "ollama", model: "qwen3.5:9b" });
   await expect(button(menu(page), "New chat")).toBeVisible();
+});
+
+test("a cancelled download that answers late leaves the next one alone", async ({ page }) => {
+  await setup(page, { __mockModels: [] });
+  await button(page, /^On this Mac/).click();
+  await load(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.ends = [];
+    w.app.commands.pull_model = () => new Promise((_, end) => w.ends.push(end));
+  });
+  await button(page, "Download (6.6 GB)").click();
+  await button(page, "Cancel").click();
+  await button(page, "Download (6.6 GB)").click();
+  await page.evaluate(async () => {
+    (window as any).ends[0]("The download was stopped.");
+    await new Promise((r) => setTimeout(r));
+  });
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await expect(main(page).getByRole("alert")).toHaveCount(0);
 });
 
 test("online: a wrong key, then the right one; the key is saved only at Done", async ({ page }) => {

@@ -341,8 +341,10 @@ pub(crate) fn category_named(env: &Env, name: &str) -> Result<String, ToolError>
     }
 }
 
-/// The last search of the running answer, for "Show these 12 payments".
-static SEARCHED: Mutex<Option<(String, i64, Value)>> = Mutex::new(None);
+/// The last search of each answer, for "Show these 12 payments". Answers run beside each other.
+static SEARCHED: Mutex<Vec<(String, i64, Value)>> = Mutex::new(Vec::new());
+/// So many are kept: far more than run at once. The oldest goes.
+const SEARCHES_KEPT: usize = 64;
 
 pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) -> ToolResult {
     let months = months(env)?;
@@ -541,7 +543,11 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
     card(turn, BlockKind::Transactions, payments_word(total), data);
     if let (true, Ok(mut searched)) = (fits_page, SEARCHED.lock()) {
         let link = json!({ "page": "transactions", "filter": Value::Object(page) });
-        *searched = Some((turn.turn_id.clone(), total, link));
+        searched.retain(|s| s.0 != turn.turn_id);
+        searched.push((turn.turn_id.clone(), total, link));
+        if searched.len() > SEARCHES_KEPT {
+            searched.remove(0);
+        }
     }
     Ok(format!("{}\n{}", outside(out), doubts(&quality)))
 }
@@ -774,7 +780,7 @@ pub(crate) fn next_steps(env: &Env, turn: &Turn, used: &[(String, bool)]) -> Vec
     };
     let mut out = Vec::new();
     if let Ok(searched) = SEARCHED.lock() {
-        if let Some((_, total, page)) = searched.as_ref().filter(|s| s.0 == turn.turn_id) {
+        if let Some((_, total, page)) = searched.iter().find(|s| s.0 == turn.turn_id) {
             let payments = if *total == 1 { "payment" } else { "payments" };
             out.push(step(
                 format!("Show these {total} {payments}"),

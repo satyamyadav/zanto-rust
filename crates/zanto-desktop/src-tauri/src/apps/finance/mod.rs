@@ -15,6 +15,8 @@ use zanto_core::time::{format_ts_display, unix_now};
 mod accounts;
 pub mod assistant;
 mod categories;
+#[cfg(test)]
+mod cpu_time;
 mod import;
 mod ledger;
 mod matching;

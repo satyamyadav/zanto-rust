@@ -6,6 +6,7 @@ const url = `http://localhost:${process.env.ZANTO_TEST_PORT || 1430}`;
 
 export default defineConfig({
   testDir: "./tests/ui",
+  globalSetup: "./tests/ui/warm.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

@@ -576,6 +576,21 @@ fn a_backup_moves_everything_to_another_mac() {
 }
 
 #[test]
+fn a_backup_names_one_time_also_when_the_clock_moves_on() {
+    let (_home, base) = Home::with_data();
+    let there = tempfile::tempdir().unwrap();
+    let file = there.path().join("mine.zantobackup");
+    // A minute later each time it is read.
+    let now = std::cell::Cell::new(1_800_000_000);
+    back_up_at(&base, &file, &|| now.replace(now.get() + 60)).unwrap();
+    let date = inspect(&base, &file).unwrap().date;
+    let copied = saved_file(&Connection::open(&file).unwrap(), "settings.json").unwrap();
+    let copied: Settings = serde_json::from_slice(&copied).unwrap();
+    assert_eq!(copied.backup.last.as_ref(), Some(&date));
+    assert_eq!(base.settings.get().backup.last, Some(date));
+}
+
+#[test]
 fn a_backup_holds_no_key_and_nothing_beside_the_data() {
     let (home, base) = Home::with_data();
     let settings = format!(r#"{{"version": 1, "theme": "dark", "api_key": "{TOKEN}"}}"#);

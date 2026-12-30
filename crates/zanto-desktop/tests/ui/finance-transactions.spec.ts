@@ -382,6 +382,8 @@ test("a payment that moves far down doesn't take the focus out of view", async (
     const w = window as any;
     const real = w.app.commands.finance_action;
     w.app.commands.finance_action = async (a: any) => {
+      // The focus is lost while the change is saved: what gives it back comes after.
+      (document.activeElement as HTMLElement).blur();
       const moved = w.__all.splice(2, 1)[0];
       w.__all.push({ ...moved, date: "2026-01-01" });
       return real(a);
@@ -389,7 +391,6 @@ test("a payment that moves far down doesn't take the focus out of view", async (
   });
   await row(page, "SHOP 2").first().getByRole("combobox").selectOption("Groceries");
   await expect(page.getByRole("rowheader").last()).toContainText("1 Jan 2026");
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await expect(page.locator("[data-fill] :focus, [data-fill]:focus")).toHaveCount(1);
   await expect(page.locator("[data-fill] :focus, [data-fill]:focus")).toBeInViewport();
 });
