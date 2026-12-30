@@ -9,6 +9,55 @@ const MAX_MINOR: i64 = 999_999_999_999_999;
 
 const SYMBOLS: &str = "$€£¥₹₩₫₺₽₪฿₱₦₴₸";
 
+/// Written after a number, these multiply it: "10k", "5 mio", "3 lac". Short words that are also a
+/// currency or a mark ("MN", "LAK", "B") are not here.
+const MULTIPLES: &str = "k bn mio mil mld mln mrd tsd tys tis tkr t.kr mkr lac bin rb jt tỷ \
+    тыс тис млн ألف الف लाख";
+
+/// The same, as the first sign of a word: "1万円".
+const CJK_MULTIPLES: &str = "千万萬億亿兆천만억";
+
+/// Not typed either: a typed "5 cr" is as likely 5 crore as money in.
+const TYPED_MULTIPLES: &str = "m mm mn mi md b bi t tr l lak cr dr";
+
+/// Is one of `list` written after the number? "K.D." is one word, not "K" and "D".
+fn written_after(s: &str, list: &str) -> bool {
+    let end = s.rfind(|c: char| c.is_ascii_digit());
+    let after = end.map_or("", |i| &s[i + 1..]);
+    after
+        .split(|c: char| !c.is_alphabetic() && c != '.')
+        .map(|w| w.trim_matches('.'))
+        // In capitals LAK is the kip.
+        .filter(|w| *w != "LAK")
+        .any(|w| {
+            let w = w.to_lowercase();
+            list.split_whitespace().any(|m| m == w) || w.starts_with(|c| CJK_MULTIPLES.contains(c))
+        })
+}
+
+/// "1oo", "l2.00": a letter that looks like 0 or 1 and touches the number.
+fn letters_for_digits(before: &str, after: &str) -> bool {
+    let separators = ['.', ',', '\'', '’'];
+    let ends = |c: char| !c.is_alphabetic() && c != '.';
+    let left = before.trim_end_matches(separators).rsplit(ends).next();
+    let right = after.trim_start_matches(separators).split(ends).next();
+    let like_digits = |w: &str| !w.is_empty() && w.chars().all(|c| "OolI".contains(c));
+    let touching = [(left, true), (right, false)];
+    touching.into_iter().any(|(word, is_left)| {
+        let mut parts = word.unwrap_or_default().trim_matches('.').split('.');
+        // "R.O.", "l.e.": letters joined by dots are an abbreviation, not digits.
+        if parts.clone().all(|p| p.chars().count() == 1) && !parts.clone().all(like_digits) {
+            return false;
+        }
+        let part = if is_left {
+            parts.next_back()
+        } else {
+            parts.next()
+        };
+        part.is_some_and(like_digits)
+    })
+}
+
 /// `" aed "` → `"AED"`. Three letters; the code itself is not looked up.
 pub(super) fn currency_code(s: &str) -> Result<String, String> {
     let code = s.trim().to_uppercase();
@@ -59,7 +108,7 @@ pub(super) fn amount_from_json(v: &Value, decimals: u32) -> Result<i64, String> 
             let separator = decimal_separator(&[s], decimals)?.ok_or_else(|| {
                 format!("in \"{s}\" it is unclear if \",\" or \".\" marks the decimals")
             })?;
-            parse_amount(s, decimals, separator)
+            parse_typed(s, decimals, separator)
         }
         _ => Err("the amount is missing".to_string()),
     }
@@ -91,9 +140,21 @@ pub(super) fn decimal_separator(values: &[&str], decimals: u32) -> Result<Option
     }
 }
 
+/// As `parse_amount`, for what a person or the model typed: more is refused.
+fn parse_typed(s: &str, decimals: u32, decimal: char) -> Result<i64, String> {
+    if written_after(s, TYPED_MULTIPLES) {
+        return Err(unreadable(s));
+    }
+    parse_amount(s, decimals, decimal)
+}
+
+fn unreadable(s: &str) -> String {
+    format!("\"{}\" is not a readable amount", s.trim())
+}
+
 /// Parse one signed amount. Money out is negative: `-5`, `5-`, `(5)`, `$-5`, `5 Dr`.
 pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64, String> {
-    let bad = || format!("\"{}\" is not a readable amount", s.trim());
+    let bad = || unreadable(s);
     // "1,234.00(Dr)"
     let plain = s.trim_end().strip_suffix(')').and_then(|t| {
         let (number, mark) = t.rsplit_once('(')?;
@@ -105,6 +166,9 @@ pub(super) fn parse_amount(s: &str, decimals: u32, decimal: char) -> Result<i64,
     let first = s.find(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let last = s.rfind(|c: char| c.is_ascii_digit()).ok_or_else(bad)?;
     let (mut before, body, after) = (&s[..first], &s[first..=last], &s[last + 1..]);
+    if written_after(s, MULTIPLES) || letters_for_digits(before, after) {
+        return Err(bad());
+    }
 
     // ".50" has no digit before the separator; in "Rs.50" the dot belongs to "Rs".
     let mut bare_fraction = false;
@@ -365,9 +429,6 @@ mod tests {
             ("$-12.50", -1250),
             ("-$12.50", -1250),
             ("+12.50", 1250),
-            ("12.50 CR", 1250),
-            ("12.50 Dr", -1250),
-            ("12.50DR", -1250),
             ("$12.50 ⧫", 1250),
             ("AED 12.5", 1250),
             ("Rs.50", 5000),
@@ -375,6 +436,10 @@ mod tests {
             ("0.00", 0),
         ] {
             assert_eq!(amount_from_json(&json!(text), 2), Ok(minor), "{text}");
+        }
+        // Only a file has these: typed, "cr" can be crore.
+        for (text, minor) in [("12.50 CR", 1250), ("12.50 Dr", -1250), ("12.50DR", -1250)] {
+            assert_eq!(parse_amount(text, 2, '.'), Ok(minor), "{text}");
         }
         assert_eq!(amount_from_json(&json!(12.5), 2), Ok(1250));
         assert_eq!(amount_from_json(&json!(-650), 2), Ok(-65000));
@@ -409,6 +474,223 @@ mod tests {
         assert!(amount_from_json(&json!(null), 2).is_err());
         assert!(amount_from_json(&json!(12.505), 2).is_err());
         assert!(amount_from_json(&json!("1200.50"), 0).is_err());
+    }
+
+    #[test]
+    fn a_multiple_or_a_letter_for_a_digit_is_refused_everywhere() {
+        for text in [
+            "10k",
+            "10 K",
+            "-12.50 k",
+            "5k€",
+            "5 mil",
+            "5 Mio.",
+            "5mln",
+            "5 mrd",
+            "2bn",
+            "3 Tsd.",
+            "5 tys.",
+            "5 mld",
+            "3 lac",
+            "3 lakh",
+            "5 crore",
+            "50rb",
+            "5 jt",
+            "5 тыс.",
+            "5 млн",
+            "5 ألف",
+            "5 लाख",
+            "1万",
+            "1万円",
+            "5億円",
+            "3만원",
+            "1oo",
+            "1OO.00",
+            "1OO.OO",
+            "1.oo",
+            "1,OOO.00",
+            "O0.50",
+            "l2.00",
+            "2.0O",
+            "3oo",
+            "3oo €",
+            "I00",
+            "50l",
+            "Rs.O50",
+            "O.50",
+            "1.O.O",
+        ] {
+            for decimals in [0, 2, 3] {
+                let got = parse_amount(text, decimals, '.');
+                assert!(got.is_err(), "file: {text:?} gave {got:?}");
+                let got = amount_from_json(&json!(text), decimals);
+                assert!(got.is_err(), "typed: {text:?} gave {got:?}");
+            }
+        }
+        assert_eq!(
+            amount_from_json(&json!("10k"), 2),
+            Err("\"10k\" is not a readable amount".to_string())
+        );
+    }
+
+    #[test]
+    fn a_typed_amount_is_read_more_strictly_than_a_printed_one() {
+        for (text, printed) in [
+            ("5 cr", 500),
+            ("5CR", 500),
+            ("5 Cr.", 500),
+            ("5 Dr", -500),
+            ("5.00(Dr)", -500),
+            ("5 m", 500),
+            ("5M", 500),
+            ("5 mn", 500),
+            ("5 MN", 500),
+            ("5 b", 500),
+            ("5 B", 500),
+            ("5 T", 500),
+            ("5L", 500),
+            ("5 lak", 500),
+        ] {
+            assert_eq!(parse_amount(text, 2, '.'), Ok(printed), "{text}");
+            assert!(amount_from_json(&json!(text), 2).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn currencies_and_marks_are_read_typed_and_printed() {
+        let both = |text: &str, decimals: u32, minor: i64| {
+            let file = decimal_separator(&[text], decimals).unwrap().unwrap();
+            assert_eq!(
+                parse_amount(text, decimals, file),
+                Ok(minor),
+                "file: {text}"
+            );
+            assert_eq!(
+                amount_from_json(&json!(text), decimals),
+                Ok(minor),
+                "typed: {text}"
+            );
+        };
+        for text in [
+            "K.D. 500",
+            "500 K.D.",
+            "R.O. 500",
+            "500 R.O.",
+            "JD 500",
+            "500 JD",
+            "L.E. 500",
+            "500 L.E.",
+            "sFr. 500",
+            "500 sFr.",
+            "lei 500",
+            "500 lei",
+            "500lei",
+            "500 zl",
+            "500 zł",
+            "500zł",
+            "Tk 500",
+            "500 Tk",
+            "KSh 500",
+            "CDN$ 500",
+            "500 CDN",
+            "د.ك 500",
+            "500 د.ك",
+            "ر.س 500",
+            "500 ر.س",
+            "500 د.إ",
+            "руб. 500",
+            "500 руб.",
+            "500 грн",
+            "500円",
+            "500 元",
+            "500원",
+            "¥500",
+            "Rs. 500",
+            "Rs.500",
+            "500 Rs.",
+            "kr 500",
+            "500 kr.",
+            "500kr",
+            "Fr. 500",
+            "500 Fr",
+            "K500",
+            "K 500",
+            "M500",
+            "B500",
+            "L500",
+            "L. 500",
+            "R500",
+            "S500",
+            "C500",
+            "RM500",
+            "Rp 500",
+            "500 Ft",
+            "500 Kč",
+            "500 LAK",
+            "LAK 500",
+            "AED 500",
+            "500 AED",
+            "USD500",
+            "500 EUR",
+            "€500",
+            "500 €",
+            "500 M.N.",
+            "500 TL",
+            "500 Ks",
+            "500 Br",
+            "500 MT",
+            "500 Db",
+            "500 DB",
+            "N$500",
+            "US$ 500",
+            "R$ 500",
+            "£500",
+            "R.O.500",
+            "500R.O.",
+            "r.o.500",
+            "R.O500",
+            "500R.O",
+            "L.E.500",
+            "500l.e.",
+            "500L.E",
+            "K.D500",
+            "500K.D.",
+        ] {
+            both(text, 0, 500);
+            both(text, 2, 50000);
+            both(text, 3, 500000);
+        }
+        for (text, minor) in [
+            ("50p", 5000),
+            ("-50p", -5000),
+            ("Rs.50", 5000),
+            ("kr 12,50", 1250),
+            ("12,50 kr.", 1250),
+            ("1.234,50 zł", 123450),
+            ("1 234,50 lei", 123450),
+            ("CHF 1'234.50", 123450),
+            ("-K.D. 12.50", -1250),
+            ("(12.50 L.E.)", -1250),
+            ("12.50- sFr.", -1250),
+            ("+Tk 12.50", 1250),
+            ("Fr. .50", 50),
+        ] {
+            both(text, 2, minor);
+        }
+        both("K.D. 12.50", 3, 12500);
+        for text in ["R.O.12.50", "12.50R.O.", "R.O12.50", "12.50r.o"] {
+            both(text, 3, 12500);
+        }
+        for text in ["L.E.12.50", "12.50l.e."] {
+            both(text, 2, 1250);
+        }
+        both("12.50 د.ك", 3, 12500);
+        for (text, minor) in [("500 CR", 50000), ("500 DR", -50000), ("500 D", 50000)] {
+            assert_eq!(parse_amount(text, 2, '.'), Ok(minor), "{text}");
+        }
+        for text in ["500 C", "500 S", "500 H", "500 OD"] {
+            assert_eq!(parse_amount(text, 2, '.'), Ok(50000), "{text}");
+        }
     }
 
     #[test]

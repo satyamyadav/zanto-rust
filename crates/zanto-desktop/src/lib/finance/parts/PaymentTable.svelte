@@ -55,14 +55,16 @@
     closed;
     // The closing sheet first tries to give the focus back itself.
     const timer = setTimeout(() => {
-      // In WebKit a click on a button gives the focus to the box around it.
-      if (document.activeElement !== document.body && document.activeElement !== box) return;
+      // In WebKit a click on a button gives the focus to the box around it. And a button that just
+      // became disabled keeps it until the window is drawn again, which can be later than this.
+      const now = document.activeElement;
+      if (now !== document.body && now !== box && !now?.matches(":disabled")) return;
       // The button to the next page can't be pressed on the last one. In the list, the keys scroll it.
       if (!used) return box?.focus({ preventScroll: true });
       const names = box!.querySelectorAll<HTMLElement>("[data-name]");
       const row = names[rows.findIndex((r) => r.id === used!.id)];
-      const [area, now] = [box!.getBoundingClientRect(), row?.getBoundingClientRect()];
-      const seen = now && now.bottom > area.top && now.top < area.bottom;
+      const [area, at] = [box!.getBoundingClientRect(), row?.getBoundingClientRect()];
+      const seen = at && at.bottom > area.top && at.top < area.bottom;
       (seen ? row : names[Math.min(used.at, rows.length - 1)])?.focus({ preventScroll: true });
     }, 50);
     return () => clearTimeout(timer);

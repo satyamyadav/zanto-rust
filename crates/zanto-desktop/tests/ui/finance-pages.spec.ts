@@ -189,7 +189,8 @@ test("the column names of a statement stay above its payments", async ({ page })
     el.scrollTop += el.querySelectorAll("tbody tr")[2].getBoundingClientRect().bottom - 90;
   });
   await expect.poll(async () => (await third.boundingBox())!.y).toBeLessThan(200);
-  expect(await head.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  // The names stay below the page header, whose height is known only once the window has been drawn.
+  await expect.poll(() => head.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
 });
 
 // WebKit in the test stops only at fields with Tab unless Option is held, as Safari does.

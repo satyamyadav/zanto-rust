@@ -22,7 +22,7 @@ For small, self-contained edits (typos, one-liner fixes, doc updates): proceed d
 
 ```bash
 scripts/check.sh                    # every check; this must be green before a merge
-scripts/check.sh rust               # one part: rust | screens | rules
+scripts/check.sh rust               # one part: rust | screens | rules | lint (GitHub runs only this)
 scripts/dev.sh                      # the desktop app, with its own data folder
 cargo run -p zanto-cli              # command line version, for developers
 ```
