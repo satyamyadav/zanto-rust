@@ -54,9 +54,14 @@ function cell(value: unknown): string {
 const tsv = (rows: unknown[][]) => rows.map((r) => r.map(cell).join("\t")).join("\n");
 
 export function chartTable(data: BlockData["chart"]): BlockData["table"] {
+  // What zanto drew: its table has every row, and says what it doesn't know.
+  const drawn = data.report;
+  const { labels, series } = data.all ?? data;
+  const none = drawn?.show === "balances" ? "unknown" : drawn ? "no data" : null;
+  const by = drawn ? drawn.by[0].toUpperCase() + drawn.by.slice(1) : "";
   return {
-    columns: [{ key: "label", label: "" }, ...data.series.map((s, i) => ({ key: `s${i}`, label: s.name, align: "right" as const }))],
-    rows: data.labels.map((label, at) => Object.fromEntries([["label", label], ...data.series.map((s, i) => [`s${i}`, s.values[at] ?? null])])),
+    columns: [{ key: "label", label: by }, ...series.map((s, i) => ({ key: `s${i}`, label: s.name, align: "right" as const, ...(drawn && { money: true }) }))],
+    rows: labels.map((label, at) => Object.fromEntries([["label", label], ...series.map((s, i) => [`s${i}`, s.values[at] ?? none])])),
   };
 }
 

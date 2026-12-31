@@ -228,6 +228,17 @@ function script(text: string): (turn: Turn) => Promise<void> {
       await turn.text("Here it is.");
     };
   }
+  // The blocks of the tool `report`: a test puts them in `__mockBlocks`, as Rust sends them.
+  const drawn = (globalThis as { __mockBlocks?: Block[] }).__mockBlocks;
+  if (drawn && has("report")) {
+    return async (turn) => {
+      await turn.tool("report", { show: "spending" }, async () => {
+        for (const block of drawn) await turn.card(structuredClone(block));
+        return { text: "shown" };
+      });
+      await turn.text("Here it is.");
+    };
+  }
   if (has("table")) {
     return async (turn) => {
       await turn.tool("show", { kind: "table", title: "Trips" }, async () => {

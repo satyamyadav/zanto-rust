@@ -404,4 +404,20 @@ describe("asking for values, from the window to the database", () => {
     await browser.waitUntil(async () => (await balance()) === 399_300);
     await shot("rent-counted-once");
   });
+
+  it("9. draws what was spent as zanto adds it up, written as money", async () => {
+    // The newest month with payments is this one.
+    const month = payments().filter((p) => p.direction === "out" && !p.transfer && p.date.slice(0, 7) === today.slice(0, 7));
+    const sum = (currency) => (month.filter((p) => p.currency === currency).reduce((n, p) => n + p.minor, 0) / 100).toFixed(2);
+    await menu("Overview").click();
+    await say("show my spending by category");
+    const card = () => $('figure[aria-label^="Spending"]');
+    await card().waitForDisplayed();
+    await idle();
+    const text = await card().getText();
+    assert.match(text, /From your data/);
+    assert.ok(text.includes(sum("USD")), text);
+    assert.ok(text.includes(`Also ${sum("EUR")} EUR spent, not in this`), text);
+    await shot("report-spending");
+  });
 });

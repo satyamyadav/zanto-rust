@@ -576,6 +576,12 @@ export type Drawn = {
   also?: { currency: string; amount: number }[];
   /** What may still change the numbers. */
   doubts?: string[];
+  /** Of a chart with "All others": every row, at most 500. */
+  all?: { labels: string[]; series: { name: string; values: (number | null)[] }[]; note?: string };
+  /** `filter` finds exactly the rows. None: the block was saved before this was said. */
+  exactRows?: boolean;
+  /** A name that the block has cut, and the whole of it. */
+  full?: Record<string, string>;
 };
 
 /** What `data` of a card holds. The last three come only from zanto itself. */

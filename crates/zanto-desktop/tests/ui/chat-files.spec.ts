@@ -67,6 +67,9 @@ test('"Hide amounts" hides what zanto drew with "report"', async ({ page }) => {
   await page.evaluate((content) => (window as any).app.ipc.saveLibrary({ title: "Spending", kind: "chart", content, chatId: null, origin: "app", asOf: null }), data);
   await button(menu(page), "Library").click();
   await page.getByText("Spending", { exact: true }).first().click();
-  await expect(page.getByText("Amounts are hidden.")).toBeVisible();
-  await expect(page.getByText("1450")).toHaveCount(0);
+  // The amount is hidden; the name and the bar stay.
+  const item = page.getByRole("list", { name: "Spending" }).getByRole("listitem");
+  await expect(item).toHaveText(/^\s*Rent\s*••• USD\s*$/);
+  await expect(item.locator("[data-bar]")).toHaveCount(1);
+  await expect(page.getByText(/1,?450/)).toHaveCount(0);
 });

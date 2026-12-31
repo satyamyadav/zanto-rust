@@ -83,7 +83,7 @@
     </div>
   </figcaption>
   {#if block.data === undefined || block.data === null}
-    <div class="h-24 animate-pulse rounded-lg bg-muted" role="status" aria-label="Drawing {block.title}"></div>
+    <div class="h-24 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" role="status" aria-label="Drawing {block.title}"></div>
   {:else if !ok}
     <p>This card can't be shown.</p>
     <Button variant="link" size="sm" class="px-0" aria-expanded={details} onclick={() => (details = !details)}>Show details</Button>

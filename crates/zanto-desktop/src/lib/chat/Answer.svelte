@@ -37,8 +37,15 @@
     return /^The user skipped|stopped/.test(t.text) ? "You answered: no" : null;
   }
 
+  /** What zanto drew with `report`: its "Open" shows the rows behind it, or isn't there. One
+   * without `exactRows` is from before, and its "Open" shows the card. */
+  const drawn = (block: Block) =>
+    block.origin === "app" && (block.kind === "table" || block.kind === "chart" || block.kind === "metric") && block.data?.report && block.data.exactRows !== undefined ? block.data : null;
+
   /** The finance page with everything a card of zanto shows. */
   function pageOf(block: Block): FinancePage | null {
+    const data = drawn(block);
+    if (data?.exactRows && data.filter) return { kind: "transactions", filter: data.filter };
     if (block.kind === "transactions") return { kind: "transactions", filter: block.data.filter };
     if (block.kind === "month_summary") return { kind: "overview", month: block.data.month };
     return null;
@@ -66,7 +73,7 @@
     {#each part.blocks as block}
       {@const page = pageOf(block)}
       <!-- "Open": beside the chat, the finance page with all of it, or the card itself. -->
-      <Card {block} chatId={chat.id} {markdown} onopen={() => nav.openBeside(chat.id, page ?? { kind: "card", chatId: chat.id, block })} />
+      <Card {block} chatId={chat.id} {markdown} onopen={drawn(block) && !page ? undefined : () => nav.openBeside(chat.id, page ?? { kind: "card", chatId: chat.id, block })} />
     {/each}
     {#each part.tools as t (t.id)}
       {@const line = answered(t)}

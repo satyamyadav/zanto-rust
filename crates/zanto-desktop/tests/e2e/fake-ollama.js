@@ -14,6 +14,7 @@ const SCRIPT = {
   "I spent 5 euros on cake from Everyday": ["add_transaction", { amount: 5, name: "cake", direction: "out", account: "Everyday" }],
   "move 100 dollars from Everyday to Travel": ["add_transfer", { amount: 100, from_account: "Everyday", to_account: "Travel" }],
   "I spent 7 euros on lunch": ["add_transaction", { amount: 7, name: "lunch", direction: "out" }],
+  "show my spending by category": ["report", { show: "spending", by: "category" }],
   "I spent 3 dollars on juice from Everyday": ["add_transaction", { amount: 3, name: "juice", direction: "out", account: "Everyday" }],
 };
 /** After this sentence's tool the "model" never finishes, as a very slow one. */

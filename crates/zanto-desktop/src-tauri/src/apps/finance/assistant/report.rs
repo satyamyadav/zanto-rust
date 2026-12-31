@@ -509,6 +509,49 @@ fn exact(minor: i64, currency: &str) -> String {
     format!("{} {currency}", signed(minor, decimals(currency)))
 }
 
+/// The names of the user that a row has only the start of.
+fn cut_names(data: &Data) -> Vec<(String, String)> {
+    let accounts = data.accounts.iter().map(|a| &a.name);
+    let categories = data.categories.iter().map(|c| &c.name);
+    let all = accounts.chain(categories).chain(&data.names);
+    all.filter_map(|full| {
+        let cut = short(full);
+        (cut != *full).then(|| (cut, full.clone()))
+    })
+    .collect()
+}
+
+/// Sends a block of `report`, with the whole of the names that it shows cut: "full", which the
+/// window has on hover. Only names that are in the block.
+fn send(
+    turn: &Turn,
+    kind: BlockKind,
+    title: String,
+    mut data: Map<String, Value>,
+    full: &[(String, String)],
+) {
+    let labels = [data.get("labels"), data.get("all").map(|a| &a["labels"])];
+    let labels = labels.into_iter().flatten().filter_map(Value::as_array);
+    let rows = data.get("rows").and_then(Value::as_array).into_iter();
+    let shown: HashSet<&str> = labels
+        .flatten()
+        .chain(rows.flatten().map(|row| &row["name"]))
+        .filter_map(Value::as_str)
+        .collect();
+    let mut names = Map::new();
+    for (cut, name) in full.iter().filter(|f| shown.contains(f.0.as_str())) {
+        names.entry(cut.clone()).or_insert_with(|| json!(name));
+    }
+    if !names.is_empty() {
+        data.insert("full".into(), Value::Object(names));
+    }
+    card(turn, kind, title, Value::Object(data));
+}
+
+fn not_shown(rows: usize) -> String {
+    format!("{rows} more rows are not shown.")
+}
+
 /// A name as a row or a title has it.
 fn short(name: &str) -> String {
     name.chars().take(40).collect::<String>().replace('\n', " ")
@@ -554,6 +597,8 @@ struct Meta {
     notes: Vec<String>,
     /// Sent with every block: `filter`, `report`, `also`, `doubts`.
     more: Map<String, Value>,
+    /// For `send`.
+    full: Vec<(String, String)>,
 }
 
 /// The block, saved in the chat as every card of zanto. Its amounts are only numbers, so that
@@ -582,6 +627,15 @@ fn draw(turn: &Turn, shape: Shape, mut grid: Grid, mut meta: Meta) {
         if extra > 0 {
             grid.rows.drain(..extra);
             meta.title += &format!(", the newest {MOST_MONTHS} months");
+            // What "Open" shows, and the months, are those of the bars.
+            if let Some(months) = data.get_mut("months").and_then(Value::as_array_mut) {
+                months.drain(..months.len().saturating_sub(MOST_MONTHS));
+                let first = months.first().and_then(Value::as_str).unwrap_or_default();
+                let from = format!("{first}-01");
+                if let Some(filter) = data.get_mut("filter").and_then(Value::as_object_mut) {
+                    filter.insert("from".into(), json!(from));
+                }
+            }
         }
     }
     let totals = grid.totals();
@@ -615,7 +669,7 @@ fn draw(turn: &Turn, shape: Shape, mut grid: Grid, mut meta: Meta) {
             if grid.rows.len() > MOST_ROWS {
                 let cut = grid.rows.len() - MOST_ROWS;
                 grid.rows.truncate(MOST_ROWS);
-                meta.notes.push(format!("{cut} more rows are not shown."));
+                meta.notes.push(not_shown(cut));
             }
             let rows: Vec<Value> = grid
                 .rows
@@ -647,6 +701,23 @@ fn draw(turn: &Turn, shape: Shape, mut grid: Grid, mut meta: Meta) {
                     .into_iter()
                     .partition(|r| Grid::sum(&r.1) < 0 || r.1.iter().all(Option::is_none));
                 if rows.len() > LARGEST {
+                    // Every row, for "Show as table".
+                    let every = || rows.iter().chain(&below).take(MOST_ROWS);
+                    let labels: Vec<&String> = every().map(|r| &r.0).collect();
+                    let series: Vec<Value> = columns
+                        .iter()
+                        .enumerate()
+                        .map(|(at, column)| {
+                            let values: Vec<Value> = every().map(|r| value(r.1[at])).collect();
+                            json!({ "name": name_of(column), "values": values })
+                        })
+                        .collect();
+                    let mut all = json!({ "labels": labels, "series": series });
+                    let cut = (rows.len() + below.len()).saturating_sub(MOST_ROWS);
+                    if cut > 0 {
+                        all["note"] = json!(not_shown(cut));
+                    }
+                    data.insert("all".into(), all);
                     let rest = rows.split_off(LARGEST);
                     let sums = (0..columns.len())
                         .map(|at| Grid::column(&rest, at))
@@ -676,7 +747,7 @@ fn draw(turn: &Turn, shape: Shape, mut grid: Grid, mut meta: Meta) {
         }
     };
     data.insert("notes".into(), json!(meta.notes));
-    card(turn, kind, meta.title, Value::Object(data));
+    send(turn, kind, meta.title, data, &meta.full);
 }
 
 // ── What the model gets ──────────────────────────────────────────────────────
@@ -836,6 +907,8 @@ struct Query {
     named: Option<String>,
     /// A currency that it names and no account has.
     missing: Option<String>,
+    /// The names that rows show cut, each with the whole one.
+    full: Vec<(String, String)>,
     /// The message names an account of the user, or a category.
     names_account: bool,
     names_category: bool,
@@ -901,6 +974,11 @@ impl Query {
             filter.insert("to".into(), json!(period.to));
             filter.insert("counts".into(), json!("spending"));
         }
+        // No filter of the page finds the payments of a shop as zanto does: its text is also
+        // looked for in notes and in the middle of words.
+        if self.only.shop.is_some() {
+            filter.clear();
+        }
         if !filter.is_empty() {
             filter.insert("currency".into(), json!(currency));
             if !self.only.categories.is_empty() {
@@ -910,11 +988,11 @@ impl Query {
                 let ids: Vec<i64> = self.only.accounts.iter().map(|a| a.id).collect();
                 filter.insert("accountIds".into(), json!(ids));
             }
-            if let Some((words, _)) = &self.only.shop {
-                filter.insert("text".into(), json!(words));
-            }
         }
         let mut out = Map::new();
+        // "Open" on Transactions is offered only with this: the filter finds what was counted.
+        // A block saved before has none, and its filter may find other rows.
+        out.insert("exactRows".into(), json!(!filter.is_empty()));
         out.insert(
             "filter".into(),
             match filter.is_empty() {
@@ -1393,6 +1471,7 @@ pub(crate) fn report(env: &Env, turn: &Turn, args: Report) -> ToolResult {
         today,
         named,
         missing,
+        full: cut_names(&data),
         names_account,
         // Balances have no categories.
         names_category: names_category && show != Show::Balances,
@@ -1478,14 +1557,21 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
         _ => "spending",
     };
     let mine: Vec<&Row> = all.iter().filter(|r| r.currency == currency).collect();
-    // What is in other currencies is told, never added.
-    let mut also: Vec<(String, i64)> = Vec::new();
-    for r in all.iter().filter(|r| r.currency != currency) {
-        match also.iter_mut().find(|a| a.0 == r.currency) {
-            Some(a) => a.1 += r.minor,
-            None => also.push((r.currency.clone(), r.minor)),
+    // What is in other currencies from a day on is told, never added.
+    let others = |from: &str| {
+        let mut also: Vec<(String, i64)> = Vec::new();
+        for r in &all {
+            if r.currency == currency || r.date.as_str() < from {
+                continue;
+            }
+            match also.iter_mut().find(|a| a.0 == r.currency) {
+                Some(a) => a.1 += r.minor,
+                None => also.push((r.currency.clone(), r.minor)),
+            }
         }
-    }
+        also
+    };
+    let also = others("");
     let verb = match ask.show {
         Show::Income => "received",
         _ => "spent",
@@ -1594,13 +1680,28 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
     if several {
         title += &format!(" ({currency})");
     }
+    // A chart of months is cut to the newest ones (`draw`): what the block says is of those.
+    let cut_at = match by == By::Month && block == Shape::Bars {
+        true => drawn_months.len().saturating_sub(MOST_MONTHS),
+        false => 0,
+    };
+    let drawn = (cut_at > 0).then(|| {
+        let from = format!("{}-01", drawn_months[cut_at]);
+        Period::days(from, period.to.clone())
+    });
     let mut more = ask.saved(by, &period, &currency);
-    let also_data: Vec<Value> = also
+    let also_data: Vec<Value> = drawn
+        .as_ref()
+        .map_or_else(|| also.clone(), |p| others(&p.from))
         .iter()
         .map(|a| json!({ "currency": a.0, "amount": number(Some(a.1), &a.0) }))
         .collect();
     more.insert("also".into(), json!(also_data));
-    more.insert("doubts".into(), json!(doubts));
+    let drawn_doubts = match &drawn {
+        Some(p) => open_doubts(env, Some(&currency), p)?,
+        None => doubts.clone(),
+    };
+    more.insert("doubts".into(), json!(drawn_doubts));
     if by == By::Month {
         let shown = drawn_months.len().saturating_sub(match block {
             Shape::Bars => MOST_MONTHS,
@@ -1623,7 +1724,15 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
             .map(|(c, sum)| format!("{c} {}", known(sum)))
             .collect(),
     };
-    parts.push(Part::line(format!("Total {verb}: {}.", totals.join(", "))));
+    let totals = totals.join(", ");
+    parts.push(Part::line(match cut_at {
+        0 => format!("Total {verb}: {totals}."),
+        // The block has fewer months than this total.
+        _ => format!(
+            "Total {verb}, {label}: {totals}. The chart has only the newest {MOST_MONTHS} months, from {}.",
+            month_year(&drawn_months[cut_at])
+        ),
+    }));
     // The month before and the rest of the month, only for a whole month: beside a day or
     // a week they would be taken for it.
     let whole = period.whole_month(&ask.today);
@@ -1669,19 +1778,38 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
         )?);
     }
     if !also.is_empty() {
-        parts.push(Part::line(also_line(&also)));
+        let line = also_line(&also);
+        parts.push(Part::line(match cut_at {
+            0 => line,
+            _ => line.replace(
+                ", not in this chart",
+                &format!(", {label}, not in this total"),
+            ),
+        }));
     }
-    let mut notes: Vec<String> = ask
-        .note(&label, (!single).then_some(by))
-        .into_iter()
-        .collect();
-    notes.extend(ask.missing.iter().map(|c| no_account(c)));
-    notes.extend(match unknown.as_slice() {
-        [] => None,
-        [one] => Some(format!("No data for {one}.")),
-        [one, .., last] => Some(format!("No data from {one} to {last}.")),
-    });
-    parts.extend(notes.iter().map(Part::line));
+    let notes_of = |label: &str, unknown: &[String]| {
+        let mut notes: Vec<String> = ask
+            .note(label, (!single).then_some(by))
+            .into_iter()
+            .collect();
+        notes.extend(ask.missing.iter().map(|c| no_account(c)));
+        notes.extend(match unknown {
+            [] => None,
+            [one] => Some(format!("No data for {one}.")),
+            [one, .., last] => Some(format!("No data from {one} to {last}.")),
+        });
+        notes
+    };
+    let told_notes = notes_of(&label, &unknown);
+    parts.extend(told_notes.iter().map(Part::line));
+    let notes = match &drawn {
+        Some(p) => {
+            let early = drawn_months[cut_at..].iter().filter(|m| **m < first);
+            let early: Vec<String> = early.map(|m| month_year(m)).collect();
+            notes_of(&p.label(&ask.today), &early)
+        }
+        None => told_notes,
+    };
     draw(
         turn,
         block,
@@ -1696,6 +1824,7 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
             by,
             notes,
             more,
+            full: ask.full,
         },
     );
     Ok(told(parts, &say_doubts(&doubts)))
@@ -1928,6 +2057,11 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
     let value = |minor: i64| number(Some(minor), &currency);
     let mut block = more;
     block.insert("currency".into(), json!(currency));
+    // "Open" shows the payments of the budgets that are listed, not all spending.
+    if let Some(filter) = block.get_mut("filter").and_then(Value::as_object_mut) {
+        let listed: Vec<&str> = mine.iter().map(|b| b.category.as_str()).collect();
+        filter.insert("categories".into(), json!(listed));
+    }
     let mut notes: Vec<String> = ask.note(&label, Some(By::Category)).into_iter().collect();
     notes.extend(ask.missing.iter().map(|c| no_account(c)));
     if !months.contains(&month) {
@@ -1974,7 +2108,7 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
             BlockKind::Table
         }
     };
-    card(turn, kind, title, Value::Object(block));
+    send(turn, kind, title, block, &ask.full);
 
     let amount = |minor: i64| exact(minor, &currency);
     let (limit, used): (i64, i64) = mine
@@ -2187,29 +2321,50 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
                 .join(" and "),
         ),
     )];
+    // All accounts in one table, if it is asked for or several currencies came without a wish.
+    let one_table = ask.shape == Some(As::Table) || ask.shape.is_none() && in_use.len() > 1;
+    // A line is cut to the newest months (`draw`): what its block says is of those.
+    let cut_at = match by == By::Month && !one_table && matches!(ask.shape, None | Some(As::Chart))
+    {
+        true => days.len().saturating_sub(MOST_MONTHS),
+        false => 0,
+    };
+    let drawn_doubts = match cut_at {
+        0 => doubts.clone(),
+        at => {
+            let from = format!("{}-01", &days[at][..7]);
+            open_doubts(env, None, &Period::days(from, period.to.clone()))?
+        }
+    };
     // Per currency: its grid and what it says beside it.
     let mut blocks: Vec<(String, Grid, Vec<String>)> = Vec::new();
     for currency in &in_use {
         let accounts: Vec<&&Held> = mine.iter().filter(|a| a.currency == **currency).collect();
-        let mut notes: Vec<String> = accounts.iter().filter_map(|a| old_note(a)).collect();
-        let unknown: Vec<&str> = accounts
-            .iter()
-            .filter(|a| (0..days.len()).any(|d| of_day(d, a.id).is_none()))
-            // Before its first typed balance a deposit is only left out.
-            .filter(|a| !(a.deposit && by == By::Month && a.minor.is_some()))
-            .map(|a| a.name.as_str())
-            .collect();
-        notes.extend(not_exact(&unknown));
+        // Of the days from `first` on.
+        let notes_from = |first: usize| {
+            let mut notes: Vec<String> = accounts.iter().filter_map(|a| old_note(a)).collect();
+            let unknown: Vec<&str> = accounts
+                .iter()
+                .filter(|a| (first..days.len()).any(|d| of_day(d, a.id).is_none()))
+                // Before its first typed balance a deposit is only left out.
+                .filter(|a| !(a.deposit && by == By::Month && a.minor.is_some()))
+                .map(|a| a.name.as_str())
+                .collect();
+            notes.extend(not_exact(&unknown));
+            let deposits = accounts.iter().filter(|a| by == By::Month && a.deposit);
+            for a in deposits {
+                if a.minor.is_some() && (first..days.len()).any(|d| of_day(d, a.id).is_none()) {
+                    notes.push(format!(
+                        "{} is left out before its first typed balance.",
+                        a.name
+                    ));
+                }
+            }
+            notes
+        };
+        let notes = notes_from(0);
         let grid = match by {
             By::Month => {
-                for a in accounts.iter().filter(|a| a.deposit) {
-                    if a.minor.is_some() && (0..days.len()).any(|d| of_day(d, a.id).is_none()) {
-                        notes.push(format!(
-                            "{} is left out before its first typed balance.",
-                            a.name
-                        ));
-                    }
-                }
                 let rows = days.iter().enumerate().map(|(d, _)| {
                     let known: Vec<i64> = accounts.iter().filter_map(|a| of_day(d, a.id)).collect();
                     let sum = (!known.is_empty()).then(|| known.iter().sum());
@@ -2268,21 +2423,19 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
         if !notes.is_empty() {
             parts.push(Part::line(notes.join(" ")));
         }
-        blocks.push((currency.to_string(), grid, notes));
+        blocks.push((currency.to_string(), grid, notes_from(cut_at)));
     }
 
     let more = |currency: &str| {
         let mut more = ask.saved(by, &period, currency);
         more.insert("also".into(), json!([]));
-        more.insert("doubts".into(), json!(doubts));
+        more.insert("doubts".into(), json!(drawn_doubts));
         if by == By::Month {
             let shown: Vec<&str> = days.iter().map(|d| &d[..7]).collect();
             more.insert("months".into(), json!(shown));
         }
         more
     };
-    // All accounts in one table, if it is asked for or several currencies came without a wish.
-    let one_table = ask.shape == Some(As::Table) || ask.shape.is_none() && blocks.len() > 1;
     // Every block says these, one table only once.
     let most = if one_table { 1 } else { MOST_BLOCKS };
     let missing = ask.missing.as_deref().map(no_account);
@@ -2304,7 +2457,7 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
         let mut data = more(&blocks[0].0);
         balance_table(&mut data, by, &columns, &blocks);
         let title = ask.title(Some(by), &label);
-        card(turn, BlockKind::Table, title, Value::Object(data));
+        send(turn, BlockKind::Table, title, data, &ask.full);
     } else {
         let several = all.len() > 1;
         for (currency, grid, notes) in blocks.into_iter().take(MOST_BLOCKS) {
@@ -2320,6 +2473,7 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
                 what: "Balance",
                 by,
                 notes,
+                full: ask.full.clone(),
             };
             // A table of balances ends with the total.
             match block {
@@ -2327,7 +2481,7 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
                     let mut data = meta.more;
                     let one = [(meta.currency.clone(), grid, meta.notes)];
                     balance_table(&mut data, by, &columns, &one);
-                    card(turn, BlockKind::Table, meta.title, Value::Object(data));
+                    send(turn, BlockKind::Table, meta.title, data, &meta.full);
                 }
                 _ => draw(turn, block, grid, meta),
             }
@@ -2397,12 +2551,17 @@ fn balance_table(
                 rows.push(row(name, currency, values));
             }
         }
-        for (currency, grid, _) in blocks {
+        for (currency, grid, notes) in blocks {
             let totals = (0..columns.len()).map(|at| {
                 let known: Vec<i64> = grid.rows.iter().filter_map(|r| r.1[at]).collect();
                 cell((!known.is_empty()).then(|| known.iter().sum()), currency)
             });
-            rows.push(row("Total", currency, totals.collect()));
+            let mut total = row("Total", currency, totals.collect());
+            // Said at the total it belongs to.
+            if let Some(note) = notes.iter().find(|n| n.starts_with("Not exact:")) {
+                total["note"] = json!(note);
+            }
+            rows.push(total);
         }
         rows.truncate(MOST_ROWS);
     }

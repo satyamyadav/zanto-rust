@@ -3761,3 +3761,256 @@ async fn only_takes_at_most_twenty_names() {
     let args = json!({ "show": "spending", "only": vec!["Groceries"; 20].join(", ") });
     t.one("groceries in October 2026", args).await;
 }
+
+// ── What the window draws ────────────────────────────────────────────────────
+
+const LONG: &str = "A very long name of a shop in the middle of Testville harbour";
+
+#[tokio::test]
+async fn show_as_table_has_every_row_and_a_cut_name_comes_whole() {
+    let t = T::new();
+    let account = t.account(json!({ "name": "Everyday", "type": "checking", "currency": "USD" }));
+    for (at, name) in [LONG, "B", "C", "D", "E", "F", "G"].iter().enumerate() {
+        t.pay(
+            account,
+            "2026-10-05",
+            name,
+            -(70.0 - at as f64),
+            "Groceries",
+        );
+    }
+    t.pay(account, "2026-10-06", "Returned", 4.0, "Groceries");
+    let (_, block) = t
+        .one(
+            "spending by shop in October 2026",
+            json!({ "show": "spending", "by": "shop" }),
+        )
+        .await;
+    let cut: String = LONG.chars().take(40).collect();
+    assert_eq!(block.data["labels"][0], json!(cut));
+    assert_eq!(block.data["labels"][5], json!("All others (2)"));
+    assert_eq!(block.data["full"], json!({ cut.clone(): LONG }));
+    let all = &block.data["all"];
+    assert_eq!(
+        all["labels"],
+        json!([cut, "B", "C", "D", "E", "F", "G", "Returned"])
+    );
+    assert_eq!(all["series"][0]["name"], block.data["series"][0]["name"]);
+    let sum = |series: &Value| -> i64 {
+        series[0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(cents)
+            .sum()
+    };
+    assert_eq!(sum(&all["series"]), sum(&block.data["series"]));
+    // Five or fewer: the block has them all already.
+    let (_, block) = t
+        .one(
+            "spending by category in October 2026",
+            json!({ "show": "spending" }),
+        )
+        .await;
+    assert_eq!(block.data["all"], Value::Null);
+    assert_eq!(block.data["full"], Value::Null);
+}
+
+#[tokio::test]
+async fn open_shows_exactly_the_rows_or_is_not_offered() {
+    // A shop: the text filter of the page finds more than zanto counted.
+    let (t, _, _) = sam();
+    let (_, block) = t
+        .one(
+            "spending at FIZZWOCK in October 2026",
+            json!({ "show": "spending", "only": "FIZZWOCK" }),
+        )
+        .await;
+    assert_eq!(block.data["filter"], Value::Null);
+    assert_eq!(block.data["exactRows"], json!(false));
+    // Budgets: the categories that have one.
+    let (_, block) = t
+        .one("my budgets in October 2026", json!({ "show": "budgets" }))
+        .await;
+    let listed: Vec<&Value> = block.data["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["name"])
+        .collect();
+    assert_eq!(block.data["filter"]["categories"], json!(listed));
+    assert_eq!(block.data["exactRows"], json!(true));
+    // Balances have no rows behind them.
+    let (_, block) = t
+        .one("my balances", json!({ "show": "balances", "as": "chart" }))
+        .await;
+    assert_eq!(block.data["exactRows"], json!(false));
+    // More than 12 months: from the first that is drawn.
+    let t = T::new();
+    let account = t.account(json!({ "name": "Everyday", "type": "checking", "currency": "USD" }));
+    for month in ["2025-08", "2025-12", "2026-11"] {
+        t.pay(account, &format!("{month}-05"), "Shop", -10.0, "Groceries");
+    }
+    let (_, block) = t
+        .one(
+            "spending from August 2025 to November 2026",
+            json!({ "show": "spending", "period": "2025-08..2026-11" }),
+        )
+        .await;
+    assert_eq!(
+        block.data["labels"][0],
+        json!("Dec 2025"),
+        "{}",
+        block.title
+    );
+    assert_eq!(block.data["months"][0], json!("2025-12"));
+    assert_eq!(block.data["months"].as_array().unwrap().len(), 12);
+    assert_eq!(block.data["filter"]["from"], json!("2025-12-01"));
+    assert_eq!(block.data["exactRows"], json!(true));
+}
+
+#[tokio::test]
+async fn a_total_that_is_not_exact_says_so_in_its_own_row() {
+    let t = T::new();
+    t.account(
+        json!({ "name": "Everyday", "type": "checking", "currency": "USD",
+        "balance": { "amount": 100.0, "date": today() } }),
+    );
+    t.account(json!({ "name": "Old card", "type": "credit", "currency": "USD" }));
+    t.account(json!({ "name": "Dubai", "type": "checking", "currency": "AED" }));
+    let (_, block) = t
+        .one(
+            "my balances as a table",
+            json!({ "show": "balances", "as": "table" }),
+        )
+        .await;
+    let rows = block.data["rows"].as_array().unwrap();
+    let totals: Vec<(&str, &Value)> = rows
+        .iter()
+        .filter(|r| r["name"] == "Total")
+        .map(|r| (r["currency"].as_str().unwrap(), &r["note"]))
+        .collect();
+    assert_eq!(
+        totals,
+        [
+            (
+                "USD",
+                &json!("Not exact: the balance of Old card is unknown.")
+            ),
+            ("AED", &json!("Not exact: the balance of Dubai is unknown.")),
+        ]
+    );
+}
+
+/// USD payments every month from September 2025 to October 2026, and an AED account.
+fn fourteen_months() -> (T, i64, i64) {
+    let t = T::new();
+    let usd = t.account(json!({ "name": "Everyday", "type": "checking", "currency": "USD" }));
+    let aed = t.account(json!({ "name": "Dubai", "type": "checking", "currency": "AED" }));
+    for back in 0..14 {
+        let month = month_before("2026-10-01", back);
+        t.pay(usd, &format!("{month}-15"), "Shop", -10.0, "Groceries");
+    }
+    t.pay(aed, "2025-09-05", "Souk", -5000.0, "Groceries");
+    (t, usd, aed)
+}
+
+#[tokio::test]
+async fn a_cut_chart_says_only_what_is_of_its_months() {
+    let (t, usd, aed) = fourteen_months();
+    // A statement seems to be missing in September 2025, a month that isn't drawn.
+    for (name, start, end, opening, closing) in [
+        ("a.csv", "2025-08-01", "2025-09-10", 100, 200),
+        ("b.csv", "2025-10-20", "2025-10-31", 900, 950),
+    ] {
+        t.f.1
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO fin_statements (workspace, account_id, file_name, file_sha256, period_start, period_end, opening_minor, closing_minor, status, created_at)
+                     VALUES ('/ws', ?1, ?2, ?2, ?3, ?4, ?5, ?6, 'verified', 0)",
+                    params![usd, name, start, end, opening, closing],
+                )
+            })
+            .unwrap();
+    }
+    let ask = || json!({ "show": "spending", "period": "2025-07..2026-10" });
+    let (out, block) = t
+        .one(
+            "spending from July 2025 to October 2026 without rent",
+            ask(),
+        )
+        .await;
+    assert_eq!(block.data["labels"][0], json!("Nov 2025"));
+    assert_eq!(block.data["also"], json!([]));
+    assert_eq!(block.data["doubts"], json!([]));
+    assert_eq!(
+        block.data["notes"],
+        json!(["Shown: November 2025 to October 2026. zanto can't leave anything out here."])
+    );
+    let period = "July 2025 to October 2026";
+    for told in [
+        format!("Total spent, {period}: "),
+        "The chart has only the newest 12 months, from November 2025.".into(),
+        format!("AED spent, {period}, not in this total."),
+        "No data from July 2025 to August 2025.".into(),
+        "1 thing may still change these numbers".into(),
+    ] {
+        assert!(out.contains(&told), "{told} in {out}");
+    }
+    // What is in a drawn month is in the line, and only that.
+    t.pay(aed, "2026-03-05", "Souk", -7.0, "Groceries");
+    let (_, block) = t
+        .one("spending from July 2025 to October 2026", ask())
+        .await;
+    assert_eq!(
+        block.data["also"],
+        json!([{ "currency": "AED", "amount": 7.0 }])
+    );
+    // A table has every month, so it says the whole period.
+    let args = json!({ "show": "spending", "period": "2025-07..2026-10", "as": "table" });
+    let (out, block) = t.one("spending from July 2025 to October 2026", args).await;
+    assert_eq!(block.data["also"][0]["amount"], json!(5007.0));
+    assert_eq!(block.data["doubts"].as_array().unwrap().len(), 1);
+    assert!(out.contains("Total spent: "), "{out}");
+}
+
+#[tokio::test]
+async fn a_cut_line_of_balances_says_only_what_is_of_its_months() {
+    let (t, _, _) = fourteen_months();
+    t.account(
+        json!({ "name": "Gold", "type": "investment", "currency": "USD",
+        "balance": { "date": "2025-10-15", "amount": 1000.0 } }),
+    );
+    let args = json!({ "show": "balances", "by": "month", "period": "2025-09..2026-10",
+        "only": "Gold" });
+    let (out, block) = t
+        .one("balances of Gold from September 2025 to October 2026", args)
+        .await;
+    let left_out = "Gold is left out before its first typed balance.";
+    assert_eq!(block.data["labels"][0], json!("Nov 2025"));
+    let notes = block.data["notes"].to_string();
+    assert!(!notes.contains(left_out), "{notes}");
+    assert!(out.contains(left_out), "{out}");
+}
+
+#[tokio::test]
+async fn more_than_500_groups_say_how_many_show_as_table_leaves_out() {
+    let t = T::new();
+    let account = t.account(json!({ "name": "Everyday", "type": "checking", "currency": "USD" }));
+    for i in 0..503u32 {
+        let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+        let name = format!("Shop {}{}", letter(i / 26), letter(i));
+        t.pay(account, "2026-10-05", &name, -1.0, "Groceries");
+    }
+    let (_, block) = t
+        .one(
+            "spending by shop in October 2026",
+            json!({ "show": "spending", "by": "shop" }),
+        )
+        .await;
+    assert_eq!(block.data["all"]["labels"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        block.data["all"]["note"],
+        json!("3 more rows are not shown.")
+    );
+}

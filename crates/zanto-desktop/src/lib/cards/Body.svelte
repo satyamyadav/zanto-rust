@@ -6,6 +6,7 @@
   import { cleanPage } from "./page";
   import { appTable, chartTable, empty, type Shown } from "./shape";
   import Chart from "./Chart.svelte";
+  import Drawn from "./Drawn.svelte";
   import Table from "./Table.svelte";
 
   let { card, title, asTable = false, markdown }: {
@@ -26,11 +27,10 @@
   };
 </script>
 
-{#if assistant.hideAmounts && data?.report}
-  <!-- zanto drew it from the user's data: nothing of it shows. -->
-  <p class="text-muted-foreground">Amounts are hidden.</p>
-{:else if empty(card)}
+{#if empty(card)}
   <p class="text-muted-foreground">No rows</p>
+{:else if data?.report && (card.kind === "table" || card.kind === "chart" || card.kind === "metric")}
+  <Drawn {card} {title} {asTable} />
 {:else if card.kind === "text"}
   {#if markdown}{@render markdown(data)}{:else}<div class="whitespace-pre-wrap break-words">{data}</div>{/if}
 {:else if card.kind === "html"}
