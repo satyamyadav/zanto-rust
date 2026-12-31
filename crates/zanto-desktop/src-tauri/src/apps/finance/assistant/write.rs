@@ -1,7 +1,8 @@
 //! The tools that change something. Small changes that can be undone run at once; the others
 //! ask first, and ask again if what they showed changed meanwhile.
 
-use super::said::MONTHS;
+use super::periods::negated;
+use super::said::{account_words, has_words, plain, MONTHS};
 use super::*;
 use serde_json::Number;
 
@@ -451,6 +452,8 @@ fn for_payment(
     env: &Env,
     said: &Said,
     model: Option<&str>,
+    // `model` is what `from_an_account` found in the message.
+    found: bool,
 ) -> Result<(Option<String>, Option<Hint>), ToolError> {
     let all = env.read(|c, ws| Ok(load_accounts(c, ws)?))?;
     let (deposits, others): (Vec<Account>, Vec<Account>) =
@@ -506,7 +509,7 @@ fn for_payment(
             "If this money moved to or from {of}, skip this and say it is a transfer."
         ))
     });
-    let named = model.filter(|n| given.is_none() && said.text(n));
+    let named = model.filter(|n| given.is_none() && (found || said.text(n)));
     Ok((named.map(str::to_string), line))
 }
 
@@ -539,9 +542,14 @@ type AccountPick = (Option<Open>, Option<Field>, Option<Hint>);
 
 /// The one account of a payment or a statement: the named one, else the only one. The field
 /// is there if there is something to choose.
-fn pick_account(env: &Env, g: &mut Given, named: Option<String>) -> Result<AccountPick, ToolError> {
+fn pick_account(
+    env: &Env,
+    g: &mut Given,
+    named: Option<String>,
+    from: bool,
+) -> Result<AccountPick, ToolError> {
     let had = named.is_some();
-    let (named, line) = for_payment(env, &g.said, named.as_deref())?;
+    let (named, line) = for_payment(env, &g.said, named.as_deref(), from)?;
     let found = named.as_deref().map(|n| account_named(env, n));
     let also = found.as_ref().and_then(|f| f.as_ref().ok()).map(|f| f.0);
     let mut open = payment_accounts(env, also)?;
@@ -565,9 +573,108 @@ fn pick_account(env: &Env, g: &mut Given, named: Option<String>) -> Result<Accou
     Ok((at.map(|at| open.swap_remove(at)), field, line))
 }
 
-pub(crate) async fn add_transaction(env: &Env<'_>, turn: &Turn, a: AddTransaction) -> ToolResult {
+/// "4 for coffee from Everyday", money out: the account that takes payments, and the name
+/// without "from" it. Only if nothing else can be meant: the message has one "from", names one
+/// account, by that "from", and negates nothing; the model gave no account or this one, and its
+/// name ends with "from" it, or doesn't have that beside the account. None: the model's
+/// arguments are used.
+fn from_an_account(
+    env: &Env,
+    said: &Said,
+    a: &AddTransaction,
+) -> Result<Option<(String, Option<String>)>, ToolError> {
+    let message = said.now();
+    let froms = message.split(|c: char| !c.is_alphanumeric());
+    let froms = froms.filter(|w| *w == "from").count();
+    if a.direction != Some(Direction::Out) || said.says_money_in() || froms != 1 {
+        return Ok(None);
+    }
+    let all = env.read(|c, ws| Ok(load_accounts(c, ws)?))?;
+    let mut words: Vec<(String, &Account)> = all
+        .iter()
+        .flat_map(|a| account_words(&a.name).map(|w| (w, a)))
+        .collect();
+    // A longer name is taken out first: "Everyday Savings" doesn't name "Everyday".
+    words.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
+    let mut rest = message.to_string();
+    let mut named: Vec<&Account> = Vec::new();
+    for (word, account) in words {
+        if has_words(&rest, &word) {
+            rest = rest.replace(&word, ",");
+            if !named.iter().any(|a| a.id == account.id) {
+                named.push(account);
+            }
+        }
+    }
+    let names: Vec<String> = all.iter().map(|a| a.name.clone()).collect();
+    let one = match named.as_slice() {
+        [one] if !one.closed && one.kind != BALANCE_ONLY => one,
+        _ => return Ok(None),
+    };
+    let model = a.account.as_deref().map(plain);
+    if !said.says_from(&one.name)
+        || negated(message, &names)
+        || model.is_some_and(|m| !account_words(&one.name).contains(&m))
+    {
+        return Ok(None);
+    }
+    let name = match &a.name {
+        Some(name) if has_from(name, &one.name) => {
+            let cut = without_from(name.clone(), &one.name);
+            // It has "from" the account in another place, or is nothing else.
+            if cut == *name {
+                return Ok(None);
+            }
+            Some(cut)
+        }
+        // Without it in the name and without an account, the model saw no account here.
+        _ if a.account.is_none() => return Ok(None),
+        name => name.clone(),
+    };
+    Ok(Some((one.name.clone(), name)))
+}
+
+/// "from Everyday", "from my Everyday account".
+fn from_words(account: &str) -> impl Iterator<Item = String> {
+    let all = account_words(account).into_iter();
+    all.flat_map(|a| ["", "my ", "the "].map(|the| format!("from {the}{a}")))
+}
+
+fn has_from(name: &str, account: &str) -> bool {
+    let name = plain(name);
+    from_words(account).any(|part| has_words(&name, &part))
+}
+
+/// `name` without "from <account>" at its end; whole if it doesn't end so, or has nothing else.
+fn without_from(name: String, account: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let small: Vec<String> = words
+        .iter()
+        .map(|w| w.trim_end_matches([',', '.']).to_lowercase())
+        .collect();
+    let small = small.join(" ");
+    let end = from_words(account).find_map(|part| {
+        let count = part.split_whitespace().count();
+        (count < words.len() && small.ends_with(&format!(" {part}"))).then_some(count)
+    });
+    match end {
+        Some(n) => words[..words.len() - n].join(" "),
+        None => name,
+    }
+}
+
+pub(crate) async fn add_transaction(
+    env: &Env<'_>,
+    turn: &Turn,
+    mut a: AddTransaction,
+) -> ToolResult {
     let mut g = Given::of(turn);
-    let (account, account_field, transfer) = pick_account(env, &mut g, a.account)?;
+    let from = from_an_account(env, &g.said, &a)?;
+    let found = from.is_some();
+    if let Some((account, name)) = from {
+        (a.account, a.name) = (Some(account), name);
+    }
+    let (account, account_field, transfer) = pick_account(env, &mut g, a.account, found)?;
     // Then the user decides: it is never saved by itself.
     g.doubt |= transfer.is_some();
     let currency = match &account {
@@ -1062,7 +1169,7 @@ pub(crate) async fn change_transactions(
     let mut fields = Vec::new();
     let mut transfer = None;
     if let Some(name) = set.account {
-        let (name, line) = for_payment(env, &g.said, Some(&name))?;
+        let (name, line) = for_payment(env, &g.said, Some(&name), false)?;
         g.doubt |= line.is_some();
         transfer = line;
         let found = name.map(|n| account_named(env, &n)).transpose()?;
@@ -1954,7 +2061,7 @@ pub(crate) async fn import_statement_tool(
     a: ImportStatement,
 ) -> ToolResult {
     let mut g = Given::of(turn);
-    let (found, account_field, _) = pick_account(env, &mut g, a.account)?;
+    let (found, account_field, _) = pick_account(env, &mut g, a.account, false)?;
     let fields = account_field.into_iter().collect();
     let ((account, account_name, currency), _) = form(
         turn,

@@ -45,17 +45,17 @@ pub enum Ask {
     },
 }
 
-/// Only forms have a choice. Questions about safety are never inline: the text of an answer
-/// must not look like one.
+// Only forms have a choice. Questions about safety are never inline: the text of an answer
+// must not look like one. Plain comments here: `///` would go to the model with each question.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum FormPlace {
-    /// In place of the ask box.
+    // In place of the ask box.
     #[default]
     Box,
-    /// A card in the answer.
+    // A card in the answer.
     Inline,
 }
 

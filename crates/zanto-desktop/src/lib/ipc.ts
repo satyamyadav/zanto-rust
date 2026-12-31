@@ -545,11 +545,43 @@ export type Attachment = {
   asStatement?: "read";
 };
 
+/** What zanto adds to a card that the tool `report` drew (origin "app"). A card that the
+ * assistant made has none of it. */
+export type Drawn = {
+  /** null: a table with several currencies. */
+  currency?: string | null;
+  /** The rows behind it, for "Open". */
+  filter?: TxFilter | null;
+  /** The query as zanto ran it. */
+  report?: {
+    show: "spending" | "income" | "balances" | "budgets";
+    by: "category" | "month" | "account" | "shop";
+    from: string;
+    to: string;
+    /** Two months compared. */
+    months: [string, string] | null;
+    only: { category: string } | { account: string } | { shop: string } | null;
+    as: "chart" | "table" | "number" | null;
+  };
+  /** Of a block with one column. null: unknown. */
+  total?: number | null;
+  /** `YYYY-MM` of the months shown, if it is by month. */
+  months?: string[];
+  /** Lines below the block. They hold no amounts. */
+  notes?: string[];
+  /** What is in other currencies and not in the block. */
+  also?: { currency: string; amount: number }[];
+  /** What may still change the numbers. */
+  doubts?: string[];
+};
+
 /** What `data` of a card holds. The last three come only from zanto itself. */
 export type BlockData = {
-  table: { columns: { key: string; label: string; align?: "left" | "right" }[]; rows: Record<string, string | number | null>[] };
-  chart: { type: "line" | "bar" | "area" | "pie"; labels: string[]; series: { name: string; values: (number | null)[] }[] };
-  metric: { items: { label: string; value: string | number; note?: string }[] };
+  /** `money`: the column holds amounts, in its `currency`, else the row's, else the block's. */
+  table: { columns: { key: string; label: string; align?: "left" | "right"; money?: boolean; currency?: string }[]; rows: Record<string, string | number | null>[] } & Drawn;
+  /** `flat`: bars lie, one name each. */
+  chart: { type: "line" | "bar" | "area" | "pie"; labels: string[]; series: { name: string; values: (number | null)[] }[]; flat?: boolean } & Drawn;
+  metric: { items: { label: string; value: string | number; note?: string }[] } & Drawn;
   list: { items: string[] };
   facts: { items: { label: string; value: string | number }[] };
   /** Markdown. */

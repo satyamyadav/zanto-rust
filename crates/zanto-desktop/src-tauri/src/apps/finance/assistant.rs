@@ -10,10 +10,14 @@ use zanto_core::ask::{fill, Answer, Ask, Field, FieldKind};
 use zanto_core::chat::{Block, BlockKind, BlockOrigin, Done, NextStep, Turn};
 use zanto_core::tools::{ToolError, ToolResult};
 
+mod period_forms;
+mod periods;
 mod read;
+mod report;
 mod said;
 mod write;
 pub(crate) use read::*;
+pub(crate) use report::*;
 pub(crate) use said::Said;
 pub(crate) use write::*;
 

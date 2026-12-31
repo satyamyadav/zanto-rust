@@ -26,7 +26,10 @@
   };
 </script>
 
-{#if empty(card)}
+{#if assistant.hideAmounts && data?.report}
+  <!-- zanto drew it from the user's data: nothing of it shows. -->
+  <p class="text-muted-foreground">Amounts are hidden.</p>
+{:else if empty(card)}
   <p class="text-muted-foreground">No rows</p>
 {:else if card.kind === "text"}
   {#if markdown}{@render markdown(data)}{:else}<div class="whitespace-pre-wrap break-words">{data}</div>{/if}

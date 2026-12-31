@@ -59,3 +59,14 @@ test('"Hide amounts" also hides them in the cards of zanto', async ({ page }) =>
   const card = page.getByRole("figure", { name: "Groceries" });
   await expect(card).toContainText("•••");
 });
+
+test('"Hide amounts" hides what zanto drew with "report"', async ({ page }) => {
+  await open(page, { __mockSettings: { ...ON, hideAmounts: true } });
+  await load(page);
+  const data = { type: "bar", flat: true, labels: ["Rent"], series: [{ name: "Spent (USD)", values: [1450] }], currency: "USD", report: { show: "spending" } };
+  await page.evaluate((content) => (window as any).app.ipc.saveLibrary({ title: "Spending", kind: "chart", content, chatId: null, origin: "app", asOf: null }), data);
+  await button(menu(page), "Library").click();
+  await page.getByText("Spending", { exact: true }).first().click();
+  await expect(page.getByText("Amounts are hidden.")).toBeVisible();
+  await expect(page.getByText("1450")).toHaveCount(0);
+});

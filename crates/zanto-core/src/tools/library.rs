@@ -88,6 +88,10 @@ fn checked(kind: ShowKind, title: &str, data: Value) -> Result<(String, Value), 
 }
 
 pub(super) async fn show(_: &ToolSet, turn: &Turn, a: Show) -> ToolResult {
+    let numbers = matches!(a.kind, ShowKind::Chart | ShowKind::Table | ShowKind::Metric);
+    if numbers && turn.drawn() {
+        return Err(ToolError::new("zanto already drew it"));
+    }
     let (_, data) = checked(a.kind, &a.title, a.data)?;
     turn.show(Block {
         kind: a.kind.into(),
@@ -184,6 +188,20 @@ mod tests {
             .unwrap();
         assert!(read.starts_with("<outside") && read.contains("rent"));
         assert!(two.flags.finance() && !two.flags.outside());
+    }
+
+    #[tokio::test]
+    async fn show_draws_no_numbers_after_the_app_did() {
+        let place = Place::new(|_| false);
+        let turn = turn("1", Script::new([]));
+        turn.set_drawn();
+        for kind in ["chart", "table", "metric"] {
+            let args = json!({"kind": kind, "title": "x", "data": {}});
+            let refused = place.set.run(&turn, "show", args).await.unwrap_err();
+            assert_eq!(refused.text, "zanto already drew it");
+        }
+        let list = json!({"kind": "list", "title": "x", "data": {"items": []}});
+        place.set.run(&turn, "show", list).await.unwrap();
     }
 
     #[tokio::test]

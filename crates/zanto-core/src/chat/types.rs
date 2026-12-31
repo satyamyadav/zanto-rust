@@ -44,6 +44,10 @@ pub struct Turn {
     unsaved: Mutex<Vec<String>>,
     /// Said by the tool that is running, not taken yet.
     done: Mutex<Vec<Done>>,
+    /// zanto has drawn this answer's numbers from the user's data.
+    drawn: AtomicBool,
+    /// A tool has refused an argument once, so that the model tries again.
+    retried: AtomicBool,
 }
 
 impl Turn {
@@ -68,6 +72,8 @@ impl Turn {
             answered_now: Mutex::default(),
             unsaved: Mutex::default(),
             done: Mutex::default(),
+            drawn: AtomicBool::new(false),
+            retried: AtomicBool::new(false),
         }
     }
 
@@ -136,6 +142,26 @@ impl Turn {
     pub fn show(&self, block: Block) {
         self.shown.lock().unwrap().push(block.clone());
         self.send(TurnEvent::Block { block });
+    }
+
+    /// The app has drawn numbers of the user's data itself: `show` draws none beside it.
+    pub fn set_drawn(&self) {
+        self.drawn.store(true, SeqCst);
+    }
+
+    pub(crate) fn drawn(&self) -> bool {
+        self.drawn.load(SeqCst)
+    }
+
+    /// For a tool that refuses an argument so that the model tries again: true only the
+    /// first time in this answer, so that it can't go on for ever.
+    pub fn retry(&self) -> bool {
+        !self.retried.swap(true, SeqCst)
+    }
+
+    /// Whether `retry` was used in this answer.
+    pub fn retried(&self) -> bool {
+        self.retried.load(SeqCst)
     }
 
     /// For tools that change data: what they did.

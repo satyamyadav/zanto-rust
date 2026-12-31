@@ -160,6 +160,7 @@ pub(crate) async fn call(env: &Env<'_>, turn: &Turn, name: &str, args: Value) ->
         "finance_facts" => fin::finance_facts(env),
         "month_summary" => fin::month_summary(env, turn, parse(args)?),
         "find_transactions" => fin::find_transactions(env, turn, parse(args)?),
+        "report" => fin::report(env, turn, parse(args)?),
         "add_transaction" => fin::add_transaction(env, turn, parse(args)?).await,
         "add_transfer" => fin::add_transfer(env, turn, parse(args)?).await,
         "change_transactions" => fin::change_transactions(env, turn, parse(args)?).await,
@@ -185,16 +186,22 @@ const TOOLS: &[Row] = &[
     ("finance_facts", true, || {
         tool::<Nothing>("finance_facts", "Accounts with balances, categories, budgets, goals, subscriptions, left to spend, months with data.")
     }),
+    ("report", true, || {
+        tool::<Report>(
+            "report",
+            "How much, for any period or shop: spending, income, budgets, balances. Call this first.",
+        )
+    }),
     ("month_summary", true, || {
         tool::<MonthSummary>(
             "month_summary",
-            "A month: income by kind, spending by category and the month before, budgets, transfers.",
+            "Only when asked for a summary of one month.",
         )
     }),
     ("find_transactions", true, || {
         tool::<FindTransactions>(
             "find_transactions",
-            "Find payments and refunds. Gives 20 rows, and the count and total of all found: use it for totals of a shop or of several months.",
+            "List single payments and refunds, 20 rows. Never to answer how much: use report.",
         )
     }),
     ("add_transaction", false, || {
@@ -283,6 +290,53 @@ const TOOLS: &[Row] = &[
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Nothing {}
+
+// What is sent wrongly is left out, not refused. No `///`: it would go to the model.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Report {
+    /// spending, income, balances, budgets
+    #[serde(default, deserialize_with = "text_only")]
+    pub show: Option<String>,
+    /// category, month, account, shop
+    #[serde(default, deserialize_with = "text_only")]
+    pub by: Option<String>,
+    /// User's words: this year, last month, since June
+    #[serde(default, deserialize_with = "text_only")]
+    pub period: Option<String>,
+    /// Also the account: groceries, Visa
+    #[serde(default, deserialize_with = "names_only")]
+    pub only: Option<String>,
+    /// chart, table, number
+    #[serde(default, rename = "as", deserialize_with = "text_only")]
+    pub shape: Option<String>,
+}
+
+/// As `text_only`, and also a list of names, one a line.
+fn names_only<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let mut given = Value::deserialize(d)?;
+    // Some models send the list as a text.
+    if let Some(list) = given.as_str().and_then(|s| serde_json::from_str(s).ok()) {
+        if matches!(list, Value::Array(_)) {
+            given = list;
+        }
+    }
+    let all = match given {
+        Value::Array(all) => all,
+        one => vec![one],
+    };
+    let names = all.into_iter().filter_map(|v| text_only(v).ok().flatten());
+    let names: Vec<String> = names.collect();
+    Ok((!names.is_empty()).then(|| names.join("\n")))
+}
+
+/// A text, also a number such as 2026. Anything else is as if it wasn't sent.
+fn text_only<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) if !s.trim().is_empty() => Some(s),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -205,7 +205,8 @@ pub enum Place {
     Side,
 }
 
-/// What the assistant may make itself: `BlockKind` without the cards of the app.
+// What the assistant may make itself: `BlockKind` without the cards of the app. A plain
+// comment: `///` would go to the model with each question.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ShowKind {

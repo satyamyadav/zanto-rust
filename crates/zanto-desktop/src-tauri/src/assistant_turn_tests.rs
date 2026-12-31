@@ -1498,3 +1498,21 @@ fn the_model_is_told_what_zanto_keeps_of_a_deposit() {
         text.contains("takes no payments or statements: money into or out of one is add_transfer")
     );
 }
+
+#[tokio::test]
+async fn show_draws_nothing_after_a_report() {
+    let t = setup();
+    let talk = talk(&t);
+    let report = Step::call("1", "report", json!({ "show": "spending" }));
+    let chart = json!({ "kind": "chart", "title": "Mine", "data": {
+        "type": "bar", "labels": ["a"], "series": [{ "name": "b", "values": [1] }] } });
+    let client = FakeClient::new([
+        vec![report],
+        vec![Step::call("2", "show", chart)],
+        vec![Step::text("Done.")],
+    ]);
+    talk.say(&client, "show my spending", vec![]).await;
+    let rows = talk.store.rows(&talk.chat).unwrap();
+    let all = format!("{:?}", rows.iter().map(|r| &r.message).collect::<Vec<_>>());
+    assert!(all.contains("zanto already drew it"), "{all}");
+}

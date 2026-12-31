@@ -37,7 +37,7 @@ fn latest(tail: &str, today: &str) -> String {
 }
 
 /// The months with payments, the newest first.
-fn months(env: &Env) -> Result<Vec<String>, ToolError> {
+pub(super) fn months(env: &Env) -> Result<Vec<String>, ToolError> {
     env.read(|c, ws| {
         Ok(Found::new(c, ws, &Filter::default())?.read(
             c,
@@ -48,7 +48,7 @@ fn months(env: &Env) -> Result<Vec<String>, ToolError> {
     })
 }
 
-fn period(months: &[String]) -> String {
+pub(super) fn data_from(months: &[String]) -> String {
     match (months.last(), months.first()) {
         (Some(from), Some(to)) => format!("Data from {from} to {to}."),
         _ => "There are no payments yet.".into(),
@@ -178,9 +178,52 @@ pub(crate) fn finance_facts(env: &Env) -> ToolResult {
         Some("old_data") => "\nLeft to spend: unknown, the data is older than a week.".into(),
         _ => String::new(),
     };
-    out += &format!("\n{}", period(&months(env)?));
+    out += &format!("\n{}", data_from(&months(env)?));
     let quality = doubts(&overview["quality"]);
     Ok(format!("{}\n{quality}", outside(out)))
+}
+
+/// The income of some days by category (below 0, as `SPENT` adds up), and what went between own
+/// accounts: the receiving account and how much.
+#[allow(clippy::type_complexity)]
+pub(super) fn income_and_transfers(
+    c: &Connection,
+    ws: &str,
+    from: &str,
+    to: &str,
+    currency: &str,
+) -> Res<(Vec<(Option<String>, i64)>, Vec<String>)> {
+    let mut filter = Filter {
+        currency: Some(currency.to_string()),
+        from: Some(from.into()),
+        to: Some(to.into()),
+        counts: Some("income".into()),
+        ..Default::default()
+    };
+    let income: Vec<(Option<String>, i64)> = Found::new(c, ws, &filter)?.read(
+        c,
+        &format!("category, {SPENT}"),
+        "GROUP BY category ORDER BY 2",
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    (filter.counts, filter.kind) = (None, Some("transfer".into()));
+    let transfers: Vec<(i64, i64)> = Found::new(c, ws, &filter)?.read(
+        c,
+        "account_id, SUM(amount)",
+        "AND direction = 'in' GROUP BY account_id",
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let accounts = load_accounts(c, ws)?;
+    let dec = decimals(currency);
+    let transfers = transfers
+        .iter()
+        .filter_map(|(id, minor)| {
+            let account = accounts.iter().find(|a| a.id == *id)?;
+            let amount = signed(*minor, dec);
+            Some(format!("{amount} {currency} into {}", cut(&account.name)))
+        })
+        .collect();
+    Ok((income, transfers))
 }
 
 pub(crate) fn month_summary(env: &Env, turn: &Turn, args: MonthSummary) -> ToolResult {
@@ -198,7 +241,7 @@ pub(crate) fn month_summary(env: &Env, turn: &Turn, args: MonthSummary) -> ToolR
             .map_or(String::new(), |m| format!(" Did you mean {m}?"));
         return Ok(format!(
             "No payments in {month} in {currency}. {}{near}",
-            period(&months)
+            data_from(&months)
         ));
     }
     let before = last_n_months(&month, 2)[0].clone();
@@ -221,34 +264,7 @@ pub(crate) fn month_summary(env: &Env, turn: &Turn, args: MonthSummary) -> ToolR
     let amount = |minor: i64| format!("{} {currency}", signed(minor, dec));
     let (income, budgets, transfers) = env.read(|c, ws| {
         let (from, to) = month_days(&month)?;
-        let mut filter = Filter {
-            currency: Some(currency.clone()),
-            from: Some(from),
-            to: Some(to),
-            counts: Some("income".into()),
-            ..Default::default()
-        };
-        let income: Vec<(Option<String>, i64)> = Found::new(c, ws, &filter)?.read(
-            c,
-            &format!("category, {SPENT}"),
-            "GROUP BY category ORDER BY 2",
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        (filter.counts, filter.kind) = (None, Some("transfer".into()));
-        let transfers: Vec<(i64, i64)> = Found::new(c, ws, &filter)?.read(
-            c,
-            "account_id, SUM(amount)",
-            "AND direction = 'in' GROUP BY account_id",
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let accounts = load_accounts(c, ws)?;
-        let transfers: Vec<String> = transfers
-            .iter()
-            .filter_map(|(id, minor)| {
-                let account = accounts.iter().find(|a| a.id == *id)?;
-                Some(format!("{} into {}", amount(*minor), cut(&account.name)))
-            })
-            .collect();
+        let (income, transfers) = income_and_transfers(c, ws, &from, &to, &currency)?;
         let mut budgets = load_budgets(c, ws, &month)?;
         budgets.retain(|b| b.currency == currency);
         Ok((income, budgets, transfers))
@@ -493,19 +509,19 @@ pub(crate) fn find_transactions(env: &Env, turn: &Turn, args: FindTransactions) 
         false => "",
     };
     if total == 0 {
-        let mut out = format!("No payments found.{note} {}", period(&months));
+        let mut out = format!("No payments found.{note} {}", data_from(&months));
         out += &without_filters(env, &filter)?;
         if let Some(hint) = category_hint(env, &filter)? {
             out = format!(
                 "No payment text matches \"{}\". {hint} {}",
                 args.text.as_deref().unwrap_or(""),
-                period(&months)
+                data_from(&months)
             );
         }
         return Ok(out);
     }
     let asked = match (filter["from"].as_str(), filter["to"].as_str()) {
-        (None, None) => period(&months),
+        (None, None) => data_from(&months),
         (from, to) => format!(
             "Period: {} to {}.",
             from.unwrap_or("the start"),
@@ -673,27 +689,43 @@ const ALSO_CALLED: [(&str, &[&str]); 2] = [
     ("salary", &["employer", "paycheck", "wages"]),
 ];
 
+/// Singular: "utility" means Utilities.
+fn one(word: &str) -> String {
+    match word.strip_suffix("ies") {
+        Some(stem) => format!("{stem}y"),
+        None => word.trim_end_matches('s').to_string(),
+    }
+}
+
+/// The category that these words mean: its name, also in the singular or plural, or a word
+/// that people use for it. `text` in lower case.
+pub(super) fn category_meant<'a>(all: &'a [Category], text: &str) -> Option<&'a Category> {
+    let wanted = one(text);
+    all.iter().find(|category| {
+        let name = category.name.to_lowercase();
+        one(&name) == wanted
+            || ALSO_CALLED
+                .iter()
+                .any(|(of, words)| *of == name && words.iter().any(|w| one(w) == wanted))
+    })
+}
+
+/// The words that mean this category, to know whether the user said one of them.
+pub(super) fn words_for(category: &str) -> Vec<String> {
+    let name = category.to_lowercase();
+    let also = ALSO_CALLED.iter().filter(|(of, _)| *of == name);
+    let also = also.flat_map(|(_, words)| words.iter().map(|w| w.to_string()));
+    std::iter::once(name.clone()).chain(also).collect()
+}
+
 /// Models search the names for a category. Says what that category holds in the same period.
 fn category_hint(env: &Env, filter: &Value) -> Result<Option<String>, ToolError> {
     let text = filter["text"].as_str().unwrap_or("").trim().to_lowercase();
     if text.is_empty() || filter.get("categories").is_some() {
         return Ok(None);
     }
-    // Singular: "utility" means Utilities.
-    let one = |word: &str| match word.strip_suffix("ies") {
-        Some(stem) => format!("{stem}y"),
-        None => word.trim_end_matches('s').to_string(),
-    };
-    let wanted = one(&text);
     let all = env.read(|c, ws| Ok(load_categories(c, ws)?))?;
-    let meant = all.into_iter().find(|category| {
-        let name = category.name.to_lowercase();
-        one(&name) == wanted
-            || ALSO_CALLED
-                .iter()
-                .any(|(of, words)| *of == name && words.iter().any(|w| one(w) == wanted))
-    });
-    let Some(category) = meant else {
+    let Some(category) = category_meant(&all, &text) else {
         return Ok(None);
     };
     let mut wider = filter.clone();
@@ -837,7 +869,9 @@ pub(crate) fn next_steps(env: &Env, turn: &Turn, used: &[(String, bool)]) -> Vec
         1 => out.push(step("Sort my 1 uncategorized payment".into(), None)),
         n => out.push(step(format!("Sort my {n} uncategorized payments"), None)),
     }
-    let summed = used.iter().any(|(name, ok)| *ok && name == "month_summary");
+    let summed = used
+        .iter()
+        .any(|(name, ok)| *ok && matches!(name.as_str(), "month_summary" | "report"));
     if summed {
         let month = overview["latestMonth"].as_str().unwrap_or("");
         let currency = overview["currency"].as_str().unwrap_or("");

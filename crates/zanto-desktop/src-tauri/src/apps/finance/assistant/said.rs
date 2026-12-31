@@ -59,7 +59,7 @@ const CURRENCIES: &[(&[&str], &[&str], Option<char>)] = &[
 
 /// The currencies that a word or sign means: a code only itself, a sign or name all of its
 /// kind. `names`: also names such as "euros".
-fn currency_of(word: &str, names: bool) -> Option<&'static [&'static str]> {
+pub(super) fn currency_of(word: &str, names: bool) -> Option<&'static [&'static str]> {
     CURRENCIES.iter().find_map(|(codes, all, sign)| {
         if let Some(at) = codes.iter().position(|c| c.to_lowercase() == word) {
             return Some(&codes[at..=at]);
@@ -68,6 +68,78 @@ fn currency_of(word: &str, names: bool) -> Option<&'static [&'static str]> {
         let signed = sign.is_some_and(|s| word.ends_with(s));
         (named || signed).then_some(*codes)
     })
+}
+
+/// How people name an account, as `plain` gives it, the longest first: "Everyday Account"
+/// is also "everyday", and "Everyday" also "everyday account".
+pub(super) fn account_words(name: &str) -> [String; 2] {
+    let name = plain(name);
+    match name.strip_suffix(" account") {
+        Some(short) => [name.clone(), short.to_string()],
+        None => [format!("{name} account"), name],
+    }
+}
+
+/// Words that go on in a sentence after the name of an account.
+const AFTER_NAME: &[&str] = &[
+    "on",
+    "for",
+    "at",
+    "in",
+    "yesterday",
+    "today",
+    "tonight",
+    "last",
+    "this",
+    "and",
+    "to",
+    "with",
+    "please",
+    "pls",
+    "thanks",
+    "via",
+    "using",
+    "but",
+    "also",
+    "as",
+    "by",
+    "from",
+    "now",
+    "just",
+    "again",
+];
+
+/// A name is over where `after` follows it: at the end, before punctuation, a number or a date,
+/// or a word of `AFTER_NAME`.
+pub(super) fn ends_name(after: &str) -> bool {
+    let number = |s: &str| {
+        let s = s.trim_start_matches(['$', '€', '£', '¥', '₹']);
+        s.starts_with(|c: char| c.is_ascii_digit())
+    };
+    let mut chars = after.chars();
+    match chars.next() {
+        None => return true,
+        Some(',' | '.' | ';' | ':' | '!' | '?' | ')') => {
+            return !chars.next().is_some_and(char::is_alphabetic)
+        }
+        Some(c) if !c.is_whitespace() => return false,
+        Some(_) => {}
+    }
+    let rest = after.trim_start();
+    if rest.is_empty() || rest.starts_with('(') || number(rest) {
+        return true;
+    }
+    if let Some(dashed) = rest.strip_prefix(['-', '–']) {
+        return number(dashed.trim_start());
+    }
+    let mut words = rest.split_whitespace();
+    let word = words.next().unwrap_or("").to_lowercase();
+    let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+    AFTER_NAME.contains(&word)
+        || month_word(word).is_some()
+        || weekday_word(word, "on").is_some()
+        // "AED 4".
+        || currency_of(word, false).is_some() && words.next().is_some_and(number)
 }
 
 /// All the text on the page, not its numbers: ids aren't amounts.
@@ -80,19 +152,36 @@ fn leaves(v: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let text = text.to_lowercase().replace('￥', "¥");
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `part` in `text`, not inside a longer word. Both as `plain` gives them.
-fn has_words(text: &str, part: &str) -> bool {
+pub(super) fn has_words(text: &str, part: &str) -> bool {
     !part.is_empty()
         && text.match_indices(part).any(|(at, _)| {
             let before = text[..at].chars().next_back();
             let after = text[at + part.len()..].chars().next();
             !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
         })
+}
+
+/// `text` has a word for money in (`true`) or out.
+fn uses(text: &str, incoming: bool) -> bool {
+    // "I was paid" is money in, not out.
+    let mut text = text.replace("income tax", "tax");
+    for paid in [
+        "got paid",
+        "i was paid",
+        "i've been paid",
+        "i have been paid",
+        "paid me",
+    ] {
+        text = text.replace(paid, "received");
+    }
+    let words = if incoming { IN } else { OUT };
+    words.iter().any(|w| has_words(&text, w))
 }
 
 impl Said {
@@ -124,6 +213,32 @@ impl Said {
             page: Vec::new(),
             today,
         }
+    }
+
+    /// The current question, as `plain` gives it.
+    pub(crate) fn now(&self) -> &str {
+        &self.now.0
+    }
+
+    /// The current question has "from" this account: "from Everyday", "from my Everyday
+    /// account". Such a name is the user's, also if it is shorter than the account's. The name
+    /// has to end there: "from Cash Cafe" is not the account Cash.
+    pub(crate) fn says_from(&self, account: &str) -> bool {
+        let now = &self.now.0;
+        account_words(account).iter().any(|name| {
+            ["", "my ", "the "].iter().any(|the| {
+                let part = format!("from {the}{name}");
+                now.match_indices(&part).any(|(at, _)| {
+                    let before = now[..at].chars().next_back();
+                    !before.is_some_and(char::is_alphanumeric) && ends_name(&now[at + part.len()..])
+                })
+            })
+        })
+    }
+
+    /// The current question has a word for money in.
+    pub(crate) fn says_money_in(&self) -> bool {
+        uses(&self.now.0, true)
     }
 
     fn texts(&self) -> impl Iterator<Item = &String> {
@@ -165,25 +280,10 @@ impl Said {
     /// The user used a word for money in (`true`) or out. If the current question has one,
     /// the earlier ones don't count.
     pub(crate) fn direction(&self, incoming: bool) -> bool {
-        let used = |t: &str, incoming: bool| {
-            // "I was paid" is money in, not out.
-            let mut t = t.replace("income tax", "tax");
-            for paid in [
-                "got paid",
-                "i was paid",
-                "i've been paid",
-                "i have been paid",
-                "paid me",
-            ] {
-                t = t.replace(paid, "received");
-            }
-            let words = if incoming { IN } else { OUT };
-            words.iter().any(|w| has_words(&t, w))
-        };
         let now = &self.now.0;
-        match used(now, true) || used(now, false) {
-            true => used(now, incoming),
-            false => self.texts().any(|t| used(t, incoming)),
+        match uses(now, true) || uses(now, false) {
+            true => uses(now, incoming),
+            false => self.texts().any(|t| uses(t, incoming)),
         }
     }
 
@@ -598,14 +698,14 @@ pub(super) const MONTHS: [&str; 12] = [
 ];
 
 /// Only the whole name or its first three letters: "market" isn't March.
-fn month_word(word: &str) -> Option<u32> {
+pub(super) fn month_word(word: &str) -> Option<u32> {
     let at = MONTHS
         .iter()
         .position(|m| *m == word || &m[..3] == word || (word == "sept" && *m == "september"))?;
     Some(at as u32 + 1)
 }
 
-fn count(word: &str) -> Option<i64> {
+pub(super) fn count(word: &str) -> Option<i64> {
     const WORDS: [&str; 10] = [
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
     ];
@@ -619,7 +719,7 @@ fn count(word: &str) -> Option<i64> {
 }
 
 /// The number of "3", "3rd".
-fn day_number(word: &str) -> Option<u32> {
+pub(super) fn day_number(word: &str) -> Option<u32> {
     let end = ["st", "nd", "rd", "th"];
     let word = end
         .iter()
@@ -632,7 +732,7 @@ fn day_number(word: &str) -> Option<u32> {
 }
 
 /// The date of days since 1970-01-01 (Howard Hinnant's algorithm).
-fn date_of(days: i64) -> String {
+pub(super) fn date_of(days: i64) -> String {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

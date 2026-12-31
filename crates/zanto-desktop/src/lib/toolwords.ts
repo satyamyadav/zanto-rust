@@ -57,6 +57,7 @@ export const WORDS: Record<string, (args: Args, text: string) => string> = {
   find_transactions: (_, t) => (Number.isNaN(count(t)) ? "Looked at your payments" : `Looked at ${payments(count(t))}`),
   finance_facts: () => "Looked up your finances",
   month_summary: () => "Summed up a month",
+  report: () => "Added up your numbers",
   list_reviews: () => "Looked for what needs you",
   add_transaction: () => "Added a payment",
   add_transfer: () => "Added a transfer",
