@@ -38,6 +38,15 @@ pub fn run() {
             base.start();
             app.manage(base);
             assistant::connect(app.handle().clone());
+            // scripts/e2e.sh can't drag a file onto the window: this one counts as dropped, and
+            // the test may tell the window about it.
+            #[cfg(feature = "e2e")]
+            if let Some(file) = std::env::var_os("ZANTO_E2E_DROPPED") {
+                app.state::<Picked>().drop_event(&[file.into()]);
+                app.add_capability(
+                    r#"{"identifier":"e2e-drop","windows":["main"],"permissions":["core:event:allow-emit"]}"#,
+                )?;
+            }
             Ok(())
         });
     with_commands(builder)

@@ -11,7 +11,7 @@
 
   const nav = usePlace();
   /** What only the user can decide. All groups are named at the top and one is open, so nothing waits hidden further down. */
-  let { group, held, asked, matches, open: compare, code, done }: {
+  let { group, held, asked, matches, open: compare, code, deposits, done }: {
     group?: Extract<Page, { kind: "import" }>["group"];
     held: StatementInfo[];
     /** Accounts whose balance is in question. */
@@ -20,6 +20,8 @@
     /** Nobody has compared them yet. */
     open: StatementInfo[];
     code: boolean;
+    /** The names of the deposits and investments. */
+    deposits: string[];
     done: () => void;
   } = $props();
 
@@ -29,7 +31,7 @@
         ? { id: "statements", name: "To check", count: held.length, title: "Statements to check", text: "Their payments don't count until you have checked them." } as const
         : { id: "statements", name: "Don't add up", count: held.length, title: "Statements that don't add up", text: "Their payments don't count until you have looked at them." } as const,
       { id: "balances", name: "Different balances", count: asked.length, title: "Different balances", text: "Your statement says something else than the balance you typed." },
-      { id: "pairs", name: "May belong together", count: matches.length, title: "Payments that may belong together", text: "Both sides count until you decide." },
+      { id: "pairs", name: "May belong together", count: matches.length, title: "Payments that may belong together", text: "Until you decide, everything counts." },
       { id: "unchecked", name: "Not checked", count: compare.length, title: "Statements without a checked balance", text: "Compare the payments with your paper or PDF. They count already." },
     ] as const).filter((g) => g.count),
   );
@@ -60,7 +62,7 @@
       <h2 class="text-base font-semibold outline-none">{open.title}</h2>
       <p class="mb-3 text-muted-foreground">{open.text}</p>
       {#if open.id === "pairs"}
-        <Pairs {matches} {code} />
+        <Pairs {matches} {code} {deposits} />
       {:else}
         <div use:steady class="space-y-3">
           {#if open.id === "statements"}

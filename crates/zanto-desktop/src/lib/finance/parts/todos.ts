@@ -34,7 +34,7 @@ export function qualityTodos(nav: Place, { heldStatements: held, matchesWaiting:
   for (const a of accounts) {
     if (a.question) list.push({ key: `balance${a.id}`, warn: true, text: `${a.name}: your balance and your statement say different things.`, button: "Compare", go: () => nav.go({ kind: "import", tab: "todo", group: "balances" }) });
   }
-  if (pairs) list.push({ key: "pairs", warn: true, text: `${some(pairs, "pair")} of payments may belong together. Both sides count until you decide.`, button: "Decide", go: () => nav.go({ kind: "import", tab: "todo", group: "pairs" }) });
+  if (pairs) list.push({ key: "pairs", warn: true, text: `${some(pairs, "question")} about your payments ${pairs === 1 ? "waits" : "wait"} for you. Until then, everything counts.`, button: "Decide", go: () => nav.go({ kind: "import", tab: "todo", group: "pairs" }) });
   list.push(...gapTodos(nav, gaps));
   if (open) list.push({ key: "unchecked", warn: true, text: `${some(open, "statement")} ${open === 1 ? "has" : "have"} no checked balance. Compare ${open === 1 ? "it" : "them"} with your paper or PDF.`, button: "Compare", go: () => statements(nav, "unchecked", (s) => unchecked(s) && (!currency || s.currency === currency)) });
   for (const { id, name, importDue, lastStatement: last } of accounts) {

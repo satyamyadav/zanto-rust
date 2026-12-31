@@ -2170,14 +2170,39 @@ pub(crate) async fn answer_review(env: &Env<'_>, turn: &Turn, a: AnswerReview) -
         })
     };
     shown(turn, Listed::Pair, &[a.id])?;
-    let kind = env.read(open)?["kind"].clone();
-    let what = match (kind.as_str(), a.same) {
-        (Some("same"), true) => "the same payment, keep one",
-        (Some("same"), false) => "two different payments",
-        (_, true) => "a transfer",
-        (_, false) => "not a transfer",
+    let found = env.read(open)?;
+    let missing = found["reason"] == json!("missing");
+    if missing && a.same {
+        return Err(error(format!(
+            "The statement doesn't have this payment, so there is nothing to keep as one. To remove it, delete the payment. {NOTHING}"
+        )));
+    }
+    if a.same && found["kind"] == json!("same") {
+        let side = |name: &str| found[name]["id"].as_i64().unwrap_or_default();
+        // Refused before the user is asked for a yes.
+        env.read(|c, _| {
+            matching::check_transfers(c, side("first"), side("second")).map(|()| Value::Null)
+        })?;
+    }
+    let statement = found["reason"] == json!("statement");
+    let (question, done) = match (found["kind"].as_str(), a.same) {
+        (_, false) if missing => ("Keep the payment you typed?", "Kept the payment you typed"),
+        (Some("same"), true) if statement => (
+            "Count these as one payment, with the statement's amount and date?",
+            "Counted once, with the statement's amount and date",
+        ),
+        (Some("same"), true) => ("Count these as one payment?", "Counted once"),
+        (Some("same"), false) => (
+            "Keep both, as two different payments?",
+            "Kept both as two payments",
+        ),
+        (_, true) => ("Mark these two as a transfer?", "Marked as a transfer"),
+        (_, false) => (
+            "Mark these two as not a transfer?",
+            "Marked as not a transfer",
+        ),
     };
-    let summary = format!("Answered a pair: {what}");
+    let summary = format!("Answered a question: {done}");
     let args = json!({ "ids": [a.id] });
     change(
         env,
@@ -2187,7 +2212,7 @@ pub(crate) async fn answer_review(env: &Env<'_>, turn: &Turn, a: AnswerReview) -
         &[],
         summary,
         None,
-        |c, ws| Ok(format!("Mark as {what}?\n{}", pair(&open(c, ws)?)).into()),
+        |c, ws| Ok(format!("{question}\n{}", pair(&open(c, ws)?)).into()),
         |c, ws| match a.same {
             true => matching::confirm(c, ws, &args).map(drop),
             false => matching::reject(c, ws, &args).map(drop),
@@ -2346,7 +2371,7 @@ fn sentence(mut kind: Kind) -> String {
         "add_transfer" => format!("Added {}, dated {dated}.", one("transfer", "transfers")),
         "add_category" => format!("Added {}.", one("category", "categories")),
         "add_rule" => format!("Added {}.", one("rule", "rules")),
-        "answer_review" => format!("Answered {}.", one("pair", "pairs")),
+        "answer_review" => format!("Answered {}.", one("question", "questions")),
         "set_budget" => "Changed your budgets.".into(),
         "set_goal" => "Changed your goals.".into(),
         "save_account" => "Changed your accounts.".into(),

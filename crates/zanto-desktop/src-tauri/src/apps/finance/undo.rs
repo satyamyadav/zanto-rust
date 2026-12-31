@@ -185,10 +185,13 @@ pub(super) fn undo(data: &DataStore, args: &Value) -> Result<Value, String> {
             let tx = c.unchecked_transaction()?;
             let more = revert_all(&tx, ws, &wanted, &traces)?;
             match more {
-                None if wanted == ids => match tx.commit() {
-                    Err(e) if is_constraint(&e) => return Ok(Err(CHANGED_SINCE.to_string())),
-                    done => break done?,
-                },
+                // The questions about typed payments follow what is there now.
+                None if wanted == ids => {
+                    match matching::ask_typed_all(&tx, ws).and_then(|_| tx.commit()) {
+                        Err(e) if is_constraint(&e) => return Ok(Err(CHANGED_SINCE.to_string())),
+                        done => break done?,
+                    }
+                }
                 None => break,
                 Some(more) if more.is_empty() => return Ok(Err(CHANGED_SINCE.to_string())),
                 Some(more) => wanted.extend(more),
@@ -447,9 +450,11 @@ fn revert(
     }
     for (row, (before, _)) in of("fin_matches") {
         if let Some(before) = before {
+            // One payment if both ids are the same.
             let both = "WHERE (SELECT COUNT(*) FROM fin_transactions
                                WHERE id IN (json_extract(?2, '$.first_id'), json_extract(?2, '$.second_id'))
-                                 AND (deleted_at IS NULL OR json_extract(?2, '$.status') != 'suggested')) = 2";
+                                 AND (deleted_at IS NULL OR json_extract(?2, '$.status') != 'suggested'))
+                               = 1 + (json_extract(?2, '$.first_id') != json_extract(?2, '$.second_id'))";
             restore(c, "fin_matches", *row, before, both)?;
         }
     }
@@ -486,7 +491,7 @@ fn revert(
              WHERE id = ?1 AND transfer_id NOT IN (SELECT id FROM fin_transfers)",
             [txn],
         )?;
-        matching::recheck(c, ws, txn)?;
+        matching::look_again(c, ws, txn)?;
     }
     for statement in statements {
         let account: i64 = c.query_row(

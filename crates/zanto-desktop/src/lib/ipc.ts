@@ -357,8 +357,9 @@ export type ImportAnswer = Problem | (ReadFile & { imported: Imported | null });
 /** Below 0: owed, also on a card. The page turns the sign. */
 export type Balances = { opening: number; closing: number };
 
-/** "same": `first` stays. "transfer": out, then in. */
-export type Match = { id: number; kind: "same" | "transfer"; reason: "near" | "conflict" | "transfer"; first: Tx; second: Tx };
+/** "same": `first` stays. "transfer": out, then in. `otherTyped`: only on a question about a typed
+ * payment (`first`) that is in a transfer; true if no statement holds the other side either. */
+export type Match = { id: number; kind: "same" | "transfer"; reason: "near" | "conflict" | "transfer" | "statement" | "missing"; first: Tx; second: Tx; otherTyped?: boolean };
 /** `count`: payments it changed. Ask before undoing an import, or more than 20. */
 export type Change = { id: number; label: string; by: "user" | "ai"; time: string; count: number; import: boolean };
 
@@ -456,6 +457,8 @@ export type FinanceActions = {
   confirm_statement_balance: Id & { which: "opening" | "closing"; amount: number };
   confirm_matches: Ids;
   reject_matches: Ids;
+  /** "Remove the typed one" of a "statement" or "missing" match. */
+  remove_typed: Ids;
   undo: Ids;
   /** A new currency clears the income and the rates. */
   save_money_settings: { currency?: string; monthlyIncome?: number | null };

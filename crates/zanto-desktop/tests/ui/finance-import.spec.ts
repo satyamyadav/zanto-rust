@@ -454,7 +454,7 @@ test.describe("with accounts", () => {
     await expect(title(page)).toHaveText("everyday-august.csv");
     await page.evaluate(() => (window as any).app.ipc.financeAction("discard_statement", { id: 11 }));
     await go(page, { kind: "import" });
-    await button(bar(page), "Decide 2 pairs").click();
+    await button(bar(page), "Decide 2 questions").click();
     await expect(page.getByRole("group", { name: /^Is this/ })).toHaveCount(2);
     await page.evaluate(async () => {
       const { ipc } = (window as any).app;

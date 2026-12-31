@@ -50,7 +50,7 @@
 
   async function finish(accept: boolean) {
     const added = await tryAct("finish_statement", { id, accept }, (a) =>
-      [`${some(a.added, "payment")} added`, a.alreadyThere && `${a.alreadyThere} already there`, a.toReview && `${some(a.toReview, "pair")} to decide`].filter(Boolean).join(", "),
+      [`${some(a.added, "payment")} added`, a.alreadyThere && `${a.alreadyThere} already there`, a.toReview && `${some(a.toReview, "question")} for you`].filter(Boolean).join(", "),
     );
     if (added) done();
   }
