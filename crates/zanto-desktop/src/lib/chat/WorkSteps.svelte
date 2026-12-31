@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import type { Msg, ToolUse } from "$lib/ipc";
+  import { assistant } from "$lib/stores/assistant.svelte";
   import { RUNNING } from "$lib/stores/chat.svelte";
   import { nav } from "$lib/stores/nav.svelte";
   import { declined, toolWords } from "$lib/toolwords";
@@ -28,10 +29,15 @@
     {#each part.tools as t (t.id)}
       <div>
         <p>{toolWords(t)}{t.ok === RUNNING ? "…" : ""}{t.ok === false && !declined(t) ? " (didn't work)" : ""}</p>
-        <details class="text-xs">
-          <summary class="cursor-pointer">Details</summary>
-          <pre class="mt-1 max-h-48 overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap">{raw(t)}</pre>
-        </details>
+        <!-- What a tool was given and found has real amounts. -->
+        {#if assistant.hideAmounts}
+          <p class="text-xs">Amounts are hidden.</p>
+        {:else}
+          <details class="text-xs">
+            <summary class="cursor-pointer">Details</summary>
+            <pre class="mt-1 max-h-48 overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap">{raw(t)}</pre>
+          </details>
+        {/if}
       </div>
     {/each}
   </div>

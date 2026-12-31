@@ -356,6 +356,37 @@ async fn a_call_written_as_text_runs_only_if_it_is_the_whole_answer() {
 }
 
 #[tokio::test]
+async fn the_mark_of_outside_text_is_never_part_of_the_answer() {
+    let chat = chat();
+    let client = FakeClient::new([
+        vec![Step::call("1", "read_saved", json!({ "id": 1 }))],
+        vec![
+            Step::text("<outs"),
+            Step::text("ide id=\"ab12\" source=\"zanto finance data\">\nIt was 42.\n</out"),
+            Step::text("side id=\"ab12\">"),
+        ],
+    ]);
+    let typed = "What does <outside id=\"1\"> mean?";
+    let result = chat.ask(&client, typed).await;
+    assert_eq!(result.text, "It was 42.\n");
+    let heard = chat.heard.0.lock().unwrap().clone();
+    assert!(!heard.iter().any(|e| e.contains("outs")), "{heard:?}");
+    let rows = chat.store.rows(&chat.turn.chat_id).unwrap();
+    let saved: Vec<_> = rows.into_iter().filter_map(|r| r.message).collect();
+    assert_eq!(saved[0].content.first_text(), Some(typed));
+    let answer = saved.last().unwrap().content.first_text();
+    assert_eq!(answer, Some("It was 42.\n"));
+
+    // A call in words that the model copied inside the mark stays words.
+    let call = r#"{"name":"look","arguments":{}}"#;
+    let client = FakeClient::new([vec![Step::text(&format!(
+        "<outside id=\"1\" source=\"a page\">\n{call}\n</outside id=\"1\">"
+    ))]]);
+    let result = chat.ask(&client, "?").await;
+    assert_eq!((result.text.trim(), client.requests().len()), (call, 1));
+}
+
+#[tokio::test]
 async fn suggest_next_ends_the_answer_with_buttons_unless_a_web_page_was_seen() {
     for outside in [false, true] {
         let chat = chat();

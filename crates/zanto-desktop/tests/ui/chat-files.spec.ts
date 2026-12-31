@@ -73,3 +73,38 @@ test('"Hide amounts" hides what zanto drew with "report"', async ({ page }) => {
   await expect(item.locator("[data-bar]")).toHaveCount(1);
   await expect(page.getByText(/1,?450/)).toHaveCount(0);
 });
+
+test('"Hide amounts" hides what the steps were given and found, and shows it again at once', async ({ page }) => {
+  await open(page, { __mockSettings: { ...ON, hideAmounts: true } });
+  await load(page);
+  await box(page).fill("What did I buy?");
+  await box(page).press("Enter");
+  const column = chatColumn(page);
+  // The name of the step stays.
+  await column.locator("summary", { hasText: /Looked at \d+ payments/ }).click();
+  await expect(column.getByText("Amounts are hidden.")).toBeVisible();
+  await expect(column.getByText("Details")).toHaveCount(0);
+  await expect(column.locator("pre")).toHaveCount(0);
+  const hide = (on: boolean) => page.evaluate((v) => ((window as any).app.assistant.hideAmounts = v), on);
+  await hide(false);
+  await column.getByText("Details").click();
+  await expect(column.locator("pre")).toContainText('"category": "Groceries"');
+  await hide(true);
+  await expect(column.locator("pre")).toHaveCount(0);
+  await expect(column.getByText("Amounts are hidden.")).toBeVisible();
+});
+
+test('"Hide amounts" also hides what was answered to a form', async ({ page }) => {
+  await open(page, { __mockSettings: { ...ON, hideAmounts: true } });
+  await load(page);
+  await box(page).fill("a form");
+  await box(page).press("Enter");
+  const form = page.getByRole("form", { name: "Question from the assistant" });
+  await form.getByLabel("Account").selectOption("Everyday");
+  await form.getByLabel("From").fill("2026-12-01");
+  await button(form, "Send").click();
+  await expect(chatColumn(page)).toContainText("You answered. Amounts are hidden.");
+  await expect(chatColumn(page)).not.toContainText("Account: Everyday");
+  await page.evaluate(() => ((window as any).app.assistant.hideAmounts = false));
+  await expect(chatColumn(page)).toContainText("You answered: Account: Everyday · From: 1 Dec 2026");
+});

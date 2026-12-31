@@ -3950,13 +3950,19 @@ async fn a_cut_chart_says_only_what_is_of_its_months() {
     let period = "July 2025 to October 2026";
     for told in [
         format!("Total spent, {period}: "),
-        "The chart has only the newest 12 months, from November 2025.".into(),
+        "The chart shows only November 2025 to October 2026.".into(),
         format!("AED spent, {period}, not in this total."),
         "No data from July 2025 to August 2025.".into(),
         "1 thing may still change these numbers".into(),
     ] {
         assert!(out.contains(&told), "{told} in {out}");
     }
+    // Both ends, before everything else that the model reads.
+    let first = out.lines().nth(1);
+    assert_eq!(
+        first,
+        Some("The chart shows only November 2025 to October 2026.")
+    );
     // What is in a drawn month is in the line, and only that.
     t.pay(aed, "2026-03-05", "Souk", -7.0, "Groceries");
     let (_, block) = t
@@ -3990,6 +3996,11 @@ async fn a_cut_line_of_balances_says_only_what_is_of_its_months() {
     assert_eq!(block.data["labels"][0], json!("Nov 2025"));
     let notes = block.data["notes"].to_string();
     assert!(!notes.contains(left_out), "{notes}");
+    let first = out.lines().nth(1);
+    assert_eq!(
+        first,
+        Some("The chart shows only November 2025 to October 2026.")
+    );
     assert!(out.contains(left_out), "{out}");
 }
 
@@ -4013,4 +4024,131 @@ async fn more_than_500_groups_say_how_many_show_as_table_leaves_out() {
         block.data["all"]["note"],
         json!("3 more rows are not shown.")
     );
+}
+
+/// Longer than a row, and two that differ only after what a row has.
+const STALL: &str = "Harbour Fruit And Vegetable Stall Of Testville";
+
+#[tokio::test]
+async fn shops_that_are_cut_alike_are_never_added_together() {
+    let t = T::new();
+    let account = t.account(json!({ "name": "Everyday", "type": "checking", "currency": "USD" }));
+    let cut: String = STALL.chars().take(40).collect();
+    let north = format!("{STALL} North");
+    let south = format!("{STALL} South");
+    let alone = "Lighthouse Keepers Cooperative Of Testville Bay";
+    // The name of the shop's newest payment, and its payments.
+    let shops: [(&str, &[(&str, i64)]); 5] = [
+        (&north, &[(north.as_str(), 1100), (north.as_str(), 2200)]),
+        (&south, &[(south.as_str(), 4400)]),
+        // A shop of its own: exactly what the two are cut to.
+        (&cut, &[(cut.as_str(), 800)]),
+        (alone, &[(alone, 550)]),
+        // One shop in two spellings.
+        (
+            "ZORBLAT MARKET",
+            &[("ZORBLAT MARKET #0029", 300), ("ZORBLAT MARKET", 200)],
+        ),
+    ];
+    let mut ledger: BTreeMap<String, i64> = BTreeMap::new();
+    for (day, (shown, payments)) in shops.iter().enumerate() {
+        for (at, (name, cents)) in payments.iter().enumerate() {
+            // The newest last, and the first shop the newest of all.
+            let date = format!("2026-10-{:02}", 20 - 3 * day + at);
+            t.pay(account, &date, name, -(*cents as f64) / 100.0, "Groceries");
+            *ledger.entry((*shown).to_string()).or_default() += cents;
+        }
+    }
+    let (out, block) = t
+        .one(
+            "spending by shop in October 2026",
+            json!({ "show": "spending", "by": "shop", "as": "table" }),
+        )
+        .await;
+    let whole = |label: &str| {
+        block.data["full"][label]
+            .as_str()
+            .unwrap_or(label)
+            .to_string()
+    };
+    let rows = block.data["rows"].as_array().unwrap();
+    let shown: BTreeMap<String, i64> = rows
+        .iter()
+        .map(|r| (whole(r["name"].as_str().unwrap()), cents(&r["v0"])))
+        .collect();
+    assert_eq!(shown, ledger);
+    assert_eq!(rows.len(), shops.len());
+    // Three are cut to the same: each has its own label, and the whole name on hover.
+    let full = &block.data["full"];
+    assert_eq!(full[format!("{cut} (1)")], json!(north));
+    assert_eq!(full[format!("{cut} (2)")], json!(south));
+    assert_eq!(full[format!("{cut} (3)")], json!(cut));
+    assert_eq!(
+        full[alone.chars().take(40).collect::<String>()],
+        json!(alone)
+    );
+    assert!(out.contains(&format!("- {cut} (2): 44.00 USD")), "{out}");
+
+    // A shop without the longer ones beside it has its own name, not theirs.
+    t.pay(account, "2026-11-05", &cut, -1.0, "Groceries");
+    let (_, block) = t
+        .one(
+            "spending by shop in November 2026",
+            json!({ "show": "spending", "by": "shop", "as": "table" }),
+        )
+        .await;
+    assert_eq!(block.data["rows"][0]["name"], json!(cut));
+    assert_eq!(block.data["full"], Value::Null);
+}
+
+#[tokio::test]
+async fn accounts_and_categories_that_are_cut_alike_have_rows_of_their_own() {
+    let t = T::new();
+    let names = [format!("{STALL} North"), format!("{STALL} South")];
+    let cut: String = STALL.chars().take(40).collect();
+    let labels = [format!("{cut} (1)"), format!("{cut} (2)")];
+    for (at, name) in names.iter().enumerate() {
+        let account = t.account(json!({ "name": name, "type": "checking", "currency": "USD",
+            "balance": { "amount": 100.0, "date": "2026-10-01" } }));
+        t.act("save_category", json!({ "name": name, "type": "expense" }));
+        t.act(
+            "save_budget",
+            json!({ "category": name, "limit": 500.0, "currency": "USD" }),
+        );
+        t.pay(account, "2026-10-05", "Shop", -10.0 * (at + 1) as f64, name);
+    }
+    let by_name = |block: &Block, key: &str| -> BTreeMap<String, i64> {
+        let rows = block.data["rows"].as_array().unwrap().iter();
+        rows.filter(|r| r["name"] != "Total")
+            .map(|r| (r["name"].as_str().unwrap().to_string(), cents(&r[key])))
+            .collect()
+    };
+    let expected =
+        |a: i64, b: i64| BTreeMap::from([(labels[0].clone(), a), (labels[1].clone(), b)]);
+    for (message, args, key, sums) in [
+        (
+            "spending by account in October 2026",
+            json!({ "show": "spending", "by": "account", "as": "table" }),
+            "v0",
+            expected(1000, 2000),
+        ),
+        (
+            "my balances",
+            json!({ "show": "balances", "as": "table" }),
+            "v0",
+            expected(9000, 8000),
+        ),
+        (
+            "my budgets in October 2026",
+            json!({ "show": "budgets" }),
+            "spent",
+            expected(1000, 2000),
+        ),
+    ] {
+        let (_, block) = t.one(message, args).await;
+        assert_eq!(by_name(&block, key), sums, "{message}");
+        for (label, name) in labels.iter().zip(&names) {
+            assert_eq!(block.data["full"][label], json!(name), "{message}");
+        }
+    }
 }

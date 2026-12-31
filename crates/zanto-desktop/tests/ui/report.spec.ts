@@ -294,3 +294,13 @@ test("360 px wide: the block stays inside the window", async ({ page }) => {
   const scrolls = await figure(page, blocks.budgets).getByRole("region").evaluate((e) => e.scrollWidth - e.clientWidth);
   expect(scrolls).toBeLessThanOrEqual(0);
 });
+
+test("a chart of the model has as its table what it draws, whatever else its data holds", async ({ page }) => {
+  const all = { labels: ["Hidden"], series: [{ name: "Other", values: [9] }] };
+  const data = { type: "bar", labels: ["Lisbon"], series: [{ name: "Days", values: [4] }], all };
+  const trips = { kind: "chart", title: "Trips", origin: "assistant", hasFinance: false, data };
+  await draw(page, [trips]);
+  const card = figure(page, trips);
+  await button(card, "Show as table").click();
+  await expect(card.getByRole("row")).toHaveText([/Days/, /^\s*Lisbon\s*4\s*$/]);
+});

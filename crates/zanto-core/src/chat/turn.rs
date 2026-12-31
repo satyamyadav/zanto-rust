@@ -14,6 +14,7 @@ use crate::models::{
 };
 use crate::settings::{Settings, SettingsFile, Tuning};
 use crate::store::{Store, StoreError};
+use crate::tools::outside::Unmark;
 use crate::tools::{ToolSet, library};
 use genai::chat::{ChatMessage, ChatRole, ContentPart, MessageContent, ToolResponse};
 use std::collections::HashMap;
@@ -200,6 +201,9 @@ struct Run<'a> {
 #[derive(Default)]
 struct Said {
     text: String,
+    /// The words as the model wrote them. A call in words is read from these, so that taking
+    /// the mark of `outside` out of them makes none.
+    written: String,
     thinking: String,
     calls: Vec<ToolCall>,
     /// Stopped or failed in the middle.
@@ -465,7 +469,7 @@ impl<'a> Run<'a> {
             let had_words = !text.trim().is_empty();
             // A local model may write its call as text.
             if calls.is_empty() && local {
-                calls = extract_raw_tool_calls(&text, &offered);
+                calls = extract_raw_tool_calls(&said.written, &offered);
                 if !calls.is_empty() {
                     text.clear();
                     self.text.clear();
@@ -995,6 +999,7 @@ impl<'a> Run<'a> {
         let client = self.model.client;
         let mut connecting = Some(client.stream(request));
         let mut events = None;
+        let mut unmark = Unmark::default();
         loop {
             let next = async {
                 match (&mut connecting, &mut events) {
@@ -1044,18 +1049,9 @@ impl<'a> Run<'a> {
             deadline = Instant::now() + limits.silence;
             match event {
                 ModelEvent::Text(text) => {
-                    if !self.quiet
-                        && said.text.is_empty()
-                        && !text.is_empty()
-                        && let Some(line) = self.line()
-                    {
-                        let text = format!("{line}\n\n");
-                        self.turn.send(TurnEvent::Text { text });
-                    }
-                    said.text.push_str(&text);
-                    if !self.quiet {
-                        self.turn.send(TurnEvent::Text { text });
-                    }
+                    said.written.push_str(&text);
+                    let text = unmark.push(&text);
+                    self.heard(&mut said, text);
                 }
                 ModelEvent::Thinking(text) => {
                     said.thinking.push_str(&text);
@@ -1064,14 +1060,33 @@ impl<'a> Run<'a> {
                 ModelEvent::ToolCalls(calls) => said.calls.extend(calls),
                 ModelEvent::Done { usage: u } => usage = u,
             }
-            if said.text.len() + said.thinking.len() > LONGEST_ANSWER {
+            if said.written.len() + said.thinking.len() > LONGEST_ANSWER {
                 said.broken = Some(Some(
                     self.error(ErrorCode::Other, "the answer was too long"),
                 ));
                 break;
             }
         }
+        self.heard(&mut said, unmark.end());
         (said, usage)
+    }
+
+    /// Words of the answer: kept, and shown unless they are held back.
+    fn heard(&self, said: &mut Said, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        if !self.quiet
+            && said.text.is_empty()
+            && let Some(line) = self.line()
+        {
+            let text = format!("{line}\n\n");
+            self.turn.send(TurnEvent::Text { text });
+        }
+        said.text.push_str(&text);
+        if !self.quiet {
+            self.turn.send(TurnEvent::Text { text });
+        }
     }
 
     fn count(&mut self, sent: usize, (said, usage): &(Said, Option<GenaiUsage>)) {

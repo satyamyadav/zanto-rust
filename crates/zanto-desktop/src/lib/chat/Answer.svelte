@@ -33,6 +33,8 @@
   function answered(t: ToolUse): string | null {
     if (t.name !== "ask" || t.ok === undefined) return null;
     const said = t.text.match(/^The user answered: (.*)$/s)?.[1];
+    // The answer to a form, as the tool got it: it may have amounts.
+    if (said !== undefined && assistant.hideAmounts) return "You answered. Amounts are hidden.";
     if (said !== undefined) return `You answered: ${said.replace(/\b\d{4}-\d\d-\d\d\b/g, (d) => day(d))}`;
     return /^The user skipped|stopped/.test(t.text) ? "You answered: no" : null;
   }

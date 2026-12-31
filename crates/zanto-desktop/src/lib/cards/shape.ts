@@ -56,7 +56,7 @@ const tsv = (rows: unknown[][]) => rows.map((r) => r.map(cell).join("\t")).join(
 export function chartTable(data: BlockData["chart"]): BlockData["table"] {
   // What zanto drew: its table has every row, and says what it doesn't know.
   const drawn = data.report;
-  const { labels, series } = data.all ?? data;
+  const { labels, series } = (drawn && data.all) || data;
   const none = drawn?.show === "balances" ? "unknown" : drawn ? "no data" : null;
   const by = drawn ? drawn.by[0].toUpperCase() + drawn.by.slice(1) : "";
   return {

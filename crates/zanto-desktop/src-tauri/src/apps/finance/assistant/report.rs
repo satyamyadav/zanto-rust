@@ -511,14 +511,35 @@ fn exact(minor: i64, currency: &str) -> String {
 
 /// The names of the user that a row has only the start of.
 fn cut_names(data: &Data) -> Vec<(String, String)> {
-    let accounts = data.accounts.iter().map(|a| &a.name);
-    let categories = data.categories.iter().map(|c| &c.name);
-    let all = accounts.chain(categories).chain(&data.names);
-    all.filter_map(|full| {
-        let cut = short(full);
-        (cut != *full).then(|| (cut, full.clone()))
-    })
-    .collect()
+    let accounts: Vec<&str> = data.accounts.iter().map(|a| a.name.as_str()).collect();
+    let categories: Vec<&str> = data.categories.iter().map(|c| c.name.as_str()).collect();
+    let shops = data.names.iter().map(|n| (short(n), n.as_str()));
+    let all = labels(&accounts).into_iter().zip(accounts);
+    all.chain(labels(&categories).into_iter().zip(categories))
+        .chain(shops)
+        .filter(|(label, full)| label != full)
+        .map(|(label, full)| (label, full.to_string()))
+        .collect()
+}
+
+/// The names of different things as their rows have them, in the order given: cut, and those
+/// that are cut alike with a number.
+fn labels(names: &[&str]) -> Vec<String> {
+    let mut alike: HashMap<String, usize> = HashMap::new();
+    for name in names {
+        *alike.entry(short(name)).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let label = |name: &&str| {
+        let cut = short(name);
+        if alike[&cut] == 1 {
+            return cut;
+        }
+        let number = seen.entry(cut.clone()).or_default();
+        *number += 1;
+        format!("{cut} ({number})")
+    };
+    names.iter().map(label).collect()
 }
 
 /// Sends a block of `report`, with the whole of the names that it shows cut: "full", which the
@@ -769,6 +790,15 @@ impl Part {
             ..Default::default()
         }
     }
+}
+
+/// A chart that is cut to the newest months, with both ends.
+fn shows_only(from: &str, to: &str) -> Part {
+    Part::line(format!(
+        "The chart shows only {} to {}.",
+        month_year(from),
+        month_year(to)
+    ))
 }
 
 /// The result, the doubts last, at most `MOST_TOLD` characters: the smallest rows of the
@@ -1628,22 +1658,46 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
             add(month.clone(), 0, 0);
         }
     }
-    let mut shop_names: HashMap<String, String> = HashMap::new();
+    // Accounts and shops by what they are, not by the shown name: two may be cut alike.
+    // What each is, and its whole name; a shop is named as its newest payment is.
+    let mut things: Vec<(String, &str)> = match by {
+        By::Account => (data.accounts.iter())
+            .map(|a| (a.id.to_string(), a.name.as_str()))
+            .collect(),
+        _ => Vec::new(),
+    };
     for r in &mine {
         let key = match by {
             By::Category => r.category.clone().unwrap_or_else(|| NO_CATEGORY.into()),
             By::Month => r.date[..7].to_string(),
-            By::Account => {
-                let account = data.accounts.iter().find(|a| a.id == r.account);
-                account.map(|a| short(&a.name)).unwrap_or_default()
+            By::Account => r.account.to_string(),
+            By::Shop => {
+                let form = shop(&r.name);
+                if !things.iter().any(|t| t.0 == form) {
+                    things.push((form.clone(), &r.name));
+                }
+                form
             }
-            // Named as its newest payment is.
-            By::Shop => shop_names
-                .entry(shop(&r.name))
-                .or_insert_with(|| short(&r.name))
-                .clone(),
         };
         add(key, column(r), r.minor);
+    }
+    let names: Vec<&str> = things.iter().map(|t| t.1).collect();
+    let shown = labels(&names);
+    for group in &mut groups {
+        if let Some(at) = things.iter().position(|t| t.0 == group.0) {
+            group.0.clone_from(&shown[at]);
+        }
+    }
+    if by == By::Shop {
+        // The whole name of each row is its own, not that of another shop that is cut alike.
+        let rows: HashSet<&String> = shown.iter().collect();
+        ask.full.retain(|f| !rows.contains(&f.0));
+        let cut = shown
+            .iter()
+            .zip(&names)
+            .filter(|(label, name)| label != *name);
+        ask.full
+            .extend(cut.map(|(label, name)| (label.clone(), name.to_string())));
     }
     let mut grid = Grid {
         rows: groups,
@@ -1714,7 +1768,13 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
     let amount = |minor: i64| exact(minor, &currency);
     let known = |v: Option<i64>| v.map_or("no data".to_string(), amount);
     let total: i64 = grid.totals().iter().flatten().sum();
-    let mut parts = vec![Part::line(ask.line(by, &period, &currency))];
+    // First of all: the model may be asked which months the chart shows.
+    let mut parts = Vec::new();
+    if cut_at > 0 {
+        let drawn = &drawn_months[cut_at..];
+        parts.extend(drawn.last().map(|to| shows_only(&drawn[0], to)));
+    }
+    parts.push(Part::line(ask.line(by, &period, &currency)));
     let totals: Vec<String> = match grid.columns.len() {
         1 => vec![amount(total)],
         _ => grid
@@ -1728,10 +1788,7 @@ fn flow_report(env: &Env, turn: &Turn, data: &Data, mut ask: Query) -> ToolResul
     parts.push(Part::line(match cut_at {
         0 => format!("Total {verb}: {totals}."),
         // The block has fewer months than this total.
-        _ => format!(
-            "Total {verb}, {label}: {totals}. The chart has only the newest {MOST_MONTHS} months, from {}.",
-            month_year(&drawn_months[cut_at])
-        ),
+        _ => format!("Total {verb}, {label}: {totals}."),
     }));
     // The month before and the rest of the month, only for a whole month: beside a day or
     // a week they would be taken for it.
@@ -2055,6 +2112,12 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
     more.insert("also".into(), json!(also_data));
     more.insert("doubts".into(), json!(doubts));
     let value = |minor: i64| number(Some(minor), &currency);
+    let all: Vec<&str> = data.categories.iter().map(|c| c.name.as_str()).collect();
+    let named: HashMap<&str, String> = all.iter().copied().zip(labels(&all)).collect();
+    let name_of = |b: &Budget| {
+        let label = named.get(b.category.as_str()).cloned();
+        label.unwrap_or_else(|| short(&b.category))
+    };
     let mut block = more;
     block.insert("currency".into(), json!(currency));
     // "Open" shows the payments of the budgets that are listed, not all spending.
@@ -2070,7 +2133,7 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
     block.insert("notes".into(), json!(notes));
     let kind = match ask.shape {
         Some(As::Chart) => {
-            let labels: Vec<String> = mine.iter().map(|b| short(&b.category)).collect();
+            let labels: Vec<String> = mine.iter().map(|b| name_of(b)).collect();
             let series = |name: &str, of: fn(&Budget) -> i64| {
                 let values: Vec<Value> = mine.iter().map(|b| value(of(b))).collect();
                 json!({ "name": format!("{name} ({currency})"), "values": values })
@@ -2100,7 +2163,7 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
                 .iter()
                 .map(|b| {
                     let left = b.limit - b.spent;
-                    json!({ "name": short(&b.category), "budget": value(b.limit), "spent": value(b.spent),
+                    json!({ "name": name_of(b), "budget": value(b.limit), "spent": value(b.spent),
                         "left": (left >= 0).then(|| value(left)), "over": (left < 0).then(|| value(-left)) })
                 })
                 .collect();
@@ -2173,6 +2236,8 @@ fn held(env: &Env, day: &str) -> Result<Vec<Held>, ToolError> {
         let shown = account_totals(c, ws, day)?;
         let minor = balances(c, ws, day)?;
         let all = shown["accounts"].as_array().cloned().unwrap_or_default();
+        let names = all.iter().map(|a| a["name"].as_str().unwrap_or(""));
+        let names = labels(&names.collect::<Vec<_>>());
         let mut blank = c.prepare_cached(
             "SELECT anchor_minor IS NULL
                  AND NOT EXISTS (SELECT 1 FROM fin_ledger WHERE account_id = a.id)
@@ -2181,14 +2246,15 @@ fn held(env: &Env, day: &str) -> Result<Vec<Held>, ToolError> {
         )?;
         Ok(all
             .iter()
-            .map(|a| {
+            .zip(names)
+            .map(|(a, name)| {
                 let id = a["id"].as_i64().unwrap_or(0);
                 let text = |key: &str| a[key].as_str().unwrap_or("").to_string();
                 let deposit = a["type"] == BALANCE_ONLY;
                 Ok(Held {
                     blank: blank.query_row([id], |r| r.get(0))?,
                     id,
-                    name: short(&text("name")),
+                    name,
                     currency: text("currency"),
                     minor: match a["balanceDate"].as_str() {
                         Some(_) => minor.get(&id).copied(),
@@ -2329,6 +2395,9 @@ fn balance_report(env: &Env, turn: &Turn, mut ask: Query) -> ToolResult {
         true => days.len().saturating_sub(MOST_MONTHS),
         false => 0,
     };
+    if let (true, Some(to)) = (cut_at > 0, days.last()) {
+        parts.insert(0, shows_only(&days[cut_at][..7], &to[..7]));
+    }
     let drawn_doubts = match cut_at {
         0 => doubts.clone(),
         at => {
