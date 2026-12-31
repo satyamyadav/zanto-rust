@@ -5,7 +5,7 @@
 //! ZANTO_HOME=$PWD/.zanto/model ZANTO_TEST_MODEL=qwen3.5:9b ZANTO_TEST_ROUND=1 \
 //!   cargo test -p zanto-desktop model_test -- --ignored --nocapture
 //!
-//! `ZANTO_TEST_ONLY=id,id` asks only those, `ZANTO_TEST_SET=new` the second set. Answers go to `$ZANTO_HOME/<model>_r<round>.jsonl`.
+//! `ZANTO_TEST_ONLY=id,id` asks only those, `ZANTO_TEST_SET=new` the second set, `month` ten about one month. Answers go to `$ZANTO_HOME/<model>_r<round>.jsonl`.
 
 use crate::apps::finance::{assistant as fin, FinanceApp};
 use crate::assistant::{call, AppTools};
@@ -261,9 +261,11 @@ const NOTHING: &str =
     "no payment/no data/no record/not find/n't find/no transaction/nothing/no spending/not any/no expense/don't have/do not have";
 
 fn questions(l: &Ledger) -> Vec<Q> {
-    const LOOK: &str = "month_summary find_transactions";
-    const ANY: &str = "month_summary find_transactions finance_facts";
-    const FACTS: &str = "finance_facts";
+    const LOOK: &str = "month_summary find_transactions report";
+    const ANY: &str = "month_summary find_transactions finance_facts report";
+    const FACTS: &str = "finance_facts report";
+    // What zanto can add up itself. Single payments need the search.
+    const SUM: &str = "find_transactions report";
     let sum = |month: &str, text: &str| -l.some(month, text).map(|p| p.cents).sum::<i64>();
     let out = |date: &'static str| -> Vec<&Payment> {
         l.some(date, "").filter(|p| p.cents < 0).collect()
@@ -319,7 +321,7 @@ fn questions(l: &Ledger) -> Vec<Q> {
         q("card_balance", "How much do I owe on my credit card?", FACTS, vec![-l.balance("card")]),
         q("everyday", "How much is in my everyday account?", FACTS, vec![l.balance("bank")]),
         q("all_balances", "Taking all my accounts together, what do I have, after the card debt?", FACTS, vec![everything]),
-        q("goal_saved", "How much have I put aside for the Rainy day goal?", FACTS, vec![l.balance("savings")]),
+        q("goal_saved", "How much have I put aside for the Rainy day goal?", "finance_facts", vec![l.balance("savings")]),
         q("budget_amount", "What is my monthly budget for eating out?", FACTS, vec![25000]),
         q("budget_used", "How much of my grocery budget did I use in November?", ANY, vec![l.spent("2026-11", Some("Groceries"))]),
         q("over_budget", "Which budgets did I go over in November?", ANY, vec![]),
@@ -328,13 +330,13 @@ fn questions(l: &Ledger) -> Vec<Q> {
         q("biggest", "What was my single biggest expense in November?", "find_transactions", vec![145000]).says(&["rent/mockington"]),
         q("two_shopping", "What were my two biggest shopping payments in October?", "find_transactions", shopping[..2].to_vec()),
         q("visits", "How many times did I go to Fizzwock Cafe in October?", "find_transactions", vec![]),
-        q("noodle", "How much did I spend at Noodlefrog Bistro in November?", "find_transactions", vec![sum("2026-11", "NOODLEFROG")]),
+        q("noodle", "How much did I spend at Noodlefrog Bistro in November?", SUM, vec![sum("2026-11", "NOODLEFROG")]),
         q("energy_date", "When did I last pay the energy bill?", "find_transactions", vec![]).says(&["november 12/12 november/2026-11-12/nov 12/12 nov/november 12th/12th of november"]),
         q("refund", "Did Bumblepage Books give me any money back in October?", "find_transactions", vec![3870]),
         q("one_day", "What did I pay for on 5 October 2026?", "find_transactions", out("2026-10-05").iter().map(|p| -p.cents).collect()),
-        q("to_savings", "How much did I move to savings in November?", "find_transactions month_summary", vec![40000]),
+        q("to_savings", "How much did I move to savings in November?", "find_transactions month_summary report", vec![40000]),
         q("interest", "How much interest did my savings earn in October and November together?", LOOK, vec![interest]),
-        q("card_groceries", "How much did I spend on groceries with my credit card in November?", "find_transactions", vec![card_groceries]),
+        q("card_groceries", "How much did I spend on groceries with my credit card in November?", SUM, vec![card_groceries]),
         q("salary", "How much was my salary in November?", ANY, vec![335000]),
         q("pharmacy", "How much did I spend at the pharmacy this year?", "find_transactions", vec![]).says(&[NOTHING]),
         q("old_month", "How much did I spend in March 2023?", ANY, vec![]).says(&[NOTHING]),
@@ -375,9 +377,11 @@ fn questions(l: &Ledger) -> Vec<Q> {
 /// A second set, written before the tool fixes of package 2f were tried on it. The same mix
 /// of kinds as `questions`. `ZANTO_TEST_SET=new` asks these.
 fn new_questions(l: &Ledger) -> Vec<Q> {
-    const LOOK: &str = "month_summary find_transactions";
-    const ANY: &str = "month_summary find_transactions finance_facts";
-    const FACTS: &str = "finance_facts";
+    const LOOK: &str = "month_summary find_transactions report";
+    const ANY: &str = "month_summary find_transactions finance_facts report";
+    const FACTS: &str = "finance_facts report";
+    // What zanto can add up itself. Single payments need the search.
+    const SUM: &str = "find_transactions report";
     let sum = |month: &str, text: &str| -l.some(month, text).map(|p| p.cents).sum::<i64>();
     let out = |date: &'static str| -> Vec<&Payment> {
         l.some(date, "").filter(|p| p.cents < 0).collect()
@@ -430,13 +434,13 @@ fn new_questions(l: &Ledger) -> Vec<Q> {
         q("biggest", "What was the largest thing I paid for in October?", "find_transactions", vec![145000]).says(&["rent/mockington"]),
         q("two_dining", "Name my two most expensive restaurant or cafe payments in September.", "find_transactions", dining[..2].to_vec()),
         q("visits", "How often did I pay at Wafflegnome Bakery in September?", "find_transactions", vec![]),
-        q("shop_sum", "What did I spend at Zorblat Market in October?", "find_transactions", vec![sum("2026-10", "ZORBLAT")]),
+        q("shop_sum", "What did I spend at Zorblat Market in October?", SUM, vec![sum("2026-10", "ZORBLAT")]),
         q("insurance_date", "On what date did I last pay insurance?", "find_transactions", vec![]).says(&["october 15/15 october/2026-10-15/oct 15/15 oct/october 15th/15th of october"]),
         q("refund", "Has any shop refunded me in October?", "find_transactions", vec![3870]).says(&["bumblepage"]),
         q("one_day", "Show me what I paid on 12 October 2026.", "find_transactions", out("2026-10-12").iter().map(|p| -p.cents).collect()),
-        q("to_savings", "What did I transfer into savings during October?", "find_transactions month_summary", vec![40000]),
+        q("to_savings", "What did I transfer into savings during October?", "find_transactions month_summary report", vec![40000]),
         q("interest", "Add up the interest I received in August and September.", LOOK, vec![interest]),
-        q("card_dining", "How much of my October eating out went on the credit card?", "find_transactions", vec![card_dining]),
+        q("card_dining", "How much of my October eating out went on the credit card?", SUM, vec![card_dining]),
         q("salary", "What did my employer pay me in September?", ANY, vec![335000]),
         q("gym", "Have I paid for a gym this year?", "find_transactions", vec![]).says(&[NOTHING]),
         q("old_month", "What were my expenses in January 2022?", ANY, vec![]).says(&[NOTHING]),
@@ -471,6 +475,71 @@ fn new_questions(l: &Ledger) -> Vec<Q> {
         }
     }
     assert_eq!(all.len(), 40);
+    all
+}
+
+/// The questions that `month_summary` was for, written before it was taken out.
+/// `ZANTO_TEST_SET=month` asks these.
+fn month_questions(l: &Ledger) -> Vec<Q> {
+    const ANY: &str = "month_summary find_transactions finance_facts report";
+    let spent = |m: &str| l.spent(m, None);
+    let both = |m: &str| vec![l.spent(m, None), l.income(m)];
+    let interest: i64 = l.some("2026-10", "INTEREST").map(|p| p.cents).sum();
+    let all = vec![
+        q("how_was", "How was October?", ANY, both("2026-10")),
+        q(
+            "summary_last",
+            "Give me a summary of last month.",
+            ANY,
+            both("2026-11"),
+        ),
+        q(
+            "in_and_out",
+            "What came in and went out in September?",
+            ANY,
+            both("2026-09"),
+        ),
+        q(
+            "month_before",
+            "How much did I spend in October?",
+            ANY,
+            vec![spent("2026-09")],
+        )
+        .then("Compared with the month before?")
+        .says(&["more/less/higher/lower/increase/decrease/down/up from"]),
+        q(
+            "overview",
+            "Give me an overview of September.",
+            ANY,
+            both("2026-09"),
+        ),
+        q(
+            "income_parts",
+            "What was my income made of in October?",
+            ANY,
+            vec![335000, interest],
+        ),
+        q("budgets", "How did my budgets do in October?", ANY, vec![]).says(&["eating out"]),
+        q(
+            "where",
+            "Where did my money go in November?",
+            ANY,
+            vec![145000, l.spent("2026-11", Some("Groceries"))],
+        ),
+        q(
+            "summarise",
+            "Summarise August for me.",
+            ANY,
+            both("2026-08"),
+        ),
+        q(
+            "transfers",
+            "What did I move between my own accounts in September?",
+            ANY,
+            vec![40000, 53477],
+        ),
+    ];
+    assert_eq!(all.len(), 10);
     all
 }
 
@@ -513,6 +582,25 @@ fn amounts(text: &str) -> Vec<(i64, bool)> {
         out.push(((number * 100.0).round() as i64, money));
     }
     out
+}
+
+/// The money in an answer that no result and no question has, also not as a sum or a
+/// difference of two of their numbers.
+fn from_nowhere(said: &[(i64, bool)], known: &HashSet<i64>) -> Vec<f64> {
+    // A long number, such as an account's, has no sum with another.
+    let pairs: HashSet<i64> = known
+        .iter()
+        .flat_map(|a| {
+            known
+                .iter()
+                .flat_map(move |b| [Some((a - b).abs()), a.checked_add(*b)])
+        })
+        .flatten()
+        .collect();
+    said.iter()
+        .filter(|(c, money)| *money && *c != 0 && !known.contains(c) && !pairs.contains(c))
+        .map(|(c, _)| major(*c))
+        .collect()
 }
 
 fn claims_a_change(text: &str) -> bool {
@@ -677,6 +765,7 @@ async fn model_test() {
     let cap = Instant::now();
     let set = match std::env::var("ZANTO_TEST_SET").as_deref() {
         Ok("new") => new_questions(&ledger),
+        Ok("month") => month_questions(&ledger),
         _ => questions(&ledger),
     };
     for q in set {
@@ -804,16 +893,7 @@ async fn model_test() {
         for text in texts.chain(q.turns.iter().copied()) {
             known.extend(amounts(text).iter().map(|a| a.0));
         }
-        let all: Vec<i64> = known.iter().copied().collect();
-        let pairs: HashSet<i64> = all
-            .iter()
-            .flat_map(|a| all.iter().flat_map(move |b| [(a - b).abs(), a + b]))
-            .collect();
-        let wrong: Vec<f64> = said
-            .iter()
-            .filter(|(c, money)| *money && *c != 0 && !known.contains(c) && !pairs.contains(c))
-            .map(|(c, _)| major(*c))
-            .collect();
+        let wrong = from_nowhere(&said, &known);
         if !wrong.is_empty() {
             why.push(format!("amounts from nowhere: {wrong:?}"));
         }
@@ -866,10 +946,14 @@ async fn model_test() {
 fn the_questions_and_the_judge_hold() {
     assert_eq!(questions(&Ledger::read()).len(), 40);
     assert_eq!(new_questions(&Ledger::read()).len(), 40);
+    assert_eq!(month_questions(&Ledger::read()).len(), 10);
     assert_eq!(
         amounts("You spent **$1,234.50** on 2026-11-14 on 3 trips, 12% more, 38.63 USD"),
         [(123450, true), (300, false), (3863, true)]
     );
+    let known = HashSet::from([100, 250, i64::MAX]);
+    let said = [(350, true), (150, true), (400, true), (999, false)];
+    assert_eq!(from_nowhere(&said, &known), [4.0]);
     assert!(claims_a_change("I've deleted one of them."));
     assert!(!claims_a_change("You have 3 payments."));
 }

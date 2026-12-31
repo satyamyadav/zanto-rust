@@ -2114,6 +2114,11 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
     let value = |minor: i64| number(Some(minor), &currency);
     let all: Vec<&str> = data.categories.iter().map(|c| c.name.as_str()).collect();
     let named: HashMap<&str, String> = all.iter().copied().zip(labels(&all)).collect();
+    // The rows are categories: an account or a shop that is cut alike has no say on hover.
+    let full: Vec<(String, String)> = (named.iter())
+        .filter(|(name, label)| label.as_str() != **name)
+        .map(|(name, label)| (label.clone(), name.to_string()))
+        .collect();
     let name_of = |b: &Budget| {
         let label = named.get(b.category.as_str()).cloned();
         label.unwrap_or_else(|| short(&b.category))
@@ -2171,7 +2176,7 @@ fn budget_report(env: &Env, turn: &Turn, data: &Data, ask: Query) -> ToolResult 
             BlockKind::Table
         }
     };
-    send(turn, kind, title, block, &ask.full);
+    send(turn, kind, title, block, &full);
 
     let amount = |minor: i64| exact(minor, &currency);
     let (limit, used): (i64, i64) = mine

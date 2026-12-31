@@ -387,6 +387,19 @@ async fn the_mark_of_outside_text_is_never_part_of_the_answer() {
 }
 
 #[tokio::test]
+async fn words_held_back_as_a_mark_come_when_the_answer_ends_without_one() {
+    let chat = chat();
+    let client = FakeClient::new([vec![Step::text("Anything "), Step::text("<outsid")]]);
+    let result = chat.ask(&client, "?").await;
+    assert_eq!(result.text, "Anything <outsid");
+    let heard = chat.heard.0.lock().unwrap().clone();
+    assert!(heard.iter().any(|e| e.contains("<outsid")), "{heard:?}");
+    let rows = chat.store.rows(&chat.turn.chat_id).unwrap();
+    let last = rows.into_iter().filter_map(|r| r.message).next_back();
+    assert_eq!(last.unwrap().content.first_text(), Some("Anything <outsid"));
+}
+
+#[tokio::test]
 async fn suggest_next_ends_the_answer_with_buttons_unless_a_web_page_was_seen() {
     for outside in [false, true] {
         let chat = chat();

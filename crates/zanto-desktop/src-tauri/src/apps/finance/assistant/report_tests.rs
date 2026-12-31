@@ -2013,6 +2013,26 @@ fn the_message_wins_over_the_models_period_where_only_listed_words_stand_beside_
         ),
         ("May spending", M, Some("May 2026")),
         ("spending in March", M, Some("March 2026")),
+        (
+            "Make a chart of my spending per month for the last 20 months",
+            M,
+            Some("May 2025 to December 2026"),
+        ),
+        (
+            "spending per month for the last 20 months",
+            M,
+            Some("May 2025 to December 2026"),
+        ),
+        (
+            "spending by month over the last 8 months",
+            M,
+            Some("May to December 2026"),
+        ),
+        (
+            "spending monthly for the last 2 years",
+            M,
+            Some("January 2025 to December 2026"),
+        ),
     ]);
 }
 
@@ -4099,6 +4119,36 @@ async fn shops_that_are_cut_alike_are_never_added_together() {
         .await;
     assert_eq!(block.data["rows"][0]["name"], json!(cut));
     assert_eq!(block.data["full"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_budgets_cut_name_is_never_that_of_an_account() {
+    let t = T::new();
+    let (account, category) = (format!("{STALL} North"), format!("{STALL} South"));
+    let cut: String = STALL.chars().take(40).collect();
+    let id = t.account(json!({ "name": account, "type": "checking", "currency": "USD" }));
+    t.act(
+        "save_category",
+        json!({ "name": category, "type": "expense" }),
+    );
+    t.act(
+        "save_budget",
+        json!({ "category": category, "limit": 500.0, "currency": "USD" }),
+    );
+    t.pay(id, "2026-10-05", "Shop", -10.0, &category);
+    for shape in ["table", "chart"] {
+        let (_, block) = t
+            .one(
+                "my budgets in October 2026",
+                json!({ "show": "budgets", "as": shape }),
+            )
+            .await;
+        assert_eq!(
+            block.data["full"],
+            json!({ cut.clone(): category }),
+            "{shape}"
+        );
+    }
 }
 
 #[tokio::test]
